@@ -12294,6 +12294,9 @@ async function startReview(id, cat, name, noStory = false, quick = false) {
   _multiLangSession = false;
   navPush('review');
   quickMode = quick;
+  // Single-category session (#1651): a cancelled mixed setup leaves rootDeckId
+  // set, which turned this category's story into a whole-deck 'unified' one.
+  rootDeckId = null;
   deckId   = id;
   category = cat;
   deckName = name;
