@@ -78,11 +78,9 @@ let _prevView = null;      // view we came from before opening word-detail
 let _sessionReviewedCount = 0; // cards rated this session (for clap animation)
 let _sessionReviewedIds = [];  // card ids reviewed this session (for summary graph)
 let userInput   = '';     // creating category: what the user typed
-let clozeExtraWord = ''; // extra word blanked in cloze front (revealed on back)
 let wordBankTokens = [];  // [{char, num}] shuffled non-target tokens
 let wordBankOrder  = [];  // [{type:'char'|'target', char?, word?, num?}] original order
 let browseWords  = [];   // all words from /api/browse-words
-let browseAll    = [];   // kept for legacy (unused by new browse)
 // Newest first is the default (#846): the words Daniel just added via ＋ / ★ List
 // are the ones he comes to Browse for; alphabetical order buries them.
 const DEFAULT_BROWSE_SORT = 'newest';
@@ -450,8 +448,6 @@ function _calFadeSliderHtml() {
 
 const _RATING_CLASS = { 1: 'again', 2: 'hard', 3: 'good', 4: 'easy' };
 const _CAT_CLASS    = { listening: 'listening', reading: 'reading', creating: 'creating' };
-
-function _calKey(dateStr) { return dateStr; }  // "YYYY-MM-DD"
 
 const _CAT_LETTER = { listening: '听', reading: '读', creating: '创' };
 
@@ -1449,11 +1445,6 @@ function _showLoadingError(headline, detail) {
   if (spinner) spinner.style.visibility = 'hidden';
 }
 
-function _resetLoadingSpinner() {
-  const spinner = document.getElementById('loading-spinner');
-  if (spinner) spinner.style.visibility = '';
-}
-
 function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
 function showError(msg) {
@@ -1899,13 +1890,6 @@ function getDeepCategoryLeaves(deck) {
 }
 
 // ── Retention rate helpers ────────────────────────────────────────────────────
-
-function _rrClass(val) {
-  if (val === null) return '';
-  if (val >= 0.90) return 'rr-high';
-  if (val >= 0.75) return 'rr-mid';
-  return 'rr-low';
-}
 
 function _formatRR(val) {
   if (val === null) return '—';
@@ -3506,9 +3490,6 @@ async function _removeFromSentenceView(kind, sentenceId, btn) {
   }
 }
 
-function unstarSentence(sentenceId, btn) { return _removeFromSentenceView('starred', sentenceId, btn); }
-function unflagSentence(sentenceId, btn) { return _removeFromSentenceView('flagged', sentenceId, btn); }
-
 function renderBrowseSearchResults(primary, secondary, q) {
   const list = document.getElementById('browse-list');
   if (!primary.length && !secondary.length) {
@@ -4086,9 +4067,6 @@ async function saveHanziEdit() {
   }
 }
 
-// ── applyFilters kept for legacy (no longer used by browse) ──────────────────
-function applyFilters() {}
-
 // ── Stats ────────────────────────────────────────────────────────────────────
 async function openStats() {
   navPush('stats');
@@ -4343,14 +4321,6 @@ async function _loadEsConj() {
     _esConjPatternsError = e.message;
   }
   renderSettings();
-}
-
-function _conjStatusText(st) {
-  if (!st) return '–';
-  if (st.state === 'new') return 'neu';
-  const dueTxt = (st.due_in_days != null && st.due_in_days <= 0) ? 'fällig' : `in ${Number(st.due_in_days)} T`;
-  const stats = st.total ? ` · ${Number(st.correct)}/${Number(st.total)} ✓` : '';
-  return dueTxt + stats;
 }
 
 function _conjCellHtml(st) {
@@ -11973,22 +11943,6 @@ function _loadCategoryOverrides(overrides) {
   }
 }
 
-function _collectCategoryOverrides() {
-  const result = {};
-  for (const details of document.querySelectorAll('.cat-override-details')) {
-    const cat = details.dataset.cat;
-    const fields = {};
-    for (const input of details.querySelectorAll('input[data-field]')) {
-      const raw = input.value.trim();
-      if (raw !== '') {
-        fields[input.dataset.field] = input.type === 'number' ? Number(raw) : raw;
-      }
-    }
-    if (Object.keys(fields).length > 0) result[cat] = fields;
-  }
-  return result;
-}
-
 // The three category switches of an aggregating deck shown under several
 // language tabs (the root 'All') belong to the *active language's* preset, not
 // to the deck's own — otherwise turning Creating on under Français turns it on
@@ -15832,21 +15786,6 @@ function renderSentence() {
   return `<span>${zh}</span>`;
 }
 
-// ── Pick a random 2-char CJK word that doesn't overlap with excludeWord ─────
-function pickExtraBlankWord(zh, excludeWord) {
-  const excludeIdx = zh.indexOf(excludeWord);
-  const excludeEnd = excludeIdx >= 0 ? excludeIdx + excludeWord.length : -1;
-  const isCjk = ch => ch >= '\u4E00' && ch <= '\u9FFF';
-  const candidates = [];
-  for (let i = 0; i < zh.length - 1; i++) {
-    if (excludeIdx >= 0 && i < excludeEnd && i + 2 > excludeIdx) continue;
-    if (isCjk(zh[i]) && isCjk(zh[i + 1])) candidates.push(i);
-  }
-  if (!candidates.length) return '';
-  const idx = candidates[Math.floor(Math.random() * candidates.length)];
-  return zh.slice(idx, idx + 2);
-}
-
 // ── Non-zh target matching: dictionary form vs. inflected surface form ─────
 // Romance-language sentences rarely use the target's dictionary form verbatim
 // (target "réduire" appears as "a réduit"; target "la bourse" appears as just
@@ -16217,60 +16156,6 @@ async function renderWordBankUI() {
   inp.value = '';
   userInput = '';
   setTimeout(() => inp.focus(), 80);
-}
-
-// ── Cloze sentence (creating category, non-sentence notes) ──────────────────
-function renderClozeSentence() {
-  const inputEl = `<input class="cloze-inline-input" id="cloze-inline-input" type="text"`
-    + ` autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"`
-    + ` style="width:5.8em"`
-    + ` onkeydown="if(event.key==='Enter')revealAnswer()">`;
-  if (!sentence) return `<span>${inputEl}</span>`;
-  const zh = sentence.sentence_zh;
-
-  // Pick an extra word to blank out (chosen before any replacements)
-  clozeExtraWord = pickExtraBlankWord(zh, card.word_zh);
-
-  // Use a temporary placeholder so the two replacements don't interfere. zh
-  // keeps the exact pre-#903 literal-substring check; other languages locate
-  // the actual inflected surface form via the shared resolveTargetSurfaces()
-  // (also used by buildWordBankOrder) instead of matching the bare headword.
-  let text;
-  if (currentCardLang() === 'zh') {
-    text = zh.includes(card.word_zh)
-      ? zh.replace(card.word_zh, '\x00T\x00')
-      : `${zh} \x00T\x00`;
-  } else {
-    const ranges = resolveTargetSurfaces(zh, card.word_zh, card.word_forms || [], currentCardLang());
-    if (ranges.length) {
-      const [start, end] = ranges[0];
-      text = zh.slice(0, start) + '\x00T\x00' + zh.slice(end);
-    } else {
-      text = `${zh} \x00T\x00`;
-    }
-  }
-
-  if (clozeExtraWord && text.includes(clozeExtraWord)) {
-    const blank = `<span class="cloze-blank">${'＿'.repeat(clozeExtraWord.length)}</span>`;
-    text = text.replace(clozeExtraWord, blank);
-  }
-
-  text = text.replace('\x00T\x00', inputEl);
-  return `<span>${text}</span>`;
-}
-
-// ── Cloze answer diff ────────────────────────────────────────────────────────
-function diffClozeAnswer(userInput, targetWord) {
-  if (!userInput) return { html: '<span class="ch-miss">(no answer)</span>', pct: 0 };
-  const userChars   = [...userInput];
-  const targetChars = [...targetWord];
-  const html = userChars.map((ch, i) => {
-    if (ch === targetChars[i]) return `<span class="ch-match">${ch}</span>`;
-    return `<span class="ch-miss">${ch}</span>`;
-  }).join('');
-  const matched = userChars.filter((ch, i) => ch === targetChars[i]).length;
-  const pct = targetChars.length > 0 ? Math.round((matched / targetChars.length) * 100) : 0;
-  return { html, pct };
 }
 
 function _renderMultiRatingIfNeeded() {
@@ -16649,7 +16534,9 @@ function _setSentenceChatOpen(open) {
   const panel = document.getElementById('sentence-chat');
   if (!panel) return;
   panel.hidden = !open;
-  document.getElementById('toggle-question-btn')?.classList.toggle('active', open);
+  for (const id of ['toggle-question-btn', 'toggle-question-btn-front']) {
+    document.getElementById(id)?.classList.toggle('active', open);
+  }
   if (open) document.getElementById('sentence-chat-input')?.focus();
 }
 
@@ -18596,12 +18483,6 @@ function openEditCard() {
   _openEditModal(card);
 }
 
-function openEditCardFromDetail(wordId) {
-  closeAllCardMenus();
-  _editFromWord = true;
-  api('GET', `/api/word/${wordId}`).then(w => _openEditModal(w)).catch(e => showError(e.message));
-}
-
 function closeEditCard() {
   document.getElementById('edit-modal-overlay').style.display = 'none';
   document.getElementById('edit-modal').style.display         = 'none';
@@ -19299,7 +19180,7 @@ function _goHomeNow() {
   card = null; story = null; sentence = null; wordDetails = null; userInput = '';
   rootDeckId = null; unfinishedMode = false; _sessionReviewedCount = 0;
   _multiLangSession = false;
-  browseWords = []; browseAll = []; _browseSelected.clear();
+  browseWords = []; _browseSelected.clear();
   _knowledgeDetailId = null;
   _bookState.bookId = null;
   loadDecks();
