@@ -81,6 +81,9 @@ def _spawn_again_regen(card: dict) -> None:
             # a random chapter for kahneman) so the new sentence matches its style
             # instead of always being a plain story sentence.
             gen_params = database.get_story_gen_params_for_word(card["word_id"], today)
+            if gen_params is None:  # word only got a top-up sentence (#1655)
+                gen_params = database.get_today_story_gen_params(
+                    today, database.get_deck_lang(card["deck_id"]))
             if (gen_params or {}).get("mode") == "briefing":
                 # briefing sentences are part of a connected news summary — a
                 # standalone regenerated sentence would break that context, and
