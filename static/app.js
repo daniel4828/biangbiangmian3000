@@ -13064,7 +13064,7 @@ function loadCard(c, counts) {
         } else {
           // Word not in this story (e.g. cross-day card in mixed review): fall back to
           // the word's own most recent sentence, which carries the German translation.
-          fetch(`/api/sentence-for-word/${card.word_id}`)
+          fetch(`/api/sentence-for-word/${card.word_id}?card_id=${card.id}`)
             .then(r => r.ok ? r.json() : null)
             .then(d => {
               if (card !== snap) return;

@@ -17,6 +17,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
 from .utils import ai_disabled, leaf_ids, queue_mgr, MULTI_LANG
+from . import tasks
 
 KAHNEMAN_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "kahneman_chapters.json")
 
@@ -1116,6 +1117,7 @@ def get_story(deck_id: int, category: str,
         _log_story(story)
         if background:
             ai._story_progress.pop(progress_key, None)  # clear any terminal state
+        _maybe_start_topup(story, deck_id, category, lang, today)
         return story
 
     # Caller only wants an already-generated story (e.g. "use existing" mode):
@@ -1423,14 +1425,144 @@ def get_history_story(deck_id: int, category: str, lang: str | None = None):
     return story
 
 
+# ── Top-up for cards the active story does not cover (#1655) ───────────────
+# A story only covers the cards due when it was generated. Cards that become
+# due later (learning steps, pull-forward, daily top-up) used to fall back to
+# their newest sentence from ANY older story — another topic — and the review
+# screen waited for that extra request. Now the missing words get a sentence
+# in today's style in the background, stored as today's "again" sentence, which
+# _attach_again_sentence() already hands to the review card.
+_TOPUP_MIN_INTERVAL = 60      # seconds between top-up runs per story
+_TOPUP_MAX_CARDS = 40         # per run; the rest follows on the next run
+_TOPUP_PER_CARD_MAX = 10      # modes without a batch path: one call per card
+_TOPUP_BATCH_MODES = ("story", "qa", "expository")
+_topup_last: dict[str, float] = {}
+_topup_running: set[str] = set()
+_topup_lock = threading.Lock()
+
+
+def _uncovered_cards(story: dict, cards: list, today: str) -> list:
+    covered = {wid for s in story.get("sentences") or [] for wid in (s.get("word_ids") or [])}
+    out, seen = [], set()
+    for c in cards:
+        wid = c.get("word_id")
+        if (not wid or wid in covered or wid in seen or c.get("note_type") == "sentence"
+                or c.get("category") not in ("listening", "reading", "creating")):
+            continue
+        seen.add(wid)
+        if database.get_again_sentence_for_word(wid, today):
+            continue
+        out.append(c)
+    return out
+
+
+def _is_patched_fallback(sentence: dict, card: dict, lang: str) -> bool:
+    """ai._patch_missing() output: the bare word, not a real sentence."""
+    zh = (sentence.get("sentence_zh") or "").strip()
+    fallbacks = {(card.get("source_sentence") or "").strip(),
+                 languages.fallback_sentence(card["word_zh"], lang).strip()}
+    return zh in fallbacks
+
+
+def _store_topup(card: dict, sentence: dict, today: str, lang: str) -> None:
+    database.store_again_sentence(card["deck_id"], card["word_id"], sentence, today)
+    try:
+        tts.preload(sentence.get("sentence_zh", ""), lang=lang)
+    except Exception:
+        pass
+
+
+def _run_topup(key: str, story: dict, deck_id: int, category: str,
+               lang: str, today: str) -> None:
+    task_id = f"topup:{key}"
+    registered = False
+    try:
+        cards = _get_cards_for_story(deck_id, category, lang=lang)
+        missing = _uncovered_cards(story, cards, today)[:_TOPUP_MAX_CARDS]
+        if not missing:
+            return
+        tasks.register(task_id, "sentence", f"Sentences for {len(missing)} new cards")
+        registered = True
+        gp = story.get("gen_params") or {}
+        if isinstance(gp, str):
+            try:
+                gp = json.loads(gp)
+            except (ValueError, TypeError):
+                gp = {}
+        mode = gp.get("mode") or "story"
+        if mode == "briefing":
+            return
+        logger.info("story  TOP-UP deck=%d cat=%s lang=%s missing=%d mode=%s",
+                    deck_id, category, lang, len(missing), mode)
+        rest = missing
+        if mode in _TOPUP_BATCH_MODES and lang != MULTI_LANG:
+            by_id = {c["word_id"]: c for c in missing}
+            with database.action_context("Story Top-up Sentences"):
+                sentences, _ = ai.generate_story(
+                    missing, topic=gp.get("topic"), max_hsk=gp.get("max_hsk", 2),
+                    model=_validated_model(gp.get("model")),
+                    grammar_focus=gp.get("grammar_focus"),
+                    grammar_pct=gp.get("grammar_pct", 75), mode=mode, lang=lang)
+            _add_tokens(sentences, lang=lang)
+            done = set()
+            for s in sentences:
+                wids = [w for w in (s.get("word_ids") or []) if w in by_id and w not in done]
+                if not wids:
+                    continue
+                card = by_id[wids[0]]
+                if _is_patched_fallback(s, card, lang):
+                    continue
+                one = dict(s)
+                one["word_ids"] = [card["word_id"]]
+                _store_topup(card, one, today, lang)
+                done.add(card["word_id"])
+            rest = [c for c in missing if c["word_id"] not in done]
+        for card in rest[:_TOPUP_PER_CARD_MAX]:
+            sentence = generate_sentence_for_word(card, gp)
+            if sentence:
+                _store_topup(card, sentence, today, lang)
+    except Exception as e:
+        logger.warning("story  TOP-UP failed key=%s: %s", key, e)
+    finally:
+        if registered:
+            tasks.finish(task_id)
+        with _topup_lock:
+            _topup_running.discard(key)
+
+
+def _maybe_start_topup(story: dict, deck_id: int, category: str,
+                       lang: str, today: str) -> None:
+    """Throttled, fire-and-forget. Never blocks the story request."""
+    if ai_disabled():
+        return
+    import time
+    key = f"{deck_id}/{category}/{lang}/{story.get('id')}"
+    now = time.monotonic()
+    with _topup_lock:
+        if key in _topup_running or now - _topup_last.get(key, -1e9) < _TOPUP_MIN_INTERVAL:
+            return
+        _topup_running.add(key)
+        _topup_last[key] = now
+    threading.Thread(target=_run_topup, args=(key, story, deck_id, category, lang, today),
+                     daemon=True).start()
+
+
 @router.get("/api/sentence-for-word/{word_id}")
-def sentence_for_word(word_id: int):
+def sentence_for_word(word_id: int, card_id: int | None = None):
     """Return the most recent stored sentence containing this word (with translations).
 
     Fallback for mixed/"All" review when a cross-day card's word is not in the
     currently loaded story, so the card still shows its own correct sentence.
     """
     sentence = database.get_latest_sentence_for_word(word_id)
+    today = database.anki_today().isoformat()
+    # #1655: a sentence from an older story belongs to another topic. Prefer
+    # today's top-up sentence when it exists; never generate here (this request
+    # blocks the review screen). The old sentence stays the last resort.
+    if card_id is not None and (sentence is None or sentence.get("story_date") != today):
+        fresh = database.get_again_sentence_for_word(word_id, today)
+        if fresh:
+            sentence = fresh
     if sentence is None:
         return {"sentence": None}
     # No deck_id in this endpoint's path — read lang directly off the entry row.

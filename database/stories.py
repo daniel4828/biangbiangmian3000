@@ -399,7 +399,7 @@ def get_latest_sentence_for_word(word_id: int) -> dict | None:
     """
     conn = get_db()
     sent_row = conn.execute(
-        """SELECT ss.* FROM story_sentences ss
+        """SELECT ss.*, s.date AS story_date FROM story_sentences ss
            JOIN story_sentence_words sw ON sw.sentence_id = ss.id
            JOIN stories s ON s.id = ss.story_id
            WHERE sw.word_id = ?
@@ -411,8 +411,33 @@ def get_latest_sentence_for_word(word_id: int) -> dict | None:
         conn.close()
         return None
     d = _hydrate_sentence(conn, sent_row)
+    d["story_date"] = sent_row["story_date"]
     conn.close()
     return d
+
+
+def get_today_story_gen_params(date_str: str, lang: str | None) -> dict | None:
+    """gen_params of the newest real (non-'again') story of `date_str` in `lang`.
+
+    For cards whose word is not in any of today's stories (#1655): the fresh
+    sentence generated for them should still follow today's topic/mode."""
+    conn = get_db()
+    lang_clause = ""
+    params = [date_str, AGAIN_CATEGORY]
+    if lang:
+        lang_clause = " AND (lang = ? OR (lang IS NULL AND ? = 'zh'))"
+        params += [lang, lang]
+    row = conn.execute(
+        f"""SELECT gen_params FROM stories
+           WHERE date = ? AND category != ?{lang_clause}
+           ORDER BY generated_at DESC LIMIT 1""", params).fetchone()
+    conn.close()
+    if not row or not row["gen_params"]:
+        return None
+    try:
+        return json.loads(row["gen_params"])
+    except (ValueError, TypeError):
+        return None
 
 
 # Sentinel category for single-sentence regenerations triggered by an "Again" rating.
