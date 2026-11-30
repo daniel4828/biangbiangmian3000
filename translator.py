@@ -626,8 +626,3 @@ def selftest(text: str = "你好，世界。", source: str = "zh-CN",
         entry["ms"] = int((time.time() - started) * 1000)
         results.append(entry)
     return results
-
-
-# Legacy aliases kept for any callers that used the old API
-def translate_zh_en(text: str) -> str:
-    return translate_zh(text, target="en")

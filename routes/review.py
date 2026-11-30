@@ -10,7 +10,7 @@ import review_notify
 import srs
 import tts
 from . import tasks
-from .utils import leaf_ids, queue_mgr as _queue_mgr, ai_disabled, MULTI_LANG
+from .utils import leaf_ids, queue_mgr as _queue_mgr, ai_disabled
 
 logger = logging.getLogger(__name__)
 router = APIRouter()

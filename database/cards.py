@@ -1,6 +1,5 @@
 import logging
 import math
-import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
 from languages import DEFAULT_LANG
 from .core import get_db, anki_today, get_day_cutoff_hour
@@ -1517,16 +1516,6 @@ _CATEGORY_ENABLED_COLUMN = {
 }
 
 
-def reading_disabled_deck_ids() -> set[int]:
-    """IDs of decks whose preset has reading_enabled = 0.
-
-    Reading cards of these decks are excluded from mixed/any-cat queues,
-    due counts and the unfinished virtual deck. The cards themselves are
-    kept untouched so re-enabling the preset flag brings them back.
-    """
-    return category_disabled_deck_ids("reading")
-
-
 def category_disabled_deck_ids(category: str) -> set[int]:
     """IDs of decks whose preset has <category>_enabled = 0.
 
@@ -1771,12 +1760,6 @@ def get_due_cards_any_cat(root_deck_id: int, lang: str | None = None) -> list[di
     return all_cards
 
 
-def get_next_card_any_cat(root_deck_id: int) -> dict | None:
-    """Highest-priority card across all categories under root_deck_id."""
-    cards = get_due_cards_any_cat(root_deck_id)
-    return cards[0] if cards else None
-
-
 def count_due_any_cat(root_deck_id: int, lang: str | None = None) -> dict:
     """Deduplicated due counts across all categories under root_deck_id.
 
@@ -1952,12 +1935,6 @@ def get_due_cards_multi(deck_ids: list[int], category: str, *, root_deck_id: int
         review_new = _interleave_cards(review_cards, new_cards)
 
     return learning_cards + review_new
-
-
-def get_next_card_multi(deck_ids: list[int], category: str) -> dict | None:
-    """Highest-priority card across multiple decks."""
-    cards = get_due_cards_multi(deck_ids, category)
-    return cards[0] if cards else None
 
 
 def count_due_multi(deck_ids: list[int], category: str, *, root_deck_id: int | None = None) -> dict:
@@ -2404,25 +2381,6 @@ def apply_sibling_repulsion(card_id: int, new_interval: int,
         conn.close()
 
 
-def get_creating_all_suspended(deck_id: int) -> bool:
-    """Return True if all non-sentence creating cards in the deck are suspended (and at least one exists)."""
-    conn = get_db()
-    row = conn.execute(
-        """SELECT COUNT(*) as total,
-                  SUM(CASE WHEN c.state = 'suspended' THEN 1 ELSE 0 END) as suspended_count
-           FROM cards c
-           JOIN entries w ON w.id = c.word_id
-           WHERE c.deck_id = ? AND c.category = 'creating'
-             AND c.deleted_at IS NULL
-             AND w.note_type != 'sentence'""",
-        (deck_id,),
-    ).fetchone()
-    conn.close()
-    total = row["total"] or 0
-    suspended = row["suspended_count"] or 0
-    return total > 0 and total == suspended
-
-
 # #1462: the ▶ (un-pause) half of the home-page toggles may only wake cards that
 # the ⏸ button itself suspended (those carry a pre_suspend_state). Leeches and
 # ★ List cards (decks named 'Saved') are suspended for other reasons and must stay so.
@@ -2474,32 +2432,6 @@ def toggle_deck_creating_suspension(deck_id: int) -> dict:
     conn.commit()
     conn.close()
     return {"all_suspended": all_suspended, "count": len(rows)}
-
-
-def get_category_all_suspended(deck_id: int, category: str) -> bool:
-    """Return True if all non-sentence cards of given category in deck and all descendants are suspended."""
-    conn = get_db()
-    row = conn.execute(
-        """WITH RECURSIVE descendants AS (
-             SELECT id FROM decks WHERE id = ?
-             UNION ALL
-             SELECT d.id FROM decks d JOIN descendants p ON d.parent_id = p.id
-           )
-           SELECT COUNT(*) as total,
-                  SUM(CASE WHEN c.state = 'suspended' THEN 1 ELSE 0 END) as suspended_count
-           FROM cards c
-           JOIN entries w ON w.id = c.word_id
-           JOIN descendants des ON c.deck_id = des.id
-           WHERE c.category = ?
-             AND c.deleted_at IS NULL
-             AND w.note_type != 'sentence'""",
-        (deck_id, category),
-    ).fetchone()
-    conn.close()
-    total = row["total"] or 0
-    suspended = row["suspended_count"] or 0
-    # total==0 means no suspendable cards (only sentence-type cards) → treat as suspended
-    return total == suspended
 
 
 def _suspension_scope(conn, deck_id: int, lang: str | None) -> list:
@@ -2838,30 +2770,6 @@ def due_notification_status() -> dict:
         "other_due": other_due,
         "ready": due_now > 0 and later_today == 0 and other_due == 0,
     }
-
-
-def get_deck_all_suspended(deck_id: int) -> bool:
-    """Return True if ALL non-sentence cards in deck and all descendant decks are suspended."""
-    conn = get_db()
-    row = conn.execute(
-        """WITH RECURSIVE descendants AS (
-             SELECT id FROM decks WHERE id = ?
-             UNION ALL
-             SELECT d.id FROM decks d JOIN descendants p ON d.parent_id = p.id
-           )
-           SELECT COUNT(*) as total,
-                  SUM(CASE WHEN c.state = 'suspended' THEN 1 ELSE 0 END) as suspended_count
-           FROM cards c
-           JOIN entries w ON w.id = c.word_id
-           JOIN descendants des ON c.deck_id = des.id
-           WHERE c.deleted_at IS NULL
-             AND w.note_type != 'sentence'""",
-        (deck_id,),
-    ).fetchone()
-    conn.close()
-    total = row["total"] or 0
-    suspended = row["suspended_count"] or 0
-    return total > 0 and total == suspended
 
 
 def toggle_deck_all_suspension(deck_id: int, lang: str | None = None) -> dict:

@@ -463,7 +463,6 @@ try:
         "/api/logs",
         "/api/story-progress",
         "/api/tts-progress",
-        "/api/speak-status",
     )
 
     @app.middleware("http")

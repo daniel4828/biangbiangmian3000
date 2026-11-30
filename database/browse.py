@@ -1,4 +1,3 @@
-import sqlite3
 from .core import get_db, anki_today
 from .cards import get_card
 from .entries import form_card_view
@@ -309,14 +308,6 @@ def reset_card(card_id: int) -> dict:
     return get_card(card_id)
 
 
-def delete_card(card_id: int) -> None:
-    """Soft-delete: move card to trash."""
-    conn = get_db()
-    conn.execute("UPDATE cards SET deleted_at = datetime('now') WHERE id=?", (card_id,))
-    conn.commit()
-    conn.close()
-
-
 def get_trashed_cards() -> list[dict]:
     conn = get_db()
     rows = conn.execute(
@@ -362,18 +353,6 @@ def purge_card_from_deck(card_id: int) -> None:
     conn.execute("DELETE FROM cards WHERE id=?", (card_id,))
     conn.commit()
     conn.close()
-
-
-def bury_card_until_tomorrow(card_id: int) -> dict:
-    """Bury a card until tomorrow."""
-    conn = get_db()
-    conn.execute(
-        "UPDATE cards SET buried_until=date('now', '+1 day') WHERE id=?",
-        (card_id,),
-    )
-    conn.commit()
-    conn.close()
-    return get_card(card_id)
 
 
 def bulk_bury_cards_by_words(word_ids: list[int]) -> int:

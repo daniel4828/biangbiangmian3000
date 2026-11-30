@@ -18,7 +18,6 @@ Handled lemma shapes:
 Anything else (unknown verb, "y explícaselo") gets nothing. Never raises.
 """
 import logging
-import re
 
 import lexicon
 import verb_slots

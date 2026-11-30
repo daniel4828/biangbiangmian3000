@@ -113,19 +113,6 @@ def get_word_by_zh(word_zh: str, lang: str | None = None) -> dict | None:
     return dict(row) if row else None
 
 
-def get_words_in_deck(deck_id: int) -> list[dict]:
-    """Words that have at least one card in this deck."""
-    conn = get_db()
-    rows = conn.execute(
-        """SELECT DISTINCT w.* FROM entries w
-           JOIN cards c ON c.word_id = w.id
-           WHERE c.deck_id = ?""",
-        (deck_id,),
-    ).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
-
-
 def get_word_full(word_id: int) -> dict | None:
     """Returns word + examples + characters + measure_words + relations + components."""
     word = get_word(word_id)
@@ -682,16 +669,6 @@ def insert_grammar_structure(word_id: int, structure: str, explanation: str | No
     conn.close()
 
 
-def get_word_grammar_structures(word_id: int) -> list[dict]:
-    conn = get_db()
-    rows = conn.execute(
-        "SELECT * FROM entry_grammar_structures WHERE word_id = ? ORDER BY position",
-        (word_id,),
-    ).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
-
-
 # ---------------------------------------------------------------------------
 # Grammar points  (type: grammar — reference only, no SRS cards)
 # ---------------------------------------------------------------------------
@@ -765,24 +742,6 @@ def insert_grammar_expression(grammar_id: int, expression: str,
     )
     conn.commit()
     conn.close()
-
-
-def get_grammar_point_by_name(name: str) -> dict | None:
-    conn = get_db()
-    row = conn.execute(
-        "SELECT * FROM grammar_points WHERE name = ?", (name,)
-    ).fetchone()
-    conn.close()
-    return dict(row) if row else None
-
-
-def get_all_grammar_points() -> list[dict]:
-    conn = get_db()
-    rows = conn.execute(
-        "SELECT * FROM grammar_points ORDER BY name"
-    ).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
 
 
 # ---------------------------------------------------------------------------

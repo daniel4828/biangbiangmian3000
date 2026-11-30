@@ -5,7 +5,7 @@ means adding one dict entry (plus an importer YAML format if it needs one) —
 no other module should hard-code language-specific values.
 
 Consumers (wired up across PRs #428–#431, #803):
-  - tts.py             → tts_voice / say_voice
+  - tts.py             → tts_voice
   - translator.py      → translator_source
   - routes/story.py    → tokenizer (jieba vs. whitespace)
   - ai.py               → prompt fragments (language_name, learner_level,
@@ -90,7 +90,6 @@ LANGUAGES = {
         "name_native": "中文",
         # ── TTS ──
         "tts_voice": "zh-CN-XiaoxiaoNeural",   # edge-tts voice
-        "say_voice": "Tingting",               # macOS `say` fallback voice
         # ── Translation (deep-translator source code) ──
         "translator_source": "zh-CN",
         # ── Deck tree root for words added through the UI (issue #726) ──
@@ -115,7 +114,6 @@ LANGUAGES = {
         "name_en": "French",
         "name_native": "français",
         "tts_voice": "fr-FR-DeniseNeural",
-        "say_voice": "Thomas",
         "translator_source": "fr",
         "deck_root": "Français",
         "level_system": "CEFR",
@@ -131,7 +129,6 @@ LANGUAGES = {
         "name_en": "Spanish",
         "name_native": "Español",
         "tts_voice": "es-DO-RamonaNeural",
-        "say_voice": "Mónica",
         "translator_source": "es",
         "deck_root": "Español",
         "level_system": "CEFR",

@@ -89,11 +89,6 @@ def import_all(imports_dir: str = "imports") -> dict:
             "skipped_invalid": total_invalid}
 
 
-def import_kouyu_yaml(filepath: str) -> dict:
-    """Kept for backwards compatibility."""
-    return import_yaml_file(filepath, ["Kouyu"])
-
-
 def import_yaml_file(filepath: str, deck_path: list[str]) -> dict:
     """Parse one YAML file. deck_path is the folder hierarchy."""
     try:

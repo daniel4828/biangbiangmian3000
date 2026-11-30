@@ -628,13 +628,6 @@ def reset_card_endpoint(card_id: int):
     return database.reset_card(card_id)
 
 
-@router.post("/api/cards/{card_id}/bury")
-def bury_card_endpoint(card_id: int):
-    result = database.bury_card_until_tomorrow(card_id)
-    _queue_mgr.invalidate()
-    return result
-
-
 @router.delete("/api/cards/{card_id}")
 def delete_card_endpoint(card_id: int):
     card = database.get_card(card_id)

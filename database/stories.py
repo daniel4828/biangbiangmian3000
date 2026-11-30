@@ -1,6 +1,5 @@
 import json
 import logging
-import sqlite3
 from datetime import date, datetime, timedelta
 from .core import get_db
 
@@ -168,20 +167,6 @@ def verb_slot_usage_by_word(word_ids: list[int]) -> dict[int, dict[str, tuple[in
     finally:
         conn.close()
     return out
-
-
-def get_sentence_for_word(story_id: int, word_id: int) -> dict | None:
-    """Return the first sentence (lowest position) in this story that contains word_id."""
-    conn = get_db()
-    row = conn.execute(
-        """SELECT s.* FROM story_sentences s
-           JOIN story_sentence_words sw ON sw.sentence_id = s.id
-           WHERE s.story_id = ? AND sw.word_id = ?
-           ORDER BY s.position ASC LIMIT 1""",
-        (story_id, word_id),
-    ).fetchone()
-    conn.close()
-    return dict(row) if row else None
 
 
 def _attach_conj_pattern(d: dict, lang: str | None) -> None:

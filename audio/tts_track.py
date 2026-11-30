@@ -20,7 +20,6 @@ import re
 
 import edge_tts
 
-import languages
 import tts
 from offline import is_offline
 

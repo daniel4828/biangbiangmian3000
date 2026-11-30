@@ -1,4 +1,3 @@
-import sqlite3
 from .core import get_db
 
 
