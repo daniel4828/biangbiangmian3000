@@ -754,47 +754,34 @@ def get_due_cards_unified(deck_id: int, lang: str | None = None) -> list[dict]:
     Order matches review priority (state → category → due) so story sentence positions
     align with the order cards will be presented during the review session.
     `lang` restricts aggregation to leaf decks of that language (language tabs)."""
-    from .cards import (get_due_cards, get_due_cards_multi, get_descendant_leaf_deck_ids,
-                        get_preset_for_deck, category_disabled_deck_ids)
-    from .decks import get_deck
+    from .cards import get_due_cards_any_cat, get_preset_for_deck
 
-    # Same rule the review queue applies in _leaf_decks_with_category() (#871).
-    # Without it a category switched off in the preset still reached the AI: the
-    # story got sentences for creating cards the queue would never hand out —
-    # paid for, never seen, and taking room from words actually due.
-    disabled = {cat: category_disabled_deck_ids(cat)
-                for cat in ("listening", "reading", "creating")}
-
-    def _leaf_ids(cat: str) -> list[int]:
-        deck = get_deck(deck_id)
-        if deck["category"] is None:
-            ids = get_descendant_leaf_deck_ids(deck_id, cat, lang=lang)
-        else:
-            # Called with a category leaf as the root: it must face the same
-            # check, or entering from the leaf sidesteps the filter entirely.
-            ids = [deck_id]
-        return [i for i in ids if i not in disabled[cat]]
-
+    # The card set comes from the review queue's own selection (#1657). This
+    # used to gather per category via get_due_cards_multi(), which walks the
+    # leaf decks in a different order than the queue (depth-first stack =
+    # newest deck first vs. the queue's id order = oldest first). With a daily
+    # new-card cap the two then cut DIFFERENT new cards: production 2026-11-30
+    # had 30 listening-new cards in the story and 30 in the queue, none shared,
+    # so those cards fell back to old stories' sentences (#1655). One selection
+    # function means the story covers exactly what the queue will serve —
+    # including disabled categories (#871) and the new-card caps (#883, #1599).
     preset = get_preset_for_deck(deck_id)
     order_str = preset.get("category_order", "listening,reading,creating")
     cat_order = {c.strip(): i for i, c in enumerate(order_str.split(","))}
 
+    # Dedup by word keeps the first category in listening → reading → creating
+    # order, as before; the queue's own order is kept within a category.
+    _cat_seq = {"listening": 0, "reading": 1, "creating": 2}
+    queue_cards = sorted(get_due_cards_any_cat(deck_id, lang=lang),
+                         key=lambda c: _cat_seq.get(c.get("category"), 9))
     seen: set[int] = set()
     result: list[dict] = []
-    for cat in ("listening", "reading", "creating"):
-        ids = _leaf_ids(cat)
-        if not ids:
+    for c in queue_cards:
+        if c.get("note_type") == "sentence":
             continue
-        # root_deck_id caps new cards across all leaf decks combined (#883) —
-        # the same rule get_due_cards_any_cat() applies for the review queue.
-        cards = (get_due_cards_multi(ids, cat, root_deck_id=deck_id) if len(ids) > 1
-                 else get_due_cards(ids[0], cat))
-        for c in cards:
-            if c.get("note_type") == "sentence":
-                continue
-            if c["word_id"] not in seen:
-                seen.add(c["word_id"])
-                result.append(c)
+        if c["word_id"] not in seen:
+            seen.add(c["word_id"])
+            result.append(c)
 
     # Match review order: state priority → category order → due time
     result.sort(key=lambda c: (
