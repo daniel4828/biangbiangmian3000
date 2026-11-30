@@ -1178,8 +1178,7 @@ POST /api/decks/{id}/toggle-all-suspension
 GET  /api/story/{deck_id}/{category}                 → 今日活跃故事（如无则生成）
 POST /api/story/{deck_id}/{category}/regenerate ；GET .../history ；GET .../count
 POST /api/story/{deck_id}/{category}/cancel          → 中止正在跑的生成（#828）；没有在跑返回 {cancelled:false}（不假装取消过）
-POST /api/speak ；POST /api/speak-multi ；GET /api/speak-status ；POST /api/speak-stop
-GET  /api/tts-file ；POST /api/preload ；POST /api/preload-session/{deck_id}/{category}
+GET  /api/tts-file ；POST /api/preload-session/{deck_id}/{category}
 GET  /api/tts-progress/{deck_id}/{category} ；GET /api/story-progress/{deck_id}/{category}
 POST /api/story-sentence/{id}/star                   → 给句子加星/取消，body {starred: bool}（#692）；句子不存在 404
 GET  /api/stories[?lang=&limit=]                     → 所有生成过的故事，倒序（#1023）；不含句子；排除 category='again'

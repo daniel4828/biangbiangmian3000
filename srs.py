@@ -298,13 +298,6 @@ def _fuzz_interval(interval: int) -> int:
     return random.randint(interval - fuzz, interval + fuzz) if fuzz else interval
 
 
-def _fmt_day_fuzzed(days: int) -> str:
-    """Format interval with fuzz range shown when fuzz > 1 day (e.g. '7-11d')."""
-    fuzz = _fuzz_delta(days)
-    if fuzz <= 1:
-        return _fmt_day(days)
-    return f"{_fmt_day(max(1, days - fuzz))}-{_fmt_day(days + fuzz)}"
-
 def _parse_steps(steps_str: str) -> list[int]:
     """Parse step strings to minutes. Supports plain ints ("1 10"), "m" suffix ("1m 10m"), and "d" suffix ("1d" = 1440 min)."""
     result = []

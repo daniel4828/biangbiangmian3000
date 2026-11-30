@@ -169,18 +169,6 @@ def add_item_tag(episode_id: int, name: str, source: str = "user") -> dict:
     return {"id": tag_id, "name": (name or "").strip(), "source": source}
 
 
-def remove_item_tag(episode_id: int, tag_id: int) -> bool:
-    conn = get_db()
-    try:
-        cur = conn.execute(
-            "DELETE FROM knowledge_item_tags WHERE episode_id = ? AND tag_id = ?",
-            (episode_id, tag_id))
-        conn.commit()
-        return cur.rowcount > 0
-    finally:
-        conn.close()
-
-
 def set_item_tags(episode_id: int, names, source: str = "user") -> list[dict]:
     """Replace an episode's tags *of this source* with `names`.
 

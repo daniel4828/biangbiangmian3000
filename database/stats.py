@@ -4,7 +4,7 @@ import uuid
 import datetime as _dt
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import date, datetime
+from datetime import datetime
 from .core import get_db, anki_today
 from .presets import effective_preset_id_sql
 

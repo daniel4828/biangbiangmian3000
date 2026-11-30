@@ -1940,48 +1940,6 @@ async def tts_file(text: str, lang: str = "zh"):
                          headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
-# 以下四个端点（speak/speak-multi/speak-status/speak-stop）通过 afplay/say 在服务器端播放音频，
-# 仅本地 macOS 使用，服务器部署不依赖此端点——前端已全部改为浏览器端播放（/api/tts-file + <audio>）。
-@router.post("/api/speak")
-def speak(text: str, lang: str = "zh"):
-    try:
-        tts.speak_sync(text, lang=lang)
-    except Exception:
-        pass
-    return {"ok": True}
-
-
-@router.post("/api/speak-multi")
-def speak_multi(body: dict):
-    try:
-        tts.speak_multi(body.get("texts", []), start_idx=body.get("start_idx", 0),
-                        lang=body.get("lang", "zh"))
-    except Exception:
-        pass
-    return {"ok": True}
-
-
-@router.get("/api/speak-status")
-def speak_status():
-    return tts.get_status()
-
-
-@router.post("/api/speak-stop")
-def speak_stop():
-    tts.stop()
-    return {"ok": True}
-
-
-@router.post("/api/preload")
-def preload(text: str, body: dict | None = None):
-    lang = (body or {}).get("lang", "zh")
-    try:
-        tts.preload(text, lang=lang)
-    except Exception:
-        pass
-    return {"ok": True}
-
-
 @router.post("/api/preload-session/{deck_id}/{category}")
 async def preload_session(deck_id: int, category: str, quick: bool = False, lang: str | None = None):
     lang = lang or database.get_deck_lang(deck_id)

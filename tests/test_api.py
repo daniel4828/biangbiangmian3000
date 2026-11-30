@@ -3,7 +3,7 @@ Tests for the FastAPI endpoints added/wired in M2.
 
 Strategy:
   - Use FastAPI's TestClient to make real HTTP calls to the app in-process.
-  - Patch ai.generate_story and tts.speak so tests run instantly offline
+  - Patch ai.generate_story so tests run instantly offline
     and never make real API calls or play audio.
   - Use the same tmp_db fixture pattern as test_importer.py so each test
     gets a clean, isolated SQLite database.
@@ -226,43 +226,6 @@ class TestRegenerateStory:
         assert body is not None
         assert "sentences" in body
         assert len(body["sentences"]) == 2
-
-
-# ---------------------------------------------------------------------------
-# POST /api/speak
-# ---------------------------------------------------------------------------
-
-class TestSpeak:
-
-    def test_speak_calls_tts_with_correct_text(self, tmp_db):
-        """
-        POST /api/speak?text=你好 must pass exactly "你好" to tts.speak_sync.
-        The endpoint is a thin wrapper — we just verify the routing.
-        (lang is passed too since the multi-language work, issue #436.)
-        """
-        with patch("tts.speak_sync") as mock_tts:
-            r = client.post("/api/speak", params={"text": "你好"})
-
-        assert r.status_code == 200
-        mock_tts.assert_called_once_with("你好", lang="zh")
-
-    def test_speak_returns_ok(self, tmp_db):
-        """Response must be {"ok": true} so the frontend can detect success."""
-        with patch("tts.speak"):
-            r = client.post("/api/speak", params={"text": "你好"})
-
-        assert r.json() == {"ok": True}
-
-    def test_speak_does_not_crash_if_tts_fails(self, tmp_db):
-        """
-        TTS depends on edge-tts and afplay being available (macOS + internet).
-        If TTS throws for any reason, the endpoint must still return 200 —
-        speaking is best-effort and must never break the review session.
-        """
-        with patch("tts.speak", side_effect=Exception("afplay not found")):
-            r = client.post("/api/speak", params={"text": "你好"})
-
-        assert r.status_code == 200
 
 
 # ---------------------------------------------------------------------------
