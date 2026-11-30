@@ -1529,10 +1529,18 @@ const _TASKS_POLL_IDLE = 15000;
 function _startTasksPolling() {
   if (_tasksTimer) return;
   const tick = async () => {
+    // Hidden tabs do not poll (#1664); visibilitychange refreshes on return.
+    if (document.hidden) {
+      _tasksTimer = setTimeout(tick, _TASKS_POLL_IDLE);
+      return;
+    }
     await _refreshTasks();
     _tasksTimer = setTimeout(tick,
       (_tasksCount > 0 || _tasksPanelOpen) ? _TASKS_POLL_BUSY : _TASKS_POLL_IDLE);
   };
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) _refreshTasks();
+  });
   tick();
 }
 
@@ -12324,12 +12332,12 @@ async function startReview(id, cat, name, noStory = false, quick = false) {
       await _doStartReview(null, 2);
       return;
     }
-    const [{ count, has_story, estimated_tokens }, todayCounts] = await Promise.all([
+    const [{ count, has_story, generating, estimated_tokens }, todayCounts] = await Promise.all([
       api('GET', `/api/story/${deckId}/${category}/count${_langQP('?')}`),
       api('GET', `/api/today/${deckId}/${category}${_langQP('?')}`),
     ]);
     const learning = todayCounts?.counts?.learning_future || 0;
-    if (has_story || count === 0) {
+    if (has_story || generating || count === 0) {
       await _doStartReview(null, 2);
     } else {
       await openStorySetup(count, { learningCount: learning, estimatedTokens: estimated_tokens });
@@ -12749,8 +12757,8 @@ async function startReviewMixed(id, name, noStory = false, quick = false) {
     const total = (c.new || 0) + (c.learning || 0) + (c.review || 0);
     const learning = c.learning_future || 0;
     const firstCat = todayData.card.category;
-    const { has_story, estimated_tokens } = await api('GET', `/api/story/${id}/unified/count${_langQP('?')}`);
-    if (has_story) {
+    const { has_story, generating, estimated_tokens } = await api('GET', `/api/story/${id}/unified/count${_langQP('?')}`);
+    if (has_story || generating) {
       await _doStartReviewMixed(null, 2, null, null, 50, 'story');
     } else {
       openStorySetup(total, { isMixed: true, learningCount: learning, estimatedTokens: estimated_tokens });
@@ -12806,14 +12814,13 @@ async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPc
       _hideLoadingBgButton(); _bgActiveResume = null;
       _stopFakeProgress(); _stopStoryProgressPoll();
       story = await _resolveStory(storyData, rootDeckId, 'unified', topic, maxHsk, grammarFocus, grammarPct, mode);
-      fetch(`/api/preload-session/${rootDeckId}/unified${_langQP('?')}`, { method: 'POST' }).catch(() => {});
     }
 
     if (!noStory) {
       const sentenceCount = story?.sentences?.length ?? 0;
       setLoadingStep(70, 'Story ready!',
         sentenceCount > 0 ? `Generating audio — 0 / ${sentenceCount} sentences…` : 'Loading audio…');
-      await _preloadWithProgress(rootDeckId, category, (done, total) => {
+      await _preloadWithProgress(rootDeckId, 'unified', (done, total) => {
         const pct = 70 + Math.round((done / total) * 28);
         setLoadingStep(pct, null, `Generating audio — ${done} / ${total} sentences…`);
       });
@@ -12821,7 +12828,7 @@ async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPc
       await new Promise(r => setTimeout(r, 300));
     } else {
       try {
-        await fetch(`/api/preload-session/${rootDeckId}/${category}${_langQP('?')}`, { method: 'POST' });
+        await fetch(`/api/preload-session/${rootDeckId}/unified${_langQP('?')}`, { method: 'POST' });
       } catch (_) {}
     }
     showView('review');

@@ -1918,9 +1918,12 @@ def story_count(deck_id: int, category: str, lang: str | None = None):
     lang = lang or database.get_deck_lang(deck_id)
     has_story = database.get_active_story(today, category, deck_id, lang=lang) is not None
     cards = _get_cards_for_story(deck_id, category, lang=lang)
+    with _gen_lock:
+        generating = f"{deck_id}/{category}/{lang}" in _generating
     return {
         "count": len(cards),
         "has_story": has_story,
+        "generating": generating,
         "estimated_tokens": ai.estimate_story_tokens(len(cards)),
     }
 
