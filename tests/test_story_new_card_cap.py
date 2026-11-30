@@ -87,3 +87,14 @@ def test_unified_story_respects_parent_new_card_cap(tree):
     """unified 故事走 database.get_due_cards_unified()，有同一个缺陷（#883）。"""
     cards = database.get_due_cards_unified(tree)
     assert len(cards) == NEW_PER_DAY
+
+
+def test_unified_story_picks_same_new_cards_as_queue(tree):
+    """#1657: 统一故事与混合复习队列必须选**同一批**新卡，而不只是同样多。
+
+    原来故事按深度优先栈遍历叶子牌组（最新的牌组在前），队列按 id 顺序（最旧的
+    在前）；每日上限从两头截，生产上 30 张 listening 新卡一张都不重合。"""
+    story_words = {c["word_id"] for c in database.get_due_cards_unified(tree)}
+    queue_words = {c["word_id"] for c in database.get_due_cards_any_cat(tree)}
+    assert len(story_words) == NEW_PER_DAY
+    assert story_words == queue_words
