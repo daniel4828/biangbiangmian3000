@@ -54,6 +54,11 @@ def again_regen_enabled() -> bool:
     return database.get_app_setting("again_regen_enabled", "1") == "1"
 
 
+# word_ids with an Again regeneration currently running (no triple copies)
+_again_inflight: set[int] = set()
+_again_inflight_lock = threading.Lock()
+
+
 def _spawn_again_regen(card: dict) -> None:
     """Fire-and-forget: regenerate one fresh sentence for this word in the
     background so the card shows something new when it reappears (~1-10 min)."""
@@ -63,6 +68,14 @@ def _spawn_again_regen(card: dict) -> None:
     # creating cloze/word-bank), so regenerate a fresh sentence for any of them.
     if card.get("category") not in ("listening", "reading", "creating"):
         return
+
+    word_id = card["word_id"]
+    with _again_inflight_lock:
+        if word_id in _again_inflight:
+            logger.info("again-regen  SKIP word=%s — regeneration already in flight",
+                        card.get("word_zh"))
+            return
+        _again_inflight.add(word_id)
 
     logger.info("again-regen  TRIGGER word=%s cat=%s — scheduling background regen",
                 card.get("word_zh"), card.get("category"))
@@ -107,6 +120,8 @@ def _spawn_again_regen(card: dict) -> None:
             logger.warning("again-regen failed for word=%s: %s", card.get("word_zh"), e)
         finally:
             tasks.finish(task_id)
+            with _again_inflight_lock:
+                _again_inflight.discard(word_id)
 
     threading.Thread(target=_run, daemon=True).start()
 

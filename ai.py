@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import textwrap
+import threading
 import time
 
 import anthropic
@@ -145,24 +146,47 @@ def log_progress(key: str | None, line: str) -> None:
 # Provider routing
 # ---------------------------------------------------------------------------
 
+_CLIENT_TIMEOUT = 120.0
+_CLIENT_MAX_RETRIES = 1
+_client_cache: dict = {}
+_client_lock = threading.Lock()
+
+
+def _cached_client(kind: str, factory, base_url, api_key):
+    # id(factory) in the key: a test that patches the SDK class gets a fresh
+    # instance, and a cached real client never leaks into it (or vice versa).
+    key = (kind, id(factory), base_url, api_key)
+    with _client_lock:
+        hit = _client_cache.get(key)
+        if hit is None:
+            kwargs = {"api_key": api_key, "timeout": _CLIENT_TIMEOUT,
+                      "max_retries": _CLIENT_MAX_RETRIES}
+            if base_url:
+                kwargs["base_url"] = base_url
+            # keep factory referenced so its id cannot be reused by another object
+            hit = (factory, factory(**kwargs))
+            _client_cache[key] = hit
+        return hit[1]
+
+
+def _anthropic_client() -> anthropic.Anthropic:
+    return _cached_client("anthropic", anthropic.Anthropic, None,
+                          os.environ.get("ANTHROPIC_API_KEY"))
+
+
 def _openai_client(model: str) -> openai.OpenAI:
     if model.startswith("deepseek-"):
-        return openai.OpenAI(
-            base_url="https://api.deepseek.com/v1",
-            api_key=os.environ["DEEPSEEK_API_KEY"],
-        )
+        return _cached_client("openai", openai.OpenAI, "https://api.deepseek.com/v1",
+                              os.environ["DEEPSEEK_API_KEY"])
     elif model.startswith("glm-"):
-        return openai.OpenAI(
-            base_url="https://open.bigmodel.cn/api/paas/v4/",
-            api_key=os.environ["ZHIPU_API_KEY"],
-        )
+        return _cached_client("openai", openai.OpenAI, "https://open.bigmodel.cn/api/paas/v4/",
+                              os.environ["ZHIPU_API_KEY"])
     elif model.startswith("qwen-"):
-        return openai.OpenAI(
-            base_url="https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
-            api_key=os.environ["QWEN_API_KEY"],
-        )
+        return _cached_client("openai", openai.OpenAI,
+                              "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+                              os.environ["QWEN_API_KEY"])
     elif model.startswith("gpt-"):
-        return openai.OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+        return _cached_client("openai", openai.OpenAI, None, os.environ.get("OPENAI_API_KEY"))
     raise ValueError(f"Unknown provider for model: {model}")
 
 
@@ -229,7 +253,7 @@ def _call_codex(model: str, messages: list, max_tokens: int, purpose: str,
         return None
     t0 = time.time()
     try:
-        text, usage = codex_sub.complete(model, messages, thinking)
+        text, usage = codex_sub.complete(model, messages, thinking, timeout=150)
     except (codex_sub.CodexError, ValueError) as e:
         logger.warning("[codex:%s] subscription call failed (%s) — falling back to API (purpose=%s)",
                        model, e, purpose)
@@ -270,7 +294,7 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
     if codex_text is not None:
         return codex_text
     if model.startswith("claude-"):
-        client = anthropic.Anthropic()
+        client = _anthropic_client()
         msg = client.messages.create(model=model, max_tokens=max_tokens, messages=messages)
         elapsed = time.time() - t0
         cached_tokens = getattr(msg.usage, "cache_read_input_tokens", 0) or 0
@@ -423,7 +447,7 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
     input_tokens = output_tokens = cached_tokens = 0
 
     if model.startswith("claude-"):
-        client = anthropic.Anthropic()
+        client = _anthropic_client()
         with client.messages.stream(model=model, max_tokens=max_tokens,
                                     messages=messages) as stream:
             for delta in stream.text_stream:
@@ -859,7 +883,8 @@ def generate_story(cards: list[dict], topic: str | None = None, max_hsk: int = 2
                    grammar_focus: str | None = None,
                    grammar_pct: int = 75,
                    mode: str = "story",
-                   lang: str = "zh") -> tuple[list[dict], str]:
+                   lang: str = "zh",
+                   *, _allow_topup: bool = True) -> tuple[list[dict], str]:
     """
     Generate sentences (in `lang`) covering all target vocab words.
 
@@ -1055,9 +1080,9 @@ Return ONLY a numbered list of {lang_name} sentences, no explanation:
     card_by_id = {c["word_id"]: c for c in cards}
     t_start = time.time()
     missing_hint = ""
-    last_partial: tuple | None = None  # (sentences, missing_word_ids)
-    for attempt in range(3):
-        retry_label = f" (retry {attempt}/{2})" if attempt > 0 else ""
+    best_partial: tuple | None = None  # (sentences, missing_word_ids) with fewest missing
+    for attempt in range(2):
+        retry_label = f" (retry {attempt}/{1})" if attempt > 0 else ""
         _set_progress(progress_key, phase="request", attempt=attempt + 1,
                       msg=f"Sending request to AI…{retry_label}", percent=max(5, 10 - attempt * 4))
         raw = _call_api(model, [{"role": "user", "content": prompt + missing_hint}], max_tokens,
@@ -1138,13 +1163,13 @@ Return ONLY a numbered list of {lang_name} sentences, no explanation:
                           msg=f"⚠ Attempt {attempt + 1}: missing {missing_words} — retrying",
                           percent=0)
             missing_ratio = len(missing_ids) / len(cards)
-            last_partial = (parsed, missing_ids)
+            if best_partial is None or len(missing_ids) < len(best_partial[1]):
+                best_partial = (parsed, missing_ids)
             if missing_ratio < 0.05:
                 _patch_missing(parsed, missing_ids, card_by_id, lang=lang)
                 _set_progress(progress_key, phase="translating",
                               msg="Translating sentences…", percent=88)
-                _fill_translations(parsed, progress_key=progress_key, lang=lang)
-                _retranslate_tense_sentences(parsed, progress_key=progress_key, lang=lang)
+                _translate_story_sentences(parsed, progress_key=progress_key, lang=lang)
                 _set_progress(progress_key, phase="ai_done",
                               msg=f"✓ {len(parsed)} sentences (attempt {attempt + 1})", percent=93)
                 return parsed, prompt
@@ -1158,31 +1183,46 @@ Return ONLY a numbered list of {lang_name} sentences, no explanation:
                     len(parsed), len(cards), attempt + 1, time.time() - t_start)
         _set_progress(progress_key, phase="translating",
                       msg="Translating sentences…", percent=88)
-        _fill_translations(parsed, progress_key=progress_key, lang=lang)
-        _retranslate_tense_sentences(parsed, progress_key=progress_key, lang=lang)
+        _translate_story_sentences(parsed, progress_key=progress_key, lang=lang)
         logger.info("generate_story: DONE — %.1fs total", time.time() - t_start)
         _set_progress(progress_key, phase="ai_done",
                       msg=f"✓ {len(parsed)} sentences (attempt {attempt + 1})", percent=93)
         return parsed, prompt
 
-    if last_partial is not None:
-        parsed, missing_ids = last_partial
-        if len(missing_ids) / len(cards) < 0.03:
-            _patch_missing(parsed, missing_ids, card_by_id, lang=lang)
-            _set_progress(progress_key, phase="translating",
-                          msg="Translating sentences…", percent=88)
-            _fill_translations(parsed, progress_key=progress_key, lang=lang)
-            _retranslate_tense_sentences(parsed, progress_key=progress_key, lang=lang)
-            _set_progress(progress_key, phase="ai_done",
-                          msg=f"✓ {len(parsed)} sentences (patched)", percent=93)
-            return parsed, prompt
+    if best_partial is None:
+        raise RuntimeError(
+            "Story generation failed after 2 attempts (no usable sentences returned). "
+            "Please try again or switch to a different model."
+        )
 
-    missing_count = len(last_partial[1]) if last_partial else len(cards)
-    raise RuntimeError(
-        f"Story generation failed after 3 attempts "
-        f"({missing_count} word(s) still missing from the story). "
-        "Please try again or switch to a different model."
-    )
+    parsed, missing_ids = best_partial
+    topup_sentences: list[dict] = []
+    still_missing = list(missing_ids)
+    if _allow_topup and 1 <= len(missing_ids) <= 20:
+        missing_set = set(missing_ids)
+        missing_cards = [c for c in cards if c["word_id"] in missing_set]
+        logger.info("generate_story: top-up call for %d missing word(s)", len(missing_cards))
+        try:
+            topup_sentences, _ = generate_story(
+                missing_cards, topic=topic, max_hsk=max_hsk, model=model,
+                progress_key=progress_key, grammar_focus=grammar_focus,
+                grammar_pct=grammar_pct, mode=mode, lang=lang, _allow_topup=False)
+            covered = {w for s in topup_sentences for w in s["word_ids"]}
+            still_missing = [w for w in missing_ids if w not in covered]
+        except StoryCancelled:
+            raise
+        except Exception as e:
+            logger.warning("generate_story: top-up call failed — %s", e)
+            topup_sentences = []
+    _patch_missing(parsed, still_missing, card_by_id, lang=lang)
+    _set_progress(progress_key, phase="translating",
+                  msg="Translating sentences…", percent=88)
+    # translate before appending the top-up sentences: those are already translated
+    _translate_story_sentences(parsed, progress_key=progress_key, lang=lang)
+    parsed.extend(topup_sentences)
+    _set_progress(progress_key, phase="ai_done",
+                  msg=f"✓ {len(parsed)} sentences (patched)", percent=93)
+    return parsed, prompt
 
 
 def _patch_missing(sentences: list[dict], missing_word_ids: list[int],
@@ -1307,33 +1347,80 @@ def translate_tense_sentences(items: list[dict], model: str = DEFAULT_MODEL) -> 
         return [None] * len(items)
 
 
+_TENSE_BATCH_SIZE = 8
+_TENSE_MAX_WORKERS = 4
+
+
+def _compute_tense_translations(sentences: list[dict], progress_key: str | None = None,
+                                lang: str = "zh") -> "tuple[list[dict], list[dict | None]]":
+    """LLM part of the tense translation: returns (todo sentences, one result or
+    None per sentence). Does not touch `sentences`. ([], []) when nothing to do."""
+    todo = [s for s in sentences if s.get("verb_slot") and s.get("sentence_zh")]
+    if not todo or not _tense_cues_active():
+        return [], []
+    _set_progress(progress_key, phase="translating",
+                  msg=f"Translating tenses… ({len(todo)})", percent=92)
+    items = [{"sentence": s["sentence_zh"], "slot": s["verb_slot"],
+              "lang_name": languages.get_lang_config(
+                  s.get("lang") or (lang if lang != MULTI_LANG else "es"))["name_en"]}
+             for s in todo]
+    batches = [items[i:i + _TENSE_BATCH_SIZE] for i in range(0, len(items), _TENSE_BATCH_SIZE)]
+    if len(batches) == 1:
+        return todo, translate_tense_sentences(batches[0])
+    results: list[dict | None] = []
+    with concurrent.futures.ThreadPoolExecutor(
+            max_workers=min(_TENSE_MAX_WORKERS, len(batches))) as pool:
+        futures = [pool.submit(translate_tense_sentences, b) for b in batches]
+        for f in futures:  # submission order = item order
+            results.extend(f.result())
+    return todo, results
+
+
+def _apply_tense_translations(todo: list[dict], results: list[dict | None]) -> None:
+    done = 0
+    for s, res in zip(todo, results):
+        if res:
+            s["sentence_de"] = res["de"]
+            if res["why"]:
+                s["tense_reason"] = res["why"]
+            done += 1
+    if todo:
+        logger.info("tense translation: %d/%d sentences", done, len(todo))
+
+
 def _retranslate_tense_sentences(sentences: list[dict], progress_key: str | None = None,
                                  lang: str = "zh") -> None:
     """Replace Google's German of every slotted sentence (verb_slot set) by an
     LLM translation that keeps the tense (#1481). In place; a sentence whose
     LLM translation fails keeps Google's. No-op when the setting is off."""
     try:
-        todo = [s for s in sentences if s.get("verb_slot") and s.get("sentence_zh")]
-        if not todo or not _tense_cues_active():
-            return
-        _set_progress(progress_key, phase="translating",
-                      msg=f"Translating tenses… ({len(todo)})", percent=92)
-        items = [{"sentence": s["sentence_zh"], "slot": s["verb_slot"],
-                  "lang_name": languages.get_lang_config(
-                      s.get("lang") or (lang if lang != MULTI_LANG else "es"))["name_en"]}
-                 for s in todo]
-        done = 0
-        for s, res in zip(todo, translate_tense_sentences(items)):
-            if res:
-                s["sentence_de"] = res["de"]
-                if res["why"]:
-                    s["tense_reason"] = res["why"]
-                done += 1
-        logger.info("tense translation: %d/%d sentences", done, len(todo))
+        todo, results = _compute_tense_translations(sentences, progress_key, lang)
+        _apply_tense_translations(todo, results)
     except StoryCancelled:
         raise
     except Exception as e:
         logger.warning("_retranslate_tense_sentences skipped — %s", e)
+
+
+def _translate_story_sentences(parsed: list[dict], progress_key: str | None = None,
+                               lang: str = "zh") -> None:
+    """Google translation and the tense LLM translation run concurrently; the
+    tense German is applied afterwards so it still overwrites Google's."""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        fut = pool.submit(_compute_tense_translations, parsed, progress_key, lang)
+        try:
+            _fill_translations(parsed, progress_key=progress_key, lang=lang)
+        except BaseException:
+            fut.cancel()
+            raise
+        try:
+            todo, results = fut.result()
+        except StoryCancelled:
+            raise
+        except Exception as e:
+            logger.warning("_retranslate_tense_sentences skipped — %s", e)
+            return
+    _apply_tense_translations(todo, results)
 
 
 def regenerate_entry_fields(
@@ -3075,6 +3162,8 @@ def _fallback_sentences(cards: list[dict], lang: str = "zh") -> list[dict]:
 
 
 _FIX_BATCH = 25  # words per DeepSeek call
+_comma_checked: set[int] = set()  # word_ids already sent to fix_definition_commas
+_comma_lock = threading.Lock()
 
 
 def _needs_comma_fix(text: str | None) -> bool:
@@ -3095,13 +3184,15 @@ def fix_definition_commas(cards: list[dict]) -> int:
         for c in cards
         if _needs_comma_fix(c.get("definition")) or _needs_comma_fix(c.get("definition_de"))
     ]
-    # deduplicate by word_id
+    # deduplicate by word_id, and skip words already handed to the fixer in this process
     seen: set[int] = set()
     unique: list[dict] = []
-    for item in to_fix:
-        if item["id"] not in seen:
-            seen.add(item["id"])
-            unique.append(item)
+    with _comma_lock:
+        for item in to_fix:
+            if item["id"] not in seen and item["id"] not in _comma_checked:
+                seen.add(item["id"])
+                unique.append(item)
+        _comma_checked.update(seen)
 
     if not unique:
         return 0

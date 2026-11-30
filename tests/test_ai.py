@@ -134,17 +134,52 @@ class TestGenerateStory:
         reviewing sentences that never contained the target word.
         """
         with _mock_api("Here is your story: she worried a lot. Very nice.") as mock_api:
-            with pytest.raises(RuntimeError, match="failed after 3 attempts"):
+            with pytest.raises(RuntimeError, match="failed after 2 attempts"):
                 ai.generate_story(SAMPLE_CARDS)
-        assert mock_api.call_count == 3, "should retry twice before giving up"
+        assert mock_api.call_count == 2, "should retry once before giving up"
 
-    def test_missing_words_are_retried(self):
-        """A response covering only some target words triggers a retry."""
+    def test_missing_words_are_retried_then_patched(self):
+        """A response covering only some target words triggers a retry; what is
+        still missing gets a top-up call and finally a patched sentence."""
         too_few = "1. 她很担心考试。"
         with _mock_api(too_few) as mock_api:
-            with pytest.raises(RuntimeError, match="2 word"):
-                ai.generate_story(SAMPLE_CARDS)
-        assert mock_api.call_count == 3
+            sentences, _prompt = ai.generate_story(SAMPLE_CARDS)
+        # 2 full attempts + top-up (2 attempts, the stub never delivers)
+        assert mock_api.call_count == 4
+        covered = {wid for s in sentences for wid in s["word_ids"]}
+        assert covered == {1, 2, 3}
+
+    def test_topup_requests_only_the_missing_words(self):
+        """40 cards, the model always omits 2 → 2 full calls + 1 top-up call
+        whose prompt carries only the 2 missing words."""
+        words = [f"词{chr(0x4e00 + i)}{chr(0x4e50 + i)}" for i in range(40)]
+        cards = [{"word_id": i + 1, "word_zh": w, "pinyin": "", "definition": "x", "pos": "n"}
+                 for i, w in enumerate(words)]
+        omitted = {words[5], words[30]}
+        prompts: list[str] = []
+
+        def fake_api(model, messages, max_tokens, purpose="", **kwargs):
+            prompt = messages[0]["content"]
+            prompts.append(prompt)
+            n = 0
+            out = []
+            for w in words:
+                # the full prompt lists all words; the top-up lists only omitted ones
+                if f". {w}\n" in prompt + "\n" and (w not in omitted or len(prompts) == 3):
+                    n += 1
+                    out.append(f"{n}. 这里有{w}。")
+            return "\n".join(out)
+
+        with patch("ai._call_api", side_effect=fake_api):
+            sentences, prompt = ai.generate_story(cards)
+        assert len(prompts) == 3
+        topup_prompt = prompts[2]
+        for w in omitted:
+            assert w in topup_prompt
+        assert sum(1 for w in words if f". {w}\n" in topup_prompt + "\n") == 2
+        covered = {wid for s in sentences for wid in s["word_ids"]}
+        assert covered == {c["word_id"] for c in cards}
+        assert len(prompt) > len(topup_prompt)  # outer prompt returned
 
     def test_a_single_missing_word_is_patched_instead_of_failing(self):
         """Below the 5% threshold the missing word gets a patched sentence,

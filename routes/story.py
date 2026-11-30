@@ -1,4 +1,5 @@
 import asyncio
+import concurrent.futures
 import json
 import logging
 import math
@@ -350,21 +351,37 @@ def _generate_story_sentences(cards: list, *, topic, max_hsk, model, progress_ke
 
     chunks = [cards[i:i + chunk_limit] for i in range(0, len(cards), chunk_limit)]
     logger.info("story  CHUNKED %d cards → %d chunks of ≤%d", len(cards), len(chunks), chunk_limit)
-    all_sentences: list[dict] = []
-    combined_prompt = ""
-    for idx, chunk in enumerate(chunks):
-        ai._set_progress(progress_key, phase="generating",
-                         msg=f"Generating chunk {idx + 1}/{len(chunks)}…",
-                         percent=5 + int(85 * idx / len(chunks)))
-        chunk_sentences, chunk_prompt = ai.generate_story(
+    def _run_chunk(chunk):
+        ai.raise_if_cancelled(progress_key)
+        return ai.generate_story(
             chunk, topic=topic, max_hsk=max_hsk, model=model,
             progress_key=None,  # suppress per-chunk progress spam
             grammar_focus=grammar_focus, grammar_pct=grammar_pct, mode=mode, lang=lang,
         )
+
+    def _progress(done: int):
+        ai._set_progress(progress_key, phase="generating",
+                         msg=f"Generating chunk {done}/{len(chunks)}…",
+                         percent=5 + int(85 * done / len(chunks)))
+
+    ai.raise_if_cancelled(progress_key)
+    _progress(0)
+    results: list = [None] * len(chunks)
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=3)
+    try:
+        index_of = {executor.submit(_run_chunk, ch): i for i, ch in enumerate(chunks)}
+        done_count = 0
+        for fut in concurrent.futures.as_completed(index_of):
+            results[index_of[fut]] = fut.result()  # first failure propagates
+            done_count += 1
+            ai.raise_if_cancelled(progress_key)
+            _progress(done_count)
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+    all_sentences: list[dict] = []
+    for chunk_sentences, _p in results:
         all_sentences.extend(chunk_sentences)
-        if idx == 0:
-            combined_prompt = chunk_prompt
-    return all_sentences, combined_prompt
+    return all_sentences, results[0][1]
 
 
 ALLOWED_MODELS = {
@@ -480,10 +497,21 @@ def _generate_and_store(deck_id: int, category: str, today: str, cards: list, *,
     # #980: same reasoning for the loading screen's source buttons — the
     # previous run's chapters must not linger next to this run's progress bar.
     ai.reset_story_sources(progress_key)
-    with database.action_context(_action_label_for_story(mode, deck_id)):
-        # Inside the action context (issue #578): fix_commas calls previously ran
-        # before it and showed up as orphan "fix_commas · legacy" cost rows.
-        ai.fix_definition_commas(cards)
+    action_label = _action_label_for_story(mode, deck_id)
+    with database.action_context(action_label):
+        # Comma repair is off the critical path: zh cards only, in a daemon thread
+        # on copies (the story prompt does not wait for it). The thread opens the
+        # same action context so cost rows keep their label (issue #578).
+        zh_cards = [dict(c) for c in cards
+                    if (c.get("word_lang") or lang or "zh") == "zh"]
+        if zh_cards:
+            def _fix_commas_bg():
+                try:
+                    with database.action_context(action_label):
+                        ai.fix_definition_commas(zh_cards)
+                except Exception as e:
+                    logger.warning("fix_commas background run failed: %s", e)
+            threading.Thread(target=_fix_commas_bg, daemon=True).start()
         result = _generate_and_store_body(
             deck_id, category, today, cards,
             topic=topic, max_hsk=max_hsk, model=model, grammar_focus=grammar_focus,
@@ -2076,6 +2104,13 @@ async def pregen_today():
         gp = k["gen_params"] or {}
         mode = gp.get("mode", "story")
         progress_key = f"{deck_id}/{category}/{lang}"
+        with _gen_lock:
+            already_running = progress_key in _generating
+            if not already_running:
+                _generating.add(progress_key)
+        if already_running:
+            logger.info("pregen-today  SKIP-RUNNING  %s (generation already in progress)", label)
+            continue
         try:
             chosen_model = _validated_model(gp.get("model"))
             # _generate_and_store blocks for minutes (serial AI calls) — run it
@@ -2099,6 +2134,9 @@ async def pregen_today():
             logger.warning("pregen-today  FAIL  %s: %s", label, e)
             failed.append({"key": label, "error": str(e)})
             continue
+        finally:
+            with _gen_lock:
+                _generating.discard(progress_key)
 
         try:
             await preload_session(deck_id, category, quick=False, lang=lang)

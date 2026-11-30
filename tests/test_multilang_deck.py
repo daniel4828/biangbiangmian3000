@@ -81,8 +81,9 @@ def test_multi_zh_card_does_not_match_latin_sentence(tmp_db, no_translation):
     cards = [_card(1, "生态", "zh")]
     raw = "1. The word 生态 means ecology in English, as used in many articles today."
     with patch("ai._call_api", return_value=raw):
-        with pytest.raises(RuntimeError):
-            ai.generate_story(cards, lang="multi")
+        sentences, _ = ai.generate_story(cards, lang="multi")
+    # never matched → patched with the card's own fallback sentence, no exception
+    assert any(s["word_ids"] == [1] and "生态" in s["sentence_zh"] for s in sentences)
 
 
 def test_multi_unmatched_sentence_gets_a_language(tmp_db, no_translation):
