@@ -89,7 +89,8 @@ class TestRequestedModel:
 # ---------------------------------------------------------------------------
 
 def _app_js() -> str:
-    return pathlib.Path("static/app.js").read_text(encoding="utf-8")
+    from frontend_source import app_js_source
+    return app_js_source()
 
 
 def test_frontend_sentinel_matches_the_backend():

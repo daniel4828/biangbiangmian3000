@@ -7,7 +7,7 @@ function setup(saved = {}) {
  const context = {localStorage: {getItem: k => saved[k] ?? null, setItem: (k,v) => saved[k] = String(v)},
   currentCardLang: () => 'zh', activeLang: () => 'zh', document: {getElementById: () => null}};
  vm.createContext(context);
- const source = fs.readFileSync('static/app.js','utf8');
+ const source = require('./frontend_source.cjs').appSource();
  vm.runInContext(source.slice(source.indexOf('const _HINT_MIN'), source.indexOf('// The new words of the sentence')), context);
  return context;
 }
@@ -40,7 +40,7 @@ test('saved default is per language', () => {
 test('saveListenHintDefault writes only the card language key', () => {
  const saved = {}; const c = setup(saved);
  c.document = {getElementById: id => id === 'listen-hint-slider' ? {value: 0} : null};
- const source = fs.readFileSync('static/app.js','utf8');
+ const source = require('./frontend_source.cjs').appSource();
  vm.runInContext(source.slice(source.indexOf('function _updateHintStar'), source.indexOf('// ── Word bank tile count slider')), c);
  setLang(c, 'es');
  c.saveListenHintDefault();

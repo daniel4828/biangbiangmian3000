@@ -59,7 +59,7 @@ test('HTML loads theme before stylesheet; selector lives in settings (app.js)', 
   assert.ok(html.indexOf('/static/theme.js') > 0);
   assert.ok(html.indexOf('/static/theme.js') < html.indexOf('/static/style.css'));
   assert.ok(!html.includes('id="theme-select"'));
-  const js = fs.readFileSync(path.join(__dirname, '../static/app.js'), 'utf8');
+  const js = require('./frontend_source.cjs').appSource();
   assert.match(js, /id="theme-select"[^>]*aria-label="[^"]+"/);
   assert.ok(js.includes('setThemeChoice('));
 });

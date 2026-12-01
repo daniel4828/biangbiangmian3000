@@ -5,7 +5,7 @@ const vm = require('node:vm');
 function setup(saved = {}, lang = 'zh') {
  const context = {localStorage: {getItem: k => saved[k] ?? null, setItem: (k,v) => saved[k] = String(v)}, currentCardLang: () => lang, activeLang: () => lang};
  vm.createContext(context);
- const source = fs.readFileSync('static/app.js','utf8');
+ const source = require('./frontend_source.cjs').appSource();
  vm.runInContext(source.slice(source.indexOf('const _HINT_MIN'), source.indexOf('// The new words of the sentence')), context);
  return context;
 }
@@ -73,7 +73,7 @@ test('legacy saved config gets CEFR stages inserted after HSK 6, not at the end'
  assert.ok(custom._hintStageConfig('zh').every(s=>s.id===0?!s.enabled:true));
 });
 test('_getTargetPositions finds the conjugated form on non-Chinese cards', () => {
- const source=fs.readFileSync('static/app.js','utf8');
+ const source=require('./frontend_source.cjs').appSource();
  const run=lang=>{
   const c=setup({}, lang);
   vm.runInContext(source.slice(source.indexOf('const _ROMANCE_ARTICLE_PREFIXES'),source.indexOf('// ── Word bank: locate the target word')),c);
@@ -90,7 +90,7 @@ test('render hides basic HSK and saved words while never revealing answer', () =
  _allWordsSync:()=>[{word:'你好',hsk:1,word_id:5},{word:'就业',hsk:5},{word:'答案',hsk:4}],
  _allWordsErrors:new Set(), _allWordsKey:()=>'', _glossWordIndex:new Map(),
  _escHtml:s=>s, setWordTable(){}, _makeWordsTappable(){}});
- const source=fs.readFileSync('static/app.js','utf8');
+ const source=require('./frontend_source.cjs').appSource();
  vm.runInContext(source.slice(source.indexOf('// The new words of the sentence'),source.indexOf('// ── Render sentence (with target word highlighted)')),c);
  const visible=()=>el.innerHTML.replace(/<[^>]*>/g,'');
  c._renderListenHint(6); assert.equal(visible(),'__就业__Musk20。');
@@ -105,7 +105,7 @@ test('every masked stage shows the word before the target by default and setting
   _allWordsSync:()=>[{word:'你好',hsk:1,word_id:5},{word:'就业',hsk:5},{word:'答案',hsk:4}],
   _allWordsErrors:new Set(), _allWordsKey:()=>'', _glossWordIndex:new Map(),
   _escHtml:s=>s, setWordTable(){}, _makeWordsTappable(){}});
-  const source=fs.readFileSync('static/app.js','utf8');
+  const source=require('./frontend_source.cjs').appSource();
   vm.runInContext(source.slice(source.indexOf('// The new words of the sentence'),source.indexOf('// ── Render sentence (with target word highlighted)')),c);
   return level => {
    c._renderListenHint(level);
@@ -147,7 +147,7 @@ test('HSK 6 renders screenshot combinations as blanks and keeps target hidden', 
  {word:'交给',hsk:null,hint_hsk:4},{word:'他们',hsk:null,hint_hsk:1}],
  _allWordsErrors:new Set(), _allWordsKey:()=>'', _glossWordIndex:new Map(),
  _escHtml:s=>s, setWordTable(){}, _makeWordsTappable(){}});
- const source=fs.readFileSync('static/app.js','utf8');
+ const source=require('./frontend_source.cjs').appSource();
  vm.runInContext(source.slice(source.indexOf('// The new words of the sentence'),source.indexOf('// ── Render sentence (with target word highlighted)')),c);
  c._renderListenHint(8);
  assert.equal(el.innerHTML.replace(/<[^>]*>/g,''),'_______。');
@@ -161,7 +161,7 @@ test('previous-word hint falls back when jieba merges it with the target or the 
   _allWordsSync:()=>words,
   _allWordsErrors:new Set(), _allWordsKey:()=>'', _glossWordIndex:new Map(),
   _escHtml:s=>s, setWordTable(){}, _makeWordsTappable(){}});
-  const source=fs.readFileSync('static/app.js','utf8');
+  const source=require('./frontend_source.cjs').appSource();
   vm.runInContext(source.slice(source.indexOf('// The new words of the sentence'),source.indexOf('// ── Render sentence (with target word highlighted)')),c);
   c._renderListenHint(2);
   return el.innerHTML.replace(/<[^>]*>/g,'');

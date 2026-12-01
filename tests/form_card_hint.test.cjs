@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = fs.readFileSync('static/app.js', 'utf8');
+const source = require('./frontend_source.cjs').appSource();
 const start = source.indexOf('function formCardLemma');
 const end = source.indexOf('async function renderWordBankUI');
 const context = {};

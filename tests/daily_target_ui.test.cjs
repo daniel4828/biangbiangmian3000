@@ -2,13 +2,13 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('static/app.js','utf8');
+const source = require('./frontend_source.cjs').appSource();
 
 test('Chinese leech list defaults to frequency and permits timestamp sort', () => {
   const option = {};
   const c = vm.createContext({_browseSort:'newest', DEFAULT_BROWSE_SORT:'newest',
     _browseCardStatus:'leech', _browseMode:'notes', activeLang:()=> 'zh',
-    document:{querySelectorAll:s=>s.includes('frequency')?[option]:[],getElementById:()=>({})}});
+    document:{querySelector:()=>null,querySelectorAll:s=>s.includes('frequency')?[option]:[],getElementById:()=>({})}});
   vm.runInContext(source.slice(source.indexOf('function _syncSortOptions('),source.indexOf('function _leafDeckIds(')),c);
   c._syncSortOptions();
   assert.equal(option.hidden,false);
@@ -66,7 +66,7 @@ test('restart calls the leech-only endpoint and refreshes browse and counts', as
 test('leech frequency default does not overwrite later general sorts', () => {
   const c = vm.createContext({_browseSort:'newest', DEFAULT_BROWSE_SORT:'newest',
     _browseCardStatus:'leech', _browseMode:'notes', activeLang:()=> 'zh',
-    document:{querySelectorAll:()=>[],getElementById:()=>({})}});
+    document:{querySelector:()=>null,querySelectorAll:()=>[],getElementById:()=>({})}});
   vm.runInContext(source.slice(source.indexOf('function _syncSortOptions('),source.indexOf('function _leafDeckIds(')),c);
   c._syncSortOptions();
   assert.equal(c._browseSort,'frequency');

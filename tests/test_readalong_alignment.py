@@ -48,7 +48,8 @@ def tmp_db(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def _app_js() -> str:
-    return pathlib.Path("static/app.js").read_text(encoding="utf-8")
+    from frontend_source import app_js_source
+    return app_js_source()
 
 
 def test_alignment_helper_skips_inline_annotation_groups():

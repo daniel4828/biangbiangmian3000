@@ -17,7 +17,8 @@ import re
 
 
 def _app_js() -> str:
-    return pathlib.Path("static/app.js").read_text(encoding="utf-8")
+    from frontend_source import app_js_source
+    return app_js_source()
 
 
 def test_setup_lang_prefers_the_active_tab():

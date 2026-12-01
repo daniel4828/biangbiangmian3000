@@ -19,7 +19,12 @@ import main
 client = TestClient(main.app)
 
 
+from frontend_source import app_js_source
+
+
 def _static(name):
+    if name == "app.js":
+        return app_js_source()
     return pathlib.Path(f"static/{name}").read_text(encoding="utf-8")
 
 

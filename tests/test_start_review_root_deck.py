@@ -10,7 +10,8 @@ APP_JS = Path(__file__).resolve().parent.parent / "static" / "app.js"
 
 
 def test_start_review_resets_root_deck_id():
-    src = APP_JS.read_text(encoding="utf-8")
+    from frontend_source import app_js_source
+    src = app_js_source()
     m = re.search(r"async function startReview\(id, cat, name[^)]*\) \{(.*?)\n  if \(!noStory", src, re.S)
     assert m, "startReview() not found"
     assert re.search(r"\brootDeckId\s*=\s*null\s*;", m.group(1))

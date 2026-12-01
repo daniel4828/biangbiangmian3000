@@ -261,6 +261,10 @@ def test_pages_do_not_call_the_upload_endpoint_directly():
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
     for name in ("app.js", "save.html"):
-        body = (root / "static" / name).read_text(encoding="utf-8")
+        if name == "app.js":
+            from frontend_source import app_js_source
+            body = app_js_source()
+        else:
+            body = (root / "static" / name).read_text(encoding="utf-8")
         assert "/api/knowledge/add-file" not in body, name
         assert "ingestKnowledgeFile" in body, name

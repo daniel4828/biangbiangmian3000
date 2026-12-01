@@ -48,7 +48,8 @@ def _extract_helpers(source: str) -> str:
 
 
 def build_order(zh, tokens, target, forms=None, lang="zh"):
-    source = APP_JS.read_text(encoding="utf-8")
+    from frontend_source import app_js_source
+    source = app_js_source()
     fn = _extract_helpers(source) + "\n" + _extract_fn(source, FN)
     script = (
         fn
@@ -206,7 +207,8 @@ def test_fr_no_match_appends_blank():
     ("es", "el", [], "El papel es blanco.", "El"),
 ])
 def test_review_sentence_highlight(lang, target, forms, text, highlight):
-    source = APP_JS.read_text(encoding="utf-8")
+    from frontend_source import app_js_source
+    source = app_js_source()
     script = (
         _extract_helpers(source)
         + "\n" + _extract_fn(source, "function _escHtml(")

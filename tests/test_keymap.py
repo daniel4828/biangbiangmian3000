@@ -15,7 +15,9 @@ catch two classes of regression cheaply:
 import pathlib
 import re
 
-APP_JS = pathlib.Path("static/app.js").read_text(encoding="utf-8")
+from frontend_source import app_js_source
+
+APP_JS = app_js_source()
 
 
 def _extract(pattern, text=APP_JS):
