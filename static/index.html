@@ -1063,7 +1063,7 @@
     <label class="edit-label" id="setup-grammar-label">Grammar focus <span style="font-weight:400;text-transform:none">(optional)</span>
       <div style="display:flex;gap:8px;align-items:center">
         <input class="edit-input" id="setup-grammar" type="text" placeholder="e.g. 把字句, 是...的结构" style="flex:1" onkeydown="if(event.key==='Enter')confirmStorySetup()">
-        <input class="edit-input" id="setup-grammar-pct" type="number" min="0" max="100" value="75" style="width:64px;text-align:center" title="% of sentences">
+        <input class="edit-input" id="setup-grammar-pct" type="number" inputmode="numeric" min="0" max="100" value="75" style="width:64px;text-align:center" title="% of sentences">
         <span style="font-size:13px;color:var(--muted,#888);white-space:nowrap">%</span>
       </div>
     </label>
@@ -1134,7 +1134,7 @@
     <!-- Words per AI call (issue #563 podcast-only, #574 all modes):
          empty = each mode's default chunking -->
     <label class="edit-label" id="setup-batch-label">Words per AI call <span style="font-weight:400;text-transform:none">(empty = default)</span>
-      <input class="edit-input" id="setup-batch-size" type="number" min="1" step="1" placeholder="default">
+      <input class="edit-input" id="setup-batch-size" type="number" inputmode="numeric" min="1" step="1" placeholder="default">
     </label>
     <label class="edit-label" id="setup-hsk-label">
       <span id="setup-hsk-label-text">Max HSK level for background vocabulary</span>
