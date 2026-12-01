@@ -2580,6 +2580,15 @@ Quality rules (these decide whether the entry is useful at all):
   keep the inflected form out of the headline. This does NOT apply to the
   "sentence" field or to the example sentences — those stay natural
   {lang_name}, inflected as the grammar requires.
+- GAPPED STRUCTURES (#1674): correlative constructions whose parts are
+  separated by other words (es: tanto ... como, ni ... ni, no solo ... sino
+  también, cuanto más ... más; fr: ne ... pas, ni ... ni, non seulement ...
+  mais aussi) are ONE unit. Write their "zh" (and "headline", when the input
+  is such a structure) with " ... " (three dots, spaces around) marking each
+  gap: "tanto ... como" — never "tanto como", never the filled-in words. In a
+  sentence breakdown such a structure is ONE component (label e.g. "tanto ...
+  como (sowohl ... als auch)"), not separate groups for "tanto" and "como".
+  Its examples show the gaps filled ("Tanto ella como yo vamos.").
 - "kind" is exactly one of: "chinese" (reused here to mean "target-language
   word or fixed idiom"), "word", "phrase", "sentence" (German/English input
   by length, or a {lang_name} sentence / longer expression). Only "sentence" makes the "sentence"
