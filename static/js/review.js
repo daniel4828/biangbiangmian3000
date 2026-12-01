@@ -3305,7 +3305,7 @@ function _getTargetPositions(zh) {
   }
   for (const tw of targetWords) {
     // Separable words like "由...组成" — search each part independently
-    const parts = tw.includes('...') ? tw.split('...').filter(p => p.length > 0) : [tw];
+    const parts = _targetParts(tw);
     for (const part of parts) {
       let start = 0;
       while (true) {
@@ -3528,7 +3528,7 @@ function renderSentence() {
   for (const w of coWords) {
     zh = zh.replace(w.word_zh, `<span class="hl-secondary">${w.word_zh}</span>`);
   }
-  const targetParts = card.word_zh.includes('...') ? card.word_zh.split('...').filter(p => p.length > 0) : [card.word_zh];
+  const targetParts = _targetParts(card.word_zh);
   for (const part of targetParts) {
     zh = zh.replace(part, `<span class="hl">${part}</span>`);
   }
@@ -3603,17 +3603,31 @@ function _locateTargetPart(zh, part, forms, lang, searchFrom) {
   return null;
 }
 
+// Separable / gapped targets: "由...组成" (zh) or "tanto ... como" (#1674).
+// Parts are trimmed so the word-boundary matcher sees "tanto", not "tanto ".
+function _targetParts(target) {
+  const parts = (target || '').split(/\s*(?:\.\.\.|…)\s*/).map(p => p.trim()).filter(p => p.length > 0);
+  return parts.length ? parts : [target];
+}
+
 // Resolve every separable part of `target` (see the "由...组成" handling
 // below) to its actual character range in `zh`, in left-to-right order.
 // Stops at the first part that can't be located, mirroring the original
 // buildWordBankOrder loop it replaces — callers pad any remaining parts with
 // blank targets. Pure function so tests can run it directly (issue #903).
 function resolveTargetSurfaces(zh, target, forms, lang) {
-  const targetParts = target.includes('...') ? target.split('...').filter(p => p.length > 0) : [target];
+  const targetParts = _targetParts(target);
   const ranges = [];
   let searchFrom = 0;
   for (const part of targetParts) {
-    const range = _locateTargetPart(zh, part, forms, lang, searchFrom);
+    let partForms = forms;
+    if (targetParts.length > 1 && lang !== 'zh') {
+      // `forms` holds the forms of ALL parts of a gapped target (#1674); keep
+      // only those that look like inflections of this part.
+      const stem = part.toLowerCase().slice(0, 3);
+      partForms = (forms || []).filter(f => !f.includes(' ') && f.toLowerCase().slice(0, 3) === stem);
+    }
+    const range = _locateTargetPart(zh, part, partForms, lang, searchFrom);
     if (!range) break;
     ranges.push(range);
     searchFrom = range[1];
@@ -3633,7 +3647,7 @@ function resolveTargetSurfaces(zh, target, forms, lang) {
 // left the target unblanked, printed in plain sight above its own answer box.
 function buildWordBankOrder(zh, tokens, target, forms = [], lang = 'zh') {
   // Separable words like "由...组成" — each part is located independently
-  const targetParts = target.includes('...') ? target.split('...').filter(p => p.length > 0) : [target];
+  const targetParts = _targetParts(target);
 
   // Token texts must rejoin into the exact sentence for offsets to line up;
   // anything else (malformed AI tokens) falls back to per-character tokens.
