@@ -26,6 +26,7 @@
   --muted:     #5E6B67;
   /* 悬停底色：此前从未定义，各处只靠回退值，缺回退的（.cal-nav-btn）直接失效（#941） */
   --hover-bg:  #E9EEEC;
+  --target:    #4f46e5; /* 缺失词（挖空）保持蓝色，和绿色主色区分 */
   --primary:   #2E7D6B;
   --primary-hover: #25695A;
   --primary-soft:  #E2EFEB;
@@ -782,7 +783,7 @@ body.ra-fullscreen-open #error-banner {
   margin: 0 1px;
 }
 .listen-hint-sentence .hint-blank-target {
-  color: var(--primary, #4a90d9);
+  color: var(--target);
 }
 /* A masked word Daniel already has an entry for (#1077): the blanks stay
    blanks — the point is that he can look the word up, not that it is given
@@ -2018,17 +2019,17 @@ a.news-source-line:hover {
 .answer-correct { color: var(--good); font-weight: 700; }
 .answer-correct .hl { color: var(--primary); }
 .ch-match  { color: var(--good);      font-weight: 700; }
-.ch-target { color: var(--primary);   font-weight: 700; }
+.ch-target { color: var(--target);   font-weight: 700; }
 .ch-miss   { color: var(--muted); }
-.cloze-blank { color: var(--primary); font-weight: 700; letter-spacing: 2px; }
+.cloze-blank { color: var(--target); font-weight: 700; letter-spacing: 2px; }
 .cloze-inline-input {
   font-size: inherit;
   font-family: inherit;
   font-weight: 700;
-  color: var(--primary);
+  color: var(--target);
   background: none;
   border: none;
-  border-bottom: 3px solid var(--primary);
+  border-bottom: 3px solid var(--target);
   outline: none;
   text-align: center;
   vertical-align: middle;
@@ -7942,6 +7943,7 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
   --text: #E6ECEA;
   --muted: #93A19C;
   --hover-bg: #22302C;
+  --target: #8ab4ff;
   --primary: #5DB59F;
   --primary-hover: #74C4B0;
   --primary-soft: #1E3330;
