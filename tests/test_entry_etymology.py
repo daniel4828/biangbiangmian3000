@@ -28,7 +28,7 @@ import database
 import database.core as db_core
 import importer
 
-APP_JS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "app.js")
+from frontend_source import app_js_source
 
 _ETYM_FR = "Vom lateinischen *tripalium*, einem Folterinstrument."
 
@@ -198,17 +198,17 @@ class TestFrontend:
     """The two renderers share one panel slot and must not both fill it."""
 
     def test_word_analysis_bails_out_for_non_chinese(self):
-        src = open(APP_JS, encoding="utf-8").read()
+        src = app_js_source()
         body = src[src.index("function renderWordAnalysis("):]
         assert "_entryLang(wd) !== 'zh'" in body[:1200]
 
     def test_etymology_bails_out_for_chinese(self):
-        src = open(APP_JS, encoding="utf-8").read()
+        src = app_js_source()
         body = src[src.index("function renderEtymologySection("):]
         assert "_entryLang(wd) === 'zh'" in body[:800]
 
     def test_regen_all_picks_fields_by_language(self):
-        src = open(APP_JS, encoding="utf-8").read()
+        src = app_js_source()
         body = src[src.index("function _allRegenFields("):]
         body = body[:body.index("function regenAllFields(")]
         # Character-level fields for Chinese, the entry-level column otherwise.

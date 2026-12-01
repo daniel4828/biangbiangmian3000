@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('static/app.js', 'utf8');
+const source = require('./frontend_source.cjs').appSource();
 
 function setup() {
   const listeners = [];
@@ -14,6 +14,8 @@ function setup() {
       if (i >= 0) listeners.splice(i, 1);
     },
     getElementById: id => nodes.get(id),
+    querySelector: () => null,
+    querySelectorAll: () => [],
     createElement() { return { querySelector: () => ({}), remove() { nodes.delete(this.id); } }; },
     body: { appendChild(node) { nodes.set(node.id, node); } },
   };

@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-APP_JS = (Path(__file__).resolve().parent.parent / "static" / "app.js").read_text(encoding="utf-8")
+from frontend_source import app_js_source
+
+APP_JS = app_js_source()
 
 
 def _func_body(name: str) -> str:

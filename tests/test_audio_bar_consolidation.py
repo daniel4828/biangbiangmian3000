@@ -18,11 +18,11 @@ import os
 import pathlib
 import re
 
-APP_JS_PATH = pathlib.Path(os.path.dirname(os.path.dirname(__file__))) / "static" / "app.js"
+from frontend_source import app_js_source
 
 
 def _app_js() -> str:
-    return APP_JS_PATH.read_text(encoding="utf-8")
+    return app_js_source()
 
 
 def _function_body(app_js: str, name: str) -> str:

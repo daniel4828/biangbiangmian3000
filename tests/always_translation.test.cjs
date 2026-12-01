@@ -2,7 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('static/app.js', 'utf8');
+const source = require('./frontend_source.cjs').appSource();
 function setup(saved = '0') {
   const elements = {};
   for (const id of ['sentence-fr', 'sentence-de', 'sentence-en-front', 'always-trans-eye', 'toggle-trans-btn-front', 'always-trans-btn-front']) {

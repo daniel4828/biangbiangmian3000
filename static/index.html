@@ -924,7 +924,23 @@
 <div id="word-tip" style="display:none"></div>
 <script src="/static/shared.js?v=8"></script>
 <script src="/static/home-discovery.js?v=2"></script>
-<script src="/static/app.js?v=34"></script>
+<!-- app.js is split into classic scripts (#1668). Order matters: each file may only
+     use, at load time, names defined in itself or an earlier file; boot.js must stay last.
+     tests/frontend_source.py reads this order. -->
+<script src="/static/app.js?v=35"></script>
+<script src="/static/js/home.js?v=1"></script>
+<script src="/static/js/browse.js?v=1"></script>
+<script src="/static/js/settings.js?v=1"></script>
+<script src="/static/js/knowledge.js?v=1"></script>
+<script src="/static/js/player.js?v=1"></script>
+<script src="/static/js/knowledge-detail.js?v=1"></script>
+<script src="/static/js/tools.js?v=1"></script>
+<script src="/static/js/review.js?v=1"></script>
+<script src="/static/js/story-setup.js?v=1"></script>
+<script src="/static/js/misc.js?v=1"></script>
+<script src="/static/js/stats.js?v=1"></script>
+<script src="/static/js/books.js?v=1"></script>
+<script src="/static/js/boot.js?v=1"></script>
 
 <!-- Edit card modal -->
 <div id="edit-modal-overlay" onclick="closeEditCard()" style="display:none"></div>

@@ -56,7 +56,9 @@ def test_unknown_kind_falls_back_instead_of_404ing(client):
 # Client side: app.js must recognize what the redirect points at
 # ---------------------------------------------------------------------------
 
-APP_JS = pathlib.Path("static/app.js").read_text(encoding="utf-8")
+from frontend_source import app_js_source
+
+APP_JS = app_js_source()
 
 # Every hash pattern app.js tests at boot / in _openKnowledgeFromHash.
 HASH_PATTERNS = [

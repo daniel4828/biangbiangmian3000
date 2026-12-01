@@ -12,7 +12,9 @@ list when the loading screen is left.
 """
 import pathlib
 
-APP_JS = pathlib.Path("static/app.js").read_text(encoding="utf-8")
+from frontend_source import app_js_source
+
+APP_JS = app_js_source()
 INDEX_HTML = pathlib.Path("static/index.html").read_text(encoding="utf-8")
 STYLE_CSS = pathlib.Path("static/style.css").read_text(encoding="utf-8")
 

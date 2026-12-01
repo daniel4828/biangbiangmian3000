@@ -191,8 +191,8 @@ APP_JS = None
 def _app_js():
     global APP_JS
     if APP_JS is None:
-        import pathlib
-        APP_JS = pathlib.Path("static/app.js").read_text(encoding="utf-8")
+        from frontend_source import app_js_source
+        APP_JS = app_js_source()
     return APP_JS
 
 

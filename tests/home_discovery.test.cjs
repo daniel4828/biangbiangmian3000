@@ -199,7 +199,7 @@ test('navigation away cancels the pending absent-track detail fallback', async (
 });
 
 test('a newer loading screen invalidates the real knowledge-detail fallback token', async () => {
-  const appSource = fs.readFileSync('static/app.js', 'utf8');
+  const appSource = require('./frontend_source.cjs').appSource();
   const setLoadingSource = appSource.slice(
     appSource.indexOf('function setLoading('), appSource.indexOf('function setLoadingStep('));
   const openItemSource = appSource.slice(

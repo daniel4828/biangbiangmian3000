@@ -1,0 +1,1416 @@
+
+// ── Browse ───────────────────────────────────────────────────────────────────
+let _browseSearchTimer = null;
+let _browseMode       = 'notes';   // 'notes' | 'hanzi'
+let _browseFilter     = 'all';     // note_type or 'all'; for hanzi mode: 'all'
+let _browseCardStatus = 'all';     // one of BROWSE_STATUSES, or 'all'/'starred'/'flagged'
+let _browseDeckId     = null;      // deck filter (notes mode only)
+let _allHanzi         = [];        // cache
+
+// ── Word status model (#1015) ────────────────────────────────────────────────
+// Daniel's own vocabulary is one chest with five compartments, and "which one
+// is this word in" must have exactly ONE answer: the chip counts are only
+// trustworthy — and only add up to the total — while every word lands in
+// precisely one bucket. So this is a priority chain, not a set of overlapping
+// predicates, and it is the single place that decides a word's status.
+//
+// 'mature' = learned well enough that it barely comes back: every card still in
+// rotation is in review state with an interval of at least three weeks (the
+// Anki convention). It is deliberately not "suspended": a mature word is still
+// scheduled, it just sits far out in the future.
+const BROWSE_MATURE_DAYS = 21;
+
+function _wordStatus(w) {
+  const cards = w.cards || [];
+  if (!cards.length) return 'reference';
+  if (cards.some(c => c.is_leech)) return 'leech';
+  if (cards.some(c => c.deck_name === 'Saved')) return 'saved';
+  const live = cards.filter(c => c.state !== 'suspended');
+  if (!live.length) return 'suspended';
+  if (live.every(c => c.state === 'review' && (c.interval || 0) >= BROWSE_MATURE_DAYS)) return 'mature';
+  return 'active';
+}
+
+// Order here is the order of the chips. `word` = counted from the word list;
+// the two sentence views at the end are a different kind of entity and carry
+// no count (they are fetched separately, #692/#854).
+const BROWSE_STATUSES = [
+  { key: 'all',       icon: '\u{1F5C3}\uFE0F', label: 'All',        word: true,
+    title: 'Every entry in the chest' },
+  { key: 'active',    icon: '\u{1F525}',        label: 'Active',     word: true,
+    title: 'In rotation right now — these are the words the stories are built from' },
+  { key: 'mature',    icon: '\u{1F331}',        label: 'Learned',    word: true,
+    title: 'Every card in review with an interval of ' + BROWSE_MATURE_DAYS + '+ days — learned, so it barely comes up' },
+  { key: 'saved',     icon: '\u2605',           label: 'Star List',  word: true,
+    title: 'Parked in the Saved deck, not scheduled yet' },
+  { key: 'suspended', icon: '\u23F8\uFE0F',    label: 'Suspended',  word: true,
+    title: 'All cards suspended — taken out of the rotation by hand' },
+  { key: 'leech',     icon: '\u{1F41B}',        label: 'Leeches',    word: true,
+    title: 'Forgotten too often — flagged as a leech and suspended' },
+  { key: 'reference', icon: '\u{1F4C4}',        label: 'Reference',  word: true,
+    title: 'Entry without any cards — looked up, never scheduled' },
+  { key: 'starred',   icon: '\u2B50',           label: 'Sentences',  word: false, sep: true,
+    title: 'Sentences you starred while reviewing — good examples for prompt tuning' },
+  { key: 'flagged',   icon: '\u2691',           label: 'Sentences',  word: false,
+    title: 'Sentences you flagged while reviewing — bad examples for prompt tuning' },
+];
+
+function _sortWords(words) {
+  const sorted = [...words];
+  const locale = { sensitivity: 'base' };
+  switch (_browseSort) {
+    case 'frequency':
+      sorted.sort((a, b) => (a.frequency_rank ?? Infinity) - (b.frequency_rank ?? Infinity) || b.id - a.id);
+      break;
+    case 'pinyin-asc':  sorted.sort((a, b) => (a.pinyin || '').localeCompare(b.pinyin || '', 'en', locale)); break;
+    case 'pinyin-desc': sorted.sort((a, b) => (b.pinyin || '').localeCompare(a.pinyin || '', 'en', locale)); break;
+    case 'hanzi-asc':   sorted.sort((a, b) => (a.word_zh || '').localeCompare(b.word_zh || '', 'zh')); break;
+    case 'hanzi-desc':  sorted.sort((a, b) => (b.word_zh || '').localeCompare(a.word_zh || '', 'zh')); break;
+    case 'newest':      sorted.sort((a, b) => b.id - a.id); break;
+    case 'leeched-desc': case 'leeched-asc': {
+      // Sort key = the latest leeched_at across a word's cards (a word has up
+      // to three cards, only some of which may be leeches). Words with no
+      // leeched_at at all sort last regardless of direction — they don't
+      // belong on this axis, so burying them mid-list would look broken (#773).
+      const asc = _browseSort === 'leeched-asc';
+      const key = w => (w.cards || []).reduce((max, c) => c.leeched_at && c.leeched_at > max ? c.leeched_at : max, '');
+      sorted.sort((a, b) => {
+        const ka = key(a), kb = key(b);
+        if (!ka && !kb) return 0;
+        if (!ka) return 1;   // no leeched_at → always last
+        if (!kb) return -1;
+        if (ka === kb) return 0;
+        return (ka < kb) === asc ? -1 : 1;
+      });
+      break;
+    }
+  }
+  return sorted;
+}
+
+function onBrowseSort(val) {
+  _browseSort = val;
+  // Picking a starred-*/flagged-* option re-sorts the sentence list in place —
+  // it must NOT leave that sentence view, unlike every other sort option (#773,
+  // generalized to flagged in #854).
+  if (val.startsWith('starred-') && _browseCardStatus === 'starred') { renderStarredSentences(); return; }
+  if (val.startsWith('flagged-') && _browseCardStatus === 'flagged') { renderFlaggedSentences(); return; }
+  _leaveSentenceView();  // the sort options are word fields (pinyin/hanzi), #692
+  const q = document.getElementById('browse-search').value.trim();
+  if (_browseMode === 'hanzi') renderHanziList(_allHanzi, q);
+  else if (q) onBrowseSearch(q); else renderBrowseWords(_filteredBrowseWords());
+}
+
+// The Leeched, ⭐ Sentences and ⚑ Sentences views sort by a timestamp the other
+// views don't have (leeched_at / starred_at / flagged_at), so their options only
+// appear while that view is active, and switching away falls back to the default
+// word sort (#773, generalized to flagged in #854). Must run BEFORE the list is
+// (re)rendered so _browseSort is already correct.
+// Languages whose words carry a frequency rank (zh SUBTLEX-CH, es lexicon lemma rank; #1386).
+function _hasFrequencyRanks(lang) { return lang === 'zh' || lang === 'es'; }
+
+function _syncSortOptions() {
+  const showFrequency = ['saved', 'leech'].includes(_browseCardStatus) && _hasFrequencyRanks(activeLang()) && _browseMode !== 'hanzi';
+  document.querySelectorAll('#browse-sort option[value="frequency"]').forEach(o => o.hidden = !showFrequency);
+  if (!showFrequency && _browseSort === 'frequency') _browseSort = DEFAULT_BROWSE_SORT;
+  const showLeeched = _browseCardStatus === 'leech';
+  const showStarred = _browseCardStatus === 'starred';
+  const showFlagged = _browseCardStatus === 'flagged';
+  document.querySelectorAll('#browse-sort option[value^="leeched-"]').forEach(o => o.hidden = !showLeeched);
+  document.querySelectorAll('#browse-sort option[value^="starred-"]').forEach(o => o.hidden = !showStarred);
+  document.querySelectorAll('#browse-sort option[value^="flagged-"]').forEach(o => o.hidden = !showFlagged);
+  // Set a default only when entering a view; re-rendering must preserve the
+  // user's chosen pinyin/hanzi/date order within that view.
+  const scope = `${activeLang()}:${_browseMode}:${_browseCardStatus}`;
+  const entering = _syncSortOptions._scope !== scope;
+  _syncSortOptions._scope = scope;
+  if (showLeeched && entering) _browseSort = showFrequency ? 'frequency' : 'leeched-desc';
+  else if (_browseCardStatus === 'saved' && showFrequency && entering) _browseSort = 'frequency';
+  else if (showStarred && !_browseSort.startsWith('starred-')) _browseSort = 'starred-desc';
+  else if (showFlagged && !_browseSort.startsWith('flagged-')) _browseSort = 'flagged-desc';
+  else if (!showLeeched && !showStarred && !showFlagged &&
+           (_browseSort.startsWith('leeched-') || _browseSort.startsWith('starred-') || _browseSort.startsWith('flagged-'))) {
+    _browseSort = DEFAULT_BROWSE_SORT;
+  }
+  const sel = document.getElementById('browse-sort');
+  if (sel) sel.value = _browseSort;
+}
+
+function _leafDeckIds(deckId) {
+  const deck = _browseDecks.find(d => d.id === deckId);
+  if (!deck) return new Set([deckId]);
+  const ids = new Set();
+  function collect(nodes) {
+    for (const n of nodes) {
+      if (!n.children?.length) ids.add(n.id);
+      else collect(n.children);
+    }
+  }
+  if (deck.children?.length) collect(deck.children);
+  else ids.add(deckId);
+  return ids;
+}
+
+// Type + deck only. The status chips count against THIS set, so their numbers
+// answer "within what I'm looking at", not "in the whole database" — a count
+// that ignores the active deck would send him to an empty list (#1015).
+function _baseBrowseWords() {
+  let words = browseWords;
+  if (_browseFilter !== 'all') words = words.filter(w => w.note_type === _browseFilter);
+  if (_browseDeckId !== null) {
+    const leafIds = _leafDeckIds(_browseDeckId);
+    words = words.filter(w => w.cards.some(c => leafIds.has(c.deck_id)));
+  }
+  return words;
+}
+
+function _filteredBrowseWords() {
+  const words = _baseBrowseWords();
+  if (_browseCardStatus === 'all') return words;
+  return words.filter(w => _wordStatus(w) === _browseCardStatus);
+}
+
+// Chips carry live counts — without them "Leeches" is a button you have to
+// press to find out it is empty.
+function renderBrowseChips() {
+  const box = document.getElementById('browse-chips');
+  if (!box) return;
+  const base = _baseBrowseWords();
+  const counts = {};
+  for (const w of base) {
+    const st = _wordStatus(w);
+    counts[st] = (counts[st] || 0) + 1;
+  }
+  counts.all = base.length;
+  const inHanzi = _browseMode === 'hanzi';
+  box.innerHTML = BROWSE_STATUSES.map(st => {
+    const on = (!inHanzi && _browseCardStatus === st.key) ? ' bc-on' : '';
+    const sep = st.sep ? ' bc-sep' : '';
+    const count = st.word
+      ? `<span class="bc-count">${counts[st.key] || 0}</span>`
+      : '';
+    const empty = st.word && !(counts[st.key] || 0) ? ' bc-empty' : '';
+    return `<button class="browse-chip bc-${st.key}${on}${sep}${empty}"
+      title="${_escHtml(st.title)}" onclick="setBrowseStatusFilter('${st.key}')"
+      ><span class="bc-icon">${st.icon}</span><span class="bc-label">${st.label}</span>${count}</button>`;
+  }).join('');
+  // Hanzi last, behind the same separator as the sentence views: it is the third
+  // kind of thing in the chest (characters, not words or sentences) and the one
+  // piece of the old sidebar worth keeping (#1023). Chinese-only (#815).
+  if (activeLang() === 'zh') {
+    box.innerHTML += `<button class="browse-chip bc-hanzi bc-sep${inHanzi ? ' bc-on' : ''}"
+      title="Every character in the database, grouped by pinyin"
+      onclick="setBrowseHanzi()"><span class="bc-icon">\u{5B57}</span><span class="bc-label">Hanzi</span>` +
+      `<span class="bc-count">${_allHanzi.length}</span></button>`;
+  }
+  const sub = document.getElementById('wortschatz-sub');
+  if (sub) {
+    const NOUN = { all: 'entries', vocabulary: 'words', sentence: 'sentences', chengyu: 'chengyu' };
+    if (inHanzi) { sub.textContent = `${_allHanzi.length} characters`; return; }
+    let text = `${base.length} ${NOUN[_browseFilter] || 'entries'}`;
+    if (_browseDeckId !== null) {
+      const deck = _browseDecks.find(d => d.id === _browseDeckId);
+      if (deck) text += ` in ${deck.name}`;
+    }
+    sub.textContent = text;
+  }
+}
+
+function setBrowseFilter(mode, filter) {
+  _browseMode   = mode;
+  _browseFilter = filter;
+  _browseDeckId = null;
+  _leaveSentenceView();
+  _syncSortOptions();
+  _syncBrowseSelects();
+  document.getElementById('browse-search').value = '';
+  _browseSelected.clear();
+  _updateBrowseActionBar();
+  renderBrowseChips();
+  if (mode === 'hanzi') renderHanziList(_allHanzi);
+  else renderBrowseWords(_filteredBrowseWords());
+}
+
+// The Hanzi chip (#1023) is the one sidebar entry worth keeping, so it sits in
+// the chip row like everything else — but it lists characters, not words, so
+// entering it leaves every word-level filter behind.
+function setBrowseHanzi() { setBrowseFilter('hanzi', 'all'); }
+
+// Type and deck are two independent narrowing axes now that both are dropdowns
+// (#1023): setting one must not silently reset the other, which is what the
+// sidebar's setBrowseFilter() did (there, picking a type meant leaving the deck).
+function onBrowseTypeSelect(val) {
+  const deckId = _browseDeckId;
+  setBrowseFilter('notes', val);
+  if (deckId !== null) setBrowseDeckFilter(deckId);
+}
+
+function setBrowseStatusFilter(status) {
+  // Chips are word-level; clicking one from the hanzi list means "back to words".
+  _browseMode = 'notes';
+  _browseCardStatus = status;
+  _syncSortOptions();
+  _syncBrowseSelects();
+  document.getElementById('browse-search').value = '';
+  _browseSelected.clear();
+  _updateBrowseActionBar();
+  renderBrowseChips();
+  // 'starred'/'flagged' list sentences, not words, so they can't go through the
+  // word filter chain in _filteredBrowseWords() — they're their own rendering
+  // branch (#692, generalized to flagged in #854).
+  if (status === 'starred') { renderStarredSentences(); return; }
+  if (status === 'flagged') { renderFlaggedSentences(); return; }
+  renderBrowseWords(_filteredBrowseWords());
+}
+
+// Any word-level filter action leaves the current sentence view (starred or
+// flagged): it lists a different kind of thing, so silently keeping its tab
+// highlighted would be a lie (#692, generalized from _leaveStarredView in #854).
+function _leaveSentenceView() {
+  if (_browseCardStatus !== 'starred' && _browseCardStatus !== 'flagged') return;
+  _browseCardStatus = 'all';
+  _starredSentencesCache = null;  // stale on next entry — re-fetch (#773)
+  _flaggedSentencesCache = null;
+  _syncSortOptions();
+  renderBrowseChips();
+}
+
+// The two dropdowns and the mode must always say the same thing as the state —
+// they are set from code (openBrowseForDeck, a chip click) as often as by hand.
+function _syncBrowseSelects() {
+  const type = document.getElementById('browse-type');
+  const deck = document.getElementById('browse-deck');
+  const hanzi = _browseMode === 'hanzi';
+  if (type) { type.value = _browseFilter; type.disabled = hanzi; }
+  if (deck) { deck.value = _browseDeckId === null ? '' : String(_browseDeckId); deck.disabled = hanzi; }
+}
+
+function onBrowseDeckSelect(val) {
+  setBrowseDeckFilter(val === '' ? null : Number(val));
+}
+
+function setBrowseDeckFilter(deckId) {
+  _leaveSentenceView();
+  _browseMode   = 'notes';
+  _browseDeckId = deckId;
+  _syncBrowseSelects();
+  document.getElementById('browse-search').value = '';
+  _browseSelected.clear();
+  _updateBrowseActionBar();
+  renderBrowseChips();
+  renderBrowseWords(_filteredBrowseWords());
+}
+
+async function openBrowseForDeck(deckId) {
+  // A deck's words are the point here, not the Star List default.
+  await openBrowse({ status: 'all' });
+  setBrowseDeckFilter(deckId);
+}
+
+// Browse opens on the Star List by default: that is where Daniel goes to pick
+// words to promote; the other compartments are one chip away.
+async function openBrowse({ status = 'saved' } = {}) {
+  navPush('browse');
+  setLoading('Loading…');
+  try {
+    const [words, hanzi, deckTree] = await Promise.all([
+      // Browse is language-scoped like every other view (#815): the word
+      // list, the deck picker and the search all take the active tab's lang,
+      // so French words can never show up under the Chinese tab.
+      api('GET', `/api/browse-words${_langQP('?')}`),
+      api('GET', '/api/hanzi'),
+      api('GET', `/api/decks${_langQP('?')}`),
+    ]);
+    browseWords = words;
+    _allHanzi = hanzi;
+    _browseDecks = _flattenDecks(deckTree);
+    // Top-level user decks: children of the "All" virtual root
+    const _allRoot = deckTree.find(d => d.virtual && d.id !== 'unfinished');
+    _browseDeckTree = _allRoot ? (_allRoot.children || []) : deckTree.filter(d => !d.virtual);
+    _browseSelected.clear();
+    _browseCardStatus = 'all';
+    _starredSentencesCache = null;  // fresh browse open — re-fetch, don't reuse a stale list (#773)
+    _flaggedSentencesCache = null;
+    _syncSortOptions();
+    showView('browse');
+    document.getElementById('browse-search').value = '';
+    _renderBrowseDeckSelect();
+    _updateBrowseActionBar();
+    setBrowseFilter('notes', 'all');
+    if (status !== 'all') setBrowseStatusFilter(status);
+  } catch (e) {
+    showError('Browse failed: ' + e.message);
+    showView('decks');
+  }
+}
+
+function _flattenDecks(tree) {
+  const result = [];
+  function walk(nodes) {
+    for (const n of nodes) {
+      if (!n.virtual) result.push(n);
+      if (n.children?.length) walk(n.children);
+    }
+  }
+  walk(tree);
+  return result;
+}
+
+// Deck picker (#1023). The tree became a flat option list: an indented select
+// says the same thing in one line, and "which deck" is a narrowing filter, not
+// a place to browse around in. Parents stay selectable — picking one includes
+// its whole subtree, exactly as the tree did.
+function _browseDeckOptions(nodes, depth, out) {
+  for (const d of [...nodes].sort((a, b) => a.name.localeCompare(b.name))) {
+    if (d.category || d.virtual) continue;
+    out.push(`<option value="${d.id}">${'\u00a0'.repeat(depth * 3)}${_escHtml(d.name)}</option>`);
+    if (d.children?.length) _browseDeckOptions(d.children, depth + 1, out);
+  }
+  return out;
+}
+
+function _renderBrowseDeckSelect() {
+  const sel = document.getElementById('browse-deck');
+  if (!sel) return;
+  const opts = _browseDeckOptions(_browseDeckTree, 0, []);
+  sel.innerHTML = '<option value="">All decks</option>' + opts.join('');
+}
+
+function onBrowseSearch(val) {
+  clearTimeout(_browseSearchTimer);
+  _leaveSentenceView();  // searching is word-level (#692)
+  const q = val.trim();
+  if (_browseMode === 'hanzi') { renderHanziList(_allHanzi, q); return; }
+  if (!q) { renderBrowseWords(_filteredBrowseWords()); return; }
+  _browseSearchTimer = setTimeout(async () => {
+    try {
+      const result = await api('GET', `/api/search-words?q=${encodeURIComponent(q)}${_langQP('&')}`);
+      const base = _filteredBrowseWords();
+      const primarySet   = new Set(result.primary);
+      const secondarySet = new Set(result.secondary);
+      const primary   = base.filter(w => primarySet.has(w.id));
+      const secondary = base.filter(w => secondarySet.has(w.id));
+      renderBrowseSearchResults(primary, secondary, q);
+    } catch (e) { showError('Search failed: ' + e.message); }
+  }, 250);
+}
+
+function _wordRow(w) {
+  const def = (w.definition || '').slice(0, 60) + ((w.definition || '').length > 60 ? '…' : '');
+  const sel = _browseSelected.has(w.id) ? ' bw-row-selected' : '';
+  // The same status the chips count by, as a coloured stripe down the row: in
+  // the unfiltered list that is the only thing telling a leech apart from a
+  // word he has long since learned (#1015).
+  const status = _wordStatus(w);
+  let rightHtml;
+  if (_browseCardStatus === 'saved') {
+    // Words parked via ★ List (#677) already carry a full entry — offering
+    // "Generate" there would just burn an API call to re-produce it.
+    rightHtml =
+      (w.definition ? '' :
+        `<button class="bw-saved-btn" onclick="event.stopPropagation();savedGenerate(${w.id},this)" title="Generate content with AI">✨ Generate</button>`) +
+      `<button class="bw-saved-btn bw-saved-promote" onclick="event.stopPropagation();savedPromote(${w.id},this)" title="Add to today's Daily deck">→ Add to Daily</button>`;
+  } else if (_browseCardStatus === 'leech' && w.cards.some(c => c.is_leech)) {
+    rightHtml =
+      `<button class="bw-unleech-btn" onclick="event.stopPropagation();browseUnleechWord(${w.id},this)"` +
+      ` title="Clear the leech flag and unsuspend">✓ Unleech</button>` +
+      `<button class="bw-saved-btn" onclick="event.stopPropagation();browseLeechNewWord(${w.id},this)" title="Restart this word's leech cards from scratch">Set as New Card</button>`;
+  } else if (w.cards.length === 0) {
+    rightHtml = `<button class="bw-add-btn" onclick="openAddToDeckModal(event,${w.id})" title="Add to deck">＋ Add</button>`;
+  } else {
+    const CAT_LETTER = { listening: 'L', reading: 'R', creating: 'C' };
+    rightHtml = ['listening', 'reading', 'creating'].map(cat => {
+      const c = w.cards.find(c => c.category === cat);
+      const letter = CAT_LETTER[cat];
+      if (!c) return `<button class="rcat-btn bw-rcat-missing" title="${cat}: —" disabled>${letter}</button>`;
+      const isSusp = c.state === 'suspended';
+      const cls = `rcat-btn ${isSusp ? 'rcat-susp' : 'rcat-active'}`;
+      const tip = `${cat}: ${c.state} — click to ${isSusp ? 'activate' : 'suspend'}`;
+      return `<button class="${cls}" title="${tip}" onclick="toggleBrowseDotSuspend(event,${c.id},${w.id})">${letter}</button>`;
+    }).join('');
+  }
+  // Per-row delete (#815) — always present, whatever the status filter shows,
+  // so getting rid of one bad entry doesn't require the select-then-bulk-bar detour.
+  const delBtn = `<button class="bw-del-btn" title="Delete this word and all its cards"
+          onclick="browseDeleteWord(event,${w.id})">🗑</button>`;
+  return `
+    <div class="bw-row bw-st-${status}${sel}" data-word-id="${w.id}" onclick="onBrowseRowClick(event,${w.id})">
+      <div class="bw-left">
+        <span class="bw-hanzi">${w.word_zh}</span>
+        <span class="bw-pinyin">${w.pinyin || ''}</span>
+        ${['saved', 'leech'].includes(_browseCardStatus) && _hasFrequencyRanks(activeLang()) ? `<span class="bw-pinyin" title="${activeLang() === 'es' ? 'Lemma frequency rank from OpenSubtitles (es lexicon); lower means more frequent' : 'SUBTLEX-CH whole-word frequency rank from film subtitles; lower means more frequent'}">${w.frequency_rank ? 'Rank #' + w.frequency_rank : 'Rank: unlisted'}</span>` : ''}
+      </div>
+      <div class="bw-mid">
+        <span class="bw-def">${def}</span>
+      </div>
+      <div class="bw-right">${rightHtml}${delBtn}</div>
+    </div>`;
+}
+
+// Clear the leech flag on every leeched card of a word (Leeched list, single row).
+async function browseUnleechWord(wordId, btn) {
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = '…';
+  try {
+    await api('POST', '/api/cards/bulk-unleech', { word_ids: [wordId] });
+    await _browseReload();
+    showQuickAddBanner('✓ Leech cleared', false);
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = orig;
+    showError('Unleech failed: ' + e.message);
+  }
+}
+
+// Restart just this word's leech cards; healthy sibling cards keep their progress.
+async function browseLeechNewWord(wordId, btn) {
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = '…';
+  try {
+    await api('POST', '/api/cards/bulk-leech-new', { word_ids: [wordId] });
+    await _browseReload();
+    const decks = await api('GET', `/api/decks${_langQP('?')}`);
+    _cachedDecks = decks;
+    _browseDecks = _flattenDecks(decks);
+    const allRoot = decks.find(d => d.virtual && d.id !== 'unfinished');
+    _browseDeckTree = allRoot ? (allRoot.children || []) : decks.filter(d => !d.virtual);
+    _renderBrowseDeckSelect();
+    renderDecks(decks);
+    showQuickAddBanner('✓ Leech cards set as new', false);
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = orig;
+    showError('Set as new failed: ' + e.message);
+  }
+}
+
+// Generate AI content for a saved word (stays in the Saved list, now filled in).
+async function savedGenerate(wordId, btn) {
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = '…';
+  try {
+    await api('POST', `/api/word/${wordId}/ai-enrich`);
+    await _browseReload();
+    showQuickAddBanner('✨ Content generated', false);
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = orig;
+    showError('Generate failed: ' + e.message);
+  }
+}
+
+// Promote a saved word into today's Daily deck (leaves the Saved list, #728).
+async function savedPromote(wordId, btn) {
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = '…';
+  try {
+    const r = await api('POST', `/api/saved/${wordId}/promote`);
+    await _browseReload();
+    showQuickAddBanner(`→ Added to ${r.deck_path}`, false);
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = orig;
+    showError('Add to Daily failed: ' + e.message);
+  }
+}
+
+function onBrowseRowClick(e, wordId) {
+  if (e.metaKey || e.ctrlKey || _browseSelected.size > 0) {
+    if (_browseSelected.has(wordId)) {
+      _browseSelected.delete(wordId);
+    } else {
+      _browseSelected.add(wordId);
+    }
+    document.querySelectorAll(`.bw-row[data-word-id="${wordId}"]`).forEach(el => {
+      el.classList.toggle('bw-row-selected', _browseSelected.has(wordId));
+    });
+    _updateBrowseActionBar();
+  } else {
+    openWordDetail(wordId);
+  }
+}
+
+function _updateBrowseActionBar() {
+  const bar = document.getElementById('browse-action-bar');
+  const n = _browseSelected.size;
+  if (!n) { bar.style.display = 'none'; return; }
+  bar.style.display = 'flex';
+  document.getElementById('ba-count').textContent = `${n} word${n > 1 ? 's' : ''} selected`;
+  // Populate move deck dropdown
+  const sel = document.getElementById('ba-move-deck');
+  const current = sel.value;
+  sel.innerHTML = _browseDecks
+    .filter(d => !d.virtual)
+    .map(d => `<option value="${d.id}">${d.name}</option>`)
+    .join('');
+  if (current) sel.value = current;
+}
+
+function clearBrowseSelection() {
+  _browseSelected.clear();
+  document.querySelectorAll('.bw-row-selected').forEach(el => el.classList.remove('bw-row-selected'));
+  _updateBrowseActionBar();
+}
+
+function toggleBrowseMovePanel() {
+  const panel = document.getElementById('ba-move-panel');
+  panel.style.display = panel.style.display === 'none' ? '' : 'none';
+}
+
+async function browseActionBury() {
+  const word_ids = [..._browseSelected];
+  try {
+    await api('POST', '/api/cards/bulk-bury', { word_ids });
+    await _browseReload();
+  } catch (e) { showError('Bury failed: ' + e.message); }
+}
+
+async function browseActionSuspend() {
+  const word_ids = [..._browseSelected];
+  try {
+    await api('POST', '/api/cards/bulk-suspend', { word_ids });
+    await _browseReload();
+  } catch (e) { showError('Suspend failed: ' + e.message); }
+}
+
+async function browseActionUnleech() {
+  const word_ids = [..._browseSelected];
+  try {
+    const r = await api('POST', '/api/cards/bulk-unleech', { word_ids });
+    await _browseReload();
+    showQuickAddBanner(`✓ Leech cleared on ${r.count} card${r.count === 1 ? '' : 's'}`, false);
+  } catch (e) { showError('Unleech failed: ' + e.message); }
+}
+
+async function browseActionDelete() {
+  const n = _browseSelected.size;
+  const ok = await showConfirm(`Delete ${n} note${n > 1 ? 's' : ''}? This cannot be undone.`);
+  if (!ok) return;
+  const word_ids = [..._browseSelected];
+  try {
+    await api('POST', '/api/cards/bulk-delete', { word_ids });
+    await _browseReload();
+  } catch (e) { showError('Delete failed: ' + e.message); }
+}
+
+async function browseActionMove() {
+  const deck_id = parseInt(document.getElementById('ba-move-deck').value);
+  if (!deck_id) return;
+  const word_ids = [..._browseSelected];
+  try {
+    await api('POST', '/api/cards/bulk-move', { word_ids, deck_id });
+    document.getElementById('ba-move-panel').style.display = 'none';
+    await _browseReload();
+  } catch (e) { showError('Move failed: ' + e.message); }
+}
+
+async function _browseReload() {
+  const q = document.getElementById('browse-search').value.trim();
+  browseWords = await api('GET', `/api/browse-words${_langQP('?')}`);
+  _browseSelected.clear();
+  _updateBrowseActionBar();
+  renderBrowseChips();   // unleeching / promoting a word moves it between buckets
+  if (q) onBrowseSearch(q);
+  else renderBrowseWords(_filteredBrowseWords());
+}
+
+// ── Add to deck modal ─────────────────────────────────────────────────────────
+let _addToDeckEntryId = null;
+
+function openAddToDeckModal(e, entryId) {
+  e.stopPropagation();
+  _addToDeckEntryId = entryId;
+  const select = document.getElementById('add-to-deck-select');
+  // Only decks that already own the three category leaf-decks can take a card:
+  // database.add_entry_to_deck() writes into '<parent> · Listening/Reading/Creating'
+  // and fails outright when they are missing. Tree roots ('All', 'Français') and
+  // the 'Saved' staging deck have none, so offering them guaranteed an error —
+  // and under a language tab the root was the *first* option in the list.
+  const parentDecks = _browseDecks.filter(
+    d => !d.category && !d.virtual && (d.children || []).some(c => c.category));
+  if (!parentDecks.length) { showError('No deck with Listening/Reading/Creating sub-decks available'); return; }
+  select.innerHTML = parentDecks.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+  document.getElementById('add-to-deck-modal-overlay').style.display = '';
+  document.getElementById('add-to-deck-modal').style.display = '';
+}
+
+function closeAddToDeckModal() {
+  document.getElementById('add-to-deck-modal-overlay').style.display = 'none';
+  document.getElementById('add-to-deck-modal').style.display = 'none';
+  _addToDeckEntryId = null;
+}
+
+async function confirmAddToDeck() {
+  const deckId = parseInt(document.getElementById('add-to-deck-select').value);
+  if (!deckId || !_addToDeckEntryId) return;
+  try {
+    await api('POST', `/api/entries/${_addToDeckEntryId}/add-to-deck`, { deck_id: deckId });
+    closeAddToDeckModal();
+    await _browseReload();
+  } catch (e) { showError('Failed to add to deck: ' + e.message); }
+}
+
+function renderBrowseWords(words) {
+  const list = document.getElementById('browse-list');
+  if (!words.length) {
+    list.innerHTML = '<div class="browse-empty">No words found</div>';
+    return;
+  }
+  list.innerHTML = `<div class="bw-list">${_sortWords(words).map(_wordRow).join('')}</div>`;
+}
+
+// Hard-deletes the entry itself, not just its cards — the entry is what a
+// Browse row *is*. Irreversible (no trash), hence the confirm; the row is
+// removed from the local list rather than re-fetching the whole page.
+async function browseDeleteWord(e, wordId) {
+  e.stopPropagation();
+  const word = browseWords.find(w => w.id === wordId);
+  // ★ List rows (#1637) are a staging area: nothing there has review progress
+  // to lose, so a confirm is just an extra click. Everywhere else it stays.
+  if (!(word && _wordStatus(word) === 'saved')) {
+    const ok = await showConfirm(
+      `Delete "${word ? word.word_zh : wordId}" and all its cards? This cannot be undone.`);
+    if (!ok) return;
+  }
+  try {
+    await api('DELETE', `/api/word/${wordId}`);
+    browseWords = browseWords.filter(w => w.id !== wordId);
+    _browseSelected.delete(wordId);
+    _updateBrowseActionBar();
+    const q = document.getElementById('browse-search').value.trim();
+    if (q) onBrowseSearch(q); else renderBrowseWords(_filteredBrowseWords());
+  } catch (err) { showError('Delete failed: ' + err.message); }
+}
+
+// ── Starred / Flagged sentences views (#692, #854) ───────────────────────────
+// Two independent judgments only possible in the instant you read a sentence
+// during review: ★ a good one worth keeping as a positive prompt-tuning example,
+// ⚑ a bad one (grammar mistake, awkward phrasing) worth keeping as a negative
+// one. Both list sentences, not words, so they share one rendering branch that
+// none of the word filters above can handle — this config drives that branch.
+const _SENTENCE_VIEWS = {
+  starred: {
+    field: 'starred', tsField: 'starred_at', apiPath: '/api/starred-sentences',
+    toggleUrl: id => `/api/story-sentence/${id}/star`,
+    icon: '★', emptyIcon: '☆', emptyShortcut: 'Shift+F', emptyLabel: 'starred',
+    undoTitle: 'Remove the star', undoVerb: 'Unstar',
+  },
+  flagged: {
+    field: 'flagged', tsField: 'flagged_at', apiPath: '/api/flagged-sentences',
+    toggleUrl: id => `/api/story-sentence/${id}/flag`,
+    icon: '⚑', emptyIcon: '⚐', emptyShortcut: 'Shift+G', emptyLabel: 'flagged',
+    undoTitle: 'Remove the flag', undoVerb: 'Unflag',
+  },
+};
+
+let _starredSentencesCache = null;  // avoids a refetch when only the sort changes (#773)
+let _flaggedSentencesCache = null;  // same idea, for the flagged view (#854)
+
+function _sentenceCache(kind) {
+  return kind === 'starred' ? _starredSentencesCache : _flaggedSentencesCache;
+}
+function _setSentenceCache(kind, val) {
+  if (kind === 'starred') _starredSentencesCache = val; else _flaggedSentencesCache = val;
+}
+
+// {kind}-asc = oldest first; anything else (including the default) = newest
+// first. Sentences without a timestamp (shouldn't happen, but defensive) sort
+// last regardless of direction, same rule as the leeched sort.
+function _sortSentenceView(kind, sentences) {
+  const cfg = _SENTENCE_VIEWS[kind];
+  const asc = _browseSort === `${kind}-asc`;
+  const sorted = [...sentences];
+  sorted.sort((a, b) => {
+    const ka = a[cfg.tsField] || '', kb = b[cfg.tsField] || '';
+    if (!ka && !kb) return 0;
+    if (!ka) return 1;
+    if (!kb) return -1;
+    if (ka === kb) return 0;
+    return (ka < kb) === asc ? -1 : 1;
+  });
+  return sorted;
+}
+
+// Single paint path for both the fetched and the cached list, so the empty
+// state can't go missing on one of them (removing the last sentence goes
+// through the cached branch).
+function _paintSentenceView(kind, sentences) {
+  const cfg = _SENTENCE_VIEWS[kind];
+  const list = document.getElementById('browse-list');
+  if (!sentences.length) {
+    list.innerHTML = `<div class="browse-empty">No ${cfg.emptyLabel} sentences yet — press ${cfg.emptyShortcut} ` +
+                     `or tap ${cfg.emptyIcon} while reviewing to mark one.</div>`;
+    return;
+  }
+  list.innerHTML = `<div class="bw-list">${_sortSentenceView(kind, sentences).map(s => _sentenceRow(kind, s)).join('')}</div>`;
+}
+
+async function _renderSentenceView(kind) {
+  const cfg = _SENTENCE_VIEWS[kind];
+  const list = document.getElementById('browse-list');
+  const cached = _sentenceCache(kind);
+  if (cached) { _paintSentenceView(kind, cached); return; }
+  list.innerHTML = '<div class="browse-empty">Loading…</div>';
+  let sentences;
+  try {
+    const r = await api('GET', `${cfg.apiPath}${_langQP('?')}`);
+    sentences = r.sentences;
+  } catch (e) {
+    list.innerHTML = `<div class="browse-empty">Could not load ${cfg.emptyLabel} sentences: ${_escHtml(e.message)}</div>`;
+    return;
+  }
+  if (_browseCardStatus !== kind) return;  // user switched tabs while loading
+  _setSentenceCache(kind, sentences);
+  _paintSentenceView(kind, sentences);
+}
+
+function renderStarredSentences() { return _renderSentenceView('starred'); }
+function renderFlaggedSentences() { return _renderSentenceView('flagged'); }
+
+function _sentenceRow(kind, s) {
+  const cfg = _SENTENCE_VIEWS[kind];
+  const trans = s.sentence_de || s.sentence_fr || s.sentence_en || '';
+  const words = (s.words || []).map(w => _escHtml(w.word_zh)).join('、');
+  const source = s.source_url
+    ? `<a class="ss-source" href="${_escHtml(s.source_url)}" target="_blank" rel="noopener"
+          onclick="event.stopPropagation()">${_escHtml(s.source_title || s.source_name || 'source')}</a>`
+    : (s.source_title ? `<span class="ss-source">${_escHtml(s.source_title)}</span>` : '');
+  const meta = [
+    `<span class="ss-mode">${_escHtml(s.mode || 'story')}</span>`,
+    s.story_date ? `<span>${_escHtml(s.story_date)}</span>` : '',
+    s.deck_name ? `<span>${_escHtml(s.deck_name)}</span>` : '',
+    words ? `<span class="ss-words">${words}</span>` : '',
+    source,
+  ].filter(Boolean).join('<span class="ss-dot">·</span>');
+
+  // The prompt link is the point of the whole feature (#697) — a starred or
+  // flagged sentence is only actionable next to the prompt that produced it.
+  const promptBtn = s.has_prompt
+    ? `<button class="ss-prompt-btn" title="Show the prompt that generated this sentence"
+               onclick="showStoryPrompt(${s.story_id})">📝 Prompt</button>`
+    : `<button class="ss-prompt-btn" disabled
+               title="No prompt stored for this story (legacy story, or an offline snapshot — it strips prompt_text)">📝 Prompt</button>`;
+
+  return `<div class="bw-row ss-row">
+    <div class="ss-main">
+      <div class="ss-zh">${_escHtml(s.sentence_zh)}</div>
+      ${trans ? `<div class="ss-trans">${_escHtml(trans)}</div>` : ''}
+      <div class="ss-meta">${meta}</div>
+    </div>
+    <div class="ss-actions">
+      ${promptBtn}
+      <button class="ss-unstar" title="${cfg.undoTitle}"
+              onclick="_removeFromSentenceView('${kind}', ${s.id}, this)">${cfg.icon}</button>
+    </div>
+  </div>`;
+}
+
+async function _removeFromSentenceView(kind, sentenceId, btn) {
+  const cfg = _SENTENCE_VIEWS[kind];
+  btn.disabled = true;
+  try {
+    await api('POST', cfg.toggleUrl(sentenceId), { [cfg.field]: false });
+    const cached = _sentenceCache(kind);
+    if (cached) _setSentenceCache(kind, cached.filter(s => s.id !== sentenceId));
+    btn.closest('.ss-row')?.remove();
+    if (!document.querySelector('.ss-row')) _renderSentenceView(kind);  // back to empty state
+  } catch (e) {
+    btn.disabled = false;
+    showError(`${cfg.undoVerb} failed: ` + e.message);
+  }
+}
+
+function renderBrowseSearchResults(primary, secondary, q) {
+  const list = document.getElementById('browse-list');
+  if (!primary.length && !secondary.length) {
+    list.innerHTML = '<div class="browse-empty">No results for "' + q + '"</div>';
+    return;
+  }
+  let html = '';
+  if (primary.length) {
+    html += `<div class="browse-section-label">Words (${primary.length})</div>
+             <div class="bw-list">${_sortWords(primary).map(_wordRow).join('')}</div>`;
+  }
+  if (secondary.length) {
+    html += `<div class="browse-section-label">Found in examples / notes (${secondary.length})</div>
+             <div class="bw-list">${_sortWords(secondary).map(_wordRow).join('')}</div>`;
+  }
+  list.innerHTML = html;
+}
+
+function renderHanziList(hanzi, q = '') {
+  const list = document.getElementById('browse-list');
+  let items = hanzi;
+  if (q) {
+    const lq = q.toLowerCase();
+    items = hanzi.filter(h =>
+      h.char.includes(q) || (h.pinyin || '').toLowerCase().includes(lq) ||
+      (h.etymology || '').toLowerCase().includes(lq)
+    );
+  }
+  if (!items.length) {
+    list.innerHTML = '<div class="browse-empty">No hanzi found</div>';
+    return;
+  }
+  // Group alphabetically by pinyin first letter
+  const groups = {};
+  items.forEach(h => {
+    const key = (h.pinyin || '?')[0].toUpperCase();
+    (groups[key] = groups[key] || []).push(h);
+  });
+  const sortedKeys = Object.keys(groups).sort();
+  let html = '';
+  for (const key of sortedKeys) {
+    html += `<div class="browse-section-label">${key}</div>
+             <div class="bw-list">${groups[key].map(_hanziRow).join('')}</div>`;
+  }
+  list.innerHTML = html;
+}
+
+function _hanziRow(h) {
+  const hsk = h.hsk_level ? `<span class="bw-hsk">HSK${h.hsk_level}</span>` : '';
+  const etym = (h.etymology || '').slice(0, 60) + ((h.etymology || '').length > 60 ? '…' : '');
+  return `<div class="bw-row" onclick="openHanziDetail(${h.id})">
+    <div class="bw-left">
+      <span class="bw-hanzi">${h.char}</span>
+      <span class="bw-pinyin">${h.pinyin || ''}</span>
+    </div>
+    <div class="bw-mid"><span class="bw-def">${etym}</span></div>
+    <div class="bw-right">${hsk}</div>
+  </div>`;
+}
+
+// ── Word Detail ───────────────────────────────────────────────────────────────
+async function openWordByZh(zh) {
+  let word = browseWords.find(w => w.word_zh === zh);
+  if (word) { openWordDetail(word.id); return; }
+  try {
+    const all = await api('GET', `/api/browse-words${_langQP('?')}`);
+    browseWords = all;
+    const found = all.find(w => w.word_zh === zh);
+    if (found) openWordDetail(found.id);
+    else showError(`"${zh}" not found`);
+  } catch (e) { showError(e.message); }
+}
+
+async function openWordDetail(wordId) {
+  navPush(`word:${wordId}`);
+  // Capture which view we're coming from so we can go back to it
+  const views = ['review', 'browse', 'hanzi-detail', 'word-detail', 'stats', 'done', 'decks'];
+  _prevView = views.find(v => document.getElementById(`view-${v}`)?.style.display !== 'none') || null;
+  _currentWordId = wordId;
+  setLoading('Loading word…');
+  try {
+    const word = await api('GET', `/api/word/${wordId}`);
+    word.cards = await api('GET', `/api/words/${wordId}/cards`);
+    renderWordDetail(word);
+    showView('word-detail');
+    const backBtn = document.getElementById('wd-back-review-btn');
+    if (backBtn) backBtn.style.display = _prevView === 'review' ? 'block' : 'none';
+  } catch (e) {
+    showError('Failed to load word: ' + e.message);
+    showView('browse');
+  }
+}
+
+// The same word detail, as a popup instead of a whole-page navigation (#1077).
+// Tapping a word inside a review card must not throw Daniel out of the card he
+// is answering — he wants to see what is saved about the word and carry on.
+// Deliberately shares openWordDetail's fetch shape and renderWordDetail: one
+// renderer, one set of ids, nothing to keep in sync.
+async function openWordDetailPopup(wordId) {
+  const el = document.getElementById('view-word-detail');
+  if (!el) return;
+  try {
+    const word = await api('GET', `/api/word/${wordId}`);
+    word.cards = await api('GET', `/api/words/${wordId}/cards`);
+    _currentWordId = wordId;
+    renderWordDetail(word);
+  } catch (e) {
+    showError('Failed to load word: ' + e.message);
+    return;
+  }
+  const backBtn = document.getElementById('wd-back-review-btn');
+  if (backBtn) backBtn.style.display = 'none';
+  document.getElementById('wd-popup-close').style.display = '';
+  document.getElementById('wd-popup-overlay').style.display = 'block';
+  el.style.display = 'block';
+  el.scrollTop = 0;
+  document.body.classList.add('wd-popup');
+}
+
+function closeWordDetailPopup() {
+  if (!document.body.classList.contains('wd-popup')) return;
+  document.body.classList.remove('wd-popup');
+  document.getElementById('wd-popup-overlay').style.display = 'none';
+  document.getElementById('wd-popup-close').style.display = 'none';
+  // Back to whatever showView() would have it be: the popup floated the real
+  // view element, so leaving it displayed would leave it stranded on the page.
+  document.getElementById('view-word-detail').style.display =
+    _currentView === 'word-detail' ? 'block' : 'none';
+}
+
+// Headword with its article ("la cuenta"), display only (#1294). The edit
+// modal edits word_zh itself and must never go through this.
+function _withArticle(word, article) {
+  return article ? `${article} ${word}` : word;
+}
+
+// Verb-Etikett „reg.“ / „irreg.“ (#1315); ohne verb_regularity ausgeblendet
+function _setVerbBadge(el, word) {
+  if (!el) return;
+  const r = word?.verb_regularity;
+  el.hidden = !r;
+  el.textContent = r === 'irregular' ? 'irreg.' : r === 'regular' ? 'reg.' : '';
+  el.classList.toggle('irregular', r === 'irregular');
+  el.title = r === 'irregular' ? 'verbo irregular' : r === 'regular' ? 'verbo regular' : '';
+}
+
+function renderWordDetail(word) {
+  _setVerbBadge(document.getElementById('wd-verb-badge'), word);
+  document.getElementById('wd-edit-btn').onclick = () => openWordEditModal(word);
+  const regenAllBtn = document.getElementById('wd-regen-all-btn');
+  if (regenAllBtn) regenAllBtn.onclick = () => word.id && regenAllFields(word.id);
+  _setHeadword(document.getElementById('wd-hanzi'), document.getElementById('wd-form-tag'),
+    word, word.article);
+  document.getElementById('wd-pinyin').textContent = word.pinyin || '';
+  document.getElementById('wd-def').textContent = word.definition ? `🇬🇧 ${word.definition}` : '';
+  const posEl = document.getElementById('wd-pos');
+  posEl.textContent = word.pos || '—';
+  posEl.style.display = 'inline-block';
+  const regEl = document.getElementById('wd-register');
+  const regLabels = {
+    spoken: '口语', written: '书面语', both: '通用',
+    spoken_colloquial: '口语俚语', spoken_neutral: '中性口语',
+    neutral: '通用', formal_written: '正式书面语', literary: '文学语体'
+  };
+  if (word.register) {
+    regEl.textContent = regLabels[word.register] || word.register;
+    regEl.style.display = 'inline-block';
+  } else {
+    regEl.style.display = 'none';
+  }
+  const defZhEl = document.getElementById('wd-def-zh');
+  defZhEl.textContent = word.definition_zh || '';
+  defZhEl.style.display = word.definition_zh ? 'block' : 'none';
+  const defDeEl = document.getElementById('wd-def-de');
+  defDeEl.textContent = word.definition_de ? `🇩🇪 ${word.definition_de}` : '';
+  defDeEl.style.display = word.definition_de ? 'block' : 'none';
+  const conjEl = document.getElementById('wd-conj-row');
+  if (conjEl) {
+    conjEl.textContent = word.conjugation_row || '';
+    conjEl.style.display = word.conjugation_row ? 'block' : 'none';
+  }
+  const defFrEl = document.getElementById('wd-def-fr');
+  defFrEl.textContent = word.definition_fr ? `🇫🇷 ${word.definition_fr}` : '';
+  defFrEl.style.display = word.definition_fr ? 'block' : 'none';
+
+  const defRegenEl = document.getElementById('wd-def-regen');
+  if (defRegenEl) {
+    defRegenEl.innerHTML = word.id
+      ? `<button class="field-regen-btn" onclick="event.stopPropagation();regenFields(${word.id},['definition','definition_zh','definition_de','definition_fr','pos'],'wd-def-block')" title="Regenerate definitions & part of speech">↺</button>`
+      : '';
+  }
+
+  // Synonyms / antonyms section — collapsible, clickable
+  const relEl = document.getElementById('wd-relations-section');
+  const synonyms = (word.relations || []).filter(r => r.relation_type === 'synonym');
+  const antonyms = (word.relations || []).filter(r => r.relation_type === 'antonym');
+  if (synonyms.length || antonyms.length) {
+    const _relItem = r =>
+      `<span class="wd-rel-item wd-rel-link" title="${r.related_de || ''}"
+        onclick="openWordByZh(${_ea(JSON.stringify(r.related_zh))})">${r.related_zh}` +
+      (r.related_pinyin ? ` <span class="wd-rel-pin">${r.related_pinyin}</span>` : '') +
+      `</span>`;
+    let inner = '';
+    if (synonyms.length) {
+      inner += `<div class="wd-rel-group"><span class="wd-rel-label">近义词</span>`;
+      inner += synonyms.map(_relItem).join('');
+      inner += `</div>`;
+    }
+    if (antonyms.length) {
+      inner += `<div class="wd-rel-group"><span class="wd-rel-label">反义词</span>`;
+      inner += antonyms.map(_relItem).join('');
+      inner += `</div>`;
+    }
+    relEl.innerHTML =
+      `<div class="section-label section-toggle" onclick="toggleSection('wd-relations-body')">` +
+        `<span id="wd-relations-body-arrow">▶</span> Relations</div>` +
+      `<div id="wd-relations-body" style="display:none">${inner}</div>`;
+  } else {
+    relEl.innerHTML = '';
+  }
+
+  // Shared sections (notes, conjugation, word analysis, examples)
+  renderConjugationSection(document.getElementById('wd-conjugation-section'), word);
+  renderInflectionSection(document.getElementById('wd-inflection-section'), word);
+  renderNotesSection(document.getElementById('wd-notes-section'), word.notes, word.id);
+  renderWordAnalysis(document.getElementById('wd-word-analysis-section'), word, word.id);
+  renderEtymologySection(document.getElementById('wd-etymology-section'), word, word.id);
+  renderVocabDetail(document.getElementById('wd-examples-section'), word.examples, word.id);
+
+  // Cards section
+  renderWordDetailCards(word.cards || [], word.id);
+
+  // Schedule tile (interval graph / calendar)
+  _wdLoadCardTile(word.cards || []);
+}
+
+function renderWordDetailCards(cards, wordId) {
+  const el = document.getElementById('wd-cards-section');
+  if (!cards.length) { el.innerHTML = ''; return; }
+  const CAT_FULL = { listening: 'Listening', reading: 'Reading', creating: 'Creating' };
+  const rows = cards.map(c => {
+    const isSuspended = c.state === 'suspended';
+    const intv  = c.interval > 0 ? `${c.interval}d` : '—';
+    const ease  = c.ease ? `${Math.round(c.ease * 100)}%` : '—';
+    const due   = c.due ? c.due.slice(0, 10) : '—';
+    const isBuried = c.buried_until && c.buried_until >= new Date().toISOString().slice(0, 10);
+    return `
+      <div class="wd-card-block" id="wd-card-${c.id}">
+        <div class="wd-card-head">
+          <span class="wd-cat-label">${CAT_FULL[c.category] || c.category}</span>
+          <span class="badge badge-${c.state}">${c.state}</span>
+          ${c.is_leech ? '<span class="badge badge-leech" title="Suspended as a leech">leech</span>' : ''}
+          ${isBuried ? '<span class="badge badge-buried">buried</span>' : ''}
+          <div class="wd-card-menu-wrap">
+            <button class="wd-menu-btn" onclick="toggleCardMenu(${c.id}, event)">⋯</button>
+            <div class="wd-card-menu" id="wd-menu-${c.id}" style="display:none">
+              <button class="wd-menu-item" onclick="cardAction(${c.id}, 'bury', ${wordId})">Bury until tomorrow</button>
+              <button class="wd-menu-item ${isSuspended ? 'wd-menu-item-active' : ''}"
+                      onclick="cardAction(${c.id}, 'suspend', ${wordId})">
+                ${isSuspended ? 'Unsuspend' : 'Suspend'}
+              </button>
+              <button class="wd-menu-item" onclick="openMoveCardPanel(${c.id}, event)">Move to deck…</button>
+              <button class="wd-menu-item wd-menu-item-danger"
+                      onclick="cardAction(${c.id}, 'reset', ${wordId})">Reset to new</button>
+            </div>
+            <div class="wd-move-panel" id="wd-move-${c.id}" style="display:none" onclick="event.stopPropagation()">
+              <input id="wd-move-inp-${c.id}" class="wd-deck-picker-input" autocomplete="off" placeholder="Deck…"
+                onfocus="wdPickerOpen(this)" oninput="wdPickerFilter(this)" onkeydown="wdPickerKey(event, this)">
+              <button onclick="applyMoveCard(${c.id}, ${wordId})">Apply</button>
+            </div>
+          </div>
+        </div>
+        <div class="wd-card-stats">
+          <span>Deck <b>${c.deck_path || c.deck_name || '—'}</b></span>
+          <span>Interval <b>${intv}</b></span>
+          <span>Due <b>${due}</b></span>
+          <span>Ease <b>${ease}</b></span>
+          <span>Lapses <b>${c.lapses}</b></span>
+        </div>
+      </div>`;
+  }).join('');
+  const CAT_LETTER = { listening: 'L', reading: 'R', creating: 'C' };
+  const circles = ['listening', 'reading', 'creating'].map(cat => {
+    const c = cards.find(c => c.category === cat);
+    const letter = CAT_LETTER[cat];
+    if (!c) return `<button class="rcat-btn bw-rcat-missing" disabled title="${cat}: —">${letter}</button>`;
+    const isSusp = c.state === 'suspended';
+    const cls = `rcat-btn ${isSusp ? 'rcat-susp' : 'rcat-active'}`;
+    const tip = `${cat}: ${c.state} — click to ${isSusp ? 'activate' : 'suspend'}`;
+    return `<button class="${cls}" title="${tip}" onclick="toggleBrowseDotSuspend(event,${c.id},${wordId})">${letter}</button>`;
+  }).join('');
+  el.innerHTML = `<div class="wd-section-head wd-cards-head">
+    <span>Cards <span class="wd-cat-circles">${circles}</span></span>
+    <span class="wd-cards-head-actions">
+      <button class="wd-move-all-btn" onclick="wordCardsToDay(${wordId}, 'today')" title="Move all cards to today (active cards are reset to new)">→ Today</button>
+      <button class="wd-move-all-btn" onclick="wordCardsToDay(${wordId}, 'tomorrow')" title="Move all cards to tomorrow (active cards are reset to new)">→ Tomorrow</button>
+      <button class="wd-move-all-btn" onclick="openMoveAllCardsPanel(${wordId})">Move all…</button>
+    </span>
+  </div>
+  <div class="wd-move-all-panel" id="wd-move-all-${wordId}" style="display:none" onclick="event.stopPropagation()">
+    <input id="wd-move-all-inp-${wordId}" class="wd-deck-picker-input" autocomplete="off" placeholder="Deck…"
+      onfocus="wdPickerOpen(this)" oninput="wdPickerFilter(this)" onkeydown="wdPickerKey(event, this)">
+    <button onclick="applyMoveAllCards(${wordId})">Apply</button>
+    <button onclick="document.getElementById('wd-move-all-${wordId}').style.display='none';wdPickerClose()">✕</button>
+  </div>
+  <div class="wd-cards-list">${rows}</div>`;
+}
+
+function toggleCardMenu(cardId, e) {
+  e.stopPropagation();
+  const menu = document.getElementById(`wd-menu-${cardId}`);
+  const isOpen = menu.style.display !== 'none';
+  closeAllCardMenus();
+  if (!isOpen) menu.style.display = 'block';
+}
+
+function closeAllCardMenus() {
+  document.querySelectorAll('.wd-card-menu').forEach(m => m.style.display = 'none');
+  document.querySelectorAll('.wd-move-panel').forEach(p => p.style.display = 'none');
+}
+
+document.addEventListener('click', closeAllCardMenus);
+
+async function cardAction(cardId, action, wordId) {
+  closeAllCardMenus();
+  try {
+    await api('POST', `/api/cards/${cardId}/${action}`);
+    const word = await api('GET', `/api/word/${wordId}`);
+    renderWordDetailCards(word.cards || [], wordId);
+  } catch (e) {
+    showError(`Action failed: ${e.message}`);
+  }
+}
+
+function openMoveAllCardsPanel(wordId) {
+  const panel = document.getElementById(`wd-move-all-${wordId}`);
+  if (!panel) return;
+  const isOpen = panel.style.display !== 'none';
+  if (isOpen) { panel.style.display = 'none'; wdPickerClose(); return; }
+  panel.style.display = 'flex';
+  const inp = document.getElementById(`wd-move-all-inp-${wordId}`);
+  inp.value = '';
+  inp.focus();
+}
+
+// Wortdetail: alle Karten nach heute/morgen holen. Aus ★ List = befördern;
+// schon aktive Karten werden nach Rückfrage als neue Karten zurückgesetzt.
+async function wordCardsToDay(wordId, day) {
+  const dayLabel = day === 'tomorrow' ? 'tomorrow' : 'today';
+  try {
+    let res = await api('POST', `/api/words/${wordId}/to-day`, { day });
+    if (res.status === 'needs_confirmation') {
+      const n = res.reviews_discarded || 0;
+      const ok = await showConfirm(
+        `Reset "${res.word_zh}" to new cards for ${dayLabel}? Its progress` +
+        (n ? ` (${n} reviews)` : '') + ' will be lost.',
+        'Reset');
+      if (!ok) return;
+      res = await api('POST', `/api/words/${wordId}/to-day`, { day, confirm: true });
+    }
+    showNotice(`${res.status === 'reset' ? '↺ Reset' : '✓ Moved'} → ${res.deck_path}`);
+    const cards = await api('GET', `/api/words/${wordId}/cards`);
+    renderWordDetailCards(cards || [], wordId);
+  } catch (e) {
+    showError(`Move failed: ${e.message}`);
+  }
+}
+
+async function applyMoveAllCards(wordId) {
+  const panel = document.getElementById(`wd-move-all-${wordId}`);
+  const inp = document.getElementById(`wd-move-all-inp-${wordId}`);
+  const path = inp.value.trim();
+  if (!path) return;
+  panel.style.display = 'none';
+  wdPickerClose();
+  try {
+    const deck_id = await _wdResolveDeck(path);
+    await api('POST', '/api/cards/bulk-move', { word_ids: [wordId], deck_id });
+    const word = await api('GET', `/api/word/${wordId}`);
+    word.cards = await api('GET', `/api/words/${wordId}/cards`);
+    renderWordDetailCards(word.cards || [], wordId);
+  } catch (e) {
+    showError(`Move failed: ${e.message}`);
+  }
+}
+
+async function toggleBrowseDotSuspend(e, cardId, wordId) {
+  e.stopPropagation();
+  const btn = e.currentTarget;
+  const isSuspended = btn.classList.contains('rcat-susp');
+  const newState = isSuspended ? 'new' : 'suspended';
+  try {
+    await api('POST', `/api/cards/${cardId}/suspend`);
+    // Update in-memory browseWords
+    const word = browseWords.find(w => w.id === wordId);
+    if (word) {
+      const card = word.cards.find(c => c.id === cardId);
+      if (card) card.state = newState;
+    }
+    btn.className = `rcat-btn ${newState === 'suspended' ? 'rcat-susp' : 'rcat-active'}`;
+    btn.title = btn.title.replace(/— .+$/, `— ${newState === 'suspended' ? 'click to activate' : 'click to suspend'}`);
+  } catch (err) {
+    showError('Suspend failed: ' + err.message);
+  }
+}
+
+function openMoveCardPanel(cardId, e) {
+  e.stopPropagation();
+  closeAllCardMenus();
+  const panel = document.getElementById(`wd-move-${cardId}`);
+  document.querySelectorAll('.wd-move-panel').forEach(p => p.style.display = 'none');
+  wdPickerClose();
+  panel.style.display = 'flex';
+  const inp = document.getElementById(`wd-move-inp-${cardId}`);
+  inp.value = '';
+  inp.focus();
+}
+
+async function applyMoveCard(cardId, wordId) {
+  const panel = document.getElementById(`wd-move-${cardId}`);
+  const inp = document.getElementById(`wd-move-inp-${cardId}`);
+  const path = inp.value.trim();
+  if (!path) return;
+  panel.style.display = 'none';
+  wdPickerClose();
+  try {
+    const deck_id = await _wdResolveDeck(path);
+    await api('POST', `/api/cards/${cardId}/move`, { deck_id });
+    const word = await api('GET', `/api/word/${wordId}`);
+    word.cards = await api('GET', `/api/words/${wordId}/cards`);
+    renderWordDetailCards(word.cards || [], wordId);
+  } catch (e) {
+    showError(`Move failed: ${e.message}`);
+  }
+}
+
+// ── Word edit (from word-detail view) ────────────────────────────────────────
+function openWordEditModal(word) {
+  _editFromWord = true;
+  _openEditModal(word);
+}
+
+// ── Hanzi Regenerate Modal ───────────────────────────────────────────────────
+let _regenCharId     = null;
+let _regenFromReview = false;
+
+function openHanziRegenModal(charId, char, pinyin, fromReview = false) {
+  _regenCharId     = charId;
+  _regenFromReview = fromReview;
+  document.getElementById('hanzi-regen-char').textContent = char;
+  document.getElementById('hanzi-regen-pin').textContent  = pinyin || '';
+  document.getElementById('hanzi-regen-modal-overlay').style.display = '';
+  document.getElementById('hanzi-regen-modal').style.display         = '';
+}
+
+function closeHanziRegenModal() {
+  document.getElementById('hanzi-regen-modal-overlay').style.display = 'none';
+  document.getElementById('hanzi-regen-modal').style.display         = 'none';
+}
+
+async function confirmHanziRegen() {
+  closeHanziRegenModal();
+  try {
+    const updated = await api('POST', `/api/hanzi/${_regenCharId}/regenerate`);
+    if (_regenFromReview) {
+      // Patch in-memory wordDetails and re-render the card back without navigating away
+      if (wordDetails?.characters) {
+        wordDetails.characters = wordDetails.characters.map(c =>
+          c.char_id === _regenCharId
+            ? { ...c, etymology: updated.etymology, other_meanings: updated.other_meanings }
+            : c
+        );
+      }
+      _callRenderWordAnalysis();
+    } else {
+      if (_currentWordId) await openWordDetail(_currentWordId);
+    }
+  } catch (e) {
+    showError('Regeneration failed: ' + e.message);
+  }
+}
+
+// ── Hanzi Detail ─────────────────────────────────────────────────────────────
+async function openHanziDetail(charId) {
+  navPush(`hanzi:${charId}`);
+  _currentHanziId = charId;
+  setLoading('Loading hanzi…');
+  try {
+    const hanzi = await api('GET', `/api/hanzi/${charId}`);
+    renderHanziDetail(hanzi);
+    showView('hanzi-detail');
+  } catch (e) {
+    showError('Failed to load hanzi: ' + e.message);
+    showView('browse');
+  }
+}
+
+function renderHanziDetail(h) {
+  document.getElementById('hd-char').textContent   = h.char || '';
+  document.getElementById('hd-pinyin').textContent = h.pinyin || '';
+  const tradRow = document.getElementById('hd-trad-row');
+  if (h.traditional) {
+    document.getElementById('hd-trad').textContent = h.traditional;
+    tradRow.style.display = '';
+  } else {
+    tradRow.style.display = 'none';
+  }
+  document.getElementById('hd-edit-btn').onclick = () => openHanziEditModal(h);
+
+  let bodyHtml = '';
+
+  if (h.etymology) {
+    bodyHtml += `<div class="wd-section-head">Etymology</div>
+      <div class="wd-section-body"><div class="wd-etym">${h.etymology}</div></div>`;
+  }
+
+  const compounds = Array.isArray(h.compounds) ? h.compounds : [];
+  if (compounds.length) {
+    bodyHtml += `<div class="wd-section-head">Compounds</div>
+      <div class="wd-section-body"><div class="hd-compounds">` +
+      compounds.map(c => {
+        const zh = c.compound_zh || c.simplified || String(c);
+        const tip = c.meaning ? ` title="${c.meaning}"` : '';
+        return `<span class="hd-compound"${tip}>${zh}</span>`;
+      }).join('') +
+      `</div></div>`;
+  }
+
+  if (h.words?.length) {
+    bodyHtml += `<div class="wd-section-head">Words containing ${h.char}</div>
+      <div class="wd-section-body bw-list">` +
+      h.words.map(w => `<div class="bw-row" onclick="openWordDetail(${w.id})">
+        <div class="bw-left"><span class="bw-hanzi">${w.word_zh}</span><span class="bw-pinyin">${w.pinyin||''}</span></div>
+        <div class="bw-mid"><span class="bw-def">${(w.definition||'').slice(0,60)}</span></div>
+      </div>`).join('') +
+      `</div>`;
+  }
+
+  document.getElementById('hd-body').innerHTML = bodyHtml || '<div class="browse-empty">No data</div>';
+}
+
+// ── Hanzi edit modal ──────────────────────────────────────────────────────────
+let _editHanziId = null;
+
+function openHanziEditModal(h) {
+  _editHanziId = h.id;
+  document.getElementById('hedit-pinyin').value    = h.pinyin    || '';
+  document.getElementById('hedit-trad').value      = h.traditional || '';
+  document.getElementById('hedit-hsk').value       = h.hsk_level != null ? h.hsk_level : '';
+  document.getElementById('hedit-etym').value      = h.etymology  || '';
+  document.getElementById('hedit-compounds').value = Array.isArray(h.compounds)
+    ? JSON.stringify(h.compounds, null, 2)
+    : (h.compounds || '');
+  document.getElementById('hanzi-edit-modal-overlay').style.display = '';
+  document.getElementById('hanzi-edit-modal').style.display         = '';
+}
+function closeHanziEditModal() {
+  document.getElementById('hanzi-edit-modal-overlay').style.display = 'none';
+  document.getElementById('hanzi-edit-modal').style.display         = 'none';
+}
+async function saveHanziEdit() {
+  const body = {
+    pinyin:        document.getElementById('hedit-pinyin').value.trim(),
+    traditional:   document.getElementById('hedit-trad').value.trim(),
+    hsk_level:     document.getElementById('hedit-hsk').value ? parseInt(document.getElementById('hedit-hsk').value) : null,
+    etymology:     document.getElementById('hedit-etym').value.trim(),
+    compounds:     document.getElementById('hedit-compounds').value.trim(),
+  };
+  try {
+    const updated = await api('PUT', `/api/hanzi/${_editHanziId}`, body);
+    closeHanziEditModal();
+    renderHanziDetail(updated);
+  } catch (e) {
+    showError('Save failed: ' + e.message);
+  }
+}
+
+// ── Stats ────────────────────────────────────────────────────────────────────
+async function openStats() {
+  navPush('stats');
+  setLoading('Loading stats…');
+  try {
+    const data = await api('GET', '/api/stats');
+    showView('stats');
+    renderStats(data);
+  } catch (e) {
+    showError('Stats failed: ' + e.message);
+    showView('decks');
+  }
+}

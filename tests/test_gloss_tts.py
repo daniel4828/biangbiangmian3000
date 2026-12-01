@@ -50,9 +50,8 @@ def test_german_audio_gets_its_own_cache_key():
 
 
 def _app_js():
-    path = os.path.join(os.path.dirname(__file__), "..", "static", "app.js")
-    with open(path, encoding="utf-8") as f:
-        return f.read()
+    from frontend_source import app_js_source
+    return app_js_source()
 
 
 def test_playback_reads_each_part_in_its_own_language():

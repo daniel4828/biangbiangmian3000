@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('static/app.js', 'utf8');
+const source = require('./frontend_source.cjs').appSource();
 function load(name, context) {
   const start = source.indexOf(`function ${name}(`);
   assert.ok(start >= 0, `${name} must exist`);

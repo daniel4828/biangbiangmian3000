@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const appSource = fs.readFileSync('static/app.js', 'utf8');
+const appSource = require('./frontend_source.cjs').appSource();
 const htmlSource = fs.readFileSync('static/index.html', 'utf8');
 
 function loadFunction(context, name) {

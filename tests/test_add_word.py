@@ -340,7 +340,8 @@ def test_add_word_pipeline_is_not_duplicated_in_app_js():
     A second copy in app.js would drift from shared.js and every fix would
     silently have to be made twice."""
     import pathlib
-    app_js = pathlib.Path("static/app.js").read_text(encoding="utf-8")
+    from frontend_source import app_js_source
+    app_js = app_js_source()
     shared_js = pathlib.Path("static/shared.js").read_text(encoding="utf-8")
     assert "async function addWordViaAi(" in shared_js
     assert "async function addWordViaAi(" not in app_js
@@ -354,7 +355,8 @@ def test_background_deck_refresh_keeps_the_current_view():
     otherwise finishing a word throws the user back to the home screen."""
     import pathlib
     shared_js = pathlib.Path("static/shared.js").read_text(encoding="utf-8")
-    app_js = pathlib.Path("static/app.js").read_text(encoding="utf-8")
+    from frontend_source import app_js_source
+    app_js = app_js_source()
     assert "loadDecks({ keepView: true })" in shared_js
     assert "if (!keepView) showView('decks');" in app_js
 
@@ -592,7 +594,8 @@ def test_needs_confirmation_flow_is_only_implemented_in_shared_js(tmp_db):
     the confirmation modal must live in shared.js, not get re-implemented in
     app.js, or a fix would only land in one of the four pages that call it."""
     import pathlib
-    app_js = pathlib.Path("static/app.js").read_text(encoding="utf-8")
+    from frontend_source import app_js_source
+    app_js = app_js_source()
     shared_js = pathlib.Path("static/shared.js").read_text(encoding="utf-8")
     assert "needs_confirmation" in shared_js
     assert "function confirmExistingWord(" in shared_js
@@ -724,6 +727,9 @@ def test_add_page_reads_word_and_day_from_the_url(tmp_db):
 
 def _static(name):
     import pathlib
+    if name == "app.js":
+        from frontend_source import app_js_source
+        return app_js_source()
     return pathlib.Path(f"static/{name}").read_text(encoding="utf-8")
 
 

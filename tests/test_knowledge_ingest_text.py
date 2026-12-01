@@ -299,7 +299,8 @@ def test_knowledge_ingest_is_not_duplicated_in_app_js():
     """One client-side ingestion path shared by the app and /save — a second
     copy would drift and every fix would have to be made twice."""
     import pathlib
-    app_js = pathlib.Path("static/app.js").read_text(encoding="utf-8")
+    from frontend_source import app_js_source
+    app_js = app_js_source()
     shared_js = pathlib.Path("static/shared.js").read_text(encoding="utf-8")
     save_html = pathlib.Path("static/save.html").read_text(encoding="utf-8")
 

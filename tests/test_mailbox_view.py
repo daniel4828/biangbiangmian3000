@@ -499,8 +499,9 @@ def test_mailbox_is_a_knowledge_screen():
     """#988: the mailbox stopped being a top-level view and became one of the
     Knowledge screens, reachable from the Knowledge header. Its own container
     is gone, so anything still rendering into it would write into nothing."""
-    app_js = (_STATIC / "app.js").read_text(encoding="utf-8")
-    index = (_STATIC / "index.html").read_text(encoding="utf-8")
+    from frontend_source import app_js_source
+    app_js = app_js_source()
+    index =(_STATIC / "index.html").read_text(encoding="utf-8")
 
     assert 'id="view-mailbox"' not in index
     assert "view-mailbox-content" not in app_js
@@ -513,7 +514,8 @@ def test_subscribing_has_exactly_one_home():
     """Daniel could not find where to (un)subscribe because newsletter senders
     and podcast feeds lived in two unrelated places (#988). Both are now tabs
     of the one Subscriptions screen."""
-    app_js = (_STATIC / "app.js").read_text(encoding="utf-8")
+    from frontend_source import app_js_source
+    app_js = app_js_source()
 
     assert "function openKnowledgeSubs" in app_js
     assert "openKnowledgeSubs('newsletters')" in app_js
@@ -525,8 +527,9 @@ def test_subscribing_has_exactly_one_home():
 def test_mailbox_frontend_talks_only_to_the_mailbox_api():
     """It must not grow a second path into the ingest pipeline (#643's
     single-entry-point rule): everything goes through /api/mailbox."""
-    app_js = (_STATIC / "app.js").read_text(encoding="utf-8")
-    start = app_js.index("const _MAILBOX_PAGE")
+    from frontend_source import app_js_source
+    app_js = app_js_source()
+    start =app_js.index("const _MAILBOX_PAGE")
     section = app_js[start:]
 
     assert "/api/knowledge/add" not in section

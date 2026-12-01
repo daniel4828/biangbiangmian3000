@@ -1,0 +1,1037 @@
+
+// ── Server logs viewer (issue #454) ─────────────────────────────────────────
+let _logsRawText = '';
+let _logsAutoTimer = null;
+
+async function openLogsViewer() {
+  document.getElementById('logs-modal-overlay').style.display = 'block';
+  document.getElementById('logs-modal').style.display = 'flex';
+  await refreshLogs();
+}
+
+function closeLogsViewer() {
+  document.getElementById('logs-modal-overlay').style.display = 'none';
+  document.getElementById('logs-modal').style.display = 'none';
+  if (_logsAutoTimer) { clearInterval(_logsAutoTimer); _logsAutoTimer = null; }
+}
+
+async function refreshLogs() {
+  try {
+    const res = await fetch('/api/logs?lines=800');
+    _logsRawText = res.ok ? await res.text() : `Failed to load logs (${res.status})`;
+  } catch (e) {
+    _logsRawText = 'Failed to load logs: ' + e.message;
+  }
+  _applyLogsFilter();
+}
+
+function _applyLogsFilter() {
+  const body = document.getElementById('logs-body');
+  const q = (document.getElementById('logs-filter')?.value || '').toLowerCase();
+  const text = q
+    ? _logsRawText.split('\n').filter(line => line.toLowerCase().includes(q)).join('\n')
+    : _logsRawText;
+  body.textContent = text;
+  body.scrollTop = body.scrollHeight;
+}
+
+function toggleLogsAuto(checked) {
+  if (_logsAutoTimer) { clearInterval(_logsAutoTimer); _logsAutoTimer = null; }
+  if (checked) _logsAutoTimer = setInterval(refreshLogs, 2000);
+}
+
+async function openCostModal() {
+  try {
+    const data = await api('GET', '/api/costs');
+    renderCostModal(data);
+    document.getElementById('cost-modal-overlay').style.display = 'block';
+    document.getElementById('cost-modal').style.display = 'flex';
+  } catch (e) {
+    showError('Failed to load cost data: ' + e.message);
+  }
+}
+
+function closeCostModal() {
+  document.getElementById('cost-modal-overlay').style.display = 'none';
+  document.getElementById('cost-modal').style.display = 'none';
+}
+
+function _prettyModel(model) {
+  return model
+    .replace('claude-', '')
+    .replace('-20251001', '')
+    .replace('gpt-6-luna', 'GPT-6 Luna')
+    .replace('gpt-6.2-sol', 'GPT-6.2 Sol')
+    .replace('gpt-6.1-sol', 'GPT-6.1 Sol')
+    .replace('gpt-6-sol', 'GPT-6 Sol')
+    .replace('gpt-6-astra', 'GPT-6 Astra')
+    .replace('gpt-5.6-luna', 'GPT-5.6 Luna')
+    .replace('gpt-5.6-terra', 'GPT-5.6 Terra')
+    .replace('gpt-5.6-sol', 'GPT-5.6 Sol')
+    .replace('gpt-5.1', 'GPT-5.1')
+    .replace('gpt-5-mini', 'GPT-5 Mini')
+    .replace('gpt-4o-mini-transcribe', 'Whisper (audio)')
+    .replace('deepseek-v4-flash', 'DeepSeek V4 Flash')
+    .replace('deepseek-v4-pro', 'DeepSeek V4 Pro')
+    .replace('deepseek-chat', 'DeepSeek V3')
+    .replace('deepseek-reasoner', 'DeepSeek R1')
+    .replace('glm-4-flash', 'GLM-4-Flash')
+    .replace('glm-4-air', 'GLM-4-Air')
+    .replace('qwen-turbo', 'Qwen Turbo')
+    .replace('qwen-plus', 'Qwen Plus');
+}
+
+// called_at is stored as UTC "YYYY-MM-DD HH:MM:SS" (SQLite datetime('now'),
+// no timezone marker) — append 'Z' so Date parses it as UTC, then format in
+// the viewer's local time. Today's calls show just HH:MM; older ones get the
+// date prefixed.
+function _fmtCostTime(calledAt) {
+  const d = new Date(calledAt.replace(' ', 'T') + 'Z');
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const hhmm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const sameDay = d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (sameDay) return hhmm;
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hhmm}`;
+}
+
+function renderCostModal(data) {
+  const fmt = n => '$' + n.toFixed(2);
+  const fmtCost = n => (n === null || n === undefined) ? '?' : '$' + n.toFixed(4);
+
+  let html = `<div class="cost-total">
+    <span>Total spent <b>${fmt(data.total_cost)}</b></span>
+    <span>Last 30 days <b>${fmt(data.total_cost_30d)}</b></span>
+  </div>`;
+
+  for (const b of data.balances || []) {
+    let value;
+    if (b.unsupported) {
+      // The console URL is the only thing to do about a provider with no
+      // balance API, so make it clickable instead of something to retype.
+      let text = _escHtml(b.note || 'no balance API');
+      if (b.console_url) {
+        text += ` — <a href="${_escHtml(b.console_url)}" target="_blank" rel="noopener noreferrer">` +
+          `${_escHtml(b.console_label || b.console_url)}</a>`;
+      }
+      value = `<span style="color:var(--muted)">${text}</span>`;
+    } else if (b.balance == null) {
+      value = `<span style="color:var(--muted)">unavailable</span>`;
+    } else {
+      const symbol = b.currency === 'CNY' ? '¥' : (b.currency === 'USD' ? '$' : (b.currency + ' '));
+      value = `${symbol}${b.balance}`;
+    }
+    html += `<div class="cost-balance">${_escHtml(b.provider)} balance: ${value}</div>`;
+  }
+
+  if (data.unknown_calls > 0) {
+    html += `<div class="cost-warning">⚠ ${data.unknown_calls} call(s) could not be priced ` +
+      `(unknown models: ${data.unknown_models.join(', ')})</div>`;
+  }
+
+  if (!data.actions.length) {
+    html += '<div class="cost-empty">No API calls logged yet.</div>';
+  } else {
+    html += '<table class="cost-table cost-actions-table"><tbody>';
+    data.actions.forEach((a, idx) => {
+      const callWord = a.call_count === 1 ? 'call' : 'calls';
+      // Legacy actions (#537) are reconstructed from time-adjacency, not a real
+      // action_id — flag them so the grouping reads as approximate, not exact.
+      const approxTag = a.approx
+        ? ` <span class="cost-approx-tag" title="Grouped by timing — these calls predate per-action tracking, so the grouping is approximate.">≈ grouped</span>`
+        : '';
+      html += `<tr class="cost-action-row" onclick="toggleCostAction(${idx})">
+        <td class="cost-action-arrow" id="cost-action-arrow-${idx}">&#9656;</td>
+        <td class="cost-action-time">${_fmtCostTime(a.started_at)}</td>
+        <td class="cost-action-label">${_escHtml(a.label)}${approxTag}</td>
+        <td class="cost-num" style="color:var(--muted)">${a.call_count} ${callWord}</td>
+        <td class="cost-num cost-value">${fmtCost(a.total_cost)}</td>
+      </tr>`;
+      html += `<tr class="cost-action-detail" id="cost-action-${idx}" style="display:none">
+        <td colspan="5">
+          <table class="cost-table cost-calls-table">
+            <thead><tr>
+              <th>Time</th><th>Model</th><th>Purpose</th><th>Tokens in / out</th>
+              <th style="text-align:right">Cost</th><th></th>
+            </tr></thead>
+            <tbody>`;
+      for (const c of a.calls) {
+        const model = _prettyModel(c.model);
+        const cachedTitle = c.cached_input_tokens > 0
+          ? ` title="(${c.cached_input_tokens.toLocaleString()} cached)"` : '';
+        const promptBtn = (c.has_prompt
+          ? `<button class="cost-prompt-btn" onclick="event.stopPropagation(); showCostPrompt(${c.id}, 'prompt')">Prompt</button>`
+          : '') + (c.has_response
+          ? ` <button class="cost-prompt-btn" onclick="event.stopPropagation(); showCostPrompt(${c.id}, 'response')">Response</button>`
+          : '');
+        html += `<tr>
+          <td>${_fmtCostTime(c.called_at)}</td>
+          <td><span class="cost-model">${model}</span></td>
+          <td style="color:var(--muted)">${_escHtml(c.purpose)}</td>
+          <td class="cost-num" style="color:var(--muted)"${cachedTitle}>${c.input_tokens.toLocaleString()} / ${c.output_tokens.toLocaleString()}</td>
+          <td class="cost-num cost-value">${fmtCost(c.cost)}</td>
+          <td>${promptBtn}</td>
+        </tr>`;
+      }
+      html += '</tbody></table></td></tr>';
+    });
+    html += '</tbody></table>';
+  }
+
+  html += `<div class="cost-footnote">Prices as of ${data.pricing_as_of} — edit database/stats.py when providers change pricing.</div>`;
+
+  document.getElementById('cost-modal-body').innerHTML = html;
+}
+
+function toggleCostAction(idx) {
+  const row = document.getElementById('cost-action-' + idx);
+  const arrow = document.getElementById('cost-action-arrow-' + idx);
+  if (!row) return;
+  const open = row.style.display !== 'none';
+  row.style.display = open ? 'none' : 'table-row';
+  arrow.innerHTML = open ? '&#9656;' : '&#9662;';
+}
+
+// Shared monospace text overlay: the cost page's prompt/response viewer and the
+// starred-sentence prompt link (#697) show the same kind of thing, so they use
+// the same box rather than each growing their own.
+function _openPromptOverlay(title) {
+  let overlay = document.getElementById('cost-prompt-overlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'cost-prompt-overlay';
+    overlay.className = 'cost-prompt-overlay';
+    overlay.innerHTML = `
+      <div class="cost-prompt-box">
+        <div class="cost-prompt-header">
+          <span id="cost-prompt-title">Prompt</span>
+          <button class="cost-prompt-close" onclick="closeCostPrompt()">&times;</button>
+        </div>
+        <pre class="cost-prompt-body" id="cost-prompt-body">Loading…</pre>
+      </div>`;
+    overlay.addEventListener('click', e => { if (e.target === overlay) closeCostPrompt(); });
+    document.body.appendChild(overlay);
+  }
+  overlay.style.display = 'flex';
+  document.getElementById('cost-prompt-title').textContent = title;
+  const body = document.getElementById('cost-prompt-body');
+  body.textContent = 'Loading…';
+  return body;
+}
+
+async function showCostPrompt(callId, kind = 'prompt') {
+  const body = _openPromptOverlay(kind === 'response' ? 'Response' : 'Prompt');
+  try {
+    const data = await api('GET', `/api/costs/call/${callId}`);
+    body.textContent = data[kind] || `(no ${kind} stored)`;
+  } catch (e) {
+    body.textContent = `Failed to load ${kind}: ` + e.message;
+  }
+}
+
+// The prompt that generated a starred sentence (#697) — the reason for starring
+// it in the first place is being able to come back and read this.
+async function showStoryPrompt(storyId) {
+  const body = _openPromptOverlay('Prompt');
+  try {
+    const d = await api('GET', `/api/story-prompt/${storyId}`);
+    document.getElementById('cost-prompt-title').textContent =
+      `Prompt — ${d.mode}${d.model ? ` · ${d.model}` : ''} · ${d.date}`;
+    // An empty prompt is a normal state (legacy story, or the offline snapshot
+    // strips prompt_text) — say which, don't show an empty box.
+    body.textContent = d.prompt ||
+      '(no prompt stored for this story — either it predates prompt logging, ' +
+      'or this database is an offline snapshot, which clears prompt_text to save space)';
+  } catch (e) {
+    body.textContent = 'Failed to load prompt: ' + e.message;
+  }
+}
+
+function closeCostPrompt() {
+  const overlay = document.getElementById('cost-prompt-overlay');
+  if (overlay) overlay.style.display = 'none';
+}
+
+// ── Prompt template editor (issue #581, versioned presets since #610) ───────
+// Edit the full prompt of the currently selected story mode; dynamic content
+// ({words}, {topic}, …) stays as placeholders so the word list never clutters
+// the editor. Each mode can hold several named versions (prompt_presets
+// table); at most one is "active" and applies everywhere the mode
+// generates — full stories and Again single-sentence regens alike. No
+// active version = built-in default.
+let _promptEditorMode = null;
+let _promptEditorData = null;  // last GET /api/prompt-template/{mode} response
+
+async function openPromptEditor() {
+  const mode = document.getElementById('setup-mode').value;
+  let overlay = document.getElementById('prompt-editor-overlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'prompt-editor-overlay';
+    overlay.className = 'cost-prompt-overlay';
+    overlay.innerHTML = `
+      <div class="prompt-editor-box">
+        <div class="prompt-editor-header">
+          <div class="prompt-editor-header-titles">
+            <span id="prompt-editor-title">Prompt template</span>
+            <span id="prompt-editor-subtitle"></span>
+          </div>
+          <button class="prompt-editor-close" onclick="closePromptEditor()">&times;</button>
+        </div>
+        <div class="prompt-editor-body">
+          <div class="prompt-editor-toolbar">
+            <div class="prompt-editor-field">
+              <label class="prompt-editor-label">Version</label>
+              <select id="prompt-preset-select" class="edit-input" onchange="onPromptPresetChange()"></select>
+            </div>
+            <div class="prompt-editor-field">
+              <label class="prompt-editor-label">New version name</label>
+              <input id="prompt-preset-name" class="edit-input" placeholder="Name for new version">
+            </div>
+          </div>
+          <div id="prompt-editor-vars" class="prompt-editor-vars"></div>
+          <textarea id="prompt-editor-text" class="prompt-editor-text" spellcheck="false"></textarea>
+          <div id="prompt-editor-error" class="prompt-editor-error" style="display:none"></div>
+        </div>
+        <div class="prompt-editor-footer">
+          <button class="prompt-editor-ghost" onclick="resetPromptTemplate()">Reset to default</button>
+          <button class="prompt-editor-ghost prompt-editor-danger" onclick="deletePromptPreset()">Delete</button>
+          <span style="flex:1"></span>
+          <button class="prompt-editor-secondary" onclick="savePromptPresetAsNew()">Save as new</button>
+          <button class="edit-save-btn" title="Save (⌘S)" onclick="savePromptTemplate()">Save</button>
+        </div>
+      </div>`;
+    overlay.addEventListener('click', e => { if (e.target === overlay) closePromptEditor(); });
+    overlay.addEventListener('keydown', e => {
+      if (overlay.style.display === 'none') return;
+      if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+        e.preventDefault();
+        e.stopPropagation();
+        savePromptTemplate();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closePromptEditor();
+      }
+    });
+    document.body.appendChild(overlay);
+  }
+  overlay.style.display = 'flex';
+  overlay.tabIndex = -1;
+  overlay.focus();
+  _promptEditorMode = mode;
+  await loadPromptEditor();
+}
+
+// #1218: the editor is a full-screen overlay (z-index above #error-banner),
+// so showError() messages are invisible while it's open — show errors inline.
+function _promptEditorError(msg) {
+  const box = document.getElementById('prompt-editor-error');
+  if (!box) return;
+  box.textContent = msg || '';
+  box.style.display = msg ? 'block' : 'none';
+}
+
+// Inserts a placeholder chip's text at the textarea's current cursor
+// position and refocuses it there (click target for #prompt-editor-vars chips).
+function _insertPromptPlaceholder(text) {
+  const ta = document.getElementById('prompt-editor-text');
+  if (!ta) return;
+  const start = ta.selectionStart ?? ta.value.length;
+  const end = ta.selectionEnd ?? ta.value.length;
+  ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
+  ta.focus();
+  ta.selectionStart = ta.selectionEnd = start + text.length;
+}
+
+// Rebuilds the title bar: "Prompt template" + a mode badge, and a subtitle
+// naming the currently active version (or "built-in default").
+function _setPromptEditorHeader(mode, activeName) {
+  const title = document.getElementById('prompt-editor-title');
+  const subtitle = document.getElementById('prompt-editor-subtitle');
+  title.textContent = 'Prompt template';
+  const badge = document.createElement('span');
+  badge.className = 'prompt-editor-mode';
+  badge.textContent = mode;
+  title.appendChild(badge);
+  subtitle.textContent = 'Active: ' + (activeName || 'built-in default');
+}
+
+// (Re)loads the mode's template metadata + presets from the server and
+// refreshes the title, placeholder hint, preset dropdown and textarea.
+async function loadPromptEditor() {
+  const mode = _promptEditorMode;
+  const title = document.getElementById('prompt-editor-title');
+  const subtitle = document.getElementById('prompt-editor-subtitle');
+  const ta = document.getElementById('prompt-editor-text');
+  const select = document.getElementById('prompt-preset-select');
+  document.getElementById('prompt-preset-name').value = '';
+  _promptEditorError('');
+  title.textContent = 'Loading…';
+  subtitle.textContent = '';
+  ta.value = '';
+  try {
+    const data = await api('GET', `/api/prompt-template/${mode}`);
+    _promptEditorData = data;
+
+    // Build the placeholder chips via the DOM, not an HTML string —
+    // clicking a chip inserts it into the textarea at the cursor.
+    const varsBox = document.getElementById('prompt-editor-vars');
+    varsBox.innerHTML = '';
+    const label = document.createElement('span');
+    label.textContent = 'Placeholders:';
+    varsBox.appendChild(label);
+    data.variables.forEach(v => {
+      const chip = document.createElement('code');
+      chip.className = 'prompt-editor-chip';
+      chip.textContent = `{${v}}`;
+      chip.title = 'Click to insert';
+      chip.onclick = () => _insertPromptPlaceholder(`{${v}}`);
+      varsBox.appendChild(chip);
+    });
+    ta.value = data.template;
+
+    // Build options via the DOM, not an HTML string — preset names are free
+    // text and would break the markup on a quote or angle bracket.
+    select.innerHTML = '';
+    const defaultOpt = new Option('Built-in default', '');
+    select.appendChild(defaultOpt);
+    data.presets.forEach(p => select.appendChild(new Option(p.name, String(p.id))));
+    select.value = data.active_id != null ? String(data.active_id) : '';
+
+    const active = data.presets.find(p => p.is_active);
+    _setPromptEditorHeader(mode, active ? active.name : null);
+  } catch (e) {
+    title.textContent = 'Failed to load template';
+    ta.value = e.message;
+  }
+}
+
+// Switching the dropdown activates the chosen preset (or deactivates all
+// presets for "Built-in default") and reloads the editor with its content.
+async function onPromptPresetChange() {
+  const select = document.getElementById('prompt-preset-select');
+  const value = select.value;
+  try {
+    if (value) {
+      await api('POST', `/api/prompt-presets/${value}/activate`);
+    } else {
+      await api('DELETE', `/api/prompt-template/${_promptEditorMode}`);
+    }
+    await loadPromptEditor();
+  } catch (e) {
+    _promptEditorError('Failed to switch version: ' + e.message);
+  }
+}
+
+// Picks a name that doesn't collide with an existing preset for this mode,
+// e.g. "Custom", "Custom 2", "Custom 3" — used when the name field is empty
+// and there's no active preset to overwrite (#1218).
+function _uniquePromptPresetName() {
+  const existing = new Set((_promptEditorData && _promptEditorData.presets || []).map(p => p.name));
+  if (!existing.has('Custom')) return 'Custom';
+  let i = 2;
+  while (existing.has(`Custom ${i}`)) i++;
+  return `Custom ${i}`;
+}
+
+async function savePromptTemplate() {
+  if (!_promptEditorMode) return;
+  const template = document.getElementById('prompt-editor-text').value;
+  const activeId = _promptEditorData && _promptEditorData.active_id;
+  try {
+    if (activeId != null) {
+      await api('PUT', `/api/prompt-presets/${activeId}`, { template });
+    } else {
+      const name = document.getElementById('prompt-preset-name').value.trim() || _uniquePromptPresetName();
+      await api('POST', `/api/prompt-presets/${_promptEditorMode}`, { name, template });
+    }
+    await loadPromptEditor();
+    closePromptEditor();
+  } catch (e) {
+    _promptEditorError('Save failed: ' + e.message);
+  }
+}
+
+async function savePromptPresetAsNew() {
+  if (!_promptEditorMode) return;
+  const name = document.getElementById('prompt-preset-name').value.trim();
+  if (!name) {
+    _promptEditorError('Enter a name for the new version.');
+    return;
+  }
+  const template = document.getElementById('prompt-editor-text').value;
+  try {
+    await api('POST', `/api/prompt-presets/${_promptEditorMode}`, { name, template });
+    await loadPromptEditor();
+  } catch (e) {
+    _promptEditorError('Save failed: ' + e.message);
+  }
+}
+
+async function deletePromptPreset() {
+  const activeId = _promptEditorData && _promptEditorData.active_id;
+  if (activeId == null) {
+    _promptEditorError('Select a saved version to delete.');
+    return;
+  }
+  if (!confirm('Delete this prompt version? This cannot be undone.')) return;
+  try {
+    await api('DELETE', `/api/prompt-presets/${activeId}`);
+    await loadPromptEditor();
+  } catch (e) {
+    _promptEditorError('Delete failed: ' + e.message);
+  }
+}
+
+async function resetPromptTemplate() {
+  if (!_promptEditorMode) return;
+  try {
+    await api('DELETE', `/api/prompt-template/${_promptEditorMode}`);
+    await loadPromptEditor();
+  } catch (e) {
+    _promptEditorError('Reset failed: ' + e.message);
+  }
+}
+
+function closePromptEditor() {
+  const overlay = document.getElementById('prompt-editor-overlay');
+  if (overlay) overlay.style.display = 'none';
+}
+
+function renderStats(data) {
+  // Big numbers
+  document.getElementById('stat-grid').innerHTML = [
+    { num: data.streak_days,    label: 'Day Streak' },
+    { num: data.total_words,    label: 'Total Words' },
+    { num: data.reviews_today,  label: 'Reviews Today' },
+    { num: data.new_today,      label: 'New Today' },
+  ].map(s => `
+    <div class="stat-card">
+      <div class="stat-num">${s.num}</div>
+      <div class="stat-label">${s.label}</div>
+    </div>`).join('');
+
+  // Bar chart
+  const days = data.reviews_by_day || [];
+  const maxCount = Math.max(...days.map(d => d.count), 1);
+  document.getElementById('bar-chart').innerHTML = days.map(d => {
+    const pct = Math.round((d.count / maxCount) * 100);
+    const label = d.date.slice(5); // MM-DD
+    return `
+      <div class="bar-col" title="${d.date}: ${d.count}">
+        <div class="bar-fill" style="height:${pct}%"></div>
+        <div class="bar-day">${label}</div>
+      </div>`;
+  }).join('');
+
+  // State pills
+  const sc = data.state_counts || {};
+  const STATES = ['new','learning','review','relearn','suspended'];
+  const colors = { new:'var(--primary)', learning:'var(--hard)', review:'var(--good)',
+                   relearn:'var(--again)', suspended:'var(--muted)' };
+  document.getElementById('state-row').innerHTML = STATES.map(s => `
+    <div class="state-pill">
+      <div class="state-pill-num" style="color:${colors[s]}">${sc[s] || 0}</div>
+      <div class="state-pill-label">${s}</div>
+    </div>`).join('');
+}
+
+// ── Options modal ─────────────────────────────────────────────────────────────
+let allPresets = [];
+
+const CAT_LABELS = { listening: 'L – Listening', reading: 'R – Reading', creating: 'C – Creating' };
+
+function _setCategoryOrderUI(order) {
+  const list = document.getElementById('opt-cat-order-list');
+  if (!list) return;
+  list.innerHTML = '';
+  order.forEach((cat, i) => {
+    const li = document.createElement('li');
+    li.dataset.cat = cat;
+    li.innerHTML = `<span class="cat-order-label">${CAT_LABELS[cat] || cat}</span>
+      <span class="cat-order-btns">
+        <button type="button" onclick="_moveCatOrder(this,-1)" ${i === 0 ? 'disabled' : ''}>▲</button>
+        <button type="button" onclick="_moveCatOrder(this,1)"  ${i === order.length - 1 ? 'disabled' : ''}>▼</button>
+      </span>`;
+    list.appendChild(li);
+  });
+}
+
+function _moveCatOrder(btn, dir) {
+  const li = btn.closest('li');
+  const list = li.parentElement;
+  const items = [...list.children];
+  const idx = items.indexOf(li);
+  const swapIdx = idx + dir;
+  if (swapIdx < 0 || swapIdx >= items.length) return;
+  if (dir === -1) list.insertBefore(li, items[swapIdx]);
+  else list.insertBefore(items[swapIdx], li);
+  const newOrder = [...list.children].map(el => el.dataset.cat);
+  _setCategoryOrderUI(newOrder);
+}
+
+function _getCategoryOrderUI() {
+  const list = document.getElementById('opt-cat-order-list');
+  if (!list) return 'listening,reading,creating';
+  return [...list.children].map(el => el.dataset.cat).join(',');
+}
+
+let currentPresetId = null;
+
+// Show only the fields relevant to the chosen scheduler.
+// FSRS on  → hide .sched-sm2 (graduating/easy interval)
+// FSRS off → hide .sched-fsrs (desired retention, maximum interval)
+function applySchedulerVisibility() {
+  const fsrs = document.getElementById('opt-enable-fsrs').checked;
+  document.querySelectorAll('.sched-sm2').forEach(el => { el.style.display = fsrs ? 'none' : ''; });
+  document.querySelectorAll('.sched-fsrs').forEach(el => { el.style.display = fsrs ? '' : 'none'; });
+}
+
+// Learning-leech off → hide the threshold input (it only matters when on).
+function applyLearningLeechVisibility() {
+  const on = document.getElementById('opt-enable-learning-leech').checked;
+  document.querySelectorAll('.learning-leech-row').forEach(el => { el.style.display = on ? '' : 'none'; });
+}
+
+// Clickable ⓘ explanations for scheduling fields.
+const INFO_TEXT = {
+  enable_fsrs: ['Enable FSRS',
+    'FSRS is a modern scheduler that models each card with Stability and Difficulty to predict the best review time. Turn it off to fall back to the legacy SM-2 (ease-factor) algorithm. Switching hides the fields that don\'t apply to the chosen scheduler.'],
+  hard_1d: ['Hard = fixed days',
+    'While a card is still in learning or relearning, pressing Hard sends it forward by a fixed number of days (set below) instead of repeating in a few minutes. Applies to both schedulers.'],
+  hard_days: ['Hard delay (days)',
+    'How many days Hard pushes a learning/relearning card forward when "Hard = fixed days" is enabled. Fractional values allowed (e.g. 0.5 = half a day).'],
+  learning_steps: ['Learning steps',
+    'The sub-day intervals (in minutes) a new card steps through before it graduates to review. Example: "10m" means one 10-minute step. Used by both schedulers.'],
+  graduating_interval: ['Graduating interval (SM-2 only)',
+    'The interval (in days) a card gets the first time it leaves learning with Good. Only used by SM-2 — under FSRS the first interval is computed from the card\'s initial stability instead.'],
+  easy_interval: ['Easy interval (SM-2 only)',
+    'The interval (in days) a learning card jumps to when rated Easy. Only used by SM-2 — under FSRS this is computed from stability.'],
+  learned_interval: ['Learned interval',
+    'The interval (in days) a card must reach before it counts as "learned/mature". Reviews of cards below this interval — plus all relearning cards — are treated as "still learning" in the retention stats and the deck badge counts. With Graduation probation on, this is also the gap a card must survive before it truly becomes a review card. Default 4.'],
+  enable_probation: ['Graduation probation',
+    'When on, a card that finishes its learning (or relearning) steps does NOT immediately become a review card. Instead it stays in learning/relearn on "probation" until it survives an interval of at least the Learned interval. Only then does it graduate to review (where Again counts as a lapse). Turn it off for classic Anki behaviour: the card graduates to review the moment its steps are done.'],
+  desired_retention: ['Desired retention (FSRS only)',
+    'The probability you want of still recalling a card when it comes due, e.g. 90%. Higher retention = shorter intervals and more reviews; lower = longer intervals, fewer reviews but more lapses. This is the main FSRS knob.'],
+  maximum_interval: ['Maximum interval (FSRS only)',
+    'An upper cap (in days) on how far into the future a review can be scheduled. Default 36500 (~100 years) effectively means no cap.'],
+};
+
+function showInfoPop(target, key) {
+  const info = INFO_TEXT[key];
+  if (!info) return;
+  const pop = document.getElementById('info-pop');
+  document.getElementById('info-pop-title').textContent = info[0];
+  document.getElementById('info-pop-body').textContent  = info[1];
+  pop.style.display = 'block';
+  // Position below the icon, kept inside the viewport.
+  const r = target.getBoundingClientRect();
+  pop.style.visibility = 'hidden';
+  const pw = pop.offsetWidth, ph = pop.offsetHeight;
+  let left = r.left;
+  if (left + pw > window.innerWidth - 8) left = window.innerWidth - pw - 8;
+  let top = r.bottom + 6;
+  if (top + ph > window.innerHeight - 8) top = r.top - ph - 6;
+  pop.style.left = Math.max(8, left) + 'px';
+  pop.style.top  = Math.max(8, top) + 'px';
+  pop.style.visibility = 'visible';
+}
+function hideInfoPop() { document.getElementById('info-pop').style.display = 'none'; }
+
+document.addEventListener('click', (e) => {
+  const icon = e.target.closest('.info-i');
+  if (icon) {
+    e.stopPropagation();
+    const pop = document.getElementById('info-pop');
+    const same = pop.style.display === 'block' && pop.dataset.key === icon.dataset.info;
+    if (same) { hideInfoPop(); return; }
+    pop.dataset.key = icon.dataset.info;
+    showInfoPop(icon, icon.dataset.info);
+    return;
+  }
+  if (!e.target.closest('#info-pop')) hideInfoPop();
+});
+
+function loadPresetFields(preset) {
+  currentPresetId = preset.id;
+  _optLoadedPreset = preset;
+  document.getElementById('opt-new-per-day').value     = preset.new_per_day;
+  document.getElementById('opt-reviews-per-day').value = preset.reviews_per_day;
+  document.getElementById('opt-learn-steps').value     = preset.learning_steps;
+  document.getElementById('opt-grad-int').value        = preset.graduating_interval;
+  document.getElementById('opt-easy-int').value        = preset.easy_interval;
+  document.getElementById('opt-learned-int').value     = preset.learned_interval ?? 4;
+  document.getElementById('opt-relearn-steps').value   = preset.relearning_steps;
+  document.getElementById('opt-leech').value           = preset.leech_threshold;
+  document.getElementById('opt-learning-leech').value  = preset.learning_leech_threshold;
+  document.getElementById('opt-enable-learning-leech').checked = preset.enable_learning_leech == null ? true : !!preset.enable_learning_leech;
+  document.getElementById('opt-new-gather-order').value        = preset.new_gather_order                || 'ascending_position';
+  document.getElementById('opt-new-sort-order').value          = preset.new_sort_order                  || 'card_type_gathered';
+  document.getElementById('opt-new-review-order').value        = preset.new_review_order                || 'mixed';
+  document.getElementById('opt-interday-learning-order').value = preset.interday_learning_review_order  || 'mixed';
+  document.getElementById('opt-review-sort-order').value       = preset.review_sort_order               || 'due_random';
+  document.getElementById('opt-bury-new').checked      = !!preset.bury_new_siblings;
+  document.getElementById('opt-bury-review').checked   = !!preset.bury_review_siblings;
+  document.getElementById('opt-bury-interday').checked = !!preset.bury_interday_siblings;
+  document.getElementById('opt-sibling-sep').value     = preset.sibling_separation ?? 3;
+  document.getElementById('opt-sibling-factor').value  = preset.sibling_factor ?? 0.2;
+  document.getElementById('opt-enable-probation').checked = preset.enable_probation == null ? true : !!preset.enable_probation;
+  document.getElementById('opt-enable-fsrs').checked   = preset.enable_fsrs == null ? true : !!preset.enable_fsrs;
+  document.getElementById('opt-hard-1d').checked       = preset.learning_hard_1d == null ? true : !!preset.learning_hard_1d;
+  document.getElementById('opt-hard-days').value       = preset.learning_hard_days == null ? 1 : preset.learning_hard_days;
+  document.getElementById('opt-good-compromise').checked = preset.learning_good_compromise == null ? true : !!preset.learning_good_compromise;
+  document.getElementById('opt-good-compromise-pct').value = preset.learning_good_compromise_pct == null ? 35 : preset.learning_good_compromise_pct;
+  document.getElementById('opt-desired-retention').value = Math.round((preset.desired_retention ?? 0.9) * 100);
+  document.getElementById('opt-max-int').value         = preset.maximum_interval ?? 36500;
+  document.getElementById('opt-reading-enabled').checked = !!preset.reading_enabled;
+  document.getElementById('opt-listening-enabled').checked = preset.listening_enabled == null ? true : !!preset.listening_enabled;
+  document.getElementById('opt-creating-enabled').checked  = preset.creating_enabled  == null ? true : !!preset.creating_enabled;
+  applySchedulerVisibility();
+  applyLearningLeechVisibility();
+
+  // Category order
+  const order = (preset.category_order || 'listening,reading,creating').split(',').map(s => s.trim());
+  _setCategoryOrderUI(order);
+  const btnDef = document.getElementById('btn-set-default');
+  btnDef.textContent = preset.is_default ? '✓ Already default' : 'Set as default';
+  btnDef.disabled = !!preset.is_default;
+  const btnDel = document.getElementById('btn-delete-preset');
+  btnDel.disabled = allPresets.length <= 1;
+
+  // Category overrides
+  _loadCategoryOverrides(preset.category_overrides || {});
+}
+
+const _CAT_OVERRIDE_FIELDS = [
+  'new_per_day', 'reviews_per_day', 'learning_steps',
+  'graduating_interval', 'easy_interval', 'relearning_steps',
+];
+
+function _loadCategoryOverrides(overrides) {
+  for (const details of document.querySelectorAll('.cat-override-details')) {
+    const cat = details.dataset.cat;
+    const catOverrides = overrides[cat] || {};
+    let hasAny = false;
+    for (const input of details.querySelectorAll('input[data-field]')) {
+      const val = catOverrides[input.dataset.field];
+      input.value = val != null ? val : '';
+      if (val != null) hasAny = true;
+    }
+    if (hasAny) {
+      details.setAttribute('data-has-overrides', '');
+      details.open = true;
+    } else {
+      details.removeAttribute('data-has-overrides');
+      details.open = false;
+    }
+  }
+}
+
+// The three category switches of an aggregating deck shown under several
+// language tabs (the root 'All') belong to the *active language's* preset, not
+// to the deck's own — otherwise turning Creating on under Français turns it on
+// under 中文 too (#898). The backend does the routing; it just needs to know
+// which tab we are on.
+function _optLangQ() { return _langQ() ? `?${_langQ()}` : ''; }
+
+
+// selectedId: preset id to select, or null = "Language default" (category mode only, #1372)
+function renderPresetSelect(selectedId) {
+  const sel = document.getElementById('opt-preset-select');
+  const defaultOpt = optCategory
+    ? `<option value="" ${selectedId == null ? 'selected' : ''}>Language default</option>`
+    : '';
+  sel.innerHTML = defaultOpt + allPresets.map(p =>
+    `<option value="${p.id}" ${p.id === selectedId ? 'selected' : ''}>${_escHtml(p.name)}${p.is_default ? ' ★' : ''}</option>`
+  ).join('');
+}
+
+// Category mode shows only the one category's override block (#1372).
+// Category dialog (#1597): one field per setting. The preset fields at the
+// top show the value that actually applies to this category (preset value
+// with this category's override on top) and the override block is hidden.
+// Before, both were on screen and the lower "Category Overrides → New / day"
+// silently beat the upper one: Daniel set 50 at the top and still got 150+.
+// On save, a value that differs from the preset's own goes into this
+// category's override, so other categories sharing the preset are untouched.
+const _CAT_TOP_INPUTS = {
+  new_per_day: 'opt-new-per-day',
+  reviews_per_day: 'opt-reviews-per-day',
+  learning_steps: 'opt-learn-steps',
+  graduating_interval: 'opt-grad-int',
+  easy_interval: 'opt-easy-int',
+  relearning_steps: 'opt-relearn-steps',
+};
+let _optLoadedPreset = null;
+let _optCatBase = null;
+
+function _showOnlyCategoryOverride(cat) {
+  _optCatBase = null;
+  for (const details of document.querySelectorAll('.cat-override-details')) {
+    const show = !cat || details.dataset.cat === cat;
+    details.style.display = (show && !cat) ? '' : 'none';
+  }
+  const group = document.getElementById('cat-overrides-container')?.closest('.opt-group');
+  if (group) group.style.display = cat ? 'none' : '';
+  if (!cat || !_optLoadedPreset) return;
+  const ov = (_optLoadedPreset.category_overrides || {})[cat] || {};
+  _optCatBase = {};
+  for (const [field, id] of Object.entries(_CAT_TOP_INPUTS)) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    _optCatBase[field] = _optLoadedPreset[field];
+    if (ov[field] != null) el.value = ov[field];
+  }
+}
+
+// Split the top fields into preset values (unchanged) + this category's override.
+function _splitCategoryFields(schedFields) {
+  const override = {};
+  if (!_optCatBase) return override;
+  for (const field of Object.keys(_CAT_TOP_INPUTS)) {
+    if (!(field in schedFields)) continue;
+    const val = schedFields[field];
+    const base = _optCatBase[field];
+    // null clears the field: the override endpoint merges, it does not replace.
+    override[field] = String(val ?? '').trim() !== String(base ?? '').trim() ? val : null;
+    schedFields[field] = base;
+  }
+  return override;
+}
+
+function _applyOptionsMode() {
+  const box = document.querySelector('#modal-overlay .modal-box');
+  box.dataset.optMode = optCategory ? 'category' : 'deck';
+  // "Set as default" would change the default (Chinese) preset from a per-category dialog
+  document.getElementById('btn-set-default').style.display = optCategory ? 'none' : '';
+}
+
+async function openOptions(deckId, cat = null) {
+  _adoptDeckLang(deckId);
+  optDeckId = deckId;
+  optCategory = cat;
+  optLang = null;
+  try {
+    if (cat) {
+      const [resp, presets] = await Promise.all([
+        api('GET', `/api/category-preset?category=${cat}&deck_id=${deckId}${_langQP('&')}`),
+        api('GET', '/api/presets'),
+      ]);
+      allPresets = presets;
+      optLang = resp.lang;
+      const catName = cat.charAt(0).toUpperCase() + cat.slice(1);
+      document.getElementById('modal-title').textContent = `${catName} options (${resp.lang})`;
+      _applyOptionsMode();
+      renderPresetSelect(resp.bound ? resp.id : null);
+      loadPresetFields(resp);
+      _showOnlyCategoryOverride(cat);
+    } else {
+      const [preset, presets] = await Promise.all([
+        api('GET', `/api/decks/${deckId}/preset${_optLangQ()}`),
+        api('GET', '/api/presets'),
+      ]);
+      allPresets = presets;
+      document.getElementById('modal-title').textContent = 'Deck options';
+      _applyOptionsMode();
+      renderPresetSelect(preset.id);
+      loadPresetFields(preset);
+      _showOnlyCategoryOverride(null);
+    }
+    document.getElementById('modal-overlay').classList.add('open');
+  } catch (e) {
+    optCategory = null;
+    optLang = null;
+    showError('Could not load options: ' + e.message);
+  }
+}
+
+async function switchPreset(value) {
+  try {
+    if (optCategory) {
+      const resp = await api('PUT', '/api/category-preset', {
+        lang: optLang,
+        category: optCategory,
+        preset_id: value === '' || value == null ? null : parseInt(value),
+      });
+      renderPresetSelect(resp.bound ? resp.id : null);
+      loadPresetFields(resp);
+      _showOnlyCategoryOverride(optCategory);
+      return;
+    }
+    const presetId = parseInt(value);
+    await api('PUT', `/api/decks/${optDeckId}/preset/assign?preset_id=${presetId}`);
+    const preset = await api('GET', `/api/decks/${optDeckId}/preset${_optLangQ()}`);
+    loadPresetFields(preset);
+  } catch (e) {
+    showError('Failed to switch preset: ' + e.message);
+  }
+}
+
+async function addPreset() {
+  const name = prompt('Preset name:');
+  if (!name) return;
+  // The select may read "" (Language default); currentPresetId is always the effective preset.
+  const currentId = currentPresetId;
+  try {
+    const preset = await api('POST', `/api/presets?name=${encodeURIComponent(name)}&clone_from_id=${currentId}`);
+    allPresets = await api('GET', '/api/presets');
+    renderPresetSelect(preset.id);
+    await switchPreset(preset.id);
+  } catch (e) {
+    showError('Failed to create preset: ' + e.message);
+  }
+}
+
+async function renamePreset() {
+  const currentId = currentPresetId;
+  const current = allPresets.find(p => p.id === currentId);
+  const name = prompt('New name:', current?.name || '');
+  if (!name || name === current?.name) return;
+  try {
+    await api('PUT', `/api/presets/${currentId}`, { name });
+    allPresets = await api('GET', '/api/presets');
+    renderPresetSelect(optCategory && document.getElementById('opt-preset-select').value === '' ? null : currentId);
+  } catch (e) {
+    showError('Failed to rename: ' + e.message);
+  }
+}
+
+async function deletePreset() {
+  if (allPresets.length <= 1) return;
+  const currentId = currentPresetId;
+  const current = allPresets.find(p => p.id === currentId);
+  if (optCategory) {
+    if (!confirm(`Delete preset "${current?.name}"?`)) return;
+    const wasBound = document.getElementById('opt-preset-select').value !== '';
+    try {
+      if (wasBound) {
+        await api('PUT', '/api/category-preset', { lang: optLang, category: optCategory, preset_id: null });
+      }
+      await api('DELETE', `/api/presets/${currentId}`);
+    } catch (e) {
+      showError('Delete failed: ' + e.message);
+      return;
+    }
+    try {
+      allPresets = await api('GET', '/api/presets');
+      const resp = await api('GET', `/api/category-preset?category=${optCategory}&lang=${optLang}`);
+      renderPresetSelect(resp.bound ? resp.id : null);
+      loadPresetFields(resp);
+      _showOnlyCategoryOverride(optCategory);
+    } catch (e) {
+      showError('Could not reload options: ' + e.message);
+    }
+    return;
+  }
+  if (!confirm(`Delete preset "${current?.name}"? Decks using it will be reassigned to the default preset.`)) return;
+  // First reassign all decks using this preset to the default
+  const defaultPreset = allPresets.find(p => p.is_default && p.id !== currentId) || allPresets.find(p => p.id !== currentId);
+  try {
+    await api('PUT', `/api/decks/${optDeckId}/preset/assign?preset_id=${defaultPreset.id}`);
+    await api('DELETE', `/api/presets/${currentId}`);
+    allPresets = await api('GET', '/api/presets');
+    renderPresetSelect(defaultPreset.id);
+    loadPresetFields(defaultPreset);
+  } catch (e) {
+    showError('Delete failed: ' + e.message);
+  }
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('open');
+  optDeckId = null;
+  optCategory = null;
+  optLang = null;
+}
+
+async function saveOptions() {
+  if (!optDeckId) return;
+  // Scheduling fields (saved on the preset bound to the category) vs deck-level
+  // fields (display order, burying, category switches), #1372.
+  const schedFields = {
+    new_per_day:         parseInt(document.getElementById('opt-new-per-day').value),
+    reviews_per_day:     parseInt(document.getElementById('opt-reviews-per-day').value),
+    learning_steps:      document.getElementById('opt-learn-steps').value.trim(),
+    graduating_interval: parseInt(document.getElementById('opt-grad-int').value),
+    easy_interval:       parseInt(document.getElementById('opt-easy-int').value),
+    learned_interval:    parseInt(document.getElementById('opt-learned-int').value),
+    enable_probation:       document.getElementById('opt-enable-probation').checked ? 1 : 0,
+    relearning_steps:    document.getElementById('opt-relearn-steps').value.trim(),
+    leech_threshold:     parseInt(document.getElementById('opt-leech').value),
+    learning_leech_threshold: parseInt(document.getElementById('opt-learning-leech').value),
+    enable_learning_leech:    document.getElementById('opt-enable-learning-leech').checked ? 1 : 0,
+    enable_fsrs:            document.getElementById('opt-enable-fsrs').checked ? 1 : 0,
+    learning_hard_1d:       document.getElementById('opt-hard-1d').checked ? 1 : 0,
+    learning_hard_days:     Math.max(0.1, parseFloat(document.getElementById('opt-hard-days').value) || 1),
+    learning_good_compromise: document.getElementById('opt-good-compromise').checked ? 1 : 0,
+    learning_good_compromise_pct: (() => {
+      const v = parseFloat(document.getElementById('opt-good-compromise-pct').value);
+      return Number.isNaN(v) ? 35 : Math.min(100, Math.max(0, v));
+    })(),
+    desired_retention:      Math.min(0.99, Math.max(0.70, (parseInt(document.getElementById('opt-desired-retention').value) || 90) / 100)),
+    maximum_interval:       Math.max(1, parseInt(document.getElementById('opt-max-int').value) || 36500),
+  };
+  const deckFields = {
+    new_gather_order:              document.getElementById('opt-new-gather-order').value,
+    new_sort_order:                 document.getElementById('opt-new-sort-order').value,
+    new_review_order:               document.getElementById('opt-new-review-order').value,
+    interday_learning_review_order: document.getElementById('opt-interday-learning-order').value,
+    review_sort_order:              document.getElementById('opt-review-sort-order').value,
+    bury_new_siblings:      document.getElementById('opt-bury-new').checked      ? 1 : 0,
+    bury_review_siblings:   document.getElementById('opt-bury-review').checked   ? 1 : 0,
+    bury_interday_siblings: document.getElementById('opt-bury-interday').checked ? 1 : 0,
+    sibling_separation:     parseInt(document.getElementById('opt-sibling-sep').value) || 3,
+    sibling_factor:         parseFloat(document.getElementById('opt-sibling-factor').value) || 0.2,
+    category_order: _getCategoryOrderUI(),
+    reading_enabled:        document.getElementById('opt-reading-enabled').checked ? 1 : 0,
+    listening_enabled:      document.getElementById('opt-listening-enabled').checked ? 1 : 0,
+    creating_enabled:       document.getElementById('opt-creating-enabled').checked ? 1 : 0,
+  };
+  try {
+    if (optCategory) {
+      const presetId = currentPresetId;
+      const catOverride = _splitCategoryFields(schedFields);
+      await api('PUT', `/api/presets/${presetId}`, schedFields);
+      if (Object.values(catOverride).some(v => v != null)) {
+        await api('PUT', `/api/presets/${presetId}/categories/${optCategory}`, catOverride);
+      } else {
+        await api('DELETE', `/api/presets/${presetId}/categories/${optCategory}`);
+      }
+    } else {
+      await api('PUT', `/api/decks/${optDeckId}/preset${_optLangQ()}`, deckFields);
+    }
+    closeModal();
+    // Options can be opened mid-review (the `o` shortcut), and loadDecks()
+    // would otherwise showView('decks') and throw the session away. Refresh
+    // the deck tree in the background instead — the backend already
+    // invalidated the queue, so the rebuilt one picks up the new settings.
+    loadDecks({ keepView: _currentView !== 'decks' });
+  } catch (e) {
+    showError('Save failed: ' + e.message);
+  }
+}
+
+async function setDefaultPreset() {
+  if (!optDeckId) return;
+  try {
+    await api('POST', `/api/decks/${optDeckId}/preset/set-default`);
+    allPresets = await api('GET', '/api/presets');
+    const currentId = parseInt(document.getElementById('opt-preset-select').value);
+    renderPresetSelect(currentId);
+    const btn = document.getElementById('btn-set-default');
+    btn.textContent = '✓ Already default';
+    btn.disabled = true;
+  } catch (e) {
+    showError('Failed: ' + e.message);
+  }
+}
+
+// Jump straight into the "All" deck's review for a given category.
+// Used by the home-view keyboard shortcuts (L → listening, C → creating).
+function _startAllDeckCategory(cat) {
+  const allDeck = (_cachedDecks || []).find(d => d.virtual && d.name === 'All');
+  if (!allDeck) return;
+  startReview(allDeck.id, cat, 'All', !!allDeck.no_story);
+}
