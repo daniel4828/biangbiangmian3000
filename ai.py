@@ -23,6 +23,7 @@ import openai
 
 import codex_sub
 import database
+import gapped
 import lang_detect
 import languages
 import zh_annotate
@@ -603,10 +604,18 @@ _EXPR_RULE = (
     "expression unchanged"
 )
 
+# Prompt rule for structures with gaps (#1674).
+_GAP_RULE = (
+    "\n- For target items containing \"...\" (e.g. \"tanto ... como\", \"ni ... ni\"): "
+    "it is a structure with gaps — write all its parts in this order and fill each gap "
+    "with other words (\"tanto ella como yo\"); do not write the dots"
+)
+
 
 def _multi_story_prompt(cards: list[dict], word_list: str, *, mode: str, topic: str | None,
                         max_hsk: int, grammar_first: str, has_slots: bool,
-                        card_langs: list[str], has_expr: bool = False) -> str:
+                        card_langs: list[str], has_expr: bool = False,
+                        has_gap: bool = False) -> str:
     """Prompt for ONE coherent story whose sentences are each written in the
     language of their target word (#1378). Not user-customizable."""
     langs = list(dict.fromkeys(card_langs))
@@ -655,6 +664,8 @@ def _multi_story_prompt(cards: list[dict], word_list: str, *, mode: str, topic: 
     ) if has_slots else ""
     if has_expr:
         slot_rule += _EXPR_RULE
+    if has_gap:
+        slot_rule += _GAP_RULE
 
     return f"""{task_line}
 
@@ -928,6 +939,8 @@ def generate_story(cards: list[dict], topic: str | None = None, max_hsk: int = 2
     def _word_in_sentence(word_zh: str, sentence_zh: str, l: str | None = None) -> bool:
         l = l or lang
         if l != "zh":
+            if gapped.is_gapped(word_zh):
+                return gapped.matches(sentence_zh, word_zh, l)
             w = word_zh.casefold()
             s = sentence_zh.casefold()
             for prefix in _FR_ARTICLE_PREFIXES:
@@ -974,6 +987,8 @@ def generate_story(cards: list[dict], topic: str | None = None, max_hsk: int = 2
     import expressions
     has_expr = any(expressions.expression_forms(c["word_zh"], _card_lang(c))
                    for c in cards if _card_lang(c) != "zh")
+    has_gap = any(gapped.is_gapped(c["word_zh"])
+                  for c in cards if _card_lang(c) != "zh")
 
     word_list_lines = []
     for i, c in enumerate(cards):
@@ -1023,7 +1038,7 @@ def generate_story(cards: list[dict], topic: str | None = None, max_hsk: int = 2
         prompt = _multi_story_prompt(
             cards, word_list, mode=mode, topic=topic, max_hsk=max_hsk,
             grammar_first=grammar_first, has_slots=bool(slots), has_expr=has_expr,
-            card_langs=[_card_lang(c) for c in cards])
+            has_gap=has_gap, card_langs=[_card_lang(c) for c in cards])
     else:
         cfg = languages.get_lang_config(lang)
         lang_name = cfg["name_en"]
@@ -1050,7 +1065,7 @@ def generate_story(cards: list[dict], topic: str | None = None, max_hsk: int = 2
             "other words around it"
             + (_TENSE_CONTEXT_RULE if tense_cues else "")
         ) if slots else ""
-        expr_rule = _EXPR_RULE if has_expr else ""
+        expr_rule = (_EXPR_RULE if has_expr else "") + (_GAP_RULE if has_gap else "")
         prompt = f"""{task_line}
 
 {grammar_first}Target words (each must appear verbatim in at least one sentence):
@@ -1946,6 +1961,12 @@ required anyway. Two exceptions, where the typed form IS the entry: a
 lexicalised form with a meaning of its own (a participle used as a noun or
 adjective), and anything of type `expression` or `sentence`.
 
+GAPPED STRUCTURES — correlative constructions whose parts are separated by other
+words (ne ... pas, ni ... ni, non seulement ... mais aussi) are type `expression`;
+write the headword with " ... " (three dots, spaces around) marking each gap:
+`ne ... pas`. Keep the input's parts; do not fill the gaps in the headword.
+Examples must show the gaps filled ("Je ne mange pas de viande.").
+
 REQUIRED FIELDS: type, the headword key, english, german, level, date: "{today}".
   - pos: French part of speech — verbe, nom (m), nom (f), adjectif, adverbe,
     locution … NOUNS ALWAYS CARRY THEIR GENDER. Omit pos for `sentence`.
@@ -2183,6 +2204,12 @@ sentence inside `note` ("Eingegeben war die 1. Person Plural Präsens
 required anyway. Two exceptions, where the typed form IS the entry: a
 lexicalised form with a meaning of its own (a participle used as a noun or
 adjective), and anything of type `expression` or `sentence`.
+
+GAPPED STRUCTURES — correlative constructions whose parts are separated by other
+words (tanto ... como, ni ... ni, no solo ... sino también) are type `expression`;
+write the headword with " ... " (three dots, spaces around) marking each gap:
+`tanto ... como`. Keep the input's parts; do not fill the gaps in the headword.
+Examples must show the gaps filled ("Tanto ella como yo vamos.").
 
 REQUIRED FIELDS: type, the headword key, english, german, level, date: "{today}".
   - pos: Spanish part of speech — verbo, sustantivo (m), sustantivo (f),
@@ -3628,6 +3655,8 @@ def _word_match(word_zh: str, sentence_zh: str, lang: str = "zh") -> bool:
     plural suffix (same approach as generate_story's non-zh matching)."""
     if lang == "zh":
         return _briefing_word_match(word_zh, sentence_zh)
+    if gapped.is_gapped(word_zh):
+        return gapped.matches(sentence_zh, word_zh, lang)
     w = word_zh.casefold()
     s = sentence_zh.casefold()
     for prefix in _ROMANCE_ARTICLE_PREFIXES.get(lang, ()):

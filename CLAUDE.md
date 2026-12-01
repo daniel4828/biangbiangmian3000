@@ -599,6 +599,15 @@ Browse 的中文 ★ List 新增 `Frequency: most common first`，整词排名�
 - **Imperativo negativo（#1580）**：`imp_neg` 是 `es.verb_slots.tenses` 的第 10 个时态，权重 2。目标形 = `no` + 词汇表的 imp_neg 形（即 Subjuntivo presente，`no hables`），反身代词放在 no 与动词之间（`no te quejes`），没有 yo；带宾语代词的多词短语跳过。模式卡与 Subjuntivo presente 共用（`pattern_for` 把 imp_neg 映射为 subj_pres，`catalog` 不列它）；不建形态卡。已存的今日时态设置不会自动加入它，要在设置页勾选
 - 测试见 `tests/test_irregular_forms.py`、`tests/form_card_conj_derive.test.cjs`
 
+## 带空位的结构（#1674）
+
+- **词头约定**：各部分用 ` ... `（三个半角点，两侧空格；`…` 也接受）隔开，如 `tanto ... como`、`ni ... ni`、`ne ... pas`、`no solo ... sino también`，类型是 `expression`。中文 `由...组成` 沿用原有分支，不走新模块
+- **`gapped.py`**（非中文）：`parts()` / `part_forms()`（单词部分并入词汇表变形，tanto → tanta/tantos/tantas）/ `match_span()` / `matches()`。规则：各部分按顺序、词边界、不分大小写；每部分取最早出现；两部分之间的空隙必须含至少一个字母/数字（`tanto como` 不算）且不超过 `MAX_GAP_CHARS=80` 字符。永不抛异常
+- **接入点**：`ai.generate_story` 内的 `_word_in_sentence` 与 `ai._word_match`（知识模式）遇到带空位的词头直接走 `gapped.matches`；`database.surface_forms()` 把每个部分的变形并进去（高亮/填空用）
+- **提示词**：有带空位的非中文卡时多一条 `_GAP_RULE`（单语言和 🌐 多语言都有；没有时提示词逐字不变）；fr/es 加词提示词多一段 GAPPED STRUCTURES，要求词头写成 `tanto ... como`、例句填满空位
+- **前端**：`static/js/review.js` 的 `_targetParts()` 按 `...`/`…` 拆分并 trim，四处原来的 `split('...')` 都改用它；`resolveTargetSurfaces` 对多部分的非中文目标，每个部分只用与它前三个字母相同的变形，免得 `tanto` 去匹配 `como`
+- 测试见 `tests/test_gapped.py`
+
 ## 西语变位表与区块初始状态（#1356）
 
 - **快捷键 `j`**（`conjugation`，scope shared，复习卡背面 + 词条页）切换 Conjugation 区块；没有该区块（中文词）时什么都不做

@@ -408,6 +408,13 @@ def surface_forms(word_id: int | None, word: str, lang: str) -> list[str]:
     except Exception as e:
         logger.debug("expression forms unavailable for %s — %s", word, e)
     try:
+        # Gapped structures "tanto ... como" (#1674): every part with its inflections.
+        import gapped
+        for part in gapped.parts(word):
+            forms.extend(gapped.part_forms(part, lang))
+    except Exception as e:
+        logger.debug("gapped forms unavailable for %s — %s", word, e)
+    try:
         # Irregular-verb form card "tener · Indefinido" (#1296): the forms that
         # count are the six of that tense (plus the lemma) — this is what makes
         # highlight/cloze work on those cards.
