@@ -2149,3 +2149,13 @@ async function _restartServer() {
   };
   setTimeout(poll, 600);
 }
+
+// Zahlenfelder: iOS zeigt bei type="number" ohne inputmode teils die volle
+// Buchstabentastatur, und der Browser lässt dort außer „e“ keine Buchstaben zu
+// (Feld wirkt „eingefroren“). Beim Fokus die passende Zifferntastatur setzen.
+document.addEventListener('focusin', (e) => {
+  const el = e.target;
+  if (!el || el.tagName !== 'INPUT' || el.type !== 'number' || el.inputMode) return;
+  const step = el.getAttribute('step');
+  el.inputMode = (step && step !== '1' && !/^\d+$/.test(step)) ? 'decimal' : 'numeric';
+});
