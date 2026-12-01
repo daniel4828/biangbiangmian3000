@@ -18,18 +18,48 @@
 }
 
 :root {
-  --bg:        #f5f6fa;
-  --card:      #ffffff;
-  --border:    #e5e7eb;
-  --text:      #1e293b;
-  --muted:     #64748b;
+  /* #1670 设计基础：瓷白 + 青瓷绿（jade），红辣椒（chili）只用于品牌和破坏性操作 */
+  --bg:        #F3F5F4;
+  --card:      #FFFFFF;
+  --border:    #DCE3E0;
+  --text:      #1B2421;
+  --muted:     #5E6B67;
   /* 悬停底色：此前从未定义，各处只靠回退值，缺回退的（.cal-nav-btn）直接失效（#941） */
-  --hover-bg:  #f1f5f9;
-  /* 品牌色统一为靛蓝（#1260）；统计页原来硬编码的 #6366f1 也并入这里 */
-  --primary:   #4f46e5;
-  --primary-hover: #4338ca;
-  --primary-soft:  #eef2ff;
-  --primary-ring:  rgba(79,70,229,.28);
+  --hover-bg:  #E9EEEC;
+  --primary:   #2E7D6B;
+  --primary-hover: #25695A;
+  --primary-soft:  #E2EFEB;
+  --primary-ring:  rgba(46,125,107,.28);
+  --on-primary: #FFFFFF;
+  --chili:     #C2412D;
+  --font-ui: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-zh: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  /* 旧名字别名（这些名字在各处被使用但此前没有统一定义） */
+  --accent: var(--primary);
+  --accent-faint: var(--primary-soft);
+  --bg-card: var(--card);
+  --card-bg: var(--card);
+  --surface: var(--card);
+  --surface2: var(--hover-bg);
+  --surface-subtle: var(--hover-bg);
+  --bg-alt: var(--hover-bg);
+  --hover: var(--hover-bg);
+  --primary-light: var(--primary-soft);
+  --text-secondary: var(--muted);
+  --text-dim: var(--muted);
+  --text-muted: var(--muted);
+  --ink-muted: var(--muted);
+  --clr-muted: var(--muted);
+  --ink: var(--text);
+  --danger: var(--again);
+  --warning: var(--hard);
+  /* 字号 / 间距 / 圆角 / 层级 / 触控最小尺寸 */
+  --fs-xs: 12px; --fs-sm: 13px; --fs-md: 15px; --fs-base: 16px;
+  --fs-lg: 17px; --fs-xl: 20px; --fs-2xl: 24px; --fs-3xl: 32px;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
+  --r-sm: 6px; --r-md: 10px; --r-lg: 16px; --r-pill: 999px;
+  --z-dropdown: 100; --z-sticky: 200; --z-overlay: 1000; --z-modal: 1100; --z-toast: 2000; --z-max: 9999;
+  --tap-min: 44px;
   --again:     #dc2626;
   --hard:      #d97706;
   --good:      #16a34a;
@@ -42,7 +72,7 @@
   --st-suspended: #94a3b8;
   --st-leech:     #dc2626;
   --st-reference: #7c3aed;
-  --radius:    16px;
+  --radius:    var(--r-lg);
   --shadow:    0 1px 2px rgba(16,24,40,.04), 0 4px 16px rgba(16,24,40,.06);
   --shadow-lg: 0 12px 40px rgba(16,24,40,.16), 0 2px 6px rgba(16,24,40,.06);
 }
@@ -63,7 +93,7 @@ html, body {
   height: 100%;
 }
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -2473,6 +2503,7 @@ a.nav-btn { text-decoration: none; }
   width: 100%;
   max-width: 100%;
   min-height: calc(100vh - 54px);
+  min-height: calc(100dvh - 54px);
   margin: 0;
   padding: 0;
 }
@@ -2965,7 +2996,7 @@ a.nav-btn { text-decoration: none; }
 .badge-review   { background: var(--green-bg, #dcfce7); color: var(--green-ink, #15803d); }
 .badge-relearn  { background: var(--red-bg, #fee2e2); color: var(--red-ink, #b91c1c); }
 .badge-suspended{ background: var(--surface-subtle, #f1f5f9); color: var(--ink-muted, #64748b); }
-.badge-buried   { background: var(--blue-bg, #e0e7ff); color: #4338ca; }
+.badge-buried   { background: var(--blue-bg, var(--primary-soft)); color: var(--primary-hover); }
 .badge-leech    { background: var(--amber-line, #fde68a); color: var(--amber-ink, #92400e); }
 
 /* ── Word / Hanzi detail views (break out of narrow main) ── */
@@ -5226,6 +5257,7 @@ details[open] .cat-override-summary::before { content: '▼ '; }
     display: grid;
     grid-template-columns: 300px 500px 300px;
     grid-template-rows: calc(100vh - 106px);
+    grid-template-rows: calc(100dvh - 106px);
     gap: 16px;
     justify-content: center;
     padding-top: 16px;
@@ -6969,7 +7001,7 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
 }
 @keyframes mini-cover-pulse {
   0%, 100% { box-shadow: 0 4px 12px var(--primary-ring); }
-  50%      { box-shadow: 0 4px 22px rgba(79,70,229,.5); }
+  50%      { box-shadow: 0 4px 22px var(--primary-ring); }
 }
 @media (prefers-reduced-motion: no-preference) {
   #mini-player.is-playing #mini-player-cover { animation: mini-cover-pulse 2.4s ease-in-out infinite; }
@@ -7904,25 +7936,23 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
 
 /* #1271：主题只改变配色，保留原有排版与词汇状态的颜色含义。 */
 :root[data-theme="dark"] {
-  --bg: #141b24;
-  --card: #1d2733;
-  --border: #354456;
-  --text: #e3eaf3;
-  --muted: #a2b1c4;
-  --hover-bg: #293646;
-  --primary: #8ab4ff;
-  --primary-hover: #a5c6ff;
-  --primary-soft: #263b59;
-  --primary-ring: rgba(138,180,255,.3);
-  --on-primary: #141b24;
+  --bg: #121816;
+  --card: #1A2220;
+  --border: #2A3532;
+  --text: #E6ECEA;
+  --muted: #93A19C;
+  --hover-bg: #22302C;
+  --primary: #5DB59F;
+  --primary-hover: #74C4B0;
+  --primary-soft: #1E3330;
+  --primary-ring: rgba(93,181,159,.35);
+  --on-primary: #0E1513;
+  --chili: #E0644F;
   --again: #ff9399;
   --hard: #f2ba68;
   --good: #7ed5a2;
   --easy: #77cddb;
-  --surface-subtle: #24303e;
-  --line-soft: #354456;
-  --ink: #e3eaf3;
-  --ink-muted: #a2b1c4;
+  --line-soft: #2A3532;
   --blue-bg: #263b59;
   --blue-ink: #a4c7ff;
   --green-bg: #203c32;
@@ -7937,15 +7967,12 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
   --purple-bg: #362e4d;
   --purple-ink: #d0b9ff;
   --purple-line: #6b578c;
-  --glass-header: rgba(29,39,51,.92);
-  --hcal-empty: #293646;
+  --glass-header: rgba(26,34,32,.92);
+  --hcal-empty: #22302C;
   --shadow: 0 1px 2px rgba(0,0,0,.15), 0 4px 16px rgba(0,0,0,.18);
   --shadow-lg: 0 12px 40px rgba(0,0,0,.4);
   --good-solid: #276146;
   --info-solid: #45566a;
-  --bg-alt: #24303e;
-  --card-bg: #1d2733;
-  --text-dim: #a2b1c4;
 }
 /* SVG 中的系统媒体查询继承此 color-scheme，手动选择也能控制标志。 */
 #header-logo { color-scheme: inherit; }
@@ -7954,28 +7981,26 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
 :root[data-theme="dark"] textarea::placeholder { color: var(--muted); opacity: .85; }
 :root[data-theme="dark"] .cal-cell.cal-has-future { background: var(--hover-bg); }
 :root[data-theme="dark"] .knowledge-snippet mark { background: var(--amber-bg); color: var(--amber-ink); }
-:root[data-theme="dark"] .hcal-tip { background: #0e141c; color: var(--text); }
+:root[data-theme="dark"] .hcal-tip { background: #0E1513; color: var(--text); }
 /* 亮蓝色按钮需要深色文字；其他评级、警告色按钮保留自己的白字。 */
 :root[data-theme="dark"] .btn-primary,
 :root[data-theme="dark"] .arch-tab-on,
 :root[data-theme="dark"] .hcal-seg-btn.active,
 :root[data-theme="dark"] .listening-row-play-btn,
-:root[data-theme="dark"] #add-word-submit { color: #141b24; }
+:root[data-theme="dark"] #add-word-submit { color: var(--on-primary); }
 /* 深色下亮色评级按钮、词汇筛选和日历提示的文字对比度。 */
 :root[data-theme="dark"] {
-  --text-muted: #a2b1c4;
-  --clr-muted: #a2b1c4;
   --again-bg: #403723;
   --again-text: #f3d391;
   --again-border: #79653d;
 }
-:root[data-theme="dark"] .r-btn { color: #141b24; }
+:root[data-theme="dark"] .r-btn { color: #0E1513; }
 :root[data-theme="dark"] .browse-chip.bc-on:not(.bc-active):not(.bc-mature):not(.bc-saved):not(.bc-leech):not(.bc-reference),
-:root[data-theme="dark"] .browse-chip.bc-on:not(.bc-active):not(.bc-mature):not(.bc-saved):not(.bc-leech):not(.bc-reference) .bc-count { color: #141b24; }
-:root[data-theme="dark"] .kn-kind-pill.active .kn-kind-count { color: #24303e; }
+:root[data-theme="dark"] .browse-chip.bc-on:not(.bc-active):not(.bc-mature):not(.bc-saved):not(.bc-leech):not(.bc-reference) .bc-count { color: var(--on-primary); }
+:root[data-theme="dark"] .kn-kind-pill.active .kn-kind-count { color: var(--card); }
 :root[data-theme="dark"] .hcal-tip-sub,
 :root[data-theme="dark"] .hcal-tip-cats { color: var(--muted); }
-:root[data-theme="dark"] .state-anim { text-shadow: 0 1px 2px #141b24, 0 2px 10px #141b24; }
+:root[data-theme="dark"] .state-anim { text-shadow: 0 1px 2px #0E1513, 0 2px 10px #0E1513; }
 /* #1271：撤销提示与播放器在深色主题下保持清楚的文字、图标对比度。 */
 :root[data-theme="dark"] #knowledge-toast {
   background: #293646;
@@ -8029,7 +8054,7 @@ body.side-menu-open #side-menu-backdrop { opacity: 1; pointer-events: auto; }
 
 /* Settings search (index page) */
 #view-settings-content .settings-search { width: 100%; box-sizing: border-box; margin: 8px 0 4px; padding: 10px 12px; font-size: 16px; }
-#view-settings-content .settings-search-page { display: block; margin: 14px 0 4px; padding: 0; background: none; border: none; color: var(--accent, #4f46e5); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+#view-settings-content .settings-search-page { display: block; margin: 14px 0 4px; padding: 0; background: none; border: none; color: var(--primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .hcal-seg-lang .hcal-seg-btn { padding-left: 8px; padding-right: 8px; }
 
 /* AI search composer can be tucked away to the right (› button, or a swipe on
@@ -8063,3 +8088,22 @@ body.hs-hidden #mini-player { bottom: max(8px, env(safe-area-inset-bottom)); }
 /* „↺ All“ läuft gerade: pulsierender Knopf als Lebenszeichen */
 .regen-busy { animation: regen-busy-pulse 1.2s ease-in-out infinite; cursor: progress; }
 @keyframes regen-busy-pulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+
+/* #1670 触控目标：触屏上的按钮至少 44px 高。密集行里的小控件（圆形类别按钮、
+   折叠箭头、分段按钮、日历/热力图格子、胶囊/标签）不强拉高度，改为用伪元素把
+   点击区域扩大到 ≥32px，布局不变。 */
+@media (pointer: coarse) {
+  /* #1670: 44px only on primary/form controls we know sit on their own line — a blanket
+     button rule would stretch dense rows (deck tree, card toolbars) unpredictably. */
+  .btn-primary, .btn-secondary, .edit-save-btn, .edit-cancel-btn, .keymap-reset-all,
+  .wd-menu-item, .settings-back, #view-settings-content .settings-index-row,
+  #view-settings-content select, #view-settings-content .opt-input,
+  .modal select, .modal .opt-input { min-height: var(--tap-min); }
+  .edit-modal-close { min-width: var(--tap-min); min-height: var(--tap-min); }
+  input[type="checkbox"], input[type="radio"] { min-width: 24px; min-height: 24px; }
+  .rcat-btn, .trash-toggle { position: relative; }
+  .rcat-btn::after, .trash-toggle::after {
+    content: ""; position: absolute; top: 50%; left: 50%;
+    width: max(100%, 36px); height: 36px; transform: translate(-50%, -50%);
+  }
+}

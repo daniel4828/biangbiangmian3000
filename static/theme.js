@@ -18,7 +18,7 @@
       meta.name = 'theme-color';
       document.head.appendChild(meta);
     }
-    meta.content = resolved === 'dark' ? '#141b24' : '#f1f5f9';
+    meta.content = resolved === 'dark' ? '#121816' : '#F3F5F4';
   };
   apply();
   const onSystemChange = () => { if (choice === 'system') apply(); };
