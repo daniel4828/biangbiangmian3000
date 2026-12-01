@@ -18,21 +18,19 @@
 }
 
 :root {
-  /* #1670 设计基础：瓷白 + 青瓷绿（jade），红辣椒（chili）只用于品牌和破坏性操作 */
-  --bg:        #F3F5F4;
-  --card:      #FFFFFF;
-  --border:    #DCE3E0;
-  --text:      #1B2421;
-  --muted:     #5E6B67;
+  /* 品牌色为靛蓝（#1260），已恢复 #1670 之前的配色 */
+  --bg:        #f5f6fa;
+  --card:      #ffffff;
+  --border:    #e5e7eb;
+  --text:      #1e293b;
+  --muted:     #64748b;
   /* 悬停底色：此前从未定义，各处只靠回退值，缺回退的（.cal-nav-btn）直接失效（#941） */
-  --hover-bg:  #E9EEEC;
-  --target:    #4f46e5; /* 缺失词（挖空）保持蓝色，和绿色主色区分 */
-  --primary:   #2E7D6B;
-  --primary-hover: #25695A;
-  --primary-soft:  #E2EFEB;
-  --primary-ring:  rgba(46,125,107,.28);
+  --hover-bg:  #f1f5f9;
+  --primary:   #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-soft:  #eef2ff;
+  --primary-ring:  rgba(79,70,229,.28);
   --on-primary: #FFFFFF;
-  --chili:     #C2412D;
   --font-ui: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   --font-zh: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   /* 旧名字别名（这些名字在各处被使用但此前没有统一定义） */
@@ -783,7 +781,7 @@ body.ra-fullscreen-open #error-banner {
   margin: 0 1px;
 }
 .listen-hint-sentence .hint-blank-target {
-  color: var(--target);
+  color: var(--primary, #4a90d9);
 }
 /* A masked word Daniel already has an entry for (#1077): the blanks stay
    blanks — the point is that he can look the word up, not that it is given
@@ -2019,17 +2017,17 @@ a.news-source-line:hover {
 .answer-correct { color: var(--good); font-weight: 700; }
 .answer-correct .hl { color: var(--primary); }
 .ch-match  { color: var(--good);      font-weight: 700; }
-.ch-target { color: var(--target);   font-weight: 700; }
+.ch-target { color: var(--primary);   font-weight: 700; }
 .ch-miss   { color: var(--muted); }
-.cloze-blank { color: var(--target); font-weight: 700; letter-spacing: 2px; }
+.cloze-blank { color: var(--primary); font-weight: 700; letter-spacing: 2px; }
 .cloze-inline-input {
   font-size: inherit;
   font-family: inherit;
   font-weight: 700;
-  color: var(--target);
+  color: var(--primary);
   background: none;
   border: none;
-  border-bottom: 3px solid var(--target);
+  border-bottom: 3px solid var(--primary);
   outline: none;
   text-align: center;
   vertical-align: middle;
@@ -2997,7 +2995,7 @@ a.nav-btn { text-decoration: none; }
 .badge-review   { background: var(--green-bg, #dcfce7); color: var(--green-ink, #15803d); }
 .badge-relearn  { background: var(--red-bg, #fee2e2); color: var(--red-ink, #b91c1c); }
 .badge-suspended{ background: var(--surface-subtle, #f1f5f9); color: var(--ink-muted, #64748b); }
-.badge-buried   { background: var(--blue-bg, var(--primary-soft)); color: var(--primary-hover); }
+.badge-buried   { background: var(--blue-bg, #e0e7ff); color: #4338ca; }
 .badge-leech    { background: var(--amber-line, #fde68a); color: var(--amber-ink, #92400e); }
 
 /* ── Word / Hanzi detail views (break out of narrow main) ── */
@@ -7002,7 +7000,7 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
 }
 @keyframes mini-cover-pulse {
   0%, 100% { box-shadow: 0 4px 12px var(--primary-ring); }
-  50%      { box-shadow: 0 4px 22px var(--primary-ring); }
+  50%      { box-shadow: 0 4px 22px rgba(79,70,229,.5); }
 }
 @media (prefers-reduced-motion: no-preference) {
   #mini-player.is-playing #mini-player-cover { animation: mini-cover-pulse 2.4s ease-in-out infinite; }
@@ -7937,24 +7935,25 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
 
 /* #1271：主题只改变配色，保留原有排版与词汇状态的颜色含义。 */
 :root[data-theme="dark"] {
-  --bg: #121816;
-  --card: #1A2220;
-  --border: #2A3532;
-  --text: #E6ECEA;
-  --muted: #93A19C;
-  --hover-bg: #22302C;
-  --target: #8ab4ff;
-  --primary: #5DB59F;
-  --primary-hover: #74C4B0;
-  --primary-soft: #1E3330;
-  --primary-ring: rgba(93,181,159,.35);
-  --on-primary: #0E1513;
-  --chili: #E0644F;
+  --bg: #141b24;
+  --card: #1d2733;
+  --border: #354456;
+  --text: #e3eaf3;
+  --muted: #a2b1c4;
+  --hover-bg: #293646;
+  --primary: #8ab4ff;
+  --primary-hover: #a5c6ff;
+  --primary-soft: #263b59;
+  --primary-ring: rgba(138,180,255,.3);
+  --on-primary: #141b24;
   --again: #ff9399;
   --hard: #f2ba68;
   --good: #7ed5a2;
   --easy: #77cddb;
-  --line-soft: #2A3532;
+  --surface-subtle: #24303e;
+  --line-soft: #354456;
+  --ink: #e3eaf3;
+  --ink-muted: #a2b1c4;
   --blue-bg: #263b59;
   --blue-ink: #a4c7ff;
   --green-bg: #203c32;
@@ -7969,12 +7968,15 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
   --purple-bg: #362e4d;
   --purple-ink: #d0b9ff;
   --purple-line: #6b578c;
-  --glass-header: rgba(26,34,32,.92);
-  --hcal-empty: #22302C;
+  --glass-header: rgba(29,39,51,.92);
+  --hcal-empty: #293646;
   --shadow: 0 1px 2px rgba(0,0,0,.15), 0 4px 16px rgba(0,0,0,.18);
   --shadow-lg: 0 12px 40px rgba(0,0,0,.4);
   --good-solid: #276146;
   --info-solid: #45566a;
+  --bg-alt: #24303e;
+  --card-bg: #1d2733;
+  --text-dim: #a2b1c4;
 }
 /* SVG 中的系统媒体查询继承此 color-scheme，手动选择也能控制标志。 */
 #header-logo { color-scheme: inherit; }
@@ -7983,7 +7985,7 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
 :root[data-theme="dark"] textarea::placeholder { color: var(--muted); opacity: .85; }
 :root[data-theme="dark"] .cal-cell.cal-has-future { background: var(--hover-bg); }
 :root[data-theme="dark"] .knowledge-snippet mark { background: var(--amber-bg); color: var(--amber-ink); }
-:root[data-theme="dark"] .hcal-tip { background: #0E1513; color: var(--text); }
+:root[data-theme="dark"] .hcal-tip { background: #0e141c; color: var(--text); }
 /* 亮蓝色按钮需要深色文字；其他评级、警告色按钮保留自己的白字。 */
 :root[data-theme="dark"] .btn-primary,
 :root[data-theme="dark"] .arch-tab-on,
@@ -7992,17 +7994,19 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
 :root[data-theme="dark"] #add-word-submit { color: var(--on-primary); }
 /* 深色下亮色评级按钮、词汇筛选和日历提示的文字对比度。 */
 :root[data-theme="dark"] {
+  --text-muted: #a2b1c4;
+  --clr-muted: #a2b1c4;
   --again-bg: #403723;
   --again-text: #f3d391;
   --again-border: #79653d;
 }
-:root[data-theme="dark"] .r-btn { color: #0E1513; }
+:root[data-theme="dark"] .r-btn { color: #141b24; }
 :root[data-theme="dark"] .browse-chip.bc-on:not(.bc-active):not(.bc-mature):not(.bc-saved):not(.bc-leech):not(.bc-reference),
 :root[data-theme="dark"] .browse-chip.bc-on:not(.bc-active):not(.bc-mature):not(.bc-saved):not(.bc-leech):not(.bc-reference) .bc-count { color: var(--on-primary); }
-:root[data-theme="dark"] .kn-kind-pill.active .kn-kind-count { color: var(--card); }
+:root[data-theme="dark"] .kn-kind-pill.active .kn-kind-count { color: #24303e; }
 :root[data-theme="dark"] .hcal-tip-sub,
 :root[data-theme="dark"] .hcal-tip-cats { color: var(--muted); }
-:root[data-theme="dark"] .state-anim { text-shadow: 0 1px 2px #0E1513, 0 2px 10px #0E1513; }
+:root[data-theme="dark"] .state-anim { text-shadow: 0 1px 2px #141b24, 0 2px 10px #141b24; }
 /* #1271：撤销提示与播放器在深色主题下保持清楚的文字、图标对比度。 */
 :root[data-theme="dark"] #knowledge-toast {
   background: #293646;
