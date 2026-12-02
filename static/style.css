@@ -1375,6 +1375,31 @@ body.ra-fullscreen-open #error-banner {
 .regen-btn:disabled { opacity: 0.45; cursor: wait; }
 
 /* ── Story setup modal ───────────────────────────────── */
+/* Busy indicator while a deck's due cards load before the setup modal. */
+#deck-open-busy {
+  position: fixed; inset: 0;
+  z-index: 99;
+  background: transparent;
+  cursor: progress;
+}
+#deck-open-busy .deck-open-busy-box {
+  position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--card-bg, var(--bg));
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px 28px;
+  text-align: center;
+  font-size: 14px;
+  box-shadow: 0 6px 24px rgba(0,0,0,0.18);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+#deck-open-busy.visible { background: rgba(0,0,0,0.15); }
+#deck-open-busy.visible .deck-open-busy-box { opacity: 1; }
+#deck-open-busy .spinner { margin-bottom: 10px; }
+
 #setup-modal-overlay,
 #unfinished-modal-overlay {
   position: fixed; inset: 0;

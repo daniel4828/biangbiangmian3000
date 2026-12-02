@@ -1,4 +1,32 @@
 
+// ── Busy indicator while a deck opens (#1690) ───────────────────────────────
+// Clicking a deck first asks the server for today's due cards (which also tops
+// up the daily target and builds the queue) before the story-setup modal can
+// open. That can take several seconds with nothing on screen, so it looked
+// like the click did nothing. Shown after a short delay to avoid a flash on
+// fast responses; the overlay also swallows repeated clicks meanwhile.
+let _deckOpenBusyCount = 0;
+let _deckOpenBusyTimer = null;
+async function _withDeckOpenBusy(fn) {
+  const el = document.getElementById('deck-open-busy');
+  _deckOpenBusyCount += 1;
+  if (el && _deckOpenBusyCount === 1) {
+    el.style.display = 'block';            // blocks clicks right away
+    el.classList.remove('visible');
+    _deckOpenBusyTimer = setTimeout(() => el.classList.add('visible'), 150);
+  }
+  try {
+    return await fn();
+  } finally {
+    _deckOpenBusyCount -= 1;
+    if (el && _deckOpenBusyCount === 0) {
+      clearTimeout(_deckOpenBusyTimer);
+      el.classList.remove('visible');
+      el.style.display = 'none';
+    }
+  }
+}
+
 // ── Start review session ────────────────────────────────────────────────────
 async function startReview(id, cat, name, noStory = false, quick = false) {
   _adoptDeckLang(id);
@@ -35,10 +63,10 @@ async function startReview(id, cat, name, noStory = false, quick = false) {
       await _doStartReview(null, 2);
       return;
     }
-    const [{ count, has_story, generating, estimated_tokens }, todayCounts] = await Promise.all([
+    const [{ count, has_story, generating, estimated_tokens }, todayCounts] = await _withDeckOpenBusy(() => Promise.all([
       api('GET', `/api/story/${deckId}/${category}/count${_langQP('?')}`),
       api('GET', `/api/today/${deckId}/${category}${_langQP('?')}`),
-    ]);
+    ]));
     const learning = todayCounts?.counts?.learning_future || 0;
     if (has_story || generating || count === 0) {
       await _doStartReview(null, 2);
@@ -446,7 +474,7 @@ async function startReviewMixed(id, name, noStory = false, quick = false) {
     }
   }
   try {
-    const todayData = await api('GET', `/api/today-mixed/${id}${_langQP('?')}`);
+    const todayData = await _withDeckOpenBusy(() => api('GET', `/api/today-mixed/${id}${_langQP('?')}`));
     if (!todayData.card) {
       rootDeckId = null;
       showView('done');
@@ -460,7 +488,7 @@ async function startReviewMixed(id, name, noStory = false, quick = false) {
     const total = (c.new || 0) + (c.learning || 0) + (c.review || 0);
     const learning = c.learning_future || 0;
     const firstCat = todayData.card.category;
-    const { has_story, generating, estimated_tokens } = await api('GET', `/api/story/${id}/unified/count${_langQP('?')}`);
+    const { has_story, generating, estimated_tokens } = await _withDeckOpenBusy(() => api('GET', `/api/story/${id}/unified/count${_langQP('?')}`));
     if (has_story || generating) {
       await _doStartReviewMixed(null, 2, null, null, 50, 'story');
     } else {
