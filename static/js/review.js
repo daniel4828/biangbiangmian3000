@@ -2681,7 +2681,12 @@ function _renderHeaderSearchPanel(q, words) {
     // phone (#829/#958, ⌘A helps nobody there), so replacing it with a search
     // box must not take adding away.
     panel.appendChild(_hsRow('hs-action', [['hs-def', '＋ Add "' + q + '" to ★ List']],
-                             () => headerSearchAdd(q)));
+                             () => headerSearchAdd(q, 'list')));
+    // #1686: same entry point, other destinations.
+    panel.appendChild(_hsRow('hs-action', [['hs-def', '＋ Add "' + q + '" to Today']],
+                             () => headerSearchAdd(q, 'today')));
+    panel.appendChild(_hsRow('hs-action', [['hs-def', '＋ Add "' + q + '" to Tomorrow']],
+                             () => headerSearchAdd(q, 'tomorrow')));
   }
   panel.style.display = 'block';
 }
@@ -2743,12 +2748,12 @@ function headerSearchSubmit() {
   if (!_offlineMode) headerSearchLookup(q);
 }
 
-function headerSearchAdd(q) {
+function headerSearchAdd(q, day = 'list') {
   closeHeaderSearchPanel();
   _headerSearchInput().value = '';
   _updateHeaderSearchClear();
   showQuickAddBanner('Generating "' + q + '"…', true);
-  addWordViaAi(q, 'list', (state, text, deckPath) => {
+  addWordViaAi(q, day, (state, text, deckPath) => {
     // 'idle' is the cancelled "already in your collection" confirmation
     // (#888) — nothing happened, so say nothing.
     if (state === 'running' || state === 'idle') return;
