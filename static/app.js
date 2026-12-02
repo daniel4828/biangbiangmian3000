@@ -171,11 +171,16 @@ function setActiveLang(lang) {
   loadDecks();
 }
 
-// Resolve the language of the card currently being reviewed. Prefers the
-// card's own deck_id (set per-card in unfinished/mixed mode); falls back to
-// the review view's current deckId. Defaults to 'zh' when unknown (e.g. decks
-// not loaded yet), which keeps the existing Chinese-only affordances working.
+// Resolve the language of the card currently being reviewed. The server's
+// card.word_lang (entries.lang, always sent by get_card) wins (#1688): the
+// deck lookup below only works once the home deck tree has filled
+// _deckLangById, and its 'zh' fallback made a Spanish card search its target
+// with the Chinese indexOf — the cloze blank was never found and the answer
+// stayed visible. Otherwise prefers the card's own deck_id (set per-card in
+// unfinished/mixed mode), then the review view's current deckId; 'zh' when
+// unknown, which keeps the existing Chinese-only affordances working.
 function currentCardLang() {
+  if (typeof card !== 'undefined' && card?.word_lang) return card.word_lang;
   const id = (typeof card !== 'undefined' && card?.deck_id) ? card.deck_id
     : (typeof deckId !== 'undefined' ? deckId : null);
   if (id == null) return 'zh';
