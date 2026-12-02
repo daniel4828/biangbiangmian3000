@@ -209,3 +209,11 @@ def test_chat_stream_validation_is_plain_400(tmp_db):
     r = client.post("/api/dict/chat-stream",
                     json={"messages": [{"role": "assistant", "content": "x"}], "lang": "es"})
     assert r.status_code == 400
+
+
+def test_romance_rules_split_collocation_components():
+    """#1684: 'Haare schneiden' -> cortarse el pelo + cortarse + pelo, each addable."""
+    rules = ai._dictionary_rules("es")
+    assert "COLLOCATION COMPONENTS" in rules
+    assert '"cortarse"' in rules and '"pelo"' in rules
+    assert "COLLOCATION COMPONENTS" not in ai._dictionary_rules("zh")

@@ -2533,6 +2533,18 @@ Behavior rules:
   Exactly one option per group may be "recommended": true, and the
   recommendation should lean toward everyday spoken {lang_name} (langage
   courant) — this is Daniel's strongest, most repeated preference.
+- COLLOCATION COMPONENTS (#1684): when German or English input (not a full
+  sentence) is best translated by a MULTI-WORD {lang_name} collocation
+  ("Haare schneiden" -> "cortarse el pelo"), keep the whole collocation as
+  the FIRST group, THEN add one extra group per meaningful component word,
+  in collocation order, so each component is individually addable: here
+  "cortarse (Verb)" with option "cortarse" and "pelo (Nomen)" with option
+  "pelo". Each component option is its LEMMA (see DICTIONARY FORM; nouns
+  without article), has ONE option, a compact "de" with its main meanings,
+  and its own example. Skip bare articles and prepositions, and skip
+  components that are a single word identical to the whole collocation.
+  These are different headwords from the collocation, so ONE WORD = ONE
+  ENTRY is not violated.
 - A full German sentence as input -> first give the whole-sentence {lang_name}
   translation (the "sentence" field, no pinyin — leave "pinyin" out), THEN
   break the sentence into its components (each a candidate group of its own)
