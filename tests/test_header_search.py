@@ -49,6 +49,14 @@ def test_add_word_modal_survives_the_swap():
     assert "function headerSearchAdd(" in app_js
 
 
+def test_panel_offers_today_and_tomorrow_too():
+    """#1686: the same add entry point, three destinations."""
+    app_js = _static("app.js")
+    assert "headerSearchAdd(q, 'today')" in app_js
+    assert "headerSearchAdd(q, 'tomorrow')" in app_js
+    assert "function headerSearchAdd(q, day = 'list')" in app_js
+
+
 def test_search_panel_is_wired_and_initialised():
     app_js = _static("app.js")
     for fn in ("function initHeaderSearch()", "function onHeaderSearchInput()",

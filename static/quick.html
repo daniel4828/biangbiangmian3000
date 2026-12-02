@@ -66,6 +66,27 @@
   textarea#input { flex: none; }
   #err { flex: none; margin-bottom: .5rem; font-size: .85rem; color: var(--err); white-space: pre-wrap; }
   #err:empty { display: none; }
+  /* #1686: live vocabulary suggestions above the input. */
+  #suggest {
+    display: none; flex: none; margin: .4rem 0; border: 1px solid var(--line);
+    border-radius: 10px; max-height: 40vh; overflow-y: auto; font-size: .85rem;
+  }
+  #suggest .srow {
+    display: flex; align-items: baseline; gap: .5rem; padding: .3rem .6rem;
+    border-bottom: 1px solid var(--line);
+  }
+  #suggest .srow .w { flex: none; font-weight: 700; }
+  #suggest .srow .p { flex: none; color: var(--muted); }
+  #suggest .srow .d { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #suggest .none { padding: .3rem .6rem; color: var(--muted); border-bottom: 1px solid var(--line); }
+  #suggest .sact { display: flex; align-items: center; gap: .4rem; padding: .3rem .6rem; background: var(--bubble); }
+  #suggest .sact .lbl { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  #suggest .sact button {
+    flex: none; height: 1.6rem; padding: 0 .55rem; font: inherit; font-size: .78rem; font-weight: 600;
+    color: var(--muted); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 8px; cursor: pointer; white-space: nowrap;
+  }
+  #suggest .sact button:hover { border-color: var(--accent); color: var(--accent); }
   #messages { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
   #log { padding-bottom: .2rem; }
   #log:empty { padding: 0; }
@@ -103,6 +124,7 @@
   </div>
   <div id="messages"><div id="log"></div><div id="history"></div></div>
   <div id="err"></div>
+  <div id="suggest"></div>
   <textarea id="input" rows="1" placeholder="Wort, Satz oder Frage…" autofocus
             autocapitalize="none" autocorrect="off" spellcheck="false"></textarea>
 </div>
@@ -120,6 +142,7 @@
   const msgsEl = document.getElementById('log');
   const histEl = document.getElementById('history');
   const mainEl = document.getElementById('main');
+  const suggestEl = document.getElementById('suggest');
   const langsEl = document.getElementById('langs');
   const LANG_LABELS = { zh: '中文', es: 'Español', fr: 'Français' };
 
@@ -131,6 +154,61 @@
   let previousChat = null; // most recently left conversation, including its draft
   let busy = false;
   let historyOpen = false;
+
+  // #1686: live vocabulary suggestions while typing. Only the newest reply renders.
+  const DAY_LABELS = { list: '★', today: 'Heute', tomorrow: 'Morgen' };
+  let suggestSeq = 0;
+  let suggestTimer = null;
+  function clearSuggest() {
+    clearTimeout(suggestTimer);
+    suggestSeq++;  // invalidates any reply still in flight
+    suggestEl.replaceChildren();
+    suggestEl.style.display = 'none';
+    reportHeight();
+  }
+  function renderSuggest(q, words) {
+    const rows = words.slice(0, 5).map(w => {
+      const row = el('div', 'srow');
+      row.append(el('span', 'w', w.word_zh || ''), el('span', 'p', w.pinyin || ''),
+                 el('span', 'd', w.definition_de || w.definition || w.definition_zh || ''));
+      return row;
+    });
+    if (!rows.length) rows.push(el('div', 'none', 'Nicht im Wortschatz'));
+    const act = el('div', 'sact');
+    act.append(el('span', 'lbl', `„${q}“ hinzufügen:`));
+    for (const day of ['list', 'today', 'tomorrow']) {
+      const b = el('button', null, day === 'list' ? '★ List' : DAY_LABELS[day]);
+      b.type = 'button';
+      // Keep focus (and the typed text) in the textarea.
+      b.addEventListener('mousedown', e => e.preventDefault());
+      b.addEventListener('click', () => addDirect(day));
+      act.append(b);
+    }
+    suggestEl.replaceChildren(...rows, act);
+    suggestEl.style.display = 'block';
+    reportHeight();
+  }
+  function refreshSuggest() {
+    clearTimeout(suggestTimer);
+    const q = inputEl.value.trim();
+    if (!q || /[\r\n]/.test(q) || q.length > 60 || busy || historyOpen) {
+      clearSuggest();
+      return;
+    }
+    suggestTimer = setTimeout(async () => {
+      const seq = ++suggestSeq;
+      try {
+        const res = await api('GET', '/api/word-search?q=' + encodeURIComponent(q)
+                                    + '&lang=' + encodeURIComponent(lang) + '&limit=5');
+        // Stale, or the input changed/cleared while waiting.
+        if (seq !== suggestSeq || inputEl.value.trim() !== q || busy || historyOpen) return;
+        renderSuggest(q, res.words || []);
+      } catch (e) {
+        if (seq !== suggestSeq) return;
+        clearSuggest();  // suggestions are optional; never block typing
+      }
+    }, 250);
+  }
 
   const bridge = () => (window.webkit && window.webkit.messageHandlers
                         && window.webkit.messageHandlers.quick) || null;
@@ -150,7 +228,8 @@
     const ms = getComputedStyle(mainEl);
     const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)
               + parseFloat(ms.paddingTop) + parseFloat(ms.paddingBottom);
-    const chrome = outerHeight(mainEl.querySelector('.top')) + outerHeight(errEl) + outerHeight(inputEl);
+    const chrome = outerHeight(mainEl.querySelector('.top')) + outerHeight(errEl)
+                + outerHeight(suggestEl) + outerHeight(inputEl);
     const body = historyOpen ? histEl : msgsEl;
     post({ type: 'height', value: Math.ceil(pad + chrome + body.getBoundingClientRect().height) });
   }
@@ -185,6 +264,7 @@
     try { localStorage.setItem('quickLang', l); } catch (e) { /* ignore */ }
     post({ type: 'lang', value: l });  // native app keeps a copy (survives a cleared WebKit store)
     langsEl.value = l;
+    if (inputEl.value.trim()) refreshSuggest();  // #1686: re-run with the new language
   }
   function renderLangOptions(langs) {
     langsEl.replaceChildren(...langs.map(l => new Option(LANG_LABELS[l] || l, l)));
@@ -221,7 +301,7 @@
     inputEl.style.height = Math.min(inputEl.scrollHeight, max) + 'px';
     reportHeight();
   }
-  inputEl.addEventListener('input', autosize);
+  inputEl.addEventListener('input', () => { autosize(); refreshSuggest(); });
   autosize();
 
   function el(tag, cls, text) {
@@ -236,11 +316,12 @@
     stickToBottom();
   }
 
-  function addWordStatus(container, word, wlang) {
-    const line = el('div', 'run', `★ ${word} …`);
+  function addWordStatus(container, word, wlang, day = 'list') {
+    const mark = DAY_LABELS[day] || '★';
+    const line = el('div', 'run', `${mark} ${word} …`);
     container.append(line);
-    addWordViaAi(word, 'list', (state, text) => {
-      if (state === 'running') { line.className = 'run'; line.textContent = `★ ${word} … ${text || ''}`; }
+    addWordViaAi(word, day, (state, text) => {
+      if (state === 'running') { line.className = 'run'; line.textContent = `${mark} ${word} … ${text || ''}`; }
       else if (state === 'done') { line.className = 'ok'; line.textContent = `✓ ${word} hinzugefügt${text ? ' — ' + text : ''}`; }
       else if (state === 'error') { line.className = 'err'; line.textContent = `⚠ ${word}: ${text}`; }
       else if (state === 'idle') { line.className = 'run'; line.textContent = `${word}: abgebrochen`; }
@@ -293,6 +374,7 @@
   async function openHistory() {
     if (busy) return;
     historyOpen = true;
+    clearSuggest();
     msgsEl.style.display = 'none';
     histEl.style.display = 'block';
     histEl.replaceChildren(el('div', 'empty', '…'));
@@ -373,6 +455,7 @@
       errEl.textContent = '';
       closeHistory();
       inputEl.value = draft || chat.draft || '';
+      clearSuggest();
       autosize();
       inputEl.focus();
     } catch (e) {
@@ -392,6 +475,7 @@
     if (!text || busy) return;
     if (historyOpen) closeHistory();
     busy = true;
+    clearSuggest();
     errEl.textContent = '';
     const turnLang = lang;
 
@@ -457,26 +541,29 @@
   }
 
   // Direkt hinzufügen ohne Nachschlagen: geht durch dieselbe Pipeline (#643).
-  function addDirect() {
+  // `day`: 'list' | 'today' | 'tomorrow' (#1686).
+  function addDirect(day = 'list') {
+    if (typeof day !== 'string') day = 'list';  // called as a click handler
     const text = inputEl.value.trim();
     if (!text || busy) return;
     if (historyOpen) closeHistory();
+    clearSuggest();
     errEl.textContent = '';
     const words = text.split(/[\n,，、]+/).map(w => w.trim()).filter(Boolean).slice(0, 20);
     const userMsg = el('div', 'msg user');
-    userMsg.append(el('div', 'bubble', '★ ' + words.join(', ')));
+    userMsg.append(el('div', 'bubble', (DAY_LABELS[day] || '★') + ' ' + words.join(', ')));
     const box = el('div', 'msg assistant');
     const adds = el('div', 'adds');
     box.append(adds);
     msgsEl.append(userMsg, box);
     anchorEl = userMsg;
-    for (const w of words) addWordStatus(adds, w, lang);
+    for (const w of words) addWordStatus(adds, w, lang, day);
     inputEl.value = '';
     autosize();
     inputEl.focus();
     scrollToNewest();
   }
-  document.getElementById('addw').onclick = addDirect;
+  document.getElementById('addw').onclick = () => addDirect('list');
 
   inputEl.addEventListener('keydown', e => {
     if (e.key === 'Tab' && !e.isComposing && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -488,7 +575,7 @@
     }
     if (e.key === 'Enter' && e.metaKey && !e.isComposing) {
       e.preventDefault();
-      addDirect();
+      addDirect('list');
       return;
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -504,6 +591,7 @@
     turns = [];
     chatId = null;
     if (historyOpen) closeHistory();
+    clearSuggest();
     anchorEl = null;
     msgsEl.replaceChildren();
     errEl.textContent = '';
@@ -517,7 +605,8 @@
 
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
-      if (historyOpen) closeHistory();
+      if (suggestEl.style.display !== 'none') clearSuggest();  // #1686
+      else if (historyOpen) closeHistory();
       else post({ type: 'close' });
     } else if (e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'y') {
       e.preventDefault();
