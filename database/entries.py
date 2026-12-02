@@ -597,6 +597,16 @@ def entry_ids_for_forms(surface_forms: list[str], lang: str) -> dict[str, int]:
     return out
 
 
+def _is_own_headword(form: str, lang: str) -> bool:
+    """True when the lexicon lists `form` as a lemma in its own right."""
+    try:
+        import lexicon
+        return lexicon.lemma_info(form, lang) is not None \
+            or form in lexicon.lemmas_of(form, lang)
+    except Exception:  # lexicon is optional; never break the lookup
+        return False
+
+
 def get_word_by_form(surface_form: str, lang: str) -> dict | None:
     """Find the entry a single inflected surface form belongs to (#924).
 
@@ -609,13 +619,19 @@ def get_word_by_form(surface_form: str, lang: str) -> dict | None:
 
     Returns None for Chinese and for any form that is not stored: no stemming,
     no guessing. A wrong match would silently move another word's cards.
+
+    A form that is also a dictionary headword of its own is NOT redirected:
+    `traje` is both "Anzug" and traer's Indefinido yo-form, `vino` is both
+    "Wein" and venir's. Typing such a word means the word itself; sending it
+    to the verb's entry would reset the verb and make the noun impossible to
+    add.
     """
     if not surface_form:
         return None
     conn = get_db()
     row = conn.execute("SELECT * FROM entries WHERE word_zh = ? AND lang = ?",
                        (surface_form, lang)).fetchone()
-    if row is None:
+    if row is None and not _is_own_headword(surface_form, lang):
         row = conn.execute(
             """SELECT e.* FROM entries e
                JOIN entry_forms ef ON ef.word_id = e.id
