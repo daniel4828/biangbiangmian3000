@@ -1199,3 +1199,29 @@ def test_word_to_day_rejects_bad_day_and_unknown_word(tmp_db):
     entry_id = client.post("/api/save-word", json={"word_zh": "生态"}).json()["entry_id"]
     assert client.post(f"/api/words/{entry_id}/to-day",
                        json={"day": "list"}).status_code == 400
+
+
+def test_form_that_is_its_own_headword_is_not_redirected(tmp_db):
+    """`traje` is traer's Indefinido yo-form AND the noun "Anzug". Typing it
+    must not resolve to traer — that reset the verb and made the noun
+    impossible to add."""
+    import lexicon
+    lexicon.inject("es", {
+        "forms": {"traje": ["traer", "traje"], "trajiste": ["traer"]},
+        "lemmas": {"traer": {"pos": "v"}, "traje": {"pos": "n"}},
+    })
+    try:
+        conn = database.get_db()
+        cur = conn.execute("INSERT INTO entries (word_zh, lang) VALUES ('traer', 'es')")
+        wid = cur.lastrowid
+        for slot, form in (("yo", "traje"), ("tú", "trajiste")):
+            conn.execute("INSERT INTO entry_forms (word_id, kind, paradigm, slot, form) "
+                         "VALUES (?, 'conjugation', 'Indefinido', ?, ?)", (wid, slot, form))
+        conn.commit()
+        conn.close()
+
+        assert database.get_word_by_form("traje", "es") is None
+        # A plain conjugated form still resolves to the verb.
+        assert database.get_word_by_form("trajiste", "es")["id"] == wid
+    finally:
+        lexicon.clear_cache()
