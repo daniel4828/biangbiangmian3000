@@ -224,6 +224,63 @@ def test_put_presets_invalid_mix_is_400(tmp_db):
 
 
 # ---------------------------------------------------------------------------
+# per-language queue mix (#1696)
+# ---------------------------------------------------------------------------
+
+def _lang_setup():
+    zh_deck = database.get_or_create_deck("MixDeck")
+    es_deck = database.get_or_create_deck("EsMixDeck", lang="es")
+    return (database.get_deck(zh_deck)["preset_id"],
+            database.get_deck(es_deck)["preset_id"])
+
+
+def test_set_lang_queue_mix_writes_only_that_languages_presets(tmp_db):
+    zh_pid, es_pid = _lang_setup()
+    assert zh_pid != es_pid
+    result = database.set_lang_queue_mix("es", FULL)
+    assert es_pid in [p["id"] for p in result["presets"]]
+    assert database.parse_queue_mix(database.get_preset(es_pid)["queue_mix"]) is not None
+    assert database.get_preset(zh_pid)["queue_mix"] is None
+    assert database.parse_queue_mix(result["queue_mix"]) is not None
+
+
+def test_set_lang_queue_mix_invalid_writes_nothing(tmp_db):
+    zh_pid, es_pid = _lang_setup()
+    with pytest.raises(ValueError):
+        database.set_lang_queue_mix(
+            "es", {"learning": [90, 10], "review": [0, 100], "new": [0, 100]})
+    assert database.get_preset(es_pid)["queue_mix"] is None
+
+
+def test_lang_queue_mix_endpoints(tmp_db):
+    zh_pid, es_pid = _lang_setup()
+    r = client.get("/api/lang-queue-mix", params={"lang": "es"})
+    assert r.status_code == 200
+    assert r.json()["queue_mix"] is None
+    assert es_pid in [p["id"] for p in r.json()["presets"]]
+
+    r = client.put("/api/lang-queue-mix", params={"lang": "es"}, json={"queue_mix": FULL})
+    assert r.status_code == 200
+    assert database.parse_queue_mix(r.json()["queue_mix"]) is not None
+    assert database.get_preset(zh_pid)["queue_mix"] is None
+
+    r = client.put("/api/lang-queue-mix", params={"lang": "es"}, json={"queue_mix": None})
+    assert r.status_code == 200
+    assert database.get_preset(es_pid)["queue_mix"] is None
+
+
+def test_lang_queue_mix_endpoint_errors(tmp_db):
+    _lang_setup()
+    bad = {"learning": [0, 200], "review": [0, 100], "new": [0, 100]}
+    assert client.put("/api/lang-queue-mix", params={"lang": "es"},
+                      json={"queue_mix": bad}).status_code == 400
+    assert client.get("/api/lang-queue-mix", params={"lang": "xx"}).status_code == 400
+    assert client.put("/api/lang-queue-mix", params={"lang": "xx"},
+                      json={"queue_mix": None}).status_code == 400
+    assert client.get("/api/lang-queue-mix", params={"lang": "fr"}).status_code == 404
+
+
+# ---------------------------------------------------------------------------
 # QueueManager._build
 # ---------------------------------------------------------------------------
 

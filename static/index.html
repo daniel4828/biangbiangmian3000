@@ -841,7 +841,7 @@
       </div>
     </div>
 
-    <div class="opt-group opt-deck">
+    <div class="opt-group opt-deck opt-display-order">
       <div class="opt-group-label">Display Order</div>
       <div class="opt-row"><span class="opt-label">New card gather order</span>
         <select class="opt-input" id="opt-new-gather-order">
@@ -876,6 +876,8 @@
           <option value="reviews_first">Reviews first</option>
         </select>
       </div>
+      <div class="opt-queue-mix-section">
+      <div class="opt-queue-mix-lang-hint queue-mix-hint" id="opt-queue-mix-lang-hint" style="display:none"></div>
       <div class="opt-row"><span class="opt-label">Custom queue mix</span>
         <input type="checkbox" id="opt-queue-mix-enabled">
       </div>
@@ -898,6 +900,7 @@
         </div>
         <div id="opt-mix-preview" class="queue-mix-preview"></div>
         <button type="button" class="btn-secondary" id="opt-mix-even-btn">Evenly mixed</button>
+      </div>
       </div>
       <div class="opt-row"><span class="opt-label">Review sort order</span>
         <select class="opt-input" id="opt-review-sort-order">

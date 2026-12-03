@@ -889,14 +889,40 @@ function _splitCategoryFields(schedFields) {
   return override;
 }
 
+// Third mode (#1696): only the queue mix, for every preset of one language.
+let optQueueMixLang = null;
+
 function _applyOptionsMode() {
   const box = document.querySelector('#modal-overlay .modal-box');
-  box.dataset.optMode = optCategory ? 'category' : 'deck';
+  box.dataset.optMode = optQueueMixLang ? 'queuemix' : (optCategory ? 'category' : 'deck');
   // "Set as default" would change the default (Chinese) preset from a per-category dialog
-  document.getElementById('btn-set-default').style.display = optCategory ? 'none' : '';
+  document.getElementById('btn-set-default').style.display = (optCategory || optQueueMixLang) ? 'none' : '';
+  if (!optQueueMixLang) document.getElementById('opt-queue-mix-lang-hint').style.display = 'none';
+}
+
+async function openLangQueueMix(lang) {
+  optDeckId = null;
+  optCategory = null;
+  optLang = null;
+  try {
+    const resp = await api('GET', `/api/lang-queue-mix?lang=${encodeURIComponent(lang)}`);
+    optQueueMixLang = lang;
+    const label = _HOME_LANG_LABELS[lang] || _LANG_TAB_LABELS[lang] || lang;
+    document.getElementById('modal-title').textContent = `Queue mix — ${label}`;
+    _applyOptionsMode();
+    const hint = document.getElementById('opt-queue-mix-lang-hint');
+    hint.textContent = 'Applies to preset(s): ' + resp.presets.map(p => p.name).join(', ');
+    hint.style.display = '';
+    _loadQueueMix(resp.queue_mix);
+    document.getElementById('modal-overlay').classList.add('open');
+  } catch (e) {
+    optQueueMixLang = null;
+    showError('Could not load queue mix: ' + e.message);
+  }
 }
 
 async function openOptions(deckId, cat = null) {
+  optQueueMixLang = null;
   _adoptDeckLang(deckId);
   optDeckId = deckId;
   optCategory = cat;
@@ -1032,9 +1058,21 @@ function closeModal() {
   optDeckId = null;
   optCategory = null;
   optLang = null;
+  optQueueMixLang = null;
 }
 
 async function saveOptions() {
+  if (optQueueMixLang) {
+    try {
+      const mix = document.getElementById('opt-queue-mix-enabled').checked ? _readQueueMix() : null;
+      await api('PUT', `/api/lang-queue-mix?lang=${encodeURIComponent(optQueueMixLang)}`, { queue_mix: mix });
+      closeModal();
+      loadDecks({ keepView: _currentView !== 'decks' });
+    } catch (e) {
+      showError('Save failed: ' + e.message);
+    }
+    return;
+  }
   if (!optDeckId) return;
   // Scheduling fields (saved on the preset bound to the category) vs deck-level
   // fields (display order, burying, category switches), #1372.

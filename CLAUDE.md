@@ -447,7 +447,7 @@ FSRS 用毕业评分播种初始 stability/difficulty：默认权重下 **Good �
 - 卡片带 `_mix_ordered`/`_mix_group`/`_mix_spec` 标记；`QueueManager._build` 看到它时，已到期的学习卡留在主队列的混合位置（同 #462 的故事模式），之后才到期的（Again 后）照旧插队
 - 多牌组/unified 会话取**第一个叶子牌组**的预设（根牌组 All 被所有语言共用，不能用它）
 - 写入走 `normalize_queue_mix()`（非法 → `ValueError` → 400，先校验再写）；读取走 `parse_queue_mix()`（坏数据 = 关闭，不抛异常）
-- 界面：牌组 ⚙ 的「Custom queue mix」（开关 + 三行起止 + 预览条 + Evenly mixed）。在 `Español` 根牌组设 = 改西语预设，所有西语牌组生效。测试见 `tests/test_queue_mix.py`
+- 界面：牌组 ⚙ 的「Custom queue mix」（开关 + 三行起止 + 预览条 + Evenly mixed）。**主页语言行（🇪🇸 Español 等）的 ⚙（#1696）**打开同一个弹窗的「只有队列混合」模式（`data-opt-mode="queuemix"`），走 `GET/PUT /api/lang-queue-mix?lang=`，写进该语言所有未删除牌组用到的每个预设（`database.set_lang_queue_mix()`，先校验再写），弹窗里列出受影响的预设名。测试见 `tests/test_queue_mix.py`
 
 ## 多语言支持
 
