@@ -448,6 +448,8 @@ def init_db() -> None:
         conn.execute("ALTER TABLE deck_presets ADD COLUMN bury_quick_mode TEXT NOT NULL DEFAULT 'all'")
     if "category_order" not in preset_cols:
         conn.execute("ALTER TABLE deck_presets ADD COLUMN category_order TEXT NOT NULL DEFAULT 'listening,reading,creating'")
+    if "queue_mix" not in preset_cols:
+        conn.execute("ALTER TABLE deck_presets ADD COLUMN queue_mix TEXT")
     if "new_review_order_override" not in preset_cols:
         conn.execute("ALTER TABLE deck_presets ADD COLUMN new_review_order_override TEXT")
     if "sibling_separation" not in preset_cols:

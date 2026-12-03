@@ -440,6 +440,15 @@ FSRS 用毕业评分播种初始 stability/difficulty：默认权重下 **Good �
 
 ---
 
+### 自定义队列混合（#1694）
+
+`deck_presets.queue_mix`（JSON 或 NULL）：`{"learning":[s,e],"review":[s,e],"new":[s,e]}`，单位是本次会话的百分比（0 = 开头，100 = 结尾）。**NULL = 原行为**（learning 优先 #920 + `new_review_order`/`interday_learning_review_order`），一个字节不变。设了之后这两个下拉框失效，由它决定顺序。
+- 分组：learning = 学习/重学步骤 + 间隔低于 `learned_interval` 的复习卡；review = 已学会；new = 新卡。第 i 张（共 n 张）目标位置 = `s + (e-s)·(i+0.5)/n`，按目标位置合并（`database.apply_queue_mix()`），组内顺序不变；有故事时组内按故事位置（`remix_with_story()`）
+- 卡片带 `_mix_ordered`/`_mix_group`/`_mix_spec` 标记；`QueueManager._build` 看到它时，已到期的学习卡留在主队列的混合位置（同 #462 的故事模式），之后才到期的（Again 后）照旧插队
+- 多牌组/unified 会话取**第一个叶子牌组**的预设（根牌组 All 被所有语言共用，不能用它）
+- 写入走 `normalize_queue_mix()`（非法 → `ValueError` → 400，先校验再写）；读取走 `parse_queue_mix()`（坏数据 = 关闭，不抛异常）
+- 界面：牌组 ⚙ 的「Custom queue mix」（开关 + 三行起止 + 预览条 + Evenly mixed）。在 `Español` 根牌组设 = 改西语预设，所有西语牌组生效。测试见 `tests/test_queue_mix.py`
+
 ## 多语言支持
 
 同一个软件、同一个数据库里学习多种语言（2026-07-06 起，议题 #428–#431）。当前：中文（zh，默认）+ 法语（fr，CEFR B1）+ 西班牙语（es，CEFR A2）——两种罗曼语的释义都以德语为主。

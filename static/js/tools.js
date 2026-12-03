@@ -654,6 +654,93 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('#info-pop')) hideInfoPop();
 });
 
+// ── Custom queue mix (#1694) ────────────────────────────────────────────────
+const _MIX_GROUPS = ['learning', 'review', 'new'];
+let _queueMixBound = false;
+
+function _mixInput(group, edge) {
+  return document.getElementById(`opt-mix-${group}-${edge}`);
+}
+
+// Read the six inputs → {learning:[s,e], ...}; clamps to 0..100 and swaps if start > end.
+function _readQueueMix() {
+  const mix = {};
+  for (const g of _MIX_GROUPS) {
+    let s = parseFloat(_mixInput(g, 'start').value);
+    let e = parseFloat(_mixInput(g, 'end').value);
+    s = Number.isNaN(s) ? 0 : Math.min(100, Math.max(0, s));
+    e = Number.isNaN(e) ? 100 : Math.min(100, Math.max(0, e));
+    mix[g] = s <= e ? [s, e] : [e, s];
+  }
+  return mix;
+}
+
+function _setMixInputs(mix) {
+  for (const g of _MIX_GROUPS) {
+    _mixInput(g, 'start').value = mix[g][0];
+    _mixInput(g, 'end').value = mix[g][1];
+  }
+}
+
+function _renderQueueMixPreview() {
+  const box = document.getElementById('opt-mix-preview');
+  box.replaceChildren();
+  const mix = _readQueueMix();
+  for (const g of _MIX_GROUPS) {
+    const bar = document.createElement('div');
+    bar.className = 'queue-mix-bar';
+    bar.title = `${g}: ${mix[g][0]}–${mix[g][1]}`;
+    const seg = document.createElement('div');
+    seg.className = 'queue-mix-seg ' + g;
+    seg.style.left = mix[g][0] + '%';
+    seg.style.width = (mix[g][1] - mix[g][0]) + '%';
+    bar.appendChild(seg);
+    box.appendChild(bar);
+  }
+}
+
+function _applyQueueMixEnabled() {
+  const on = document.getElementById('opt-queue-mix-enabled').checked;
+  document.getElementById('opt-queue-mix-box').style.display = on ? '' : 'none';
+  document.getElementById('opt-new-review-order').disabled = on;
+  document.getElementById('opt-interday-learning-order').disabled = on;
+  if (on) _renderQueueMixPreview();
+}
+
+function _bindQueueMix() {
+  if (_queueMixBound) return;
+  _queueMixBound = true;
+  document.getElementById('opt-queue-mix-enabled').addEventListener('change', _applyQueueMixEnabled);
+  for (const g of _MIX_GROUPS) {
+    for (const edge of ['start', 'end']) {
+      _mixInput(g, edge).addEventListener('input', _renderQueueMixPreview);
+    }
+  }
+  document.getElementById('opt-mix-even-btn').addEventListener('click', () => {
+    _setMixInputs({learning: [0, 100], review: [0, 100], new: [0, 100]});
+    _renderQueueMixPreview();
+  });
+}
+
+function _loadQueueMix(raw) {
+  _bindQueueMix();
+  let mix = null;
+  if (raw) {
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (parsed && _MIX_GROUPS.every(g => Array.isArray(parsed[g]) && parsed[g].length === 2
+          && parsed[g].every(Number.isFinite))) {
+        mix = parsed;
+      }
+    } catch (e) {
+      mix = null;  // bad stored data = off
+    }
+  }
+  _setMixInputs(mix || {learning: [0, 100], review: [0, 100], new: [0, 100]});
+  document.getElementById('opt-queue-mix-enabled').checked = !!mix;
+  _applyQueueMixEnabled();
+}
+
 function loadPresetFields(preset) {
   currentPresetId = preset.id;
   _optLoadedPreset = preset;
@@ -672,6 +759,7 @@ function loadPresetFields(preset) {
   document.getElementById('opt-new-review-order').value        = preset.new_review_order                || 'mixed';
   document.getElementById('opt-interday-learning-order').value = preset.interday_learning_review_order  || 'mixed';
   document.getElementById('opt-review-sort-order').value       = preset.review_sort_order               || 'due_random';
+  _loadQueueMix(preset.queue_mix);
   document.getElementById('opt-bury-new').checked      = !!preset.bury_new_siblings;
   document.getElementById('opt-bury-review').checked   = !!preset.bury_review_siblings;
   document.getElementById('opt-bury-interday').checked = !!preset.bury_interday_siblings;
@@ -979,6 +1067,7 @@ async function saveOptions() {
     new_review_order:               document.getElementById('opt-new-review-order').value,
     interday_learning_review_order: document.getElementById('opt-interday-learning-order').value,
     review_sort_order:              document.getElementById('opt-review-sort-order').value,
+    queue_mix: document.getElementById('opt-queue-mix-enabled').checked ? _readQueueMix() : null,
     bury_new_siblings:      document.getElementById('opt-bury-new').checked      ? 1 : 0,
     bury_review_siblings:   document.getElementById('opt-bury-review').checked   ? 1 : 0,
     bury_interday_siblings: document.getElementById('opt-bury-interday').checked ? 1 : 0,

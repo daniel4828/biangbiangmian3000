@@ -937,6 +937,115 @@ def _interleave_cards(base: list, inserts: list) -> list:
     return result
 
 
+_MIX_GROUPS = ("learning", "review", "new")
+
+
+def _mix_number(v, group: str, what: str) -> float:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise ValueError(f"queue_mix: {group} {what} must be a number, got {v!r}")
+    if not math.isfinite(v):
+        raise ValueError(f"queue_mix: {group} {what} must be finite, got {v!r}")
+    if v < 0 or v > 100:
+        raise ValueError(f"queue_mix: {group} {what} must be between 0 and 100, got {v!r}")
+    return float(v)
+
+
+def _validate_queue_mix(data) -> dict:
+    """Strict validation; returns {"learning": (s, e), ...} or raises ValueError."""
+    if not isinstance(data, dict):
+        raise ValueError("queue_mix must be an object with learning, review and new")
+    unknown = set(data) - set(_MIX_GROUPS)
+    if unknown:
+        raise ValueError(f"queue_mix: unknown keys {sorted(unknown)}")
+    result = {}
+    for g in _MIX_GROUPS:
+        if g not in data:
+            raise ValueError(f"queue_mix: missing group '{g}'")
+        pair = data[g]
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            raise ValueError(f"queue_mix: {g} must be [start, end]")
+        s = _mix_number(pair[0], g, "start")
+        e = _mix_number(pair[1], g, "end")
+        if s > e:
+            raise ValueError(f"queue_mix: {g} start ({s:g}) must not be greater than end ({e:g})")
+        result[g] = (s, e)
+    return result
+
+
+def parse_queue_mix(value) -> dict | None:
+    """Stored/queued mix → {"learning": (s, e), "review": (s, e), "new": (s, e)}
+    or None (= no custom mix).  Never raises: bad stored data means "off"."""
+    if value is None or value == "":
+        return None
+    try:
+        data = value
+        if isinstance(value, str):
+            import json
+            data = json.loads(value)
+        if data is None:
+            return None
+        return _validate_queue_mix(data)
+    except (ValueError, TypeError) as e:
+        logging.getLogger(__name__).warning("Ignoring invalid queue_mix %r: %s", value, e)
+        return None
+
+
+def normalize_queue_mix(value) -> str | None:
+    """For writes: canonical JSON string or None; raises ValueError if invalid."""
+    import json
+    if value is None or value == "" or value == "null":
+        return None
+    data = value
+    if isinstance(value, str):
+        try:
+            data = json.loads(value)
+        except ValueError as e:
+            raise ValueError(f"queue_mix is not valid JSON: {e}")
+        if data is None:
+            return None
+    mix = _validate_queue_mix(data)
+    def _n(x: float):
+        return int(x) if x == int(x) else x
+    return json.dumps({g: [_n(mix[g][0]), _n(mix[g][1])] for g in _MIX_GROUPS})
+
+
+def apply_queue_mix(groups: dict, mix: dict) -> list:
+    """Place the three card groups in the session according to `mix`.
+
+    Card i of a group with n cards gets target position
+    s + (e - s) * (i + 0.5) / n  (percent of the session); all cards are then
+    sorted by (target, group rank, index).  Within-group order is preserved.
+    Every card is tagged with _mix_ordered / _mix_group / _mix_spec so later
+    stages (story re-ordering, queue manager) know the mix was applied.
+    """
+    spec = {g: tuple(mix[g]) for g in _MIX_GROUPS}
+    keyed = []
+    for rank, g in enumerate(_MIX_GROUPS):
+        cards = groups.get(g) or []
+        n = len(cards)
+        s, e = spec[g]
+        for i, c in enumerate(cards):
+            c["_mix_ordered"] = True
+            c["_mix_group"] = g
+            c["_mix_spec"] = spec
+            keyed.append((s + (e - s) * (i + 0.5) / n, rank, i, c))
+    keyed.sort(key=lambda t: t[:3])
+    return [t[3] for t in keyed]
+
+
+def remix_with_story(cards: list, story_pos: dict) -> list:
+    """Re-apply a queue mix to cards built by apply_queue_mix, with the story
+    position as the within-group order."""
+    groups: dict = {g: [] for g in _MIX_GROUPS}
+    spec = None
+    for c in cards:
+        groups[c["_mix_group"]].append(c)
+        spec = c["_mix_spec"]
+    for g in _MIX_GROUPS:
+        groups[g].sort(key=lambda c: story_sort_key(c, story_pos))
+    return apply_queue_mix(groups, spec)
+
+
 def get_due_cards(deck_id: int, category: str, *, sibling_suppression: bool = False,
                    _preset: dict | None = None, _new_done_today: int | None = None) -> list[dict]:
     """All due cards for a category, ordered per preset display-order settings.
@@ -1063,21 +1172,26 @@ def get_due_cards(deck_id: int, category: str, *, sibling_suppression: bool = Fa
     learning_cards.sort(key=lambda c: (learning_rank(c), c["due"]))
 
     # ── 4. Assemble queue ─────────────────────────────────────────────────────
-    il_o = preset.get("interday_learning_review_order", "mixed")
-    if il_o == "learning_first":
-        lr = learning_cards + review_cards
-    elif il_o == "reviews_first":
-        lr = review_cards + learning_cards
-    else:  # mixed: merge by due time
-        lr = sorted(learning_cards + review_cards, key=lambda c: c["due"])
+    mix = parse_queue_mix(preset.get("queue_mix"))
+    if mix is not None:
+        cards = apply_queue_mix(
+            {"learning": learning_cards, "review": review_cards, "new": new_cards}, mix)
+    else:
+        il_o = preset.get("interday_learning_review_order", "mixed")
+        if il_o == "learning_first":
+            lr = learning_cards + review_cards
+        elif il_o == "reviews_first":
+            lr = review_cards + learning_cards
+        else:  # mixed: merge by due time
+            lr = sorted(learning_cards + review_cards, key=lambda c: c["due"])
 
-    nr_o = preset.get("new_review_order_override") or preset.get("new_review_order", "mixed")
-    if nr_o == "new_first":
-        cards = new_cards + lr
-    elif nr_o == "reviews_first":
-        cards = lr + new_cards
-    else:  # mixed: learning first, then interleave new cards evenly among reviews
-        cards = learning_cards + _interleave_cards(review_cards, new_cards)
+        nr_o = preset.get("new_review_order_override") or preset.get("new_review_order", "mixed")
+        if nr_o == "new_first":
+            cards = new_cards + lr
+        elif nr_o == "reviews_first":
+            cards = lr + new_cards
+        else:  # mixed: learning first, then interleave new cards evenly among reviews
+            cards = learning_cards + _interleave_cards(review_cards, new_cards)
 
     # ── 5. Sibling suppression (for story word-list building) ─────────────────
     if sibling_suppression and any(resolve_bury_flags(preset)):
@@ -1105,7 +1219,11 @@ def get_next_card(deck_id: int, category: str) -> dict | None:
         sentences = get_story_sentences(story["id"])
         # word_id → story position
         story_pos = {s["word_id"]: s["position"] for s in sentences}
-        cards.sort(key=lambda c: (learning_rank(c), story_sort_key(c, story_pos)))
+        if cards[0].get("_mix_ordered"):
+            # Custom queue mix (#1694): story order only within each group
+            cards = remix_with_story(cards, story_pos)
+        else:
+            cards.sort(key=lambda c: (learning_rank(c), story_sort_key(c, story_pos)))
 
     return cards[0]
 
@@ -1727,6 +1845,26 @@ def get_due_cards_any_cat(root_deck_id: int, lang: str | None = None) -> list[di
                 for wid in s["word_ids"]:
                     story_pos[wid] = s["position"]
 
+    # Custom queue mix (#1694): taken from the first LEAF's preset, not the root
+    # deck's (the root "All" deck is shared by every language).
+    mix = (parse_queue_mix((get_preset_for_deck(leaf_pairs[0][0]) or {}).get("queue_mix"))
+           if leaf_pairs else None)
+    if mix is not None:
+        thresholds = {
+            did: (get_preset_for_deck(did) or {}).get("learned_interval", 4)
+            for did, _ in leaf_pairs
+        }
+        def _mlrn(c: dict) -> bool:
+            return _still_learning(c, thresholds.get(c["deck_id"], 4))
+        if story_pos:
+            inner = lambda c: (story_sort_key(c, story_pos), cat_order.get(c["category"], 99))
+        else:
+            inner = lambda c: (cat_order.get(c["category"], 99), c["due"])
+        learning_g = sorted([c for c in all_cards if _mlrn(c)], key=inner)
+        review_g = sorted([c for c in all_cards if c["state"] == "review" and not _mlrn(c)], key=inner)
+        new_g = sorted([c for c in all_cards if c["state"] == "new"], key=inner)
+        return apply_queue_mix({"learning": learning_g, "review": review_g, "new": new_g}, mix)
+
     if story_pos:
         # Story exists: learning/relearn cards first (#920), then narrative order.
         # Cards the story doesn't cover are grouped by story_sort_key (#732) —
@@ -1925,6 +2063,10 @@ def get_due_cards_multi(deck_ids: list[int], category: str, *, root_deck_id: int
     # new_cards keep the per-deck gather/sort order from get_due_cards
 
     preset = presets_base.get(deck_ids[0], {}) if deck_ids else {}
+    mix = parse_queue_mix(preset.get("queue_mix"))
+    if mix is not None:
+        return apply_queue_mix(
+            {"learning": learning_cards, "review": review_cards, "new": new_cards}, mix)
     nr_o = preset.get("new_review_order_override") or preset.get("new_review_order", "mixed")
 
     if nr_o == "new_first":
