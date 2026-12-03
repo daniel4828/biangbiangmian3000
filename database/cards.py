@@ -1,3 +1,4 @@
+import json
 import logging
 import math
 from datetime import date, datetime, time, timedelta, timezone
@@ -1046,8 +1047,98 @@ def remix_with_story(cards: list, story_pos: dict) -> list:
     return apply_queue_mix(groups, spec)
 
 
+_QUEUE_MIX_CAT_KEY = "queue_mix_cat"
+_QUEUE_MIX_CATEGORIES = ("reading", "listening", "creating")
+_QUEUE_MIX_MODES = ("inherit", "off", "custom")
+
+
+def _load_cat_queue_mix_overrides() -> dict:
+    """{"<lang>:<category>": mix dict | "off"}; corrupt data counts as empty."""
+    from .stories import get_app_setting
+    raw = get_app_setting(_QUEUE_MIX_CAT_KEY)
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("not an object")
+        return data
+    except ValueError as e:
+        logging.getLogger(__name__).warning(
+            "app_settings.%s is not a JSON object (%r): %s", _QUEUE_MIX_CAT_KEY, raw, e)
+        return {}
+
+
+def resolve_queue_mix(preset: dict, lang: str | None, category: str | None) -> dict | None:
+    """Queue mix for a single-category session (#1698): a per-(lang, category)
+    override wins ("off" = no mix); otherwise the preset's mix. Never raises."""
+    try:
+        if lang and category in _QUEUE_MIX_CATEGORIES:
+            ov = _load_cat_queue_mix_overrides().get(f"{lang}:{category}")
+            if ov == "off":
+                return None
+            if isinstance(ov, dict):
+                mix = parse_queue_mix(ov)
+                if mix is not None:
+                    return mix
+    except Exception:
+        logging.getLogger(__name__).warning("resolve_queue_mix failed", exc_info=True)
+    return parse_queue_mix((preset or {}).get("queue_mix"))
+
+
+def get_category_queue_mix(lang: str, category: str) -> dict:
+    from .presets import get_lang_queue_mix
+    ov = _load_cat_queue_mix_overrides().get(f"{lang}:{category}")
+    mode, value = "inherit", None
+    if ov == "off":
+        mode = "off"
+    elif isinstance(ov, dict):
+        value = normalize_queue_mix(ov) if parse_queue_mix(ov) is not None else None
+        if value is not None:
+            mode = "custom"
+    return {
+        "lang": lang,
+        "category": category,
+        "mode": mode,
+        "queue_mix": value,
+        "inherited": get_lang_queue_mix(lang)["queue_mix"],
+    }
+
+
+def set_category_queue_mix(lang: str, category: str, mode: str, value=None) -> dict:
+    """Validates everything first; an invalid request writes nothing."""
+    from .stories import set_app_setting
+    if mode not in _QUEUE_MIX_MODES:
+        raise ValueError(f"mode must be one of {list(_QUEUE_MIX_MODES)}, got {mode!r}")
+    if category not in _QUEUE_MIX_CATEGORIES:
+        raise ValueError(f"category must be one of {list(_QUEUE_MIX_CATEGORIES)}, got {category!r}")
+    canonical = None
+    if mode == "custom":
+        canonical = normalize_queue_mix(value)
+        if canonical is None:
+            raise ValueError("custom mode needs a queue_mix")
+    data = _load_cat_queue_mix_overrides()
+    key = f"{lang}:{category}"
+    if mode == "inherit":
+        data.pop(key, None)
+    elif mode == "off":
+        data[key] = "off"
+    else:
+        data[key] = json.loads(canonical)
+    set_app_setting(_QUEUE_MIX_CAT_KEY, json.dumps(data))
+    return get_category_queue_mix(lang, category)
+
+
+def _strip_mix_tags(cards: list) -> None:
+    for c in cards:
+        c.pop("_mix_ordered", None)
+        c.pop("_mix_group", None)
+        c.pop("_mix_spec", None)
+
+
 def get_due_cards(deck_id: int, category: str, *, sibling_suppression: bool = False,
-                   _preset: dict | None = None, _new_done_today: int | None = None) -> list[dict]:
+                   _preset: dict | None = None, _new_done_today: int | None = None,
+                   _cat_override: bool = True) -> list[dict]:
     """All due cards for a category, ordered per preset display-order settings.
 
     _preset / _new_done_today let callers that already batch-fetched these values
@@ -1172,7 +1263,10 @@ def get_due_cards(deck_id: int, category: str, *, sibling_suppression: bool = Fa
     learning_cards.sort(key=lambda c: (learning_rank(c), c["due"]))
 
     # ── 4. Assemble queue ─────────────────────────────────────────────────────
-    mix = parse_queue_mix(preset.get("queue_mix"))
+    if _cat_override:
+        mix = resolve_queue_mix(preset, deck_langs([deck_id], conn).get(deck_id), category)
+    else:
+        mix = parse_queue_mix(preset.get("queue_mix"))
     if mix is not None:
         cards = apply_queue_mix(
             {"learning": learning_cards, "review": review_cards, "new": new_cards}, mix)
@@ -1782,7 +1876,8 @@ def get_due_cards_any_cat(root_deck_id: int, lang: str | None = None) -> list[di
     leaf_pairs = _leaf_decks_with_category(root_deck_id, lang=lang)
     all_cards = []
     for deck_id, cat in leaf_pairs:
-        all_cards.extend(get_due_cards(deck_id, cat))
+        # Per-category overrides are ignored in an all-categories session (#1698)
+        all_cards.extend(get_due_cards(deck_id, cat, _cat_override=False))
     if not all_cards:
         return []
 
@@ -2026,6 +2121,7 @@ def get_due_cards_multi(deck_ids: list[int], category: str, *, root_deck_id: int
             deck_id, category, sibling_suppression=sibling_suppression,
             _preset=presets_by_cat.get(deck_id),
             _new_done_today=new_today_map.get(deck_id, 0),
+            _cat_override=False,  # resolved once below for the whole group
         ))
 
     # Each deck may have its own learned_interval; a review card below its deck's
@@ -2063,10 +2159,13 @@ def get_due_cards_multi(deck_ids: list[int], category: str, *, root_deck_id: int
     # new_cards keep the per-deck gather/sort order from get_due_cards
 
     preset = presets_base.get(deck_ids[0], {}) if deck_ids else {}
-    mix = parse_queue_mix(preset.get("queue_mix"))
+    mix_lang = deck_langs(deck_ids[:1]).get(deck_ids[0]) if deck_ids else None
+    mix = resolve_queue_mix(preset, mix_lang, category)
     if mix is not None:
         return apply_queue_mix(
             {"learning": learning_cards, "review": review_cards, "new": new_cards}, mix)
+    # Per-deck get_due_cards may have tagged cards with the preset mix (#1698)
+    _strip_mix_tags(all_cards)
     nr_o = preset.get("new_review_order_override") or preset.get("new_review_order", "mixed")
 
     if nr_o == "new_first":

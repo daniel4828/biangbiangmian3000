@@ -3979,6 +3979,12 @@ a.nav-btn { text-decoration: none; }
 .modal-box[data-opt-mode="queuemix"] .opt-group.opt-display-order { display: block; }
 .modal-box[data-opt-mode="queuemix"] .opt-display-order > :not(.opt-queue-mix-section) { display: none; }
 .opt-queue-mix-lang-hint { margin-bottom: 8px; }
+/* Per-category queue mix override (#1698): category mode shows only the mix section too */
+.modal-box[data-opt-mode="category"] .opt-group.opt-display-order { display: block; }
+.modal-box[data-opt-mode="category"] .opt-display-order > :not(.opt-queue-mix-section) { display: none; }
+.opt-queue-mix-cat-row, .opt-queue-mix-cat-hint { display: none; }
+.modal-box[data-opt-mode="category"] .opt-queue-mix-cat-row { display: flex; }
+.modal-box[data-opt-mode="category"] .opt-queue-mix-enabled-row { display: none; }
 .opt-group-label {
   font-size: 10px;
   font-weight: 700;

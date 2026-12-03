@@ -447,7 +447,8 @@ FSRS 用毕业评分播种初始 stability/difficulty：默认权重下 **Good �
 - 卡片带 `_mix_ordered`/`_mix_group`/`_mix_spec` 标记；`QueueManager._build` 看到它时，已到期的学习卡留在主队列的混合位置（同 #462 的故事模式），之后才到期的（Again 后）照旧插队
 - 多牌组/unified 会话取**第一个叶子牌组**的预设（根牌组 All 被所有语言共用，不能用它）
 - 写入走 `normalize_queue_mix()`（非法 → `ValueError` → 400，先校验再写）；读取走 `parse_queue_mix()`（坏数据 = 关闭，不抛异常）
-- 界面：牌组 ⚙ 的「Custom queue mix」（开关 + 三行起止 + 预览条 + Evenly mixed）。**主页语言行（🇪🇸 Español 等）的 ⚙（#1696）**打开同一个弹窗的「只有队列混合」模式（`data-opt-mode="queuemix"`），走 `GET/PUT /api/lang-queue-mix?lang=`，写进该语言所有未删除牌组用到的每个预设（`database.set_lang_queue_mix()`，先校验再写），弹窗里列出受影响的预设名。测试见 `tests/test_queue_mix.py`
+- 界面：牌组 ⚙ 的「Custom queue mix」（开关 + 三行起止 + 预览条 + Evenly mixed）。**主页语言行（🇪🇸 Español 等）的 ⚙（#1696）**打开同一个弹窗的「只有队列混合」模式（`data-opt-mode="queuemix"`），走 `GET/PUT /api/lang-queue-mix?lang=`，写进该语言所有未删除牌组用到的每个预设（`database.set_lang_queue_mix()`，先校验再写），弹窗里列出受影响的预设名。
+- **类别覆盖（#1698）**：类别胶囊 ⚙（类别模式）有 Use language setting / Off / Custom 三态，存 `app_settings.queue_mix_cat`（`{"es:listening": {mix}|"off"}`，不写预设——没有 #1372 绑定时各类别共用一个预设）。**规则：从哪里开始复习就用哪里的设置**——单类别会话（`get_due_cards`/`get_due_cards_multi`）走 `database.resolve_queue_mix(preset, lang, category)`：覆盖优先，`off` = 原顺序，没有覆盖 = 继承预设；全类别会话（`get_due_cards_any_cat`，内部 `_cat_override=False`）只看预设。multi 解析为 None 时要剥掉逐牌组调用留下的 `_mix_*` 标记。测试见 `tests/test_queue_mix.py`
 
 ## 多语言支持
 
