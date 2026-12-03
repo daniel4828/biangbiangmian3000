@@ -638,6 +638,33 @@ def put_lang_queue_mix(lang: str, body: dict):
     return result
 
 
+def _checked_lang_category(lang: str, category: str) -> None:
+    if not languages.is_valid_lang(lang):
+        raise HTTPException(status_code=400, detail="Invalid language")
+    if category not in ("reading", "listening", "creating"):
+        raise HTTPException(status_code=400, detail="Invalid category")
+
+
+@router.get("/api/category-queue-mix")
+def get_category_queue_mix(lang: str, category: str):
+    """Per-(language, category) queue mix override (#1698)."""
+    _checked_lang_category(lang, category)
+    return database.get_category_queue_mix(lang, category)
+
+
+@router.put("/api/category-queue-mix")
+def put_category_queue_mix(lang: str, category: str, body: dict):
+    """body: {"mode": inherit|off|custom, "queue_mix": obj|null} (#1698)."""
+    _checked_lang_category(lang, category)
+    try:
+        result = database.set_category_queue_mix(
+            lang, category, body.get("mode"), body.get("queue_mix"))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    queue_mgr.invalidate()
+    return result
+
+
 class CategoryPresetBody(BaseModel):
     lang: str
     category: str

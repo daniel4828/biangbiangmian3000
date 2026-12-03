@@ -5,6 +5,7 @@ says in which stretch (percent of the session) each of the three card groups
 appears.
 """
 import datetime
+import json
 import os
 import sys
 
@@ -20,6 +21,7 @@ import main
 client = TestClient(main.app)
 
 FULL = {"learning": [0, 100], "review": [0, 100], "new": [0, 100]}
+json_dumps = json.dumps
 
 
 @pytest.fixture
@@ -278,6 +280,107 @@ def test_lang_queue_mix_endpoint_errors(tmp_db):
     assert client.put("/api/lang-queue-mix", params={"lang": "xx"},
                       json={"queue_mix": None}).status_code == 400
     assert client.get("/api/lang-queue-mix", params={"lang": "fr"}).status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# per-(language, category) override (#1698)
+# ---------------------------------------------------------------------------
+
+NEW_FIRST = {"learning": [50, 100], "review": [0, 100], "new": [0, 50]}
+OTHER = {"learning": [0, 50], "review": [0, 100], "new": [50, 100]}
+
+
+def test_resolve_override_custom_wins_over_preset(tmp_db):
+    database.set_category_queue_mix("zh", "listening", "custom", OTHER)
+    got = database.resolve_queue_mix({"queue_mix": json_dumps(NEW_FIRST)}, "zh", "listening")
+    assert got == database.parse_queue_mix(OTHER)
+    # other category / language is untouched
+    got = database.resolve_queue_mix({"queue_mix": json_dumps(NEW_FIRST)}, "zh", "reading")
+    assert got == database.parse_queue_mix(NEW_FIRST)
+
+
+def test_resolve_override_off_beats_preset(tmp_db):
+    database.set_category_queue_mix("zh", "listening", "off")
+    assert database.resolve_queue_mix({"queue_mix": json_dumps(NEW_FIRST)}, "zh", "listening") is None
+
+
+def test_resolve_absent_inherits_preset(tmp_db):
+    got = database.resolve_queue_mix({"queue_mix": json_dumps(NEW_FIRST)}, "zh", "listening")
+    assert got == database.parse_queue_mix(NEW_FIRST)
+    assert database.resolve_queue_mix({}, "zh", "listening") is None
+
+
+def test_resolve_corrupt_setting_falls_back_to_preset(tmp_db):
+    database.set_app_setting("queue_mix_cat", "{not json")
+    got = database.resolve_queue_mix({"queue_mix": json_dumps(NEW_FIRST)}, "zh", "listening")
+    assert got == database.parse_queue_mix(NEW_FIRST)
+
+
+def test_set_category_queue_mix_validation_writes_nothing(tmp_db):
+    for args in [("zh", "listening", "bogus", None),
+                 ("zh", "unified", "off", None),
+                 ("zh", "listening", "custom", None),
+                 ("zh", "listening", "custom", {"learning": [90, 10], "review": [0, 100], "new": [0, 100]})]:
+        with pytest.raises(ValueError):
+            database.set_category_queue_mix(*args)
+    assert database.get_app_setting("queue_mix_cat") is None
+
+
+def test_set_category_queue_mix_roundtrip(tmp_db):
+    r = database.set_category_queue_mix("zh", "listening", "custom", OTHER)
+    assert r["mode"] == "custom"
+    assert database.parse_queue_mix(r["queue_mix"]) == database.parse_queue_mix(OTHER)
+    assert database.set_category_queue_mix("zh", "listening", "off")["mode"] == "off"
+    assert database.set_category_queue_mix("zh", "listening", "inherit")["mode"] == "inherit"
+    assert database.get_category_queue_mix("zh", "listening")["queue_mix"] is None
+
+
+def test_multi_category_off_gives_legacy_order_without_tags(tmp_db):
+    deck_id, learn_ids, new_ids = _setup_cards()
+    preset_id = database.get_deck(deck_id)["preset_id"]
+    database.update_preset(preset_id, {"queue_mix": NEW_FIRST})
+    tagged = database.get_due_cards_multi([deck_id], "listening")
+    assert all(c.get("_mix_ordered") for c in tagged)
+    database.set_category_queue_mix("zh", "listening", "off")
+    cards = database.get_due_cards_multi([deck_id], "listening")
+    order = [c["id"] for c in cards]
+    assert set(order[:2]) == set(learn_ids)
+    assert not any("_mix_ordered" in c or "_mix_group" in c or "_mix_spec" in c for c in cards)
+
+
+def test_any_cat_ignores_category_override(tmp_db, monkeypatch):
+    deck_id, learn_ids, new_ids = _setup_cards()
+    preset_id = database.get_deck(deck_id)["preset_id"]
+    database.update_preset(preset_id, {"queue_mix": NEW_FIRST})
+    database.set_category_queue_mix("zh", "listening", "off")
+    monkeypatch.setattr(database.cards, "_leaf_decks_with_category",
+                        lambda root, lang=None: [(deck_id, "listening")])
+    cards = database.get_due_cards_any_cat(deck_id)
+    assert cards and all(c.get("_mix_ordered") for c in cards)
+    order = [c["id"] for c in cards]
+    assert order.index(new_ids[0]) < order.index(learn_ids[0])
+
+
+def test_category_queue_mix_endpoints(tmp_db):
+    _lang_setup()
+    q = {"lang": "es", "category": "reading"}
+    r = client.get("/api/category-queue-mix", params=q)
+    assert r.status_code == 200 and r.json()["mode"] == "inherit"
+    r = client.put("/api/category-queue-mix", params=q, json={"mode": "custom", "queue_mix": OTHER})
+    assert r.status_code == 200 and r.json()["mode"] == "custom"
+    r = client.put("/api/category-queue-mix", params=q, json={"mode": "off"})
+    assert r.json()["mode"] == "off"
+    for params, body in [
+        ({"lang": "xx", "category": "reading"}, {"mode": "off"}),
+        ({"lang": "es", "category": "unified"}, {"mode": "off"}),
+        ({"lang": "es", "category": "reading"}, {"mode": "bogus"}),
+        ({"lang": "es", "category": "reading"}, {"mode": "custom", "queue_mix": None}),
+    ]:
+        assert client.put("/api/category-queue-mix", params=params, json=body).status_code == 400
+    assert client.get("/api/category-queue-mix", params={"lang": "xx", "category": "reading"}).status_code == 400
+    assert client.get("/api/category-queue-mix", params={"lang": "es", "category": "x"}).status_code == 400
+    # failed PUTs left the earlier "off" in place
+    assert client.get("/api/category-queue-mix", params=q).json()["mode"] == "off"
 
 
 # ---------------------------------------------------------------------------

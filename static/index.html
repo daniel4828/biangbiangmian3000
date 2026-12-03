@@ -878,7 +878,15 @@
       </div>
       <div class="opt-queue-mix-section">
       <div class="opt-queue-mix-lang-hint queue-mix-hint" id="opt-queue-mix-lang-hint" style="display:none"></div>
-      <div class="opt-row"><span class="opt-label">Custom queue mix</span>
+      <div class="opt-row opt-queue-mix-cat-row"><span class="opt-label">Queue mix (this category)</span>
+        <select class="opt-input" id="opt-queue-mix-cat-mode">
+          <option value="inherit">Use language setting</option>
+          <option value="off">Off (learning first)</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div class="queue-mix-hint opt-queue-mix-cat-hint" id="opt-queue-mix-cat-hint" style="display:none"></div>
+      <div class="opt-row opt-queue-mix-enabled-row"><span class="opt-label">Custom queue mix</span>
         <input type="checkbox" id="opt-queue-mix-enabled">
       </div>
       <div id="opt-queue-mix-box" class="queue-mix-box" style="display:none">

@@ -707,10 +707,55 @@ function _applyQueueMixEnabled() {
   if (on) _renderQueueMixPreview();
 }
 
+// Per-category override (#1698): inherit | off | custom, category mode only.
+let _optCatMixInherited = null;  // language preset mix (raw JSON/obj/null), for the hint
+let _optCatMixLoaded = false;    // false = GET failed, so save must not PUT
+
+function _mixSummaryText(raw) {
+  let mix = null;
+  try { mix = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { mix = null; }
+  if (!mix || !_MIX_GROUPS.every(g => Array.isArray(mix[g]) && mix[g].length === 2)) {
+    return 'Language setting: off';
+  }
+  const names = {learning: 'Learning', review: 'Review', new: 'New'};
+  return 'Language setting: ' + _MIX_GROUPS.map(g => `${names[g]} ${mix[g][0]}–${mix[g][1]}`).join(' · ');
+}
+
+function _applyCatMixMode() {
+  const mode = document.getElementById('opt-queue-mix-cat-mode').value;
+  document.getElementById('opt-queue-mix-box').style.display = mode === 'custom' ? '' : 'none';
+  const hint = document.getElementById('opt-queue-mix-cat-hint');
+  if (mode === 'inherit') {
+    hint.textContent = _mixSummaryText(_optCatMixInherited);
+    hint.style.display = 'block';
+  } else {
+    hint.style.display = 'none';
+  }
+  if (mode === 'custom') _renderQueueMixPreview();
+}
+
+async function _loadCategoryQueueMix(lang, cat) {
+  const sel = document.getElementById('opt-queue-mix-cat-mode');
+  _optCatMixLoaded = false;
+  _optCatMixInherited = null;
+  sel.value = 'inherit';
+  try {
+    const r = await api('GET', `/api/category-queue-mix?lang=${encodeURIComponent(lang)}&category=${encodeURIComponent(cat)}`);
+    _optCatMixInherited = r.inherited;
+    sel.value = r.mode;
+    _loadQueueMix(r.queue_mix || r.inherited);
+    _optCatMixLoaded = true;
+  } catch (e) {
+    showError('Could not load category queue mix: ' + e.message);
+  }
+  _applyCatMixMode();
+}
+
 function _bindQueueMix() {
   if (_queueMixBound) return;
   _queueMixBound = true;
   document.getElementById('opt-queue-mix-enabled').addEventListener('change', _applyQueueMixEnabled);
+  document.getElementById('opt-queue-mix-cat-mode').addEventListener('change', _applyCatMixMode);
   for (const g of _MIX_GROUPS) {
     for (const edge of ['start', 'end']) {
       _mixInput(g, edge).addEventListener('input', _renderQueueMixPreview);
@@ -898,6 +943,7 @@ function _applyOptionsMode() {
   // "Set as default" would change the default (Chinese) preset from a per-category dialog
   document.getElementById('btn-set-default').style.display = (optCategory || optQueueMixLang) ? 'none' : '';
   if (!optQueueMixLang) document.getElementById('opt-queue-mix-lang-hint').style.display = 'none';
+  if (!optCategory) document.getElementById('opt-queue-mix-cat-hint').style.display = 'none';
 }
 
 async function openLangQueueMix(lang) {
@@ -941,6 +987,7 @@ async function openOptions(deckId, cat = null) {
       renderPresetSelect(resp.bound ? resp.id : null);
       loadPresetFields(resp);
       _showOnlyCategoryOverride(cat);
+      await _loadCategoryQueueMix(resp.lang, cat);
     } else {
       const [preset, presets] = await Promise.all([
         api('GET', `/api/decks/${deckId}/preset${_optLangQ()}`),
@@ -972,6 +1019,7 @@ async function switchPreset(value) {
       renderPresetSelect(resp.bound ? resp.id : null);
       loadPresetFields(resp);
       _showOnlyCategoryOverride(optCategory);
+      await _loadCategoryQueueMix(optLang, optCategory);  // loadPresetFields reset the mix inputs
       return;
     }
     const presetId = parseInt(value);
@@ -1125,6 +1173,12 @@ async function saveOptions() {
         await api('PUT', `/api/presets/${presetId}/categories/${optCategory}`, catOverride);
       } else {
         await api('DELETE', `/api/presets/${presetId}/categories/${optCategory}`);
+      }
+      if (_optCatMixLoaded) {
+        const catMode = document.getElementById('opt-queue-mix-cat-mode').value;
+        await api('PUT',
+          `/api/category-queue-mix?lang=${encodeURIComponent(optLang)}&category=${encodeURIComponent(optCategory)}`,
+          { mode: catMode, queue_mix: catMode === 'custom' ? _readQueueMix() : null });
       }
     } else {
       await api('PUT', `/api/decks/${optDeckId}/preset${_optLangQ()}`, deckFields);
