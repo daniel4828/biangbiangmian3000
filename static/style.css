@@ -3974,6 +3974,11 @@ a.nav-btn { text-decoration: none; }
 /* #1372: category mode shows only scheduling groups, deck mode only the rest */
 .modal-box[data-opt-mode="category"] .opt-deck { display: none; }
 .modal-box[data-opt-mode="deck"] .opt-sched { display: none; }
+/* Per-language queue mix (#1696): only the mix section of Display Order stays */
+.modal-box[data-opt-mode="queuemix"] .opt-group { display: none; }
+.modal-box[data-opt-mode="queuemix"] .opt-group.opt-display-order { display: block; }
+.modal-box[data-opt-mode="queuemix"] .opt-display-order > :not(.opt-queue-mix-section) { display: none; }
+.opt-queue-mix-lang-hint { margin-bottom: 8px; }
 .opt-group-label {
   font-size: 10px;
   font-weight: 700;

@@ -387,6 +387,42 @@ def update_preset(preset_id: int, fields: dict) -> None:
     conn.close()
 
 
+def lang_preset_ids(lang: str) -> list[int]:
+    """Distinct preset ids of the (non-deleted) decks of a language, most-used first (#1696)."""
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            """SELECT preset_id, COUNT(*) AS n FROM decks
+               WHERE lang = ? AND deleted_at IS NULL AND preset_id IS NOT NULL
+               GROUP BY preset_id ORDER BY n DESC, preset_id""",
+            (lang,),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [r["preset_id"] for r in rows]
+
+
+def get_lang_queue_mix(lang: str) -> dict:
+    ids = lang_preset_ids(lang)
+    presets = [get_preset(i) for i in ids]
+    presets = [p for p in presets if p]
+    return {
+        "lang": lang,
+        "queue_mix": presets[0]["queue_mix"] if presets else None,
+        "presets": [{"id": p["id"], "name": p["name"]} for p in presets],
+    }
+
+
+def set_lang_queue_mix(lang: str, value) -> dict:
+    """Write one queue mix onto every preset used by the language's decks (#1696).
+    Validates first: an invalid value (ValueError) writes nothing."""
+    from .cards import normalize_queue_mix  # cards imports presets: avoid a cycle
+    normalize_queue_mix(value)
+    for pid in lang_preset_ids(lang):
+        update_preset(pid, {"queue_mix": value})
+    return get_lang_queue_mix(lang)
+
+
 def get_lang_preset(lang: str | None, create: bool = False) -> dict | None:
     """The preset a language tree's decks are bound to (issue #806).
 

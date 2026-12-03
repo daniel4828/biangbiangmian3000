@@ -612,6 +612,32 @@ def get_category_preset(category: str, lang: str | None = None, deck_id: int | N
     return _category_preset_payload(lang, category)
 
 
+def _checked_lang_with_decks(lang: str) -> None:
+    if not languages.is_valid_lang(lang):
+        raise HTTPException(status_code=400, detail="Invalid language")
+    if not database.lang_preset_ids(lang):
+        raise HTTPException(status_code=404, detail="No decks for this language")
+
+
+@router.get("/api/lang-queue-mix")
+def get_lang_queue_mix(lang: str):
+    """Queue mix of a language's preset(s) (#1696)."""
+    _checked_lang_with_decks(lang)
+    return database.get_lang_queue_mix(lang)
+
+
+@router.put("/api/lang-queue-mix")
+def put_lang_queue_mix(lang: str, body: dict):
+    """body: {"queue_mix": obj|null}; written to every preset of the language (#1696)."""
+    _checked_lang_with_decks(lang)
+    try:
+        result = database.set_lang_queue_mix(lang, body.get("queue_mix"))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    queue_mgr.invalidate()
+    return result
+
+
 class CategoryPresetBody(BaseModel):
     lang: str
     category: str
