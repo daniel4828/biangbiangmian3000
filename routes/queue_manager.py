@@ -264,11 +264,12 @@ class QueueManager:
         """
         cards = build_fn()
         story_ordered = any(c.get("_story_ordered") for c in cards)
+        mix_ordered = any(c.get("_mix_ordered") for c in cards)  # #1694
 
         def _is_intraday(c: dict) -> bool:
             if c["state"] not in ("learning", "relearn") or "T" not in c.get("due", ""):
                 return False
-            if story_ordered and now and c["due"] <= now:
+            if (story_ordered or mix_ordered) and now and c["due"] <= now:
                 return False
             return True
 

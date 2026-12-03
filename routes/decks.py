@@ -458,7 +458,10 @@ def create_preset(name: str, clone_from_id: int | None = None):
 def update_preset(preset_id: int, fields: dict):
     if not database.get_preset(preset_id):
         raise HTTPException(status_code=404, detail="Preset not found")
-    database.update_preset(preset_id, fields)
+    try:
+        database.update_preset(preset_id, fields)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     queue_mgr.invalidate()
     return database.get_preset(preset_id)
 
@@ -485,6 +488,12 @@ def get_deck_preset(deck_id: int, category: str | None = None, lang: str | None 
 @router.put("/api/decks/{deck_id}/preset")
 def update_deck_preset(deck_id: int, fields: dict, lang: str | None = None):
     deck = database.get_deck(deck_id)
+    if "queue_mix" in fields:
+        # Validate before any write (#1694): the switch preset is written first below
+        try:
+            database.normalize_queue_mix(fields["queue_mix"])
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
     switch_preset = _lang_switch_preset(deck_id, lang, create=True)
     if switch_preset:
         switches = {k: fields.pop(k) for k in _CATEGORY_SWITCHES if k in fields}

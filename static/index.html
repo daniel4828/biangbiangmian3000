@@ -876,6 +876,29 @@
           <option value="reviews_first">Reviews first</option>
         </select>
       </div>
+      <div class="opt-row"><span class="opt-label">Custom queue mix</span>
+        <input type="checkbox" id="opt-queue-mix-enabled">
+      </div>
+      <div id="opt-queue-mix-box" class="queue-mix-box" style="display:none">
+        <div class="queue-mix-hint">Where each card type appears in the session (0 = start, 100 = end). Overrides the two order settings above.</div>
+        <div class="queue-mix-row"><span class="queue-mix-label">Learning (not yet learned)</span>
+          <input class="opt-input queue-mix-num" id="opt-mix-learning-start" type="number" min="0" max="100" step="5">
+          <span>–</span>
+          <input class="opt-input queue-mix-num" id="opt-mix-learning-end" type="number" min="0" max="100" step="5">
+        </div>
+        <div class="queue-mix-row"><span class="queue-mix-label">Review (learned)</span>
+          <input class="opt-input queue-mix-num" id="opt-mix-review-start" type="number" min="0" max="100" step="5">
+          <span>–</span>
+          <input class="opt-input queue-mix-num" id="opt-mix-review-end" type="number" min="0" max="100" step="5">
+        </div>
+        <div class="queue-mix-row"><span class="queue-mix-label">New</span>
+          <input class="opt-input queue-mix-num" id="opt-mix-new-start" type="number" min="0" max="100" step="5">
+          <span>–</span>
+          <input class="opt-input queue-mix-num" id="opt-mix-new-end" type="number" min="0" max="100" step="5">
+        </div>
+        <div id="opt-mix-preview" class="queue-mix-preview"></div>
+        <button type="button" class="btn-secondary" id="opt-mix-even-btn">Evenly mixed</button>
+      </div>
       <div class="opt-row"><span class="opt-label">Review sort order</span>
         <select class="opt-input" id="opt-review-sort-order">
           <option value="due_random">Due date, then random</option>

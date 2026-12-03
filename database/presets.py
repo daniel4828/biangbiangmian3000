@@ -36,6 +36,7 @@ def default_preset() -> dict:
         "new_sort_order": "card_type_gathered",
         "new_review_order": "mixed",
         "interday_learning_review_order": "mixed",
+        "queue_mix": None,
         "review_sort_order": "due_random",
         "bury_new_siblings": 0,
         "bury_review_siblings": 0,
@@ -370,11 +371,14 @@ def update_preset(preset_id: int, fields: dict) -> None:
         "bury_quick_mode", "category_order", "new_review_order_override",
         "sibling_separation", "sibling_factor", "reading_enabled",
         "listening_enabled", "creating_enabled",
-        "autoplay_delay_ms",
+        "autoplay_delay_ms", "queue_mix",
     }
     updates = {k: v for k, v in fields.items() if k in allowed}
     if not updates:
         return
+    if "queue_mix" in updates:
+        from .cards import normalize_queue_mix  # cards imports presets: avoid a cycle
+        updates["queue_mix"] = normalize_queue_mix(updates["queue_mix"])  # ValueError propagates
     set_clause = ", ".join(f"{k} = :{k}" for k in updates)
     updates["_id"] = preset_id
     conn = get_db()

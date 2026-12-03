@@ -103,6 +103,10 @@ CREATE TABLE IF NOT EXISTS deck_presets (
                                 CHECK(interday_learning_review_order IN (
                                     'mixed', 'learning_first', 'reviews_first')),
 
+    -- Custom queue mix (#1694): JSON {"learning":[s,e],"review":[s,e],"new":[s,e]}
+    -- (percent of the session); NULL = use the two order settings above.
+    queue_mix               TEXT,
+
     review_sort_order       TEXT NOT NULL DEFAULT 'due_random'
                                 CHECK(review_sort_order IN (
                                     'due_random', 'due_deck', 'deck_due',

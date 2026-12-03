@@ -157,10 +157,14 @@ def _order_by_story(cards: list[dict], story_deck_id: int | None,
         pos = database.get_story_position_map(story_deck_id, "unified", today, lang)
     if not pos:
         return cards
-    ordered = sorted(
-        cards,
-        key=lambda c: (database.learning_rank(c), database.story_sort_key(c, pos)),
-    )
+    if cards[0].get("_mix_ordered"):
+        # Custom queue mix (#1694): story order only within each group
+        ordered = database.remix_with_story(cards, pos)
+    else:
+        ordered = sorted(
+            cards,
+            key=lambda c: (database.learning_rank(c), database.story_sort_key(c, pos)),
+        )
     # Mark the result so QueueManager._build() knows story order is in effect:
     # already-due intraday learning cards must NOT jump ahead of it (issue #462).
     for c in ordered:

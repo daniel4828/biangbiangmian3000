@@ -768,6 +768,19 @@ def get_due_cards_unified(deck_id: int, lang: str | None = None) -> list[dict]:
             seen.add(c["word_id"])
             result.append(c)
 
+    # Custom queue mix (#1694): the queue already carries the mix it was built
+    # with (taken from the first leaf's preset); reuse that spec so the story
+    # order matches the session order.
+    if any(c.get("_mix_ordered") for c in result):
+        from .cards import apply_queue_mix
+        spec = next(c["_mix_spec"] for c in result if c.get("_mix_ordered"))
+        groups: dict[str, list] = {"learning": [], "review": [], "new": []}
+        for c in result:
+            groups[c["_mix_group"]].append(c)
+        for g in groups.values():
+            g.sort(key=lambda c: (cat_order.get(c["category"], 99), c["due"]))
+        return apply_queue_mix(groups, spec)
+
     # Match review order: state priority → category order → due time
     result.sort(key=lambda c: (
         0 if c["state"] in ("learning", "relearn") else

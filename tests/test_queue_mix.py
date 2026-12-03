@@ -1,0 +1,260 @@
+"""Custom queue mix per preset (issue #1694).
+
+NULL queue_mix = the old behaviour (learning cards always first, #920).  A mix
+says in which stretch (percent of the session) each of the three card groups
+appears.
+"""
+import datetime
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+
+import database
+import database.core
+from fastapi.testclient import TestClient
+import main
+
+client = TestClient(main.app)
+
+FULL = {"learning": [0, 100], "review": [0, 100], "new": [0, 100]}
+
+
+@pytest.fixture
+def tmp_db(tmp_path, monkeypatch):
+    """Must patch database.core.DB_PATH (see conftest.py and #615)."""
+    monkeypatch.setattr(database.core, "DB_PATH", str(tmp_path / "test_srs.db"))
+    database.init_db()
+
+
+# ---------------------------------------------------------------------------
+# parse / normalize
+# ---------------------------------------------------------------------------
+
+def test_parse_accepts_none_empty_dict_and_json():
+    assert database.parse_queue_mix(None) is None
+    assert database.parse_queue_mix("") is None
+    parsed = database.parse_queue_mix(FULL)
+    assert parsed == {"learning": (0, 100), "review": (0, 100), "new": (0, 100)}
+    assert database.parse_queue_mix(
+        '{"learning":[0,10],"review":[10,60],"new":[60,100]}'
+    )["review"] == (10, 60)
+
+
+def test_parse_never_raises_on_bad_data():
+    assert database.parse_queue_mix("not json") is None
+    assert database.parse_queue_mix({"learning": [0, 100]}) is None
+    assert database.parse_queue_mix(42) is None
+
+
+def test_normalize_none_like_values():
+    assert database.normalize_queue_mix(None) is None
+    assert database.normalize_queue_mix("") is None
+    assert database.normalize_queue_mix("null") is None
+
+
+def test_normalize_valid_dict_and_string_give_same_canonical_json():
+    a = database.normalize_queue_mix(FULL)
+    b = database.normalize_queue_mix(a)
+    assert a == b
+    assert database.parse_queue_mix(a) == database.parse_queue_mix(FULL)
+
+
+@pytest.mark.parametrize("bad", [
+    {"learning": [50, 10], "review": [0, 100], "new": [0, 100]},        # start > end
+    {"learning": [0, 101], "review": [0, 100], "new": [0, 100]},        # > 100
+    {"learning": [-1, 10], "review": [0, 100], "new": [0, 100]},        # < 0
+    {"learning": [0, 100], "review": [0, 100]},                          # missing group
+    {"learning": ["a", 100], "review": [0, 100], "new": [0, 100]},      # not a number
+    {"learning": [float("nan"), 100], "review": [0, 100], "new": [0, 100]},
+    {"learning": [0, float("inf")], "review": [0, 100], "new": [0, 100]},
+    {**FULL, "extra": [0, 1]},                                            # unknown key
+    {"learning": [True, 100], "review": [0, 100], "new": [0, 100]},     # bool
+    "[1, 2]",
+    "{broken",
+])
+def test_normalize_rejects_invalid(bad):
+    with pytest.raises(ValueError):
+        database.normalize_queue_mix(bad)
+
+
+# ---------------------------------------------------------------------------
+# apply_queue_mix
+# ---------------------------------------------------------------------------
+
+def _groups(nl, nr, nn):
+    return {
+        "learning": [{"id": f"L{i}"} for i in range(nl)],
+        "review": [{"id": f"R{i}"} for i in range(nr)],
+        "new": [{"id": f"N{i}"} for i in range(nn)],
+    }
+
+
+def test_full_range_interleaves_deterministically():
+    mix = database.parse_queue_mix(FULL)
+    out = database.apply_queue_mix(_groups(2, 2, 4), mix)
+    assert [c["id"] for c in out] == ["N0", "L0", "R0", "N1", "N2", "L1", "R1", "N3"]
+    assert all(c["_mix_ordered"] for c in out)
+    # not learning-first
+    assert out[0]["id"] != "L0"
+    again = database.apply_queue_mix(_groups(2, 2, 4), mix)
+    assert [c["id"] for c in again] == [c["id"] for c in out]
+
+
+def test_review_window_in_second_half():
+    mix = database.parse_queue_mix(
+        {"learning": [0, 50], "review": [50, 100], "new": [0, 50]})
+    out = [c["id"] for c in database.apply_queue_mix(_groups(2, 2, 2), mix)]
+    assert out[-2:] == ["R0", "R1"]
+
+
+def test_empty_groups_are_skipped():
+    out = database.apply_queue_mix(_groups(0, 0, 2), database.parse_queue_mix(FULL))
+    assert [c["id"] for c in out] == ["N0", "N1"]
+
+
+def test_remix_with_story_orders_inside_groups():
+    mix = database.parse_queue_mix(FULL)
+    groups = {
+        "learning": [],
+        "review": [{"id": "A", "word_id": 1, "state": "review"},
+                   {"id": "B", "word_id": 2, "state": "review"}],
+        "new": [],
+    }
+    out = database.apply_queue_mix(groups, mix)
+    remixed = database.remix_with_story(out, {1: 5, 2: 0})
+    assert [c["id"] for c in remixed] == ["B", "A"]
+
+
+# ---------------------------------------------------------------------------
+# get_due_cards end to end
+# ---------------------------------------------------------------------------
+
+def _add_entry(word: str) -> int:
+    conn = database.core.get_db()
+    cur = conn.execute(
+        "INSERT INTO entries (word_zh, pinyin, definition, note_type, lang) "
+        "VALUES (?, 'x', ?, 'vocabulary', 'zh')", (word, word))
+    conn.commit()
+    wid = cur.lastrowid
+    conn.close()
+    return wid
+
+
+def _setup_cards():
+    deck_id = database.get_or_create_deck("MixDeck")
+    today = database.anki_today().isoformat()
+    past = (datetime.datetime.now() - datetime.timedelta(minutes=5)).isoformat(timespec="seconds")
+    learn_ids = [database.insert_card(_add_entry(w), "listening", deck_id, state="learning", due=past)
+                 for w in ("学一", "学二")]
+    new_ids = [database.insert_card(_add_entry(w), "listening", deck_id, state="new", due=today)
+               for w in ("新一", "新二", "新三", "新四")]
+    return deck_id, learn_ids, new_ids
+
+
+def test_null_mix_keeps_learning_first(tmp_db):
+    deck_id, learn_ids, new_ids = _setup_cards()
+    order = [c["id"] for c in database.get_due_cards(deck_id, "listening")]
+    assert order[:2] == sorted(learn_ids, key=order.index)
+    assert set(order[:2]) == set(learn_ids)
+    assert not any(c.get("_mix_ordered") for c in database.get_due_cards(deck_id, "listening"))
+
+
+def test_mix_lets_new_card_come_before_learning(tmp_db):
+    deck_id, learn_ids, new_ids = _setup_cards()
+    preset_id = database.get_deck(deck_id)["preset_id"]
+    database.update_preset(preset_id, {"queue_mix": {
+        "learning": [50, 100], "review": [0, 100], "new": [0, 50]}})
+    cards = database.get_due_cards(deck_id, "listening")
+    order = [c["id"] for c in cards]
+    assert all(c["_mix_ordered"] for c in cards)
+    assert order.index(new_ids[0]) < order.index(learn_ids[0])
+    assert set(order[-2:]) == set(learn_ids)
+
+
+# ---------------------------------------------------------------------------
+# persistence / API
+# ---------------------------------------------------------------------------
+
+def test_update_preset_invalid_mix_raises_and_writes_nothing(tmp_db):
+    deck_id = database.get_or_create_deck("MixDeck")
+    preset_id = database.get_deck(deck_id)["preset_id"]
+    with pytest.raises(ValueError):
+        database.update_preset(preset_id, {
+            "new_per_day": 77,
+            "queue_mix": {"learning": [90, 10], "review": [0, 100], "new": [0, 100]}})
+    preset = database.get_preset(preset_id)
+    assert preset["queue_mix"] is None
+    assert preset["new_per_day"] != 77
+
+
+def test_update_preset_stores_canonical_json_and_null_clears(tmp_db):
+    deck_id = database.get_or_create_deck("MixDeck")
+    preset_id = database.get_deck(deck_id)["preset_id"]
+    database.update_preset(preset_id, {"queue_mix": FULL})
+    stored = database.get_preset(preset_id)["queue_mix"]
+    assert database.parse_queue_mix(stored) == database.parse_queue_mix(FULL)
+    database.update_preset(preset_id, {"queue_mix": None})
+    assert database.get_preset(preset_id)["queue_mix"] is None
+
+
+def test_put_deck_preset_invalid_mix_is_400(tmp_db):
+    deck_id = database.get_or_create_deck("MixDeck")
+    r = client.put(f"/api/decks/{deck_id}/preset",
+                   json={"queue_mix": {"learning": [0, 200], "review": [0, 100], "new": [0, 100]}})
+    assert r.status_code == 400
+    preset_id = database.get_deck(deck_id)["preset_id"]
+    assert database.get_preset(preset_id)["queue_mix"] is None
+
+
+def test_put_deck_preset_valid_mix_roundtrips(tmp_db):
+    deck_id = database.get_or_create_deck("MixDeck")
+    r = client.put(f"/api/decks/{deck_id}/preset", json={"queue_mix": FULL})
+    assert r.status_code == 200
+    assert database.parse_queue_mix(r.json()["queue_mix"]) is not None
+
+
+def test_put_presets_invalid_mix_is_400(tmp_db):
+    deck_id = database.get_or_create_deck("MixDeck")
+    preset_id = database.get_deck(deck_id)["preset_id"]
+    r = client.put(f"/api/presets/{preset_id}", json={"queue_mix": "{broken"})
+    assert r.status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# QueueManager._build
+# ---------------------------------------------------------------------------
+
+def _qcards(mix_ordered):
+    now = "2026-12-03T10:00:00"
+    cards = [
+        {"id": 1, "state": "new", "due": "2026-12-03"},
+        {"id": 2, "state": "learning", "due": "2026-12-03T09:00:00"},   # already due
+        {"id": 3, "state": "learning", "due": "2026-12-03T10:30:00"},   # future
+    ]
+    if mix_ordered:
+        for c in cards:
+            c["_mix_ordered"] = True
+    return cards, now
+
+
+def test_build_keeps_due_learning_card_in_main_with_mix():
+    from routes.queue_manager import QueueManager
+    qm = QueueManager()
+    cards, now = _qcards(True)
+    qm._build(("k", 1, None), lambda: cards, "2026-12-03", now)
+    q = qm._queues[("k", 1, None)]
+    assert list(q.main) == [1, 2]
+    assert [e["id"] for e in q.intraday] == [3]
+
+
+def test_build_without_mix_still_sends_due_learning_intraday():
+    from routes.queue_manager import QueueManager
+    qm = QueueManager()
+    cards, now = _qcards(False)
+    qm._build(("k", 2, None), lambda: cards, "2026-12-03", now)
+    q = qm._queues[("k", 2, None)]
+    assert list(q.main) == [1]
+    assert sorted(e["id"] for e in q.intraday) == [2, 3]
