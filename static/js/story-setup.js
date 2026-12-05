@@ -1826,11 +1826,23 @@ let _listenCount = 0;
 // 持久化方式与 Word bank 的 Tiles 滑块、听力提示滑块一致（☆/★ 模式）：
 // 改动只影响当前这张卡，按 ☆ 才把它存成下一张卡的默认值。原因同那两处——
 // 复习时随手调一下速度（比如这句话太快听不清）不该悄悄改变以后每张卡的行为。
+//
+// 默认值按语言分开存（#1700）：中文想听慢一点，西语正常速度。键是
+// `reviewTtsRate:<lang>`，语言取当前卡片的（currentCardLang()）；无后缀的旧键
+// 只作回退读取（旧设置成为各语言的起始值），不再写入——同 #1426 的听力提示。
 let _reviewTtsRate = _reviewTtsRateDefault();
 
-function _reviewTtsRateDefault() {
-  const v = parseFloat(localStorage.getItem('reviewTtsRate'));
-  return (Number.isFinite(v) && v >= RATE_MIN && v <= RATE_MAX) ? v : 1;
+function _reviewRateLang() {
+  try { return (typeof currentCardLang === 'function' && currentCardLang()) || 'zh'; }
+  catch (_) { return 'zh'; }
+}
+
+function _reviewTtsRateDefault(lang = _reviewRateLang()) {
+  const ok = v => Number.isFinite(v) && v >= RATE_MIN && v <= RATE_MAX;
+  const own = parseFloat(localStorage.getItem(`reviewTtsRate:${lang}`));
+  if (ok(own)) return own;
+  const legacy = parseFloat(localStorage.getItem('reviewTtsRate'));
+  return ok(legacy) ? legacy : 1;
 }
 
 function setReviewTtsRate(value) {
@@ -1847,7 +1859,7 @@ function setReviewTtsRate(value) {
 }
 
 function saveReviewTtsRateDefault() {
-  try { localStorage.setItem('reviewTtsRate', String(_reviewTtsRate)); } catch (_) {}
+  try { localStorage.setItem(`reviewTtsRate:${_reviewRateLang()}`, String(_reviewTtsRate)); } catch (_) {}
   _updateReviewRateStar();
 }
 
