@@ -101,13 +101,16 @@ def test_traer():
     assert verb_slots.irregular_persons("traer", "imp_aff", "es") == ["3s", "1p", "3p"]
     assert verb_slots.irregular_persons("traer", "part", "es") == []  # traído: accent only
     assert verb_slots.irregular_persons("traer", "ger", "es") == []   # trayendo: y = i
-    assert verb_slots.irregular_form_tenses("traer", "es") == ["ind_pres", "ind_pret", "imp_aff"]
+    # #1706: the Imperativo card only asks tú, and "trae" is regular
+    assert verb_slots.card_irregular_persons("traer", "imp_aff", "es") == []
+    assert verb_slots.irregular_form_tenses("traer", "es") == ["ind_pres", "ind_pret"]
 
 
 def test_resolver():
     assert verb_slots.irregular_persons("resolver", "ind_pres", "es") == ["1s", "2s", "3s", "3p"]
     assert verb_slots.irregular_persons("resolver", "imp_aff", "es") == ["2s", "3s", "3p"]
     assert verb_slots.irregular_persons("resolver", "part", "es") == [""]
+    assert verb_slots.card_irregular_persons("resolver", "imp_aff", "es") == ["2s"]
     assert verb_slots.irregular_form_tenses("resolver", "es") == ["ind_pres", "imp_aff", "part"]
 
 
@@ -138,7 +141,9 @@ def test_form_card_persons():
     assert verb_slots.form_card_persons("resolver", "part", "es") == [""]
     # old card in a regular tense: every person with a form
     assert verb_slots.form_card_persons("traer", "ind_impf", "es") == list(PERSONS)
-    assert verb_slots.form_card_persons("traer", "imp_aff", "es") == ["3s", "1p", "3p"]
+    # #1706: Imperativo cards only ask tú, also old cards of a regular tú
+    assert verb_slots.form_card_persons("traer", "imp_aff", "es") == ["2s"]
+    assert verb_slots.form_card_persons("resolver", "imp_aff", "es") == ["2s"]
 
 
 def test_parse_form_card_new_tenses():
@@ -154,10 +159,11 @@ def test_parse_form_card_new_tenses():
 
 def test_plan_notes():
     plan = {c["tense"]: c for c in verb_slots.irregular_card_plan("traer", "es")}
-    assert plan["imp_aff"]["note_de"] == (
-        "Unregelmäßiger Imperativ: traiga (usted), traigamos (nosotros), traigan (ustedes).")
+    assert "imp_aff" not in plan  # tú "trae" is regular (#1706)
     assert plan["ind_pres"]["persons"] == ["1s"]
     res = {c["tense"]: c for c in verb_slots.irregular_card_plan("resolver", "es")}
+    assert res["imp_aff"]["persons"] == ["2s"]
+    assert res["imp_aff"]["note_de"] == "Unregelmäßiger Imperativ: resuelve (tú)."
     assert res["part"]["note_de"] == "Unregelmäßiges Partizip: resuelto (he resuelto …)."
     assert verb_slots.irregular_card_plan("quejarse", "es") == []
 
@@ -170,11 +176,11 @@ def test_assign_slots_form_card_uses_only_irregular_persons():
     assert {v["slot"] for v in res.values()} == {"ind_pres:1s"}
     assert {v["form"] for v in res.values()} == {"traigo"}
 
-    # 10 cards: the imperative person weights (#1605) are not uniform, but
-    # every irregular person still shows up and tú (regular "trae") never does
-    imp = [{"word_id": i, "word_zh": "traer · Imperativo"} for i in range(1, 11)]
+    # #1706: Imperativo cards only ask tú (usted/nosotros/ustedes = Subjuntivo)
+    imp = [{"word_id": i, "word_zh": "resolver · Imperativo"} for i in range(1, 11)]
     res = verb_slots.assign_slots(imp, "es", usage={}, weights=UNIFORM)
-    assert {v["slot"] for v in res.values()} == {"imp_aff:3s", "imp_aff:1p", "imp_aff:3p"}
+    assert {v["slot"] for v in res.values()} == {"imp_aff:2s"}
+    assert {v["form"] for v in res.values()} == {"resuelve"}
 
 
 def test_assign_slots_participle_card_has_no_person():
@@ -199,9 +205,9 @@ def test_surface_forms_of_form_cards(tmp_db):
     assert {"traigo", "traer"} <= set(database.surface_forms(1, "traer · Presente", "es"))
     assert "traes" not in database.surface_forms(1, "traer · Presente", "es")
     assert "resuelto" in database.surface_forms(1, "resolver · Participio", "es")
-    row = database.form_card_view({"word_zh": "traer · Imperativo", "lang": "es",
+    row = database.form_card_view({"word_zh": "resolver · Imperativo", "lang": "es",
                                    "note_type": "grammar", "definition_de": ""})
-    assert row["conjugation_row"] == "traiga, traigamos, traigan"
+    assert row["conjugation_row"] == "resuelve"
 
 
 # --- migration --------------------------------------------------------------------------
@@ -228,6 +234,7 @@ def world(tmp_db):
     w["drop"] = _form_card("traer · Imperfecto", leaf, "new", "2026-03-04")
     w["perf"] = _form_card("resolver · Perfecto", saved, "suspended", "2026-03-07")
     w["drop2"] = _form_card("resolver · Futuro", saved, "suspended", "2026-03-08")
+    w["drop3"] = _form_card("traer · Imperativo", leaf, "review", "2026-03-06")  # #1706
     conn = database.get_db()
     conn.execute("INSERT INTO review_log (card_id, rating) VALUES (?, 3)", (w["drop"][1],))
     conn.commit()
@@ -244,12 +251,13 @@ def test_plan_migration(world):
     assert [it["word_zh"] for it in plan["keep"]] == ["traer · Presente"]
     assert [(it["word_zh"], it["new_word_zh"]) for it in plan["rename"]] == [
         ("resolver · Perfecto", "resolver · Participio")]
-    assert {it["word_zh"] for it in plan["delete"]} == {"traer · Imperfecto", "resolver · Futuro"}
+    assert {it["word_zh"] for it in plan["delete"]} == {
+        "traer · Imperfecto", "resolver · Futuro", "traer · Imperativo"}
     created = _by_word(plan["create"])
-    assert set(created) == {"traer · Indefinido", "traer · Imperativo",
+    assert set(created) == {"traer · Indefinido",
                             "resolver · Presente", "resolver · Imperativo"}
     # copies deck + the EARLIEST due of the verb's old form cards
-    for w in ("traer · Indefinido", "traer · Imperativo"):
+    for w in ("traer · Indefinido",):
         assert created[w]["due"] == "2026-03-02" and created[w]["state"] == "new"
         assert created[w]["deck_id"] == world["leaf"]
     # parked in Saved -> stays parked
@@ -262,7 +270,7 @@ def test_plan_migration(world):
 def test_apply_migration_and_idempotence(world):
     counts = irregular_cards.apply_migration(irregular_cards.plan_migration("2026-03-10"))
     assert counts["errors"] == []
-    assert (counts["kept"], counts["renamed"], counts["deleted"], counts["created"]) == (1, 1, 2, 4)
+    assert (counts["kept"], counts["renamed"], counts["deleted"], counts["created"]) == (1, 1, 3, 3)
 
     conn = database.get_db()
     gone = conn.execute("SELECT deleted_at FROM cards WHERE id=?", (world["drop"][1],)).fetchone()
@@ -287,14 +295,14 @@ def test_apply_migration_and_idempotence(world):
 
     again = irregular_cards.plan_migration("2026-03-10")
     assert again["create"] == [] and again["delete"] == [] and again["rename"] == []
-    assert len(again["keep"]) == 2 + 4
+    assert len(again["keep"]) == 2 + 3
 
 
 def test_migration_reports_what_it_cannot_copy(tmp_db):
     database.insert_word({"word_zh": "traer", "lang": "es"})  # no card at all
     plan = irregular_cards.plan_migration("2026-03-10")
     assert plan["create"] == []
-    assert len(plan["skipped"]) == 3 and "no old form card" in plan["skipped"][0]["reason"]
+    assert len(plan["skipped"]) == 2 and "no old form card" in plan["skipped"][0]["reason"]
 
 
 def test_apply_reports_entry_without_live_card(world):
@@ -304,13 +312,13 @@ def test_apply_reports_entry_without_live_card(world):
     database.soft_delete_card(cid)
     counts = irregular_cards.apply_migration({"create": plan["create"]})
     assert any("traer · Indefinido" in e and "without a live card" in e for e in counts["errors"])
-    assert counts["created"] == 3
+    assert counts["created"] == 2
 
 
 def test_seed_runs_only_the_create_part(world):
     res = imports_routes.seed_es_irregular_form_cards()
     assert res["errors"] == []
-    assert len(res["created"]) == 4
+    assert len(res["created"]) == 3
     # nothing deleted or renamed by the button
     for word in ("traer · Imperfecto", "resolver · Perfecto", "resolver · Futuro"):
         assert database.live_creating_card(database.get_word_by_zh(word, "es")["id"])
@@ -320,7 +328,7 @@ def test_seed_runs_only_the_create_part(world):
 
 def test_create_cards_for_verb_mirrors_the_verb_card(world):
     created = irregular_cards.create_cards_for_verb(world["traer"])
-    assert sorted(created) == ["traer · Imperativo", "traer · Indefinido"]  # Presente exists
+    assert sorted(created) == ["traer · Indefinido"]  # Presente exists; tú "trae" regular
     for word in created:
         card = database.live_creating_card(database.get_word_by_zh(word, "es")["id"])
         assert (card["state"], card["due"], card["deck_id"]) == ("new", "2026-03-09", world["leaf"])
@@ -391,3 +399,34 @@ def test_verb_candidates_include_accented_ir(tmp_db):
     # #1554：oír/reír 以 -ír 结尾，SQL 也要把它们当作动词候选
     wid = database.insert_word({"word_zh": "oír", "lang": "es"})
     assert wid in {v["word_id"] for v in database.es_verb_creating_cards()}
+
+
+# --- #1706: Imperativo cards only ask tú ---------------------------------------------
+
+def test_retire_tu_regular_imperative_cards(tmp_db):
+    from database.cards import retire_tu_regular_imperative_cards, IMP_TU_MARKER
+    leaf = database.get_or_create_category_decks(
+        database.get_or_create_daily_deck("2026-03-05", "es")[0], "2026-03-05")["creating"]
+    conn = database.get_db()
+    conn.execute("DELETE FROM app_settings WHERE key=?", (IMP_TU_MARKER,))  # init_db ran it
+    conn.commit()
+    conn.close()
+    traer = _form_card("traer · Imperativo", leaf, "review", "2026-03-05")
+    resolver = _form_card("resolver · Imperativo", leaf, "review", "2026-03-05")
+    pres = _form_card("traer · Presente", leaf, "review", "2026-03-05")
+    conn = database.get_db()
+    conn.execute("INSERT INTO review_log (card_id, rating) VALUES (?, 3)", (traer[1],))
+    conn.commit()
+    conn.close()
+
+    assert retire_tu_regular_imperative_cards() == ["traer · Imperativo"]
+    conn = database.get_db()
+    deleted = {r["id"]: r["deleted_at"] for r in conn.execute("SELECT id, deleted_at FROM cards")}
+    logs = conn.execute("SELECT COUNT(*) n FROM review_log WHERE card_id=?",
+                        (traer[1],)).fetchone()["n"]
+    conn.close()
+    assert deleted[traer[1]] is not None and logs == 1  # soft delete, history stays
+    assert deleted[resolver[1]] is None and deleted[pres[1]] is None
+    # marker: runs once only
+    _form_card("caer · Imperativo", leaf, "new", "2026-03-05")
+    assert retire_tu_regular_imperative_cards() == []

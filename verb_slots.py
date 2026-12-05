@@ -526,10 +526,26 @@ def irregular_persons(lemma: str, tense: str, lang: str) -> list[str]:
         return []
 
 
+# Persons a form card may ask, per tense (#1706): the Imperativo card only asks
+# the tú form — usted/nosotros/ustedes are the Presente de subjuntivo, which
+# has its own cards already, and vosotros is practically never used.
+_CARD_PERSONS = {"imp_aff": ("2s",)}
+
+
+def card_irregular_persons(lemma: str, tense: str, lang: str) -> list[str]:
+    """irregular_persons() restricted to the persons a form card asks
+    (_CARD_PERSONS). The conjugation table keeps using irregular_persons().
+    Never raises."""
+    allowed = _CARD_PERSONS.get(tense)
+    irr = irregular_persons(lemma, tense, lang)
+    return [p for p in irr if p in allowed] if allowed else irr
+
+
 def irregular_form_tenses(lemma: str, lang: str) -> list[str]:
     """Tenses of IRREGULAR_CARD_TENSES in which the verb has irregular persons
-    — the tenses that get a form card. Never raises."""
-    return [t for t in IRREGULAR_CARD_TENSES if irregular_persons(lemma, t, lang)]
+    a form card asks — the tenses that get a form card. Imperativo only counts
+    when the tú form is irregular (#1706). Never raises."""
+    return [t for t in IRREGULAR_CARD_TENSES if card_irregular_persons(lemma, t, lang)]
 
 
 def irregular_tenses(lemma: str, lang: str) -> list[str]:
@@ -614,10 +630,10 @@ def form_card_persons(lemma: str, tense: str, lang: str) -> list[str]:
     try:
         if tense in _NO_PERSON_TENSES:
             return [""] if target_form(lemma, tense, "", lang) else []
-        irr = irregular_persons(lemma, tense, lang)
+        irr = card_irregular_persons(lemma, tense, lang)
         if irr:
             return irr
-        persons = _IMP_PERSONS if tense == "imp_aff" else PERSONS
+        persons = _CARD_PERSONS.get(tense) or PERSONS
         return [p for p in persons if target_form(lemma, tense, p, lang)]
     except Exception:
         return []
@@ -653,7 +669,7 @@ def _pattern_note(lemma: str, tense: str, row: list[str]) -> str:
     (None/"" for a missing one); imp_aff/part/ger read the lexicon instead."""
     if tense == "imp_aff":
         parts = []
-        for p in irregular_persons(lemma, tense, _FORM_LANG):
+        for p in card_irregular_persons(lemma, tense, _FORM_LANG):
             form = lexicon.form_for(_base_verb(lemma), tense, p, _FORM_LANG)
             parts.append(f"{form} ({_IMP_LABEL_DE[p]})")
         return ("Unregelmäßiger Imperativ: " + ", ".join(parts) + "." if parts
@@ -756,7 +772,7 @@ def irregular_card_plan(lemma: str, lang: str) -> list[dict]:
             row = [target_form(lemma, tense, p, lang) for p in PERSONS]
             out.append({"lemma": lemma, "tense": tense,
                         "word_zh": form_card_word(lemma, tense),
-                        "persons": irregular_persons(lemma, tense, lang),
+                        "persons": card_irregular_persons(lemma, tense, lang),
                         "note_de": pattern_note(lemma, tense, row, lang)})
     except Exception as e:
         logger.warning("irregular_card_plan(%r) failed — %s", lemma, e)
