@@ -215,7 +215,13 @@
                 <span class="listen-hint-label" title="Playback speed">Speed</span>
                 <input type="range" id="review-rate-slider" min="0.5" max="2" step="0.05" value="1"
                        oninput="onReviewRateSlider(this.value)">
-                <span class="listen-hint-pct" id="review-rate-pct">1×</span>
+                <!-- #1702：手机上滑块太小按不准，换成大号 −/+ 步进（同一个 0.05 步长）。
+                     桌面仍显示滑块，步进键在两边都有。 -->
+                <span class="review-rate-stepper">
+                  <button type="button" class="review-rate-step" onclick="nudgeReviewTtsRate(-REVIEW_RATE_STEP)" title="Slower" aria-label="Slower">−</button>
+                  <span class="listen-hint-pct" id="review-rate-pct">1×</span>
+                  <button type="button" class="review-rate-step" onclick="nudgeReviewTtsRate(REVIEW_RATE_STEP)" title="Faster" aria-label="Faster">+</button>
+                </span>
                 <button class="hint-save-btn" id="review-rate-save-btn" onclick="saveReviewTtsRateDefault()" title="Save as default">☆</button>
               </div>
             </div>

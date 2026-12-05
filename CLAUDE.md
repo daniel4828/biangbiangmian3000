@@ -1334,6 +1334,10 @@ GET  /api/stats ；/api/retention ；/api/card-evolution（均支持 ?lang=）
 
 复习卡上的语速滑块（☆/★）默认值按语言分开：`localStorage` 键 `reviewTtsRate:<lang>`，语言取当前卡片（`currentCardLang()`），每张卡在 `showFront()` 时按该卡语言重置。无后缀的旧键 `reviewTtsRate` 只作回退读取，不再写入（同 #1426）。知识库/听读播放器的语速（`knowledgeTtsRate`）不受影响。测试 `tests/review_rate_lang.test.cjs`。
 
+## 复习语速控件（#1702）
+
+手机（≤560px）上语速滑块隐藏，改为药丸形 −/+ 步进（34px 触控目标，步长 `REVIEW_RATE_STEP` 0.05，走 `nudgeReviewTtsRate()`）；桌面仍显示滑块，步进键也在。☆ 同样 34px。
+
 ## 重组句子翻译常驻（#1494）
 
 Creating 正面工具栏在「译文」旁提供 👀 按钮，复用 `alwaysTranslation` localStorage 偏好。开启后立即显示翻译，并保留到下一张卡及刷新；关闭只改变后续默认，不隐藏当前翻译。手动隐藏翻译仍会取消常驻偏好。没有翻译时不显示按钮。
