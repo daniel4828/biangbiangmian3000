@@ -211,18 +211,13 @@
               <!-- 语速（#1123）：正面和背面共用同一行，所以放在 card-meta-row
                    外面而不是塞进 .meta-play-group —— 那里每一面都要各显示一次。
                    步进 0.05，因为 Daniel 要的是 0.9 这种下拉框给不了的值。 -->
-              <div id="review-rate-row" class="listen-hint-slider-row review-rate-compact" style="display:none">
-                <span class="listen-hint-label" title="Playback speed">Speed</span>
-                <input type="range" id="review-rate-slider" min="0.5" max="2" step="0.05" value="1"
-                       oninput="onReviewRateSlider(this.value)">
-                <!-- #1702：手机上滑块太小按不准，换成大号 −/+ 步进（同一个 0.05 步长）。
-                     桌面仍显示滑块，步进键在两边都有。 -->
-                <span class="review-rate-stepper">
-                  <button type="button" class="review-rate-step" onclick="nudgeReviewTtsRate(-REVIEW_RATE_STEP)" title="Slower" aria-label="Slower">−</button>
-                  <span class="listen-hint-pct" id="review-rate-pct">1×</span>
-                  <button type="button" class="review-rate-step" onclick="nudgeReviewTtsRate(REVIEW_RATE_STEP)" title="Faster" aria-label="Faster">+</button>
-                </span>
-                <button class="hint-save-btn" id="review-rate-save-btn" onclick="saveReviewTtsRateDefault()" title="Save as default">☆</button>
+              <div id="review-rate-row" class="review-rate-compact" style="display:none">
+                <!-- #1704：一个大号药丸按钮，点开是 Spotify 式速度选择器（同 lernapp 播放器）：
+                     大号数值 + 可滑动的刻度尺 + 圆形快捷键 + ☆ 存为该语言默认值。 -->
+                <button type="button" id="review-rate-btn" class="review-rate-pill"
+                        onclick="toggleReviewRatePicker(event)" title="Playback speed" aria-haspopup="dialog">
+                  <span id="review-rate-pct">1×</span>
+                </button>
               </div>
             </div>
           </div>

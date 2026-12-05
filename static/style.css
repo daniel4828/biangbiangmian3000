@@ -587,33 +587,60 @@ body.ra-fullscreen-open #error-banner {
 .card-head-row > .card-meta-row,
 .card-head-row > #review-rate-row { margin-left: auto; flex-shrink: 0; }
 .card-head-row > .card-meta-row .card-meta-right { flex: none; }
-#review-rate-row.review-rate-compact { width: auto; max-width: none; gap: 6px; }
-.review-rate-compact #review-rate-slider { width: 96px; accent-color: var(--primary, #4a90d9); cursor: pointer; }
-.review-rate-compact .listen-hint-label { font-size: 11px; }
-.review-rate-compact .hint-save-btn {
-  font-size: 18px; min-width: 34px; height: 34px; padding: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-}
-/* #1702: −/+ stepper — big touch targets, one compact pill. */
-.review-rate-stepper {
-  display: inline-flex; align-items: center;
-  background: var(--bg-subtle, rgba(127,127,127,0.12));
-  border-radius: 17px; height: 34px;
-}
-.review-rate-step {
+#review-rate-row.review-rate-compact { display: flex; align-items: center; }
+/* #1704: one big pill; tapping opens the speed picker below. */
+.review-rate-pill {
   -webkit-appearance: none; appearance: none;
-  background: none; border: none; cursor: pointer;
-  width: 34px; height: 34px; padding: 0;
-  font-size: 20px; line-height: 1; font-weight: 600;
-  color: var(--primary, #4a90d9);
-  border-radius: 17px;
-  touch-action: manipulation;   /* no double-tap zoom when tapping fast */
+  min-width: 64px; height: 36px; padding: 0 14px;
+  border-radius: 18px; border: 1px solid var(--border, #e2e8f0);
+  background: var(--bg-subtle, rgba(127,127,127,0.10));
+  color: var(--text, inherit); font: inherit; font-size: 14px; font-weight: 700;
+  font-variant-numeric: tabular-nums; cursor: pointer;
+  touch-action: manipulation;
 }
-.review-rate-step:active { background: rgba(127,127,127,0.2); }
-.review-rate-stepper .listen-hint-pct {
-  font-size: 13px; min-width: 40px; text-align: center; font-weight: 600;
-  color: var(--text, inherit);
+.review-rate-pill.changed { border-color: var(--primary, #4a90d9); color: var(--primary, #4a90d9); }
+.review-rate-pill:active { transform: scale(0.96); }
+/* Speed picker popover (same design as lernapp's speedPicker). */
+.rrp {
+  position: absolute; z-index: 3000;
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: 14px 12px 12px; box-sizing: border-box;
+  background: var(--card-bg, #fff); color: var(--text, #1e293b);
+  border: 1px solid var(--border, #e2e8f0); border-radius: 16px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.18);
+  user-select: none; -webkit-user-select: none;
 }
+.rrp-value { font-size: 2.2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.rrp-scale { position: relative; width: 100%; padding-top: 16px; }
+.rrp-pointer { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 0; height: 0;
+  border-left: 8px solid transparent; border-right: 8px solid transparent;
+  border-top: 11px solid var(--primary, #4a90d9); }
+.rrp-ruler { width: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
+  scrollbar-width: none; cursor: grab; outline: none; touch-action: pan-x;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+          mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
+.rrp-ruler::-webkit-scrollbar { display: none; }
+.rrp-ruler.drag { cursor: grabbing; scroll-snap-type: none; }
+.rrp-track { display: flex; padding: 0 calc(50% - 11px); width: max-content; height: 62px; }
+.rrp-tick { position: relative; flex: 0 0 22px; scroll-snap-align: center; }
+.rrp-tick::before { content: ""; position: absolute; left: 50%; top: 0; width: 2px; height: 20px;
+  transform: translateX(-50%); border-radius: 1px; background: var(--text-muted, #888); opacity: .5; }
+.rrp-tick.mid::before { height: 28px; opacity: .8; }
+.rrp-tick.major::before { height: 34px; opacity: 1; background: var(--text, #1e293b); }
+.rrp-tick.cur::before { height: 38px; width: 3px; opacity: 1; background: var(--primary, #4a90d9); }
+.rrp-lbl { position: absolute; top: 42px; left: 50%; transform: translateX(-50%);
+  font-size: 12px; color: var(--text-muted, #888); white-space: nowrap; }
+.rrp-presets { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.rrp-preset { -webkit-appearance: none; appearance: none;
+  width: 48px; height: 48px; border-radius: 50%;
+  border: 1px solid var(--border, #e2e8f0); background: var(--bg-subtle, rgba(127,127,127,0.08));
+  color: var(--text, inherit); font: inherit; font-weight: 700; font-size: 14px; cursor: pointer;
+  font-variant-numeric: tabular-nums; touch-action: manipulation; }
+.rrp-preset.on { background: var(--primary, #4a90d9); border-color: var(--primary, #4a90d9); color: #fff; }
+.rrp-save { -webkit-appearance: none; appearance: none; width: 100%; height: 40px;
+  border-radius: 10px; border: 1px solid var(--border, #e2e8f0); background: none;
+  color: var(--text-muted, #64748b); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.rrp-save.saved { color: #f5a623; border-color: #f5a623; }
 /* Phones: wrapping put the header back at four lines (#1289). Keep both rows on
    one line each instead — the text sides truncate, "Speed" goes (the slider
    and its 1× readout say it), the slider narrows. */
@@ -621,9 +648,6 @@ body.ra-fullscreen-open #error-banner {
   .card-head-row { flex-wrap: nowrap; }
   .card-head-row > .card-deck-path,
   .card-head-row > #story-info-row { flex-basis: 0; }
-  .review-rate-compact .listen-hint-label { display: none; }
-  .review-rate-compact #review-rate-slider { display: none; }   /* #1702: stepper only */
-  #review-rate-row.review-rate-compact { gap: 2px; }
 }
 .card-meta-right {
   flex: 1;

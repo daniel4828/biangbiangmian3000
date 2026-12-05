@@ -1860,7 +1860,7 @@ function setReviewTtsRate(value) {
 
 function saveReviewTtsRateDefault() {
   try { localStorage.setItem(`reviewTtsRate:${_reviewRateLang()}`, String(_reviewTtsRate)); } catch (_) {}
-  _updateReviewRateStar();
+  _syncReviewRateUI();
 }
 
 // 当前速度是否等于已存的默认值，决定 ☆/★。
@@ -1868,16 +1868,18 @@ function _updateReviewRateStar() {
   const btn = document.getElementById('review-rate-save-btn');
   if (!btn) return;
   const isSaved = _reviewTtsRate === _reviewTtsRateDefault();
-  btn.textContent = isSaved ? '★' : '☆';
+  const lang = String(_reviewRateLang()).toUpperCase();
+  btn.textContent = isSaved ? `★ Default (${lang})` : `☆ Save as default (${lang})`;
   btn.classList.toggle('saved', isSaved);
 }
 
-// 把滑块和数值标签同步到 _reviewTtsRate。
+// 把药丸按钮、（打开着的）速度选择器和 ☆ 同步到 _reviewTtsRate。
 function _syncReviewRateUI() {
-  const slider = document.getElementById('review-rate-slider');
-  if (slider) slider.value = String(_reviewTtsRate);
   const pct = document.getElementById('review-rate-pct');
   if (pct) pct.textContent = `${_reviewTtsRate}×`;
+  const btn = document.getElementById('review-rate-btn');
+  if (btn) btn.classList.toggle('changed', _reviewTtsRate !== _reviewTtsRateDefault());
+  _rrpPaint();
   _updateReviewRateStar();
 }
 
@@ -1889,6 +1891,143 @@ function nudgeReviewTtsRate(delta) {
 }
 
 function onReviewRateSlider(value) { setReviewTtsRate(value); }
+
+// ── 速度选择器（#1704）────────────────────────────────────────────────────
+// 照搬 lernapp 播放器的 speedPicker()：横向刻度尺，用手指滑，按 0.05 吸附；
+// 下面是圆形快捷键。改动立即生效（走 setReviewTtsRate），☆ 才存成该语言默认值。
+const _RRP_PRESETS = [0.75, 0.9, 1, 1.25, 1.5];
+const _RRP_TICK_PX = 22;
+const _rrp = { el: null, ruler: null, track: null, programmatic: false, progT: 0 };
+
+const _rrpSteps = () => Math.round((RATE_MAX - RATE_MIN) / REVIEW_RATE_STEP);
+const _rrpFmt = v => String(Math.round(v * 100) / 100);
+
+function _rrpBuild() {
+  const el = document.createElement('div');
+  el.id = 'review-rate-picker';
+  el.className = 'rrp';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', 'Playback speed');
+  let ticks = '';
+  for (let i = 0; i <= _rrpSteps(); i++) {
+    const v = RATE_MIN + i * REVIEW_RATE_STEP;
+    const major = i % 10 === 0, mid = i % 2 === 0;
+    ticks += `<span class="rrp-tick${major ? ' major' : mid ? ' mid' : ''}">${major ? `<span class="rrp-lbl">${_rrpFmt(v)}</span>` : ''}</span>`;
+  }
+  el.innerHTML = `
+    <div class="rrp-value" aria-live="polite"></div>
+    <div class="rrp-scale"><span class="rrp-pointer" aria-hidden="true"></span>
+      <div class="rrp-ruler" tabindex="0" role="slider" aria-label="Playback speed"
+           aria-valuemin="${RATE_MIN}" aria-valuemax="${RATE_MAX}"><div class="rrp-track">${ticks}</div></div>
+    </div>
+    <div class="rrp-presets">${_RRP_PRESETS.map(v =>
+      `<button type="button" class="rrp-preset" data-v="${v}">${_rrpFmt(v)}</button>`).join('')}</div>
+    <button type="button" class="rrp-save" id="review-rate-save-btn"></button>`;
+  _rrp.el = el;
+  _rrp.ruler = el.querySelector('.rrp-ruler');
+  _rrp.track = el.querySelector('.rrp-track');
+  const ruler = _rrp.ruler;
+  ruler.addEventListener('scroll', () => {
+    if (_rrp.programmatic) return;
+    setReviewTtsRate(RATE_MIN + Math.round(ruler.scrollLeft / _RRP_TICK_PX) * REVIEW_RATE_STEP);
+  }, { passive: true });
+  ruler.addEventListener('scrollend', () => { _rrp.programmatic = false; });
+  ruler.addEventListener('keydown', e => {
+    const d = (e.key === 'ArrowRight' || e.key === 'ArrowUp') ? 1
+      : (e.key === 'ArrowLeft' || e.key === 'ArrowDown') ? -1 : 0;
+    if (!d) return;
+    e.preventDefault(); e.stopPropagation();
+    nudgeReviewTtsRate(d * REVIEW_RATE_STEP);
+    _rrpScrollTo(_reviewTtsRate, false);
+  });
+  // Maus: ziehen wie mit dem Finger
+  let drag = null;
+  ruler.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse') return;
+    drag = { x: e.clientX, left: ruler.scrollLeft };
+    ruler.classList.add('drag');
+    ruler.setPointerCapture(e.pointerId);
+  });
+  ruler.addEventListener('pointermove', e => { if (drag) ruler.scrollLeft = drag.left - (e.clientX - drag.x); });
+  const endDrag = () => {
+    if (!drag) return;
+    drag = null;
+    ruler.classList.remove('drag');
+    _rrpScrollTo(_reviewTtsRate, true);
+  };
+  ruler.addEventListener('pointerup', endDrag);
+  ruler.addEventListener('pointercancel', endDrag);
+  el.querySelectorAll('.rrp-preset').forEach(b => b.addEventListener('click', () => {
+    setReviewTtsRate(+b.dataset.v);
+    _rrpScrollTo(_reviewTtsRate, true);
+  }));
+  el.querySelector('.rrp-save').addEventListener('click', saveReviewTtsRateDefault);
+  el.addEventListener('click', e => e.stopPropagation());
+  return el;
+}
+
+function _rrpScrollTo(v, smooth) {
+  if (!_rrp.ruler) return;
+  _rrp.programmatic = true;
+  clearTimeout(_rrp.progT);
+  _rrp.progT = setTimeout(() => { _rrp.programmatic = false; }, smooth ? 600 : 50);
+  _rrp.ruler.scrollTo({ left: Math.round((v - RATE_MIN) / REVIEW_RATE_STEP) * _RRP_TICK_PX,
+                        behavior: smooth ? 'smooth' : 'auto' });
+}
+
+// Zahl, aktueller Strich, aktiver Schnellknopf — ohne zu scrollen (der Finger
+// liegt womöglich gerade auf der Skala).
+function _rrpPaint() {
+  const el = _rrp.el;
+  if (!el || !el.isConnected) return;
+  const v = _reviewTtsRate;
+  el.querySelector('.rrp-value').textContent = `${_rrpFmt(v)}×`;
+  _rrp.ruler.setAttribute('aria-valuenow', _rrpFmt(v));
+  const idx = Math.round((v - RATE_MIN) / REVIEW_RATE_STEP);
+  _rrp.track.querySelector('.rrp-tick.cur')?.classList.remove('cur');
+  _rrp.track.children[idx]?.classList.add('cur');
+  el.querySelectorAll('.rrp-preset').forEach(b =>
+    b.classList.toggle('on', Math.abs(+b.dataset.v - v) < 1e-6));
+}
+
+function _rrpOutside(e) {
+  if (_rrp.el?.contains(e.target) || e.target.closest?.('#review-rate-btn')) return;
+  closeReviewRatePicker();
+}
+function _rrpKey(e) {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeReviewRatePicker(); }
+}
+
+function openReviewRatePicker() {
+  const btn = document.getElementById('review-rate-btn');
+  if (!btn) return;
+  const el = _rrp.el || _rrpBuild();
+  document.body.appendChild(el);
+  // Unter dem Knopf, aber im Bildschirm (auf dem Handy fast volle Breite).
+  const r = btn.getBoundingClientRect();
+  const w = Math.min(340, window.innerWidth - 16);
+  el.style.width = `${w}px`;
+  el.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))}px`;
+  el.style.top = `${r.bottom + window.scrollY + 6}px`;
+  btn.setAttribute('aria-expanded', 'true');
+  _syncReviewRateUI();
+  requestAnimationFrame(() => _rrpScrollTo(_reviewTtsRate, false));
+  setTimeout(() => document.addEventListener('click', _rrpOutside, true), 0);
+  document.addEventListener('keydown', _rrpKey, true);
+}
+
+function closeReviewRatePicker() {
+  if (!_rrp.el?.isConnected) return;
+  _rrp.el.remove();
+  document.getElementById('review-rate-btn')?.setAttribute('aria-expanded', 'false');
+  document.removeEventListener('click', _rrpOutside, true);
+  document.removeEventListener('keydown', _rrpKey, true);
+}
+
+function toggleReviewRatePicker(e) {
+  e?.stopPropagation();
+  if (_rrp.el?.isConnected) closeReviewRatePicker(); else openReviewRatePicker();
+}
 
 function _updateListenCounters() {
   const label = _listenCount > 0 ? `×${_listenCount}` : '';
@@ -1905,6 +2044,7 @@ function _updateListenCounters() {
 function _setReviewRateVisible(visible) {
   const row = document.getElementById('review-rate-row');
   if (row) row.style.display = visible ? 'flex' : 'none';
+  if (!visible) closeReviewRatePicker();
   if (visible) _syncReviewRateUI();
 }
 
