@@ -589,10 +589,31 @@ body.ra-fullscreen-open #error-banner {
 .card-head-row > .card-meta-row .card-meta-right { flex: none; }
 #review-rate-row.review-rate-compact { width: auto; max-width: none; gap: 6px; }
 .review-rate-compact #review-rate-slider { width: 96px; accent-color: var(--primary, #4a90d9); cursor: pointer; }
-.review-rate-compact .listen-hint-label,
-.review-rate-compact .listen-hint-pct { font-size: 11px; }
-.review-rate-compact .listen-hint-pct { min-width: 28px; }
-.review-rate-compact .hint-save-btn { font-size: 14px; }
+.review-rate-compact .listen-hint-label { font-size: 11px; }
+.review-rate-compact .hint-save-btn {
+  font-size: 18px; min-width: 34px; height: 34px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+/* #1702: −/+ stepper — big touch targets, one compact pill. */
+.review-rate-stepper {
+  display: inline-flex; align-items: center;
+  background: var(--bg-subtle, rgba(127,127,127,0.12));
+  border-radius: 17px; height: 34px;
+}
+.review-rate-step {
+  -webkit-appearance: none; appearance: none;
+  background: none; border: none; cursor: pointer;
+  width: 34px; height: 34px; padding: 0;
+  font-size: 20px; line-height: 1; font-weight: 600;
+  color: var(--primary, #4a90d9);
+  border-radius: 17px;
+  touch-action: manipulation;   /* no double-tap zoom when tapping fast */
+}
+.review-rate-step:active { background: rgba(127,127,127,0.2); }
+.review-rate-stepper .listen-hint-pct {
+  font-size: 13px; min-width: 40px; text-align: center; font-weight: 600;
+  color: var(--text, inherit);
+}
 /* Phones: wrapping put the header back at four lines (#1289). Keep both rows on
    one line each instead — the text sides truncate, "Speed" goes (the slider
    and its 1× readout say it), the slider narrows. */
@@ -601,7 +622,8 @@ body.ra-fullscreen-open #error-banner {
   .card-head-row > .card-deck-path,
   .card-head-row > #story-info-row { flex-basis: 0; }
   .review-rate-compact .listen-hint-label { display: none; }
-  .review-rate-compact #review-rate-slider { width: 72px; }
+  .review-rate-compact #review-rate-slider { display: none; }   /* #1702: stepper only */
+  #review-rate-row.review-rate-compact { gap: 2px; }
 }
 .card-meta-right {
   flex: 1;
