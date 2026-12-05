@@ -197,6 +197,53 @@ def soft_delete_card(card_id: int) -> bool:
         conn.close()
 
 
+IMP_TU_MARKER = "retired_tu_regular_imperative_cards"
+
+
+def retire_tu_regular_imperative_cards() -> list[str]:
+    """One-time cleanup (#1706): soft-delete the live "<verb> · Imperativo"
+    form cards whose tú imperative is regular — those cards would only ask
+    usted/nosotros/ustedes, i.e. the Presente de subjuntivo. Marker-guarded
+    (init_db runs on every restart, #688); without the Spanish lexicon nothing
+    happens and no marker is written (every verb would look regular). Soft
+    delete keeps review_log. Returns the retired headwords."""
+    import lexicon
+    import verb_slots
+    conn = get_db()
+    try:
+        if conn.execute("SELECT 1 FROM app_settings WHERE key=?",
+                        (IMP_TU_MARKER,)).fetchone():
+            return []
+        if not lexicon.available("es"):
+            return []
+        rows = conn.execute(
+            """SELECT c.id, e.word_zh FROM cards c JOIN entries e ON e.id = c.word_id
+               WHERE e.lang = 'es' AND e.note_type = 'grammar'
+                 AND e.word_zh LIKE '% · Imperativo' AND c.deleted_at IS NULL""").fetchall()
+        retired = []
+        for r in rows:
+            parsed = verb_slots.parse_form_card(r["word_zh"])
+            if not parsed or parsed[1] != "imp_aff":
+                continue
+            lemma = parsed[0]
+            if not verb_slots.target_form(lemma, "imp_aff", "2s", "es"):
+                continue  # no verdict without a tú form: leave the card alone
+            if verb_slots.card_irregular_persons(lemma, "imp_aff", "es"):
+                continue
+            conn.execute("UPDATE cards SET deleted_at=datetime('now') "
+                         "WHERE id=? AND deleted_at IS NULL", (r["id"],))
+            retired.append(r["word_zh"])
+        conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
+                     (IMP_TU_MARKER, str(len(retired))))
+        conn.commit()
+        if retired:
+            logger.info("#1706: retired %d Imperativo form cards: %s",
+                        len(retired), ", ".join(retired))
+        return retired
+    finally:
+        conn.close()
+
+
 FORM_PAUSE_KEY = "es_tense_focus_paused"
 FORM_RELEASED_KEY = "es_form_intro_released"
 

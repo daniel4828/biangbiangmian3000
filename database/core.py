@@ -1077,6 +1077,14 @@ def init_db() -> None:
 
     conn.close()
 
+    # One-time cleanup (#1706): Imperativo form cards now only ask the tú form.
+    # Cards of verbs whose tú imperative is regular (trae, conoce) are retired.
+    try:
+        from .cards import retire_tu_regular_imperative_cards
+        retire_tu_regular_imperative_cards()
+    except Exception as e:
+        logger.warning("retire_tu_regular_imperative_cards failed — %s", e)
+
     # Seed the day-cutoff cache now that app_settings is guaranteed present
     # (issue #588). Every anki_today() thereafter reads the cache, not the DB.
     refresh_day_cutoff_hour()
