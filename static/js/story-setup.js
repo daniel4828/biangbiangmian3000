@@ -99,15 +99,6 @@ function openStorySetup(sentenceCount, { isMixed = false, isUnfinished = false, 
   } else {
     warn.style.display = 'none';
   }
-  const tokenWarn = document.getElementById('setup-token-warning');
-  if (tokenWarn) {
-    if (estimatedTokens > 3000) {
-      tokenWarn.textContent = `⚠ ~${estimatedTokens.toLocaleString()} tokens estimated. This story is large and may be slow or expensive.`;
-      tokenWarn.style.display = 'block';
-    } else {
-      tokenWarn.style.display = 'none';
-    }
-  }
   document.getElementById('setup-topic').value = '';
   _renderSetupVoice();
   document.getElementById('setup-grammar').value = '';
@@ -2271,8 +2262,6 @@ async function regenerateStoryFromList(deckId, category = 'unified') {
   _countLabel.dataset.storyText = _countLabel.textContent;
   const warn = document.getElementById('setup-learning-warning');
   warn.style.display = 'none';
-  const tokenWarn = document.getElementById('setup-token-warning');
-  if (tokenWarn) tokenWarn.style.display = 'none';
   document.getElementById('setup-topic').value = '';
   _renderSetupVoice();
   document.getElementById('setup-grammar').value = '';
