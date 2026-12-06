@@ -418,3 +418,26 @@ def test_build_without_mix_still_sends_due_learning_intraday():
     q = qm._queues[("k", 2, None)]
     assert list(q.main) == [1]
     assert sorted(e["id"] for e in q.intraday) == [2, 3]
+
+
+def test_any_cat_leaves_with_different_presets_do_not_crash_unified(tmp_db, monkeypatch):
+    """#1708: one leaf with a queue mix, another without → the "All" story count
+    crashed with KeyError '_mix_group' and the app fell back to words-only."""
+    root = database.get_or_create_deck("Root")
+    a = database.get_or_create_deck("A", parent_id=root)
+    b = database.get_or_create_deck("B", parent_id=root)
+    today = database.anki_today().isoformat()
+    database.insert_card(_add_entry("一"), "listening", a, state="new", due=today)
+    database.insert_card(_add_entry("二"), "reading", b, state="new", due=today)
+    pid = database.insert_preset({**database.default_preset(), "name": "Mixed"})
+    database.assign_preset_to_deck(b, pid)
+    database.update_preset(pid, {"queue_mix": FULL})
+    monkeypatch.setattr(database.cards, "_leaf_decks_with_category",
+                        lambda r, lang=None: [(a, "listening"), (b, "reading")])
+    cards = database.get_due_cards_any_cat(root)
+    assert len(cards) == 2
+    assert not any("_mix_ordered" in c or "_mix_group" in c for c in cards)
+    r = client.get(f"/api/story/{root}/unified/count")
+    assert r.status_code == 200 and r.json()["count"] == 2
+    r = client.get(f"/api/today-mixed/{root}")
+    assert r.status_code == 200

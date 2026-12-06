@@ -771,7 +771,7 @@ def get_due_cards_unified(deck_id: int, lang: str | None = None) -> list[dict]:
     # Custom queue mix (#1694): the queue already carries the mix it was built
     # with (taken from the first leaf's preset); reuse that spec so the story
     # order matches the session order.
-    if any(c.get("_mix_ordered") for c in result):
+    if result and all(c.get("_mix_ordered") for c in result):
         from .cards import apply_queue_mix
         spec = next(c["_mix_spec"] for c in result if c.get("_mix_ordered"))
         groups: dict[str, list] = {"learning": [], "review": [], "new": []}

@@ -1927,6 +1927,13 @@ def get_due_cards_any_cat(root_deck_id: int, lang: str | None = None) -> list[di
         all_cards.extend(get_due_cards(deck_id, cat, _cat_override=False))
     if not all_cards:
         return []
+    # Each leaf's get_due_cards() tags its cards with its OWN preset's queue mix.
+    # This session decides the mix once (first leaf, below), so drop those tags:
+    # leaves with different presets otherwise left a half-tagged list that
+    # crashed the unified story (KeyError '_mix_group', #1708).
+    for c in all_cards:
+        for k in ("_mix_ordered", "_mix_group", "_mix_spec"):
+            c.pop(k, None)
 
     # Language-wide total cap per category (#1599)
     langs_of = deck_langs({did for did, _ in leaf_pairs})
