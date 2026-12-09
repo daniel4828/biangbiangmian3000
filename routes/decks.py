@@ -661,6 +661,28 @@ def _checked_lang_category(lang: str, category: str) -> None:
         raise HTTPException(status_code=400, detail="Invalid category")
 
 
+@router.get("/api/category-reset")
+def get_category_reset(lang: str, category: str):
+    """How many cards a reset of (lang, category) would touch (#1715)."""
+    _checked_lang_category(lang, category)
+    return database.category_reset_preview(lang, category)
+
+
+@router.post("/api/category-reset")
+def post_category_reset(lang: str, category: str, body: dict):
+    """body: {"expected": N}; N must match the current count, else 409 (#1715)."""
+    _checked_lang_category(lang, category)
+    expected = body.get("expected")
+    if not isinstance(expected, int) or isinstance(expected, bool) or expected < 0:
+        raise HTTPException(status_code=400, detail="expected must be a non-negative integer")
+    try:
+        result = database.reset_category_to_new(lang, category, expected)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    queue_mgr.invalidate()
+    return result
+
+
 @router.get("/api/category-new-order")
 def get_category_new_order(lang: str, category: str):
     """Per-(language, category) new card order (#1713)."""
