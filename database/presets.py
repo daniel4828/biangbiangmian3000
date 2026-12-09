@@ -402,6 +402,47 @@ def lang_preset_ids(lang: str) -> list[int]:
     return [r["preset_id"] for r in rows]
 
 
+LANG_CATEGORY_SWITCHES = ("reading_enabled", "listening_enabled", "creating_enabled")
+
+
+def lang_switch_preset_ids(lang: str, create: bool = False) -> list[int]:
+    """Presets holding a language's category switches (#1711), same rule as the
+    home page reads them (#898): Chinese decks use their own presets; every
+    other language only its language preset. Never the decks' own presets
+    there: a Spanish deck bound to the default preset would switch Chinese."""
+    from languages import DEFAULT_LANG
+    if not lang or lang == DEFAULT_LANG:
+        return lang_preset_ids(DEFAULT_LANG)
+    preset = get_lang_preset(lang, create=create)
+    return [preset["id"]] if preset else []
+
+
+def get_lang_category_switches(lang: str) -> dict:
+    """On when any of the language's switch presets has it on (as the home row)."""
+    presets = [p for p in (get_preset(i) for i in lang_switch_preset_ids(lang)) if p]
+    if not presets:
+        return {k: 1 for k in LANG_CATEGORY_SWITCHES}
+    return {k: 1 if any(p.get(k, 1) for p in presets) else 0
+            for k in LANG_CATEGORY_SWITCHES}
+
+
+def set_lang_category_switches(lang: str, switches: dict) -> dict:
+    """Validates first: an unknown key or a non-0/1 value (ValueError) writes nothing."""
+    if not isinstance(switches, dict):
+        raise ValueError("switches must be an object")
+    clean = {}
+    for k, v in switches.items():
+        if k not in LANG_CATEGORY_SWITCHES:
+            raise ValueError(f"unknown switch: {k}")
+        if v not in (0, 1, True, False):
+            raise ValueError(f"{k} must be 0 or 1")
+        clean[k] = 1 if v else 0
+    if clean:
+        for pid in lang_switch_preset_ids(lang, create=True):
+            update_preset(pid, clean)
+    return get_lang_category_switches(lang)
+
+
 def get_lang_queue_mix(lang: str) -> dict:
     ids = lang_preset_ids(lang)
     presets = [get_preset(i) for i in ids]
@@ -410,6 +451,7 @@ def get_lang_queue_mix(lang: str) -> dict:
         "lang": lang,
         "queue_mix": presets[0]["queue_mix"] if presets else None,
         "presets": [{"id": p["id"], "name": p["name"]} for p in presets],
+        "switches": get_lang_category_switches(lang),
     }
 
 
