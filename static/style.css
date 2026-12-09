@@ -4035,6 +4035,11 @@ a.nav-btn { text-decoration: none; }
 /* #1713: new card order lives in the category gear only */
 .opt-new-order-cat-row { display: none; }
 .modal-box[data-opt-mode="category"] .opt-new-order-cat-row { display: flex; }
+/* #1715: irreversible bulk reset, category gear only */
+.opt-cat-reset-row { display: none; }
+.modal-box[data-opt-mode="category"] .opt-cat-reset-row { display: flex; }
+.opt-cat-reset-btn { color: var(--danger); border: 1px solid var(--danger); background: transparent;
+  border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; white-space: nowrap; }
 .modal-box[data-opt-mode="category"] .opt-queue-mix-enabled-row { display: none; }
 .opt-group-label {
   font-size: 10px;

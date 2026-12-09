@@ -734,6 +734,29 @@ function _applyCatMixMode() {
   if (mode === 'custom') _renderQueueMixPreview();
 }
 
+// #1715: reset every learning/review card of (optLang, optCategory) to new.
+// Irreversible, so: preview the count, confirm that exact number, and the
+// server refuses (409) if the count changed in between.
+async function resetCategoryToNew() {
+  if (!optLang || !optCategory) return;
+  const q = `lang=${encodeURIComponent(optLang)}&category=${encodeURIComponent(optCategory)}`;
+  try {
+    const p = await api('GET', `/api/category-reset?${q}`);
+    const label = (_HOME_LANG_LABELS[optLang] || optLang) + ' · ' + optCategory;
+    if (!p.count) { alert(`${label}: no cards with progress — nothing to reset.`); return; }
+    const parts = Object.entries(p.by_state).map(([st, n]) => `${n} ${st}`).join(', ');
+    if (!confirm(`Reset ${p.count} cards (${label}) to NEW?\n\n${parts}\n\n` +
+                 'All their scheduling progress is lost. This cannot be undone. ' +
+                 'Review history and statistics are kept. Suspended cards, leeches and ★ List are not touched.')) return;
+    const r = await api('POST', `/api/category-reset?${q}`, { expected: p.count });
+    closeModal();
+    loadDecks({ keepView: _currentView !== 'decks' });
+    alert(`↺ ${r.reset} cards reset to new.`);
+  } catch (e) {
+    showError('Reset failed: ' + e.message);
+  }
+}
+
 // #1713: new card order of one (language, category)
 let _optNewOrderLoaded = false;
 async function _loadCategoryNewOrder(lang, cat) {

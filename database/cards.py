@@ -1265,6 +1265,56 @@ def reorder_new_cards(cards: list, langs_of: dict) -> list:
         return cards
 
 
+# ── Reset a whole (lang, category) to new (#1715) ────────────────────────────
+# Only cards with progress (learning/review/relearn). Never suspended cards
+# (manual, leech, ★ List staging, tense/irregular gates) nor the Saved deck.
+# Keeps the deck; review_log stays, so statistics do not change.
+_CATEGORY_RESET_WHERE = """
+    FROM cards c JOIN decks d ON d.id = c.deck_id
+    WHERE d.lang = ? AND c.category = ? AND c.deleted_at IS NULL
+      AND d.deleted_at IS NULL AND d.name != 'Saved'
+      AND c.state IN ('learning', 'review', 'relearn')"""
+
+
+def category_reset_preview(lang: str, category: str) -> dict:
+    if category not in _QUEUE_MIX_CATEGORIES:
+        raise ValueError(f"category must be one of {list(_QUEUE_MIX_CATEGORIES)}, got {category!r}")
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT c.state, COUNT(*) AS n" + _CATEGORY_RESET_WHERE + " GROUP BY c.state",
+            (lang, category)).fetchall()
+    finally:
+        conn.close()
+    by_state = {r["state"]: r["n"] for r in rows}
+    return {"lang": lang, "category": category,
+            "count": sum(by_state.values()), "by_state": by_state}
+
+
+def reset_category_to_new(lang: str, category: str, expected: int) -> dict:
+    """Irreversible. `expected` must equal the current count (else ValueError):
+    the user confirmed a number, nothing else may be reset."""
+    preview = category_reset_preview(lang, category)
+    if preview["count"] != expected:
+        raise ValueError(
+            f"count changed: confirmed {expected}, now {preview['count']}")
+    today = anki_today().isoformat()
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            """UPDATE cards
+               SET state='new', due=?, step_index=0, interval=0, ease=2.5,
+                   repetitions=0, lapses=0, stability=NULL, difficulty=NULL,
+                   last_review=NULL, learning_again_count=0, is_leech=0, leeched_at=NULL,
+                   probation=0, buried_until=NULL, pre_suspend_state=NULL
+               WHERE id IN (SELECT c.id""" + _CATEGORY_RESET_WHERE + ")",
+            (today, lang, category))
+        conn.commit()
+    finally:
+        conn.close()
+    return {**preview, "reset": cur.rowcount}
+
+
 def _strip_mix_tags(cards: list) -> None:
     for c in cards:
         c.pop("_mix_ordered", None)

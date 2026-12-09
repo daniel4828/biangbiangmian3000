@@ -887,6 +887,9 @@
           <option value="random">Random (new shuffle each day)</option>
         </select>
       </div>
+      <div class="opt-row opt-cat-reset-row"><span class="opt-label">Reset this category<br><span style="font-weight:400;font-size:11px;color:var(--muted)">all learning/review cards of this language and category become new; history is kept</span></span>
+        <button type="button" class="opt-cat-reset-btn" id="opt-cat-reset-btn" onclick="resetCategoryToNew()">Reset to new…</button>
+      </div>
       <div class="opt-row opt-queue-mix-cat-row"><span class="opt-label">Queue mix (this category)</span>
         <select class="opt-input" id="opt-queue-mix-cat-mode">
           <option value="inherit">Use language setting</option>
