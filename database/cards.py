@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import math
@@ -1176,6 +1177,94 @@ def set_category_queue_mix(lang: str, category: str, mode: str, value=None) -> d
     return get_category_queue_mix(lang, category)
 
 
+# ── Per-(lang, category) new card order (#1713) ─────────────────────────────
+# Which new cards come first: by when the card was added (card id) or a daily
+# shuffle. Applied BEFORE every new-card cap, so it decides which new cards make
+# it into today's queue. Only reorders new cards among themselves: the mix of
+# new / learning / review cards is untouched.
+_NEW_ORDER_CAT_KEY = "new_order_cat"
+NEW_CARD_ORDERS = ("inherit", "oldest", "newest", "random")
+
+
+def _load_new_order_overrides() -> dict:
+    """{"<lang>:<category>": "oldest"|"newest"|"random"}; corrupt data counts as empty."""
+    from .stories import get_app_setting
+    raw = get_app_setting(_NEW_ORDER_CAT_KEY)
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("not an object")
+        return {k: v for k, v in data.items() if v in NEW_CARD_ORDERS and v != "inherit"}
+    except ValueError as e:
+        logging.getLogger(__name__).warning(
+            "app_settings.%s is not a JSON object (%r): %s", _NEW_ORDER_CAT_KEY, raw, e)
+        return {}
+
+
+def get_category_new_order(lang: str, category: str) -> dict:
+    order = _load_new_order_overrides().get(f"{lang}:{category}", "inherit")
+    return {"lang": lang, "category": category, "order": order}
+
+
+def set_category_new_order(lang: str, category: str, order: str) -> dict:
+    """Validates first; an invalid request writes nothing."""
+    from .stories import set_app_setting
+    if order not in NEW_CARD_ORDERS:
+        raise ValueError(f"order must be one of {list(NEW_CARD_ORDERS)}, got {order!r}")
+    if category not in _QUEUE_MIX_CATEGORIES:
+        raise ValueError(f"category must be one of {list(_QUEUE_MIX_CATEGORIES)}, got {category!r}")
+    data = _load_new_order_overrides()
+    key = f"{lang}:{category}"
+    if order == "inherit":
+        data.pop(key, None)
+    else:
+        data[key] = order
+    set_app_setting(_NEW_ORDER_CAT_KEY, json.dumps(data))
+    return get_category_new_order(lang, category)
+
+
+def _new_order_key(order: str, today: str):
+    if order == "oldest":
+        return lambda c: c["id"]
+    if order == "newest":
+        return lambda c: -c["id"]
+    # random: stable within one Anki day, so a rebuilt queue keeps the same
+    # new cards (they may already be in today's story); a new set tomorrow.
+    return lambda c: hashlib.sha1(f"{today}:{c['id']}".encode()).hexdigest()
+
+
+def reorder_new_cards(cards: list, langs_of: dict) -> list:
+    """Reorder the new cards of every (lang, category) that has an override,
+    each group within the slots its own cards already hold. Other cards and
+    groups keep their place. Never raises (falls back to the input order)."""
+    try:
+        overrides = _load_new_order_overrides()
+        if not overrides:
+            return cards
+        today = anki_today().isoformat()
+        groups: dict = {}
+        for i, c in enumerate(cards):
+            if c.get("state") != "new":
+                continue
+            key = f"{langs_of.get(c.get('deck_id'))}:{c.get('category')}"
+            if key in overrides:
+                groups.setdefault(key, []).append(i)
+        if not groups:
+            return cards
+        out = list(cards)
+        for key, slots in groups.items():
+            order = overrides[key]
+            ordered = sorted((cards[i] for i in slots), key=_new_order_key(order, today))
+            for slot, card in zip(slots, ordered):
+                out[slot] = card
+        return out
+    except Exception:
+        logging.getLogger(__name__).warning("reorder_new_cards failed", exc_info=True)
+        return cards
+
+
 def _strip_mix_tags(cards: list) -> None:
     for c in cards:
         c.pop("_mix_ordered", None)
@@ -1269,6 +1358,8 @@ def get_due_cards(deck_id: int, category: str, *, sibling_suppression: bool = Fa
     if sort_o in ("random", "card_type_random", "random_note_card_type"):
         random.shuffle(new_cards_raw)
     # else: card_type_gathered / gathered → keep gather order
+    # Per-category override (#1713) wins over the preset's gather order.
+    new_cards_raw = reorder_new_cards(new_cards_raw, deck_langs([deck_id], conn))
 
     new_cards = limit_new_cards(new_cards_raw, new_remaining)
 
@@ -1937,6 +2028,7 @@ def get_due_cards_any_cat(root_deck_id: int, lang: str | None = None) -> list[di
 
     # Language-wide total cap per category (#1599)
     langs_of = deck_langs({did for did, _ in leaf_pairs})
+    all_cards = reorder_new_cards(all_cards, langs_of)  # #1713, before the caps
     for cat in {cat for _, cat in leaf_pairs}:
         lang_rem = lang_new_remaining(cat, set(langs_of.values()))
         if not lang_rem:
@@ -2193,6 +2285,8 @@ def get_due_cards_multi(deck_ids: list[int], category: str, *, root_deck_id: int
     # Language-wide total cap for bound (lang, category) pairs (#1599)
     if deck_ids:
         langs_of = deck_langs(deck_ids)
+        # Across leaves, before any cap (#1713): leaves were only sorted inside.
+        new_cards = reorder_new_cards(new_cards, langs_of)
         lang_rem = lang_new_remaining(category, set(langs_of.values()))
         new_cards = cap_new_cards_by_lang(new_cards, lang_rem, langs_of)
 

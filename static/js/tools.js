@@ -734,6 +734,21 @@ function _applyCatMixMode() {
   if (mode === 'custom') _renderQueueMixPreview();
 }
 
+// #1713: new card order of one (language, category)
+let _optNewOrderLoaded = false;
+async function _loadCategoryNewOrder(lang, cat) {
+  const sel = document.getElementById('opt-new-order-cat');
+  _optNewOrderLoaded = false;
+  sel.value = 'inherit';
+  try {
+    const r = await api('GET', `/api/category-new-order?lang=${encodeURIComponent(lang)}&category=${encodeURIComponent(cat)}`);
+    sel.value = r.order;
+    _optNewOrderLoaded = true;
+  } catch (e) {
+    showError('Could not load new card order: ' + e.message);
+  }
+}
+
 async function _loadCategoryQueueMix(lang, cat) {
   const sel = document.getElementById('opt-queue-mix-cat-mode');
   _optCatMixLoaded = false;
@@ -991,6 +1006,7 @@ async function openOptions(deckId, cat = null) {
       loadPresetFields(resp);
       _showOnlyCategoryOverride(cat);
       await _loadCategoryQueueMix(resp.lang, cat);
+      await _loadCategoryNewOrder(resp.lang, cat);
     } else {
       const [preset, presets] = await Promise.all([
         api('GET', `/api/decks/${deckId}/preset${_optLangQ()}`),
@@ -1185,6 +1201,11 @@ async function saveOptions() {
         await api('PUT',
           `/api/category-queue-mix?lang=${encodeURIComponent(optLang)}&category=${encodeURIComponent(optCategory)}`,
           { mode: catMode, queue_mix: catMode === 'custom' ? _readQueueMix() : null });
+      }
+      if (_optNewOrderLoaded) {
+        await api('PUT',
+          `/api/category-new-order?lang=${encodeURIComponent(optLang)}&category=${encodeURIComponent(optCategory)}`,
+          { order: document.getElementById('opt-new-order-cat').value });
       }
     } else {
       await api('PUT', `/api/decks/${optDeckId}/preset${_optLangQ()}`, deckFields);

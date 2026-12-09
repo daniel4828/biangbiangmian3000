@@ -450,6 +450,14 @@ FSRS 用毕业评分播种初始 stability/difficulty：默认权重下 **Good �
 - 界面：牌组 ⚙ 的「Custom queue mix」（开关 + 三行起止 + 预览条 + Evenly mixed）。**主页语言行（🇪🇸 Español 等）的 ⚙（#1696）**打开同一个弹窗的「只有队列混合」模式（`data-opt-mode="queuemix"`），走 `GET/PUT /api/lang-queue-mix?lang=`，写进该语言所有未删除牌组用到的每个预设（`database.set_lang_queue_mix()`，先校验再写），弹窗里列出受影响的预设名。**#1711 起同一个弹窗还有 Categories 三块开关（读/听/创）**：`PUT` body 可带 `switches`；中文写进中文牌组用到的全部预设，其他语言只写语言预设（`database.lang_switch_preset_ids()`，同首页读取规则 #898，绝不写西语牌组绑定的共享预设）；body 不含 `queue_mix` 时不动队列混合。
 - **类别覆盖（#1698）**：类别胶囊 ⚙（类别模式）有 Use language setting / Off / Custom 三态，存 `app_settings.queue_mix_cat`（`{"es:listening": {mix}|"off"}`，不写预设——没有 #1372 绑定时各类别共用一个预设）。**规则：从哪里开始复习就用哪里的设置**——单类别会话（`get_due_cards`/`get_due_cards_multi`）走 `database.resolve_queue_mix(preset, lang, category)`：覆盖优先，`off` = 原顺序，没有覆盖 = 继承预设；全类别会话（`get_due_cards_any_cat`，内部 `_cat_override=False`）只看预设。multi 解析为 None 时要剥掉逐牌组调用留下的 `_mix_*` 标记。测试见 `tests/test_queue_mix.py`
 
+### 按类别的新卡顺序（#1713）
+
+类别胶囊 ⚙（类别模式）的「New card order (this category)」：Use deck setting（原行为）/ Newest added first / Oldest added first / Random。存 `app_settings.new_order_cat`（`{"zh:creating": "newest"}`），`GET/PUT /api/category-new-order?lang=&category=`。
+- 「加入时间」= 卡片 id；`random` 用 `sha1(今天:id)`，同一天稳定（队列重建不会换掉故事里的新卡）
+- `database.reorder_new_cards(cards, langs_of)` 只在各组自己的位置里重排新卡，**在所有新卡上限之前**调用：`get_due_cards`（叶子内）、`get_due_cards_multi`、`get_due_cards_any_cat`（跨叶子）——所以它决定的是「今天进队列的是哪一批新卡」。原来的 gather order 只在叶子内部排，跨牌组做不到「全部新卡里最新的先来」
+- 只改新卡之间的顺序，新卡/学习/复习的混合（queue mix、new/review order）不变；全类别会话（All、语言行）同样生效——这是选卡，不是会话混合（与 #1698 的「从哪开始用哪的设置」不冲突）
+- 测试 `tests/test_new_order_cat.py`
+
 ## 多语言支持
 
 同一个软件、同一个数据库里学习多种语言（2026-07-06 起，议题 #428–#431）。当前：中文（zh，默认）+ 法语（fr，CEFR B1）+ 西班牙语（es，CEFR A2）——两种罗曼语的释义都以德语为主。

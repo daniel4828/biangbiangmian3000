@@ -4032,6 +4032,9 @@ a.nav-btn { text-decoration: none; }
 .modal-box[data-opt-mode="category"] .opt-display-order > :not(.opt-queue-mix-section) { display: none; }
 .opt-queue-mix-cat-row, .opt-queue-mix-cat-hint { display: none; }
 .modal-box[data-opt-mode="category"] .opt-queue-mix-cat-row { display: flex; }
+/* #1713: new card order lives in the category gear only */
+.opt-new-order-cat-row { display: none; }
+.modal-box[data-opt-mode="category"] .opt-new-order-cat-row { display: flex; }
 .modal-box[data-opt-mode="category"] .opt-queue-mix-enabled-row { display: none; }
 .opt-group-label {
   font-size: 10px;
