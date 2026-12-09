@@ -634,7 +634,7 @@ function _homeLanguageRows(allDeck, regularDecks) {
           ${!_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryLang('${g.lang}')" title="Regenerate ${label} story">↺</button>` : ''}
         </span>
         <span class="deck-counts"><span class="n-new">${c.new}</span>${lrnHtml(c)}<span class="n-rev">${c.review}</span></span>
-        <button class="gear-btn" onclick="event.stopPropagation();openLangQueueMix('${g.lang}')" title="Queue mix">⚙</button>
+        <button class="gear-btn" onclick="event.stopPropagation();openLangQueueMix('${g.lang}')" title="Categories & queue mix">⚙</button>
         <div class="cat-pills-row">${setLang(buildCategoryButtons(pseudo))}</div>
       </div>`;
     if (open) html += renderDeckRows(g.decks, 1, deckSortMode);

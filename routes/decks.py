@@ -628,14 +628,30 @@ def get_lang_queue_mix(lang: str):
 
 @router.put("/api/lang-queue-mix")
 def put_lang_queue_mix(lang: str, body: dict):
-    """body: {"queue_mix": obj|null}; written to every preset of the language (#1696)."""
+    """body: {"queue_mix": obj|null, "switches": {...}}, both optional.
+    queue_mix goes to every preset of the language (#1696), the category
+    switches to the presets the home page reads them from (#1711)."""
     _checked_lang_with_decks(lang)
     try:
-        result = database.set_lang_queue_mix(lang, body.get("queue_mix"))
+        # Validate both before writing either.
+        if "queue_mix" in body:
+            database.normalize_queue_mix(body["queue_mix"])
+        switches = body.get("switches")
+        if switches is not None:
+            if not isinstance(switches, dict):
+                raise ValueError("switches must be an object")
+            bad = [k for k, v in switches.items()
+                   if k not in database.LANG_CATEGORY_SWITCHES or v not in (0, 1, True, False)]
+            if bad:
+                raise ValueError(f"invalid switch: {bad[0]}")
+        if "queue_mix" in body:
+            database.set_lang_queue_mix(lang, body["queue_mix"])
+        if switches:
+            database.set_lang_category_switches(lang, switches)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     queue_mgr.invalidate()
-    return result
+    return database.get_lang_queue_mix(lang)
 
 
 def _checked_lang_category(lang: str, category: str) -> None:

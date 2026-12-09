@@ -4023,6 +4023,8 @@ a.nav-btn { text-decoration: none; }
 /* Per-language queue mix (#1696): only the mix section of Display Order stays */
 .modal-box[data-opt-mode="queuemix"] .opt-group { display: none; }
 .modal-box[data-opt-mode="queuemix"] .opt-group.opt-display-order { display: block; }
+/* #1711: the language gear also holds the three category switches */
+.modal-box[data-opt-mode="queuemix"] .opt-group.opt-cat-switches { display: block; }
 .modal-box[data-opt-mode="queuemix"] .opt-display-order > :not(.opt-queue-mix-section) { display: none; }
 .opt-queue-mix-lang-hint { margin-bottom: 8px; }
 /* Per-category queue mix override (#1698): category mode shows only the mix section too */

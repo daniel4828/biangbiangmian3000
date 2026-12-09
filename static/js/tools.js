@@ -954,12 +954,15 @@ async function openLangQueueMix(lang) {
     const resp = await api('GET', `/api/lang-queue-mix?lang=${encodeURIComponent(lang)}`);
     optQueueMixLang = lang;
     const label = _HOME_LANG_LABELS[lang] || _LANG_TAB_LABELS[lang] || lang;
-    document.getElementById('modal-title').textContent = `Queue mix — ${label}`;
+    document.getElementById('modal-title').textContent = `${label} — categories & queue mix`;
     _applyOptionsMode();
     const hint = document.getElementById('opt-queue-mix-lang-hint');
     hint.textContent = 'Applies to preset(s): ' + resp.presets.map(p => p.name).join(', ');
     hint.style.display = '';
     _loadQueueMix(resp.queue_mix);
+    const sw = resp.switches || {};
+    for (const cat of ['reading', 'listening', 'creating'])
+      document.getElementById(`opt-${cat}-enabled`).checked = sw[`${cat}_enabled`] !== 0;
     document.getElementById('modal-overlay').classList.add('open');
   } catch (e) {
     optQueueMixLang = null;
@@ -1113,7 +1116,10 @@ async function saveOptions() {
   if (optQueueMixLang) {
     try {
       const mix = document.getElementById('opt-queue-mix-enabled').checked ? _readQueueMix() : null;
-      await api('PUT', `/api/lang-queue-mix?lang=${encodeURIComponent(optQueueMixLang)}`, { queue_mix: mix });
+      const switches = {};
+      for (const cat of ['reading', 'listening', 'creating'])
+        switches[`${cat}_enabled`] = document.getElementById(`opt-${cat}-enabled`).checked ? 1 : 0;
+      await api('PUT', `/api/lang-queue-mix?lang=${encodeURIComponent(optQueueMixLang)}`, { queue_mix: mix, switches });
       closeModal();
       loadDecks({ keepView: _currentView !== 'decks' });
     } catch (e) {

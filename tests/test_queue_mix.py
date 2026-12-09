@@ -441,3 +441,56 @@ def test_any_cat_leaves_with_different_presets_do_not_crash_unified(tmp_db, monk
     assert r.status_code == 200 and r.json()["count"] == 2
     r = client.get(f"/api/today-mixed/{root}")
     assert r.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# category switches on the language gear (#1711)
+# ---------------------------------------------------------------------------
+
+def test_lang_gear_switches_zh_write_zh_presets_only(tmp_db):
+    zh_pid, es_pid = _lang_setup()
+    es_lang_pid = database.get_lang_preset("es", create=True)["id"]
+    r = client.get("/api/lang-queue-mix", params={"lang": "zh"})
+    assert r.json()["switches"]["creating_enabled"] == 1
+
+    r = client.put("/api/lang-queue-mix", params={"lang": "zh"},
+                   json={"switches": {"creating_enabled": 0}})
+    assert r.status_code == 200
+    assert r.json()["switches"]["creating_enabled"] == 0
+    assert database.get_preset(zh_pid)["creating_enabled"] == 0
+    assert database.get_preset(es_lang_pid)["creating_enabled"] == 1
+
+    r = client.put("/api/lang-queue-mix", params={"lang": "zh"},
+                   json={"switches": {"creating_enabled": 1}})
+    assert database.get_preset(zh_pid)["creating_enabled"] == 1
+
+
+def test_lang_gear_switches_es_never_touch_a_shared_default_preset(tmp_db):
+    """A Spanish deck bound to the Chinese default preset must not switch Chinese."""
+    zh_pid, _ = _lang_setup()
+    es_deck = database.get_or_create_deck("EsOnDefault", lang="es")
+    database.assign_preset_to_deck(es_deck, zh_pid)
+    r = client.put("/api/lang-queue-mix", params={"lang": "es"},
+                   json={"switches": {"listening_enabled": 0}})
+    assert r.status_code == 200
+    assert database.get_preset(zh_pid)["listening_enabled"] == 1
+    es_lang = database.get_lang_preset("es")
+    assert es_lang["listening_enabled"] == 0
+    assert r.json()["switches"]["listening_enabled"] == 0
+
+
+def test_lang_gear_switches_only_does_not_clear_queue_mix(tmp_db):
+    _, es_pid = _lang_setup()
+    database.set_lang_queue_mix("es", FULL)
+    client.put("/api/lang-queue-mix", params={"lang": "es"},
+               json={"switches": {"reading_enabled": 1}})
+    assert database.parse_queue_mix(database.get_preset(es_pid)["queue_mix"]) is not None
+
+
+def test_lang_gear_invalid_switch_writes_nothing(tmp_db):
+    zh_pid, _ = _lang_setup()
+    for bad in ({"creating_enabled": 5}, {"bogus": 1}, "nope"):
+        r = client.put("/api/lang-queue-mix", params={"lang": "zh"},
+                       json={"queue_mix": FULL, "switches": bad})
+        assert r.status_code == 400
+    assert database.get_preset(zh_pid)["queue_mix"] is None
