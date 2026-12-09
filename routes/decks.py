@@ -661,6 +661,25 @@ def _checked_lang_category(lang: str, category: str) -> None:
         raise HTTPException(status_code=400, detail="Invalid category")
 
 
+@router.get("/api/category-new-order")
+def get_category_new_order(lang: str, category: str):
+    """Per-(language, category) new card order (#1713)."""
+    _checked_lang_category(lang, category)
+    return database.get_category_new_order(lang, category)
+
+
+@router.put("/api/category-new-order")
+def put_category_new_order(lang: str, category: str, body: dict):
+    """body: {"order": inherit|oldest|newest|random} (#1713)."""
+    _checked_lang_category(lang, category)
+    try:
+        result = database.set_category_new_order(lang, category, body.get("order"))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    queue_mgr.invalidate()
+    return result
+
+
 @router.get("/api/category-queue-mix")
 def get_category_queue_mix(lang: str, category: str):
     """Per-(language, category) queue mix override (#1698)."""
