@@ -121,6 +121,23 @@ LANGUAGES = {
         "background_vocab": "CEFR A1-A2",
         "sentence_limit": "12 words",
         "fallback_sentence": "J'ai appris le mot {word}.",
+        "articles": {"m": "le", "f": "la"},  # elided to l' by article_for()
+        # Verb slot rotation (#1717), same mechanism as Spanish. "perf" (Passé
+        # composé) and "fut_prox" (aller + infinitive) are composed. No Passé
+        # simple / Subjonctif imparfait: literary, only labelled when reading.
+        "verb_slots": {
+            "tenses": ["ind_pres", "perf", "ind_impf", "fut_prox", "ind_fut",
+                       "ind_cond", "subj_pres", "imp_aff", "imp_neg"],
+            "persons": ["1s", "2s", "3s", "1p", "2p", "3p"],
+            # Relative weights (percent). Source: Lexique 3.83, film-subtitle
+            # frequencies split over the readings of each form.
+            "tense_weights": {"ind_pres": 55, "perf": 14, "ind_impf": 7, "fut_prox": 5,
+                              "ind_fut": 4, "ind_cond": 3, "subj_pres": 5,
+                              "imp_aff": 6, "imp_neg": 1.5},
+            # Lexique, but tu and vous evened out (vous is also the polite form).
+            "person_weights": {"3s": 42, "1s": 22, "2s": 14, "2p": 10, "3p": 7, "1p": 5},
+            "imperative_person_weights": {"2s": 50, "2p": 35, "1p": 15},
+        },
         "features": {**_ROMANCE_BASE["features"]},
     },
     "es": {
@@ -138,14 +155,13 @@ LANGUAGES = {
         "fallback_sentence": "Aprendí la palabra {word}.",
         # Definite article by noun gender, shown in front of the headword in the
         # review card back and the word detail page (#1294: "la clima" errors
-        # in the placement test). French is deliberately absent: it needs
-        # elision (l'eau) and is out of scope for now.
+        # in the placement test).
         "articles": {"m": "el", "f": "la"},
         # Verb slot rotation (#1295): story sentences for verb cards must use a
         # specific (tense, person) form. Order: Presente -> Indefinido ->
         # Imperfecto -> Perfecto -> Futuro -> Subjuntivo presente/imperfecto
         # (#1301). "perf" is composed (haber + participle), "prog" too
-        # (estar + gerund, #1606). French has no verb_slots -> feature off.
+        # (estar + gerund, #1606).
         "verb_slots": {
             "tenses": ["ind_pres", "ind_pret", "ind_impf", "perf", "ind_fut",
                        "subj_pres", "subj_impf", "ind_cond", "imp_aff",
@@ -204,7 +220,8 @@ def is_valid_lang(lang: str | None) -> bool:
 
 
 # Artikelwörter, an denen ein bereits mit Artikel gespeicherter Lemma erkannt wird
-_ARTICLE_WORDS = {"es": ("el", "la", "los", "las", "un", "una", "unos", "unas")}
+_ARTICLE_WORDS = {"es": ("el", "la", "los", "las", "un", "una", "unos", "unas"),
+                  "fr": ("le", "la", "les", "un", "une", "des")}
 
 
 def article_for(word: str | None, gender: str | None, lang: str | None) -> str | None:
@@ -227,6 +244,12 @@ def article_for(word: str | None, gender: str | None, lang: str | None) -> str |
         if " " in w and first in _ARTICLE_WORDS.get(lang, ()):
             return None
         has_m, has_f = "m" in g, "f" in g
+        if lang == "fr" and (has_m or has_f):
+            if w.lower().startswith(("l'", "l’")):
+                return None
+            from verb_grammar import fr  # lazy: elision rules incl. h aspiré
+            if fr.elides(w):
+                return "l'"
         if has_m and has_f:
             return f"{articles['m']}/{articles['f']}"
         if has_m:

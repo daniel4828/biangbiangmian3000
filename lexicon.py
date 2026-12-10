@@ -2,8 +2,8 @@
 
 Same family as word_frequency.py (#1246): a static resource shipped in the
 repo, read from disk, zero network and zero AI at runtime. A language "has a
-lexicon" exactly when resources/{lang}-lexicon.json.gz exists — today only
-Spanish; French gets one by dropping a file next to it, no code change.
+lexicon" exactly when resources/{lang}-lexicon.json.gz exists — today Spanish
+and French (#1717).
 
 File format (written by scripts/build_{lang}_lexicon.py, see
 resources/README.md):
@@ -29,6 +29,8 @@ import json
 import logging
 from pathlib import Path
 
+from verb_grammar import labels
+
 logger = logging.getLogger(__name__)
 
 # Tests point this at a tmp dir (and call clear_cache()).
@@ -37,29 +39,8 @@ _RESOURCE_DIR = Path(__file__).parent / "resources"
 _EMPTY = {"lemmas": {}, "forms": {}, "verbs": {}}
 _cache: dict[str, dict] = {}
 
-_TENSE_LABELS = {
-    "ind_pres": "Presente",
-    "ind_pret": "Indefinido",
-    "ind_impf": "Imperfecto",
-    "ind_fut": "Futuro",
-    "ind_cond": "Condicional",
-    "subj_pres": "Subjuntivo presente",
-    "subj_impf": "Subjuntivo imperfecto",
-    "subj_fut": "Subjuntivo futuro",
-    "imp_aff": "Imperativo",
-    "imp_neg": "Imperativo negativo",
-    "ger": "Gerundio",
-    "part": "Participio",
-    # Composed tense (haber + participle), not a lexicon code: only used by the
-    # story verb-slot rotation (#1295, verb_slots.py).
-    "perf": "Perfecto",
-    "prog": "Presente progresivo",
-}
-_PERSON_LABELS = {"1s": "1. Sg.", "2s": "2. Sg.", "3s": "3. Sg.",
-                  "1p": "1. Pl.", "2p": "2. Pl.", "3p": "3. Pl."}
-# Imperative persons are addressees (#1540): "3. Sg." would hide that it is usted.
-_IMP_PERSON_LABELS = {"2s": "tú", "3s": "usted", "1p": "nosotros",
-                      "2p": "vosotros", "3p": "ustedes"}
+# Spanish tense labels, kept for existing callers; every language: verb_grammar/labels.py
+_TENSE_LABELS = labels.TENSE["es"]
 _MAX_TAG_GROUPS = 3
 
 
@@ -201,13 +182,14 @@ def verb_tags(form: str, lang: str) -> list[tuple[str, str, str]]:
         return []
 
 
-def slot_label(tense: str, person: str) -> str:
+def slot_label(tense: str, person: str, lang: str = "es") -> str:
     """Label of one (tense, person) slot: ("ind_pret", "3s") -> "Indefinido · 3. Sg.".
 
     Same maps as grammar_label() (#1295) so the card tag and the tap panel
     never name a tense differently. Person "" (participle/gerund) -> tense only."""
-    label = _TENSE_LABELS.get(tense, tense)
-    persons = _IMP_PERSON_LABELS if tense in ("imp_aff", "imp_neg") else _PERSON_LABELS
+    label = labels.tense(tense, lang)
+    persons = (labels.IMP_PERSON.get(lang, {}) if tense in ("imp_aff", "imp_neg")
+               else labels.PERSON)
     person_label = persons.get(person)
     return f"{label} · {person_label}" if person_label else label
 
@@ -301,7 +283,7 @@ def grammar_label(form: str, lang: str) -> str | None:
 
         groups: list[str] = []
         for _lemma, tense, person in tags:
-            text = slot_label(tense, person)
+            text = slot_label(tense, person, lang)
             if text not in groups:
                 groups.append(text)
         groups = groups[:_MAX_TAG_GROUPS]
