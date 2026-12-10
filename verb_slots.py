@@ -1,4 +1,6 @@
-"""Verb slot rotation for story sentences (#1295).
+"""Verb slot rotation for story sentences (#1295) — the language-independent
+engine. Everything that depends on a language (endings, what is irregular,
+compound tenses, labels) lives in verb_grammar/{lang}.py (#1717).
 
 For Chinese, knowing a word = being able to use it. For Spanish, knowing "ir"
 is not knowing "fui": a story that always shows verbs as infinitives never
@@ -26,47 +28,21 @@ import json
 import logging
 import math
 import random
-import re
-import unicodedata
 
 import database
 import languages
 import lexicon
+import verb_grammar
+from verb_grammar import es as _es
+from verb_grammar import labels
+from verb_grammar.common import PERSONS, SEP as _SEP, norm_label as _norm_label  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
-# Fallback for the auxiliary of the perfect tenses if the lexicon lacks haber.
-_HABER_PRES = {"1s": "he", "2s": "has", "3s": "ha", "1p": "hemos", "2p": "habéis", "3p": "han"}
-# Fallback for the auxiliary of the Presente progresivo (#1606).
-_ESTAR_PRES = {"1s": "estoy", "2s": "estás", "3s": "está", "1p": "estamos", "2p": "estáis", "3p": "están"}
 
-_TENSE_EN = {
-    "ind_pres": "Presente (present)",
-    "ind_pret": "Indefinido (preterite)",
-    "ind_impf": "Imperfecto (imperfect)",
-    "ind_fut": "Futuro (future)",
-    "ind_cond": "Condicional (conditional)",
-    "perf": "Pretérito perfecto (present perfect)",
-    "prog": "Presente progresivo (estar + gerund, an action in progress right now)",
-    "subj_pres": "Presente de subjuntivo (present subjunctive — the sentence needs a "
-                 "trigger such as 'que', 'ojalá', 'para que')",
-    "subj_impf": "Imperfecto de subjuntivo (imperfect subjunctive, -ra form — needs a "
-                 "trigger such as 'si', 'quería que', 'como si')",
-    "imp_aff": "Imperativo (affirmative command addressed to someone — use the form "
-               "exactly as given, without attaching object pronouns)",
-    "imp_neg": "Imperativo negativo (negative command: 'no' + the form exactly as "
-               "given, e.g. ¡No hables!, without attaching object pronouns)",
-    "part": "Participio (past participle)",
-    "ger": "Gerundio (gerund)",
-}
-# Reflexive pronoun in front of the conjugated form (#1301).
-_REFLEXIVE_PRONOUN = {"1s": "me", "2s": "te", "3s": "se", "1p": "nos", "2p": "os", "3p": "se"}
 _PERSON_EN = {"1s": "1st person singular", "2s": "2nd person singular",
               "3s": "3rd person singular", "1p": "1st person plural",
               "2p": "2nd person plural", "3p": "3rd person plural"}
-# Imperative persons are addressees (#1540): 3s/3p are the formal usted/ustedes.
-_IMP_PERSON_EN = {"2s": "tú", "3s": "usted (formal)", "1p": "nosotros (let's …)",
-                  "2p": "vosotros", "3p": "ustedes"}
 
 
 def config(lang: str) -> dict | None:
@@ -78,83 +54,86 @@ def config(lang: str) -> dict | None:
         return None
 
 
-def expression_parts(word: str, lang: str) -> dict | None:
-    """Split a multi-word Spanish verb expression (#1546) into its conjugated
-    head and its fixed rest: "echar de menos" -> head "echar", rest "de menos";
-    "darse cuenta de algo" -> head "darse", rest "cuenta"; "irle bien a alguien"
-    -> head "ir", clitic "le", rest "bien", persons ["3s","3p"].
+# Spanish names kept for existing callers and tests.
+_IMP_PERSONS = _es.IMP_PERSONS
+FORM_CARD_TENSES = _es.FORM_CARD_TENSES
+FORM_CARD_ALL_TENSES = _es.FORM_CARD_ALL_TENSES
+IRREGULAR_CARD_TENSES = _es.IRREGULAR_CARD_TENSES
+# The "Zeit des Tages" (#1434, tense_focus.py) exists for Spanish only.
+_FOCUS_LANG = "es"
 
-    Returns {"head", "clitic", "rest", "persons"} (persons None = all) or None
-    when `word` is not such an expression (single token, form card, other
-    language, first token no verb the lexicon conjugates, placeholder not at
-    the end, nothing left after the head). Agreeing adjectives in the rest
-    ("estar orgulloso", "pasarla lindo") restrict the persons to singular.
-    Never raises."""
+
+def grammar(lang: str):
+    """The language's grammar module (verb_grammar/), or None."""
+    return verb_grammar.get(lang)
+
+
+def expression_parts(word: str, lang: str) -> dict | None:
+    """Split a multi-word verb expression ("tener éxito") into {"head", "clitic",
+    "rest", "persons"}; None for anything else. Never raises."""
+    g = grammar(lang)
+    return g.expression_parts(word) if g else None
+
+
+def is_slottable_verb(word: str, lang: str) -> bool:
+    """True for a plain (or reflexive) infinitive the lexicon can conjugate, or a
+    multi-word verb expression whose head verb it can (#1546)."""
     try:
-        if lang != _FORM_LANG or not word or _SEP in word:
-            return None
-        import expressions
-        tokens = word.strip().lower().split()
-        if len(tokens) < 2:
-            return None
-        m = expressions._ES_HEAD.match(tokens[0])
-        if not m:
-            return None
-        inf, clitic_part = m.group(1), m.group(2)
-        clitics = expressions._ES_CLITIC.findall(clitic_part)
-        if len(clitics) > 1:
-            return None
-        clitic = clitics[0] if clitics else ""
-        candidates = [inf]
-        if inf.endswith("ír"):
-            stripped = inf[:-2].translate(expressions._ACCENTS)
-            candidates += [stripped + "ír", stripped + "ir"]
-        else:
-            candidates.append(inf.translate(expressions._ACCENTS))
-        base = None
-        for cand in dict.fromkeys(candidates):
-            info = lexicon.lemma_info(cand, lang)
-            if info and info.get("pos") == "v" \
-                    and lexicon.form_for(cand, "ind_pres", "1s", lang) is not None:
-                base = cand
-                break
-        if base is None:
-            return None
-        placeholders = expressions._PLACEHOLDERS["es"]
-        preps = expressions._PREPOSITIONS["es"]
-        rest = tokens[1:]
-        had_placeholder = False
-        while rest and rest[-1] in placeholders:
-            rest.pop()
-            had_placeholder = True
-        if any(t in placeholders for t in rest):
-            return None  # placeholder in the middle: no fixed surface form
-        if had_placeholder and rest and rest[-1] in preps:
-            rest.pop()
-        if len(rest) >= 2 and rest[-1] in preps:
-            rest.pop()
-        if not rest:
-            return None
-        persons = None
-        if clitic in ("le", "les"):
-            persons = ["3s", "3p"]
-        # only a predicative adjective right after the verb agrees with the
-        # subject; one inside a noun phrase ("el mismo significado") does not
-        if (lexicon.lemma_info(rest[0], lang) or {}).get("pos") == "adj":
-            sing = ["1s", "2s", "3s"]
-            persons = [p for p in persons if p in sing] if persons else sing
-        return {"head": base + "se" if clitic == "se" else base,
-                "clitic": "" if clitic == "se" else clitic,
-                "rest": " ".join(rest), "persons": persons}
+        g = grammar(lang)
+        if not g or not config(lang) or not lexicon.available(lang):
+            return False
+        w = (word or "").strip().lower()
+        if not w:
+            return False
+        return g.is_verb(w) or (len(w.split()) > 1 and g.expression_parts(w) is not None)
     except Exception:
-        return None
+        return False
+
+
+def target_form(lemma: str, tense: str, person: str, lang: str) -> str | None:
+    """The exact string a sentence must contain for this slot, or None."""
+    g = grammar(lang)
+    return g.target_form(lemma, tense, person) if g else None
+
+
+def regular_form(lemma: str, tense: str, person: str, lang: str = "es") -> str | None:
+    """Rule-based regular form of an infinitive; None when there is none."""
+    g = grammar(lang)
+    return g.regular_form(lemma, tense, person) if g else None
+
+
+def irregular_persons(lemma: str, tense: str, lang: str) -> list[str]:
+    """Persons (PERSONS order) whose form does not SOUND regular (#1539), for a
+    tense of the grammar's IRREGULAR_CARD_TENSES; [""] for an irregular form
+    without persons (participle, gerund). Never raises."""
+    g = grammar(lang)
+    return g.irregular_persons(lemma, tense) if g else []
+
+
+def tense_code_for_label(label, lang: str = "es") -> str | None:
+    """Slot tense code of a free-text conjugation-table label, or None."""
+    g = grammar(lang)
+    return g.tense_code_for_label(label) if g else None
+
+
+def person_code_for_label(label, lang: str = "es") -> str | None:
+    """"yo" -> "1s", "nous" -> "1p", ... None if the label is no person pronoun."""
+    g = grammar(lang)
+    return g.person_code_for_label(label) if g else None
+
+
+def base_verb(lemma: str, lang: str) -> str:
+    """Lower-cased infinitive without the reflexive pronoun."""
+    g = grammar(lang)
+    return g.base_verb(lemma) if g else (lemma or "").strip().lower()
 
 
 def is_verb_expression(word: str, lang: str = "es") -> bool:
     """True for a multi-word verb expression ("tener éxito", "estar orgulloso",
-    "darse cuenta de"). Such expressions always count as regular verbs: no form
+    "avoir besoin de"). Such expressions always count as regular verbs: no form
     cards, label "reg.", no red dots, plain person rotation — whatever their
-    head verb is. Never raises."""
+    head verb is. A French reflexive infinitive ("se souvenir") is no
+    expression. Never raises."""
     try:
         w = (word or "").strip().lower()
         return len(w.split()) > 1 and expression_parts(w, lang) is not None
@@ -169,165 +148,29 @@ def head_verb(lemma: str, lang: str = "es") -> str:
     return parts["head"] if parts else lemma
 
 
-def is_slottable_verb(word: str, lang: str) -> bool:
-    """True for a plain verb infinitive the lexicon can conjugate, or a
-    multi-word verb expression whose head verb it can (#1546)."""
-    try:
-        if not config(lang) or not lexicon.available(lang):
-            return False
-        w = (word or "").strip().lower()
-        if not w:
-            return False
-        if len(w.split()) != 1:
-            return expression_parts(w, lang) is not None
-        if w.endswith("se") and len(w) > 4:  # reflexive: judge the base verb (#1301)
-            w = w[:-2]
-        info = lexicon.lemma_info(w, lang)
-        if not info or info.get("pos") != "v":
-            return False
-        return lexicon.form_for(w, "ind_pres", "1s", lang) is not None
-    except Exception:
-        return False
-
-
-def _reflexive_nonfinite(lemma: str, tense: str, person: str, lang: str) -> str | None:
-    """Reflexive imperative/gerund attach the pronoun (ríndete, rindiéndose);
-    the participle has none (rendido). Lexicon form first, else built."""
-    base = lemma[:-2]
-    if tense == "part":
-        return lexicon.form_for(base, "part", "", lang)
-    form = lexicon.form_for(lemma, tense, person, lang)
-    if form:
-        return form
-    pron = "se" if tense == "ger" else _REFLEXIVE_PRONOUN.get(person, "")
-    plain = lexicon.form_for(base, tense, person, lang)
-    if not plain or not pron:
-        return None
-    import conj_table  # lazy: conj_table imports this module
-    return conj_table._attach(plain, pron)
-
-
-def target_form(lemma: str, tense: str, person: str, lang: str) -> str | None:
-    """The exact string a sentence must contain for this slot, or None.
-
-    Reflexive infinitives (quejarse) use the base verb's form with the
-    pronoun in front: "me quejé", "me he quejado" (#1301)."""
-    try:
-        lemma = (lemma or "").strip().lower()
-        parts = expression_parts(lemma, lang)
-        if parts:  # multi-word expression: conjugate the head, keep the rest (#1546)
-            if not person or (parts["persons"] and person not in parts["persons"]):
-                return None
-            if tense in ("imp_aff", "imp_neg") and parts["clitic"]:
-                return None
-            base_form = target_form(parts["head"], tense, person, lang)
-            if not base_form:
-                return None
-            front = parts["clitic"] + " " if parts["clitic"] else ""
-            return f"{front}{base_form} {parts['rest']}"
-        if lemma.endswith("se") and len(lemma) > 4 and tense in ("imp_aff", "ger", "part"):
-            return _reflexive_nonfinite(lemma, tense, person, lang)
-        pronoun = ""
-        if lemma.endswith("se") and len(lemma) > 4:
-            pronoun = _REFLEXIVE_PRONOUN.get(person, "")
-            if not pronoun:
-                return None
-            lemma = lemma[:-2]
-        if tense == "perf":
-            aux = lexicon.form_for("haber", "ind_pres", person, lang) or _HABER_PRES.get(person)
-            part = lexicon.form_for(lemma, "part", "", lang)
-            form = f"{aux} {part}" if aux and part else None
-        elif tense == "prog":
-            aux = lexicon.form_for("estar", "ind_pres", person, lang) or _ESTAR_PRES.get(person)
-            ger = lexicon.form_for(lemma, "ger", "", lang)
-            form = f"{aux} {ger}" if aux and ger else None
-        else:
-            form = lexicon.form_for(lemma, tense, person, lang)
-        if not form:
-            return None
-        form = f"{pronoun} {form}" if pronoun else form
-        # Negative imperative (#1580): "no hables", "no te quejes"
-        return f"no {form}" if tense == "imp_neg" else form
-    except Exception:
-        return None
-
-
-# Tense context (#1481): which context makes the tense the ONLY natural choice
-# (generation) and how a German translation keeps it recognisable (translation).
-# German has no Indefinido/Imperfecto split and uses Perfekt and Präteritum
-# almost interchangeably, so the tense must be carried by signal words.
-_TENSE_CONTEXT_ES = {
-    "ind_pres": "a habitual or current action — e.g. normalmente, ahora, cada día",
-    "ind_pret": "one completed action at a specific, finished point in the past — "
-                "include a marker such as ayer, anoche, el lunes pasado, en 2019, "
-                "hace dos años, de repente, una vez",
-    "ind_impf": "a past habit, ongoing background or state (not a completed event) — "
-                "include a marker such as siempre, cada verano, de niño, antes, "
-                "todos los días, mientras, cuando era joven",
-    "perf": "a past action within a time frame that still includes now, or life "
-            "experience — include a marker such as hoy, esta mañana, esta semana, "
-            "este año, ya, todavía no, nunca, alguna vez",
-    "prog": "an action in progress at this very moment — include a marker such as "
-            "ahora mismo, en este momento, ahora, ¿qué estás haciendo?",
-    "ind_fut": "a future event — include a marker such as mañana, el año que viene, pronto",
-    "ind_cond": "a hypothetical or polite wish — e.g. with si…, me gustaría, en tu lugar",
-    "subj_pres": "a subjunctive trigger such as quiero que, ojalá, para que, es importante que",
-    "subj_impf": "a past or unreal subjunctive trigger such as quería que, si yo…, "
-                 "como si, ojalá (unreal)",
-    "imp_aff": "a direct request or instruction in dialogue, e.g. ¡…, por favor!; "
-               "usted/ustedes = polite address, nosotros = let's …",
-    "imp_neg": "a direct prohibition or warning in dialogue, e.g. ¡No …!, no …, por favor; "
-               "usted/ustedes = polite address, nosotros = let's not …",
-    "part": "the past participle, e.g. in a perfect tense (he/ha/hemos …) or as an adjective",
-    "ger": "an ongoing action: estar/seguir + gerund, or a simultaneous action",
-}
-_TENSE_CUE_DE = {
-    "ind_pres": "Präsens; keep markers like normalerweise, jetzt, jeden Tag",
-    "ind_pret": "a single, completed event at a definite past time: the German must "
-                "contain a concrete time marker (gestern, letzte Woche, 2019, vor zwei "
-                "Jahren, plötzlich, einmal …) so it clearly reads as one finished event, "
-                "never as a habit or background",
-    "ind_impf": "a habit, repeated action, ongoing background or past state: the German "
-                "must make that explicit (früher, damals, immer, jeden Sommer, als Kind, "
-                "gerade, während …) so it never reads as one completed event",
-    "perf": "a past action inside a period that still includes now, or life experience: "
-            "use German Perfekt and keep/add a present-related marker (heute, heute "
-            "Morgen, diese Woche, dieses Jahr, schon, noch nie, noch nicht, schon "
-            "einmal …) so it never reads as a finished past point like 'gestern'",
-    "prog": "an action in progress right now: the German must contain gerade / im Moment / "
-            "gerade dabei … so it never reads as a habit",
-    "ind_fut": "Futur with werden plus a future marker (morgen, nächstes Jahr, bald …)",
-    "ind_cond": "Konjunktiv II with würde / hätte / wäre",
-    "subj_pres": "keep the trigger clearly visible (dass, damit, hoffentlich, es ist wichtig, dass …)",
-    "subj_impf": "keep the trigger clearly visible (wollte, dass …; wenn … wäre/hätte; als ob …)",
-    "imp_aff": "German imperative matching the addressee: du-form (Komm!), Sie-form for "
-               "usted/ustedes (Kommen Sie!), 'Lass uns …' for nosotros, ihr-form for vosotros",
-    "imp_neg": "negated German imperative matching the addressee: Komm nicht! / Kommen "
-               "Sie nicht! / Lass uns nicht … / Kommt nicht!",
-    "part": "Perfekt oder Partizip als Adjektiv",
-    "ger": "Verlaufsform: gerade dabei …, oder gleichzeitige Handlung",
-}
-
-
-def tense_context(slot: str) -> str:
+def tense_context(slot: str, lang: str = "es") -> str:
     """English hint for the story prompt: which context makes this slot's tense
     the only natural one. '' for unknown tenses."""
-    return _TENSE_CONTEXT_ES.get((slot or "").partition(":")[0], "")
+    g = grammar(lang)
+    return g.TENSE_CONTEXT.get((slot or "").partition(":")[0], "") if g else ""
 
 
-def tense_cue_de(slot: str) -> str:
+def tense_cue_de(slot: str, lang: str = "es") -> str:
     """English instruction for the German translation of a sentence in this
     slot's tense. '' for unknown tenses."""
-    return _TENSE_CUE_DE.get((slot or "").partition(":")[0], "")
+    g = grammar(lang)
+    return g.TENSE_CUE_DE.get((slot or "").partition(":")[0], "") if g else ""
 
 
-def describe(slot: str) -> str:
+def describe(slot: str, lang: str = "es") -> str:
     """English description for the prompt: "Indefinido (preterite), 3rd person singular"."""
+    g = grammar(lang)
     tense, _, person = (slot or "").partition(":")
+    name = g.TENSE_EN.get(tense, tense) if g else tense
     if not person:  # participle / gerund: no person
-        return _TENSE_EN.get(tense, tense)
-    persons = _IMP_PERSON_EN if tense in ("imp_aff", "imp_neg") else _PERSON_EN
-    return f"{_TENSE_EN.get(tense, tense)}, {persons.get(person, person)}"
+        return name
+    persons = g.IMP_PERSON_EN if g and tense in IMPERATIVE_TENSES else _PERSON_EN
+    return f"{name}, {persons.get(person, person)}"
 
 
 # ---------------------------------------------------------------------------
@@ -340,203 +183,14 @@ def describe(slot: str) -> str:
 # (lexicon forms vs. rule-generated regular forms), never hand-listed.
 # ---------------------------------------------------------------------------
 
-_FORM_LANG = "es"
-FORM_CARD_TENSES = ("ind_pret", "ind_pres", "ind_fut", "ind_impf")
-# Tenses a form card may carry (#1438): the eight of the "Zeit des Tages"
-# rotation. FORM_CARD_TENSES above is the set irregular_tenses() looks at.
-FORM_CARD_ALL_TENSES = ("ind_pres", "ind_pret", "ind_impf", "perf", "ind_fut",
-                        "subj_pres", "subj_impf", "ind_cond")
-# Tenses that get an irregular-verb form card (#1539): the four indicative
-# tenses, the affirmative imperative and the two non-finite forms. No
-# subjunctive/conditional (they follow the indicative), no "perf" (the
-# participle card stands for the perfect).
-IRREGULAR_CARD_TENSES = ("ind_pres", "ind_pret", "ind_impf", "ind_fut",
-                         "imp_aff", "part", "ger")
-PERSONS = ("1s", "2s", "3s", "1p", "2p", "3p")
-# Every tense a form-card headword may name (old cards stay parseable).
-_PARSE_TENSES = FORM_CARD_ALL_TENSES + tuple(
-    t for t in IRREGULAR_CARD_TENSES if t not in FORM_CARD_ALL_TENSES)
-_IMP_PERSONS = ("2s", "3s", "1p", "2p", "3p")
-_NO_PERSON_TENSES = ("part", "ger")
-_IMP_LABEL_DE = {"2s": "tú", "3s": "usted", "1p": "nosotros", "2p": "vosotros",
-                 "3p": "ustedes"}
-_SEP = " · "
-
-_ENDINGS = {
-    ("ind_pres", "ar"): ("o", "as", "a", "amos", "áis", "an"),
-    ("ind_pres", "er"): ("o", "es", "e", "emos", "éis", "en"),
-    ("ind_pres", "ir"): ("o", "es", "e", "imos", "ís", "en"),
-    ("ind_pret", "ar"): ("é", "aste", "ó", "amos", "asteis", "aron"),
-    ("ind_pret", "er"): ("í", "iste", "ió", "imos", "isteis", "ieron"),
-    ("ind_pret", "ir"): ("í", "iste", "ió", "imos", "isteis", "ieron"),
-    ("ind_impf", "ar"): ("aba", "abas", "aba", "ábamos", "abais", "aban"),
-    ("ind_impf", "er"): ("ía", "ías", "ía", "íamos", "íais", "ían"),
-    ("ind_impf", "ir"): ("ía", "ías", "ía", "íamos", "íais", "ían"),
-}
-_FUT_ENDINGS = ("é", "ás", "á", "emos", "éis", "án")
-_COND_ENDINGS = ("ía", "ías", "ía", "íamos", "íais", "ían")
-_SUBJ_PRES_ENDINGS = {
-    "ar": ("e", "es", "e", "emos", "éis", "en"),
-    "er": ("a", "as", "a", "amos", "áis", "an"),
-    "ir": ("a", "as", "a", "amos", "áis", "an"),
-}
-_SUBJ_IMPF_ENDINGS = {
-    "ar": (("ara", "aras", "ara", "áramos", "arais", "aran"),
-           ("ase", "ases", "ase", "ásemos", "aseis", "asen")),
-    "er": (("iera", "ieras", "iera", "iéramos", "ierais", "ieran"),
-           ("iese", "ieses", "iese", "iésemos", "ieseis", "iesen")),
-}
-_SUBJ_IMPF_ENDINGS["ir"] = _SUBJ_IMPF_ENDINGS["er"]
-_IMP_ENDINGS = {
-    "ar": {"2s": "a", "3s": "e", "1p": "emos", "2p": "ad", "3p": "en"},
-    "er": {"2s": "e", "3s": "a", "1p": "amos", "2p": "ed", "3p": "an"},
-    "ir": {"2s": "e", "3s": "a", "1p": "amos", "2p": "id", "3p": "an"},
-}
-_PERSON_DE = {"1s": "1. Sg.", "2s": "2. Sg.", "3s": "3. Sg.",
-              "1p": "1. Pl.", "2p": "2. Pl.", "3p": "3. Pl."}
-
-
-def regular_form(lemma: str, tense: str, person: str) -> str | None:
-    """Rule-based regular form of an -ar/-er/-ir infinitive; None for anything
-    else (other endings, reflexive -se, unknown tense/person). Never raises."""
-    try:
-        lemma = (lemma or "").strip().lower()
-        # len 2 is allowed on purpose: "ir" = empty stem + the -ir endings.
-        if person not in PERSONS or len(lemma) < 2 or lemma.endswith("se"):
-            return None
-        idx = PERSONS.index(person)
-        if tense == "ind_fut":
-            if lemma[-2:] not in ("ar", "er", "ir"):
-                return None
-            return lemma + _FUT_ENDINGS[idx]
-        endings = _ENDINGS.get((tense, lemma[-2:]))
-        if not endings:
-            return None
-        return lemma[:-2] + endings[idx]
-    except Exception:
-        return None
-
-
-def _lexicon_row(lemma: str, tense: str) -> list[str | None]:
-    return [lexicon.form_for(lemma, tense, p, _FORM_LANG) for p in PERSONS]
-
-
-# --- Irregularity by PRONUNCIATION (#1539) -----------------------------------
-# A form is irregular when it sounds different from the regular formation.
-# Pure spelling changes are regular: busqué, pagué, cojo, venzo, leyó, trayendo.
-# Both sides are reduced to a rough "sound spelling" and compared.
-
-def _strip_accents(s: str) -> str:
-    """Remove accents but keep ü (güe/güi sounds the u)."""
-    s = s.replace("ü", "\0")
-    s = "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
-    return unicodedata.normalize("NFC", s).replace("\0", "ü")
-
-
-def _cons(s: str) -> str:
-    """Spelling of consonant sounds -> one symbol per sound (g/j, c/z/qu, gu)."""
-    s = s.replace("gü", "Gw")
-    s = re.sub(r"gu(?=[ei])", "G", s)
-    s = re.sub(r"gu(?=[ao])", "Gw", s)
-    s = re.sub(r"g(?=[ei])", "X", s)
-    s = s.replace("g", "G").replace("j", "X")
-    s = re.sub(r"qu(?=[ei])", "K", s)
-    s = re.sub(r"c(?=[ei])", "S", s)
-    return s.replace("c", "K").replace("z", "S")
-
-
-def _vow(s: str) -> str:
-    """y between vowels = i; ñ/ll swallow a following i."""
-    s = re.sub(r"(?<=[aeiou])y(?=[aeiou])", "i", s)
-    s = re.sub(r"(?<=ñ)i(?=[aeo])", "", s)
-    return re.sub(r"(?<=ll)i(?=[aeo])", "", s)
-
-
-def _phon(s: str) -> str:
-    return _vow(_cons(_strip_accents(s.lower())))
-
-
-def _sounds_regular(form: str, lemma: str, ending: str) -> bool:
-    """Does `form` sound like lemma[:-2] + `ending` (the regular formation)?"""
-    stem = _cons(_strip_accents(lemma))[:-2]  # the stem as pronounced in the infinitive
-    return _phon(form) == _vow(stem + _strip_accents(ending))
-
-
-def _regular_endings(end: str, tense: str, person: str) -> tuple[str, ...]:
-    """Regular endings of one table cell, relative to lemma[:-2] (futuro and
-    condicional: relative to the infinitive's ar/er/ir). () = no verdict."""
-    if end not in ("ar", "er", "ir"):
-        return ()
-    if tense == "part":
-        return ("ado" if end == "ar" else "ido",)
-    if tense == "ger":
-        return ("ando" if end == "ar" else "iendo",)
-    if tense == "imp_aff":
-        e = _IMP_ENDINGS[end].get(person)
-        return (e,) if e else ()
-    if person not in PERSONS:
-        return ()
-    idx = PERSONS.index(person)
-    if tense in ("ind_pres", "ind_pret", "ind_impf"):
-        return (_ENDINGS[(tense, end)][idx],)
-    if tense == "ind_fut":
-        return (end + _FUT_ENDINGS[idx],)
-    if tense == "ind_cond":
-        return (end + _COND_ENDINGS[idx],)
-    if tense == "subj_pres":
-        return (_SUBJ_PRES_ENDINGS[end][idx],)
-    if tense == "subj_impf":
-        return tuple(e[idx] for e in _SUBJ_IMPF_ENDINGS[end])
-    return ()
-
-
-def _cell_regular(form: str, lemma: str, tense: str, person: str) -> bool | None:
-    """True/False: does this cell sound regular? None = no verdict (not an
-    -ar/-er/-ir verb, unknown tense/person)."""
-    endings = _regular_endings(_strip_accents(lemma[-2:]), tense, person)
-    if not endings or not form:
-        return None
-    return any(_sounds_regular(form, lemma, e) for e in endings)
-
-
-def _row_irregular_persons(lemma: str, tense: str, forms: dict) -> list[str]:
-    """Persons (given order) of {person: form} that sound irregular."""
-    return [p for p, f in forms.items() if _cell_regular(f, lemma, tense, p) is False]
-
-
-def irregular_persons(lemma: str, tense: str, lang: str) -> list[str]:
-    """Persons (PERSONS order) whose lexicon form does not sound regular, for a
-    tense of IRREGULAR_CARD_TENSES. imp_aff only has 2s/3s/1p/2p/3p; part/ger
-    answer [""] when irregular, else []. Reflexive verbs are judged by the base
-    verb. Persons the lexicon lacks are skipped. Never raises."""
-    try:
-        if lang != _FORM_LANG or tense not in IRREGULAR_CARD_TENSES:
-            return []
-        lemma = _base_verb(lemma)
-        if _strip_accents(lemma[-2:]) not in ("ar", "er", "ir"):
-            return []
-        if tense in _NO_PERSON_TENSES:
-            form = lexicon.form_for(lemma, tense, "", lang)
-            return [""] if _cell_regular(form or "", lemma, tense, "") is False else []
-        persons = _IMP_PERSONS if tense == "imp_aff" else PERSONS
-        forms = {p: lexicon.form_for(lemma, tense, p, lang) for p in persons}
-        return _row_irregular_persons(lemma, tense, {p: f for p, f in forms.items() if f})
-    except Exception as e:
-        logger.debug("irregular_persons(%r, %r) failed — %s", lemma, tense, e)
-        return []
-
-
-# Persons a form card may ask, per tense (#1706): the Imperativo card only asks
-# the tú form — usted/nosotros/ustedes are the Presente de subjuntivo, which
-# has its own cards already, and vosotros is practically never used.
-_CARD_PERSONS = {"imp_aff": ("2s",)}
-
-
 def card_irregular_persons(lemma: str, tense: str, lang: str) -> list[str]:
     """irregular_persons() restricted to the persons a form card asks
-    (_CARD_PERSONS). The conjugation table keeps using irregular_persons().
+    (the grammar's CARD_PERSONS). The conjugation table keeps using irregular_persons().
     Never raises."""
-    allowed = _CARD_PERSONS.get(tense)
+    g = grammar(lang)
+    if not g:
+        return []
+    allowed = g.CARD_PERSONS.get(tense)
     irr = irregular_persons(lemma, tense, lang)
     return [p for p in irr if p in allowed] if allowed else irr
 
@@ -545,7 +199,9 @@ def irregular_form_tenses(lemma: str, lang: str) -> list[str]:
     """Tenses of IRREGULAR_CARD_TENSES in which the verb has irregular persons
     a form card asks — the tenses that get a form card. Imperativo only counts
     when the tú form is irregular (#1706). Never raises."""
-    return [t for t in IRREGULAR_CARD_TENSES if card_irregular_persons(lemma, t, lang)]
+    g = grammar(lang)
+    return [t for t in g.IRREGULAR_CARD_TENSES
+            if card_irregular_persons(lemma, t, lang)] if g else []
 
 
 def irregular_tenses(lemma: str, lang: str) -> list[str]:
@@ -556,7 +212,8 @@ def irregular_tenses(lemma: str, lang: str) -> list[str]:
     Only pronunciation counts (#1539): spelling changes such as busqué, cojo,
     leyó are regular. Stem changes (resuelvo), yo-go (tengo) and strong
     preterites (tuve) are irregular. Never raises."""
-    return [t for t in FORM_CARD_TENSES if irregular_persons(lemma, t, lang)]
+    g = grammar(lang)
+    return [t for t in g.FORM_CARD_TENSES if irregular_persons(lemma, t, lang)] if g else []
 
 
 def verb_regularity(lemma: str, lang: str) -> str | None:
@@ -566,12 +223,14 @@ def verb_regularity(lemma: str, lang: str) -> str | None:
     "irregular" iff the verb has an irregular tense that gets a form card
     (irregular_form_tenses(); pronunciation only, #1539). Never raises."""
     try:
-        if lang != _FORM_LANG:
+        g = grammar(lang)
+        if not g:
             return None
         if is_verb_expression(lemma, lang):  # Verbausdruck zählt als regelmäßig
             return "regular"
-        lemma = _base_verb(lemma)  # Reflexiv (rendirse): Grundverb gilt (#1352)
-        if not any(f for t in FORM_CARD_TENSES for f in _lexicon_row(lemma, t)):
+        lemma = g.base_verb(lemma)  # Reflexiv (rendirse): Grundverb gilt (#1352)
+        if not any(lexicon.form_for(lemma, t, p, lang)
+                   for t in g.FORM_CARD_TENSES for p in PERSONS):
             return None
         return "irregular" if irregular_form_tenses(lemma, lang) else "regular"
     except Exception as e:
@@ -579,46 +238,68 @@ def verb_regularity(lemma: str, lang: str) -> str | None:
         return None
 
 
-def form_card_word(lemma: str, tense: str) -> str:
+def form_card_word(lemma: str, tense: str, lang: str = "es") -> str:
     """Headword of a form card: ("tener", "ind_pret") -> "tener · Indefinido"."""
-    return f"{lemma}{_SEP}{lexicon._TENSE_LABELS.get(tense, tense)}"
+    return f"{lemma}{_SEP}{labels.tense(tense, lang)}"
 
 
-def parse_form_card(word: str) -> tuple[str, str] | None:
+def _split_form_card(word: str, lang: str | None) -> tuple[str, str, str] | None:
+    """(lemma, tense, lang) of a form-card headword. Without `lang` the tense
+    label decides: no label belongs to two languages (verb_grammar/labels.py)."""
+    if not word or _SEP not in word:
+        return None
+    lemma, _, label = word.partition(_SEP)
+    lemma, label = lemma.strip().lower(), label.strip()
+    if not lemma:
+        return None
+    for code in ((lang,) if lang else verb_grammar.langs()):
+        g = grammar(code)
+        if not g or g.expression_parts(lemma) or len(g.base_verb(lemma).split()) != 1:
+            continue
+        for tense in g.PARSE_TENSES:
+            if labels.tense(tense, code) == label:
+                return lemma, tense, code
+    return None
+
+
+def form_card_lang(word: str) -> str | None:
+    """Language of a form-card headword, None for any other word. Never raises."""
+    try:
+        split = _split_form_card(word, None)
+        return split[2] if split else None
+    except Exception:
+        return None
+
+
+def parse_form_card(word: str, lang: str | None = None) -> tuple[str, str] | None:
     """Inverse of form_card_word(): "tener · Indefinido" -> ("tener", "ind_pret").
 
-    None unless the pattern matches, the label maps back to a tense of
-    FORM_CARD_ALL_TENSES or IRREGULAR_CARD_TENSES (old cards must keep parsing),
-    and the verb has a form in that tense. Never raises."""
+    None unless the pattern matches, the label maps back to a form-card tense of
+    `lang` (None = any language; old cards must keep parsing), and the verb has
+    a form in that tense. Never raises."""
     try:
-        split = split_form_card_word(word)
+        split = _split_form_card(word, lang)
         if split is None:
             return None
-        lemma, tense = split
-        probe = "" if tense in _NO_PERSON_TENSES else ("2s" if tense == "imp_aff" else "1s")
-        if target_form(lemma, tense, probe, _FORM_LANG) is None:
+        lemma, tense, code = split
+        g = grammar(code)
+        probe = "" if tense in g.NO_PERSON_TENSES else ("2s" if tense == "imp_aff" else "1s")
+        if target_form(lemma, tense, probe, code) is None and (
+                probe != "1s" or target_form(lemma, tense, "3s", code) is None):
             return None
         return lemma, tense
     except Exception:
         return None
 
 
-def split_form_card_word(word: str) -> tuple[str, str] | None:
+def split_form_card_word(word: str, lang: str | None = None) -> tuple[str, str] | None:
     """Like parse_form_card() but without the "verb has this form" check: only
     the headword shape "lemma · Label" with a known tense label. Lets the
     migration (#1539) recognise cards whose tense the lexicon cannot conjugate.
     Never raises."""
     try:
-        if not word or _SEP not in word:
-            return None
-        lemma, _, label = word.partition(_SEP)
-        lemma, label = lemma.strip().lower(), label.strip()
-        if not lemma or len(lemma.split()) != 1:
-            return None
-        for tense in _PARSE_TENSES:
-            if lexicon._TENSE_LABELS.get(tense) == label:
-                return lemma, tense
-        return None
+        split = _split_form_card(word, lang)
+        return split[:2] if split else None
     except Exception:
         return None
 
@@ -628,128 +309,25 @@ def form_card_persons(lemma: str, tense: str, lang: str) -> list[str]:
     has none (old cards in a regular tense) every person with a form. part/ger:
     [""] (one form). Never raises."""
     try:
-        if tense in _NO_PERSON_TENSES:
+        g = grammar(lang)
+        if not g:
+            return []
+        if tense in g.NO_PERSON_TENSES:
             return [""] if target_form(lemma, tense, "", lang) else []
         irr = card_irregular_persons(lemma, tense, lang)
         if irr:
             return irr
-        persons = _CARD_PERSONS.get(tense) or PERSONS
+        persons = g.CARD_PERSONS.get(tense) or PERSONS
         return [p for p in persons if target_form(lemma, tense, p, lang)]
     except Exception:
         return []
 
 
-def _unregular_note(lemma: str, tense: str, row: list[str]) -> str:
-    """Generic fallback note listing the irregular persons. Person labels
-    already end in "." ("3. Sg."), so the sentence period is only added when
-    the last label doesn't supply one."""
-    persons = _row_irregular_persons(
-        lemma, tense, {p: f for p, f in zip(PERSONS, row) if f})
-    text = "Unregelmäßig in: " + (", ".join(_PERSON_DE[p] for p in persons)
-                                  or "einzelnen Formen")
-    return text if text.endswith(".") else text + "."
-
-
-def _stem_change(lemma: str, row: list[str]) -> str | None:
-    """Detect e→ie / o→ue / e→i in the present (3rd person singular)."""
-    reg = regular_form(lemma, "ind_pres", "3s")
-    if not reg or len(row) < 3:
-        return None
-    stem, ending = lemma[:-2], reg[len(lemma) - 2:]
-    got = row[2].lower()
-    for old, new, label in (("e", "ie", "e→ie"), ("o", "ue", "o→ue"), ("e", "i", "e→i")):
-        i = stem.rfind(old)
-        if i >= 0 and got == stem[:i] + new + stem[i + 1:] + ending:
-            return label
-    return None
-
-
-def _pattern_note(lemma: str, tense: str, row: list[str]) -> str:
-    """German note for one form card. `row` = the six forms in PERSONS order
-    (None/"" for a missing one); imp_aff/part/ger read the lexicon instead."""
-    if tense == "imp_aff":
-        parts = []
-        for p in card_irregular_persons(lemma, tense, _FORM_LANG):
-            form = lexicon.form_for(_base_verb(lemma), tense, p, _FORM_LANG)
-            parts.append(f"{form} ({_IMP_LABEL_DE[p]})")
-        return ("Unregelmäßiger Imperativ: " + ", ".join(parts) + "." if parts
-                else "Regelmäßiger Imperativ.")
-    if tense in _NO_PERSON_TENSES:
-        form = lexicon.form_for(_base_verb(lemma), tense, "", _FORM_LANG) or ""
-        irregular = bool(irregular_persons(lemma, tense, _FORM_LANG))
-        if tense == "part":
-            if not irregular:
-                return "Regelmäßiges Partizip."
-            return f"Unregelmäßiges Partizip: {form} (he {form} …)."
-        return (f"Unregelmäßiges Gerundio: {form}." if irregular
-                else "Regelmäßiges Gerundio.")
-    if tense == "perf":
-        part = row[0].split()[-1] if row and row[0] else ""
-        if part and _cell_regular(part, lemma, "part", "") is False:
-            return f"Unregelmäßiges Partizip: {part} (haber + Partizip)."
-        return "Regelmäßig in dieser Zeit (haber + Partizip)."
-    if tense == "subj_pres":
-        return "Subjuntivo: Stamm von der 1. Sg. (yo) des Indikativs abgeleitet."
-    if tense == "subj_impf":
-        return "Subjuntivo Imperfecto: Stamm von der 3. Pl. Indefinido (-ron → -ra/-ras/…)."
-    if tense in ("ind_pres", "ind_pret", "ind_impf", "ind_fut"):
-        forms = {p: f for p, f in zip(PERSONS, row) if f}
-        if not _row_irregular_persons(lemma, tense, forms):
-            return "Regelmäßig in dieser Zeit."
-        if len(forms) < len(PERSONS):  # incomplete row: only the generic note is safe
-            return _unregular_note(lemma, tense, row)
-    if tense == "ind_pret":
-        reg1 = (regular_form(lemma, tense, "1s") or "").lower()
-        first = row[0].lower()
-        if lemma in ("ser", "ir"):
-            return ("ser und ir haben dasselbe Indefinido: "
-                    "fui, fuiste, fue, fuimos, fuisteis, fueron.")
-        if len(first) < 3:
-            # vi/di: monosyllables lose the accent; not a pretérito fuerte.
-            note = f"Einsilbige Formen ohne Akzent ({row[0]}, {row[2]})."
-            if lemma == "dar":
-                note += " dar konjugiert wie ein -er/-ir-Verb (di, diste, dio …)."
-            return note
-        if first.endswith("e") and first != reg1:
-            note = ("Starkes Indefinido (pretérito fuerte): unbetonte Endungen -e, -iste, -o, "
-                    "-imos, -isteis, -ieron.")
-            if row[5].lower().endswith("eron") and not row[5].lower().endswith("ieron"):
-                note += " 3. Pl. auf -eron."
-            return note
-        return _unregular_note(lemma, tense, row)
-    if tense == "ind_pres":
-        parts = []
-        reg1 = regular_form(lemma, tense, "1s") or ""
-        if row[0].lower().endswith("go") and not reg1.endswith("go"):
-            parts.append("yo-Form auf -go.")
-        elif row[0].lower().endswith("zco") and not reg1.endswith("zco"):
-            parts.append("yo-Form auf -zco.")
-        change = _stem_change(lemma, row)
-        if change:
-            parts.append(f"Stammwechsel {change} (nicht in nosotros/vosotros).")
-        if parts:
-            return " ".join(parts)
-        return _unregular_note(lemma, tense, row)
-    if tense == "ind_fut":
-        stem = row[0][:-1] if row[0].endswith("é") else row[0]
-        return f"Unregelmäßiger Futurstamm: {stem}- (Endungen regelmäßig)."
-    if tense == "ind_impf":
-        return "Nur ser, ir und ver haben ein unregelmäßiges Imperfecto."
-    if tense == "ind_cond":
-        first = row[0].lower() if row and row[0] else ""
-        if not first.endswith("ía"):
-            return _unregular_note(lemma, tense, row)
-        if first == lemma.lower() + "ía":
-            return "Regelmäßig in dieser Zeit (Infinitiv + -ía, -ías …)."
-        return (f"Unregelmäßiger Condicionalstamm: {first[:-2]}- "
-                "(wie im Futuro, Endungen -ía, -ías, -ía, -íamos, -íais, -ían).")
-    return ""
-
-
 def pattern_note(lemma: str, tense: str, row: list[str], lang: str) -> str:
     """Short German explanation of what is irregular (heuristic). Never raises."""
     try:
-        return _pattern_note(lemma, tense, row)
+        g = grammar(lang)
+        return g.pattern_note(lemma, tense, row) if g else ""
     except Exception:
         return ""
 
@@ -758,20 +336,20 @@ def irregular_card_plan(lemma: str, lang: str) -> list[dict]:
     """The form cards a verb should have (#1539): one per tense of
     irregular_form_tenses(), as [{lemma, tense, word_zh, persons, note_de}].
     [] for non-verbs, verbs without
-    irregular forms and anything but Spanish. Never raises."""
+    irregular forms and languages without verb grammar. Never raises."""
     out: list[dict] = []
     try:
         lemma = (lemma or "").strip().lower()
-        if lang != _FORM_LANG or not lemma or len(lemma.split()) > 1:
+        g = grammar(lang)
+        if not g or not lemma or is_verb_expression(lemma, lang):
             return []
         # Reflexive verbs (rendirse) are judged by the base verb (#1301).
-        info = lexicon.lemma_info(_base_verb(lemma), lang)
-        if not info or info.get("pos") != "v":
+        if not g.has_verb_pos(lemma):
             return []
         for tense in irregular_form_tenses(lemma, lang):
             row = [target_form(lemma, tense, p, lang) for p in PERSONS]
             out.append({"lemma": lemma, "tense": tense,
-                        "word_zh": form_card_word(lemma, tense),
+                        "word_zh": form_card_word(lemma, tense, lang),
                         "persons": card_irregular_persons(lemma, tense, lang),
                         "note_de": pattern_note(lemma, tense, row, lang)})
     except Exception as e:
@@ -788,9 +366,14 @@ def irregular_card_plan(lemma: str, lang: str) -> list[dict]:
 # cards (fixed tense) use the person weight only.
 # ---------------------------------------------------------------------------
 
-SETTING_KEY = "es_verb_slot_weights"
+SETTING_KEY = "es_verb_slot_weights"  # Spanish; see setting_key()
 MAX_WEIGHT = 1000
 _FALLBACK_TENSE_WEIGHTS = {"ind_cond": 3.0}
+
+
+def setting_key(lang: str) -> str:
+    """app_settings key of the language's weight override."""
+    return f"{lang}_verb_slot_weights"
 
 
 def default_weights(lang: str) -> dict:
@@ -824,10 +407,11 @@ def person_weight(person_weights: dict, tense: str, person: str, lang: str = "es
         imp = (config(lang) or {}).get("imperative_person_weights")
         if not imp:
             return plain
-        imp_sum = sum(float(imp.get(p, 1.0)) for p in _IMP_PERSONS)
-        if imp_sum <= 0 or person not in _IMP_PERSONS:
+        persons = grammar(lang).IMP_PERSONS
+        imp_sum = sum(float(imp.get(p, 1.0)) for p in persons)
+        if imp_sum <= 0 or person not in persons:
             return plain
-        general_sum = sum(float(pw.get(p, 1.0)) for p in _IMP_PERSONS)
+        general_sum = sum(float(pw.get(p, 1.0)) for p in persons)
         return float(imp.get(person, 1.0)) / imp_sum * general_sum
     except Exception as e:
         logger.warning("imperative person weight failed, using general weight — %s", e)
@@ -840,13 +424,12 @@ def _valid_weight(v) -> bool:
 
 
 def weights(lang: str) -> dict:
-    """Effective weights: defaults overlaid with the stored override (Spanish
-    only). Broken stored data is ignored with a warning. Never raises."""
+    """Effective weights: defaults overlaid with the stored override. Broken stored data is ignored with a warning. Never raises."""
     try:
         out = default_weights(lang)
-        if not out or lang != _FORM_LANG:
+        if not out:
             return out
-        raw = database.get_app_setting(SETTING_KEY)
+        raw = database.get_app_setting(setting_key(lang))
         if not raw:
             return out
         try:
@@ -940,7 +523,7 @@ def _assign_focus(cards: list[dict], focus_tense: str, lang: str) -> dict[int, d
     use_patterns = False
     try:
         import conj_patterns
-        use_patterns = conj_patterns.settings()["enabled"]
+        use_patterns = conj_patterns.settings(lang)["enabled"]
     except Exception as e:
         logger.warning("conjugation pattern settings unavailable — %s", e)
     usage_by_word: dict = {}
@@ -1016,7 +599,7 @@ def _assign_focus(cards: list[dict], focus_tense: str, lang: str) -> dict[int, d
 
     for card in cards:
         word = card.get("word_zh") or ""
-        parsed = parse_form_card(word)
+        parsed = parse_form_card(word, lang)
         if parsed:
             lemma, tense = parsed
         elif is_slottable_verb(word, lang):
@@ -1030,7 +613,7 @@ def _assign_focus(cards: list[dict], focus_tense: str, lang: str) -> dict[int, d
             if not form:
                 return None
             entry = {"slot": f"{tense}:{person}", "form": form,
-                     "label": lexicon.slot_label(tense, person)}
+                     "label": lexicon.slot_label(tense, person, lang)}
             if use_patterns:
                 try:
                     pat = conj_patterns.pattern_for(lemma, tense, person, lang)
@@ -1049,7 +632,7 @@ def _assign_focus(cards: list[dict], focus_tense: str, lang: str) -> dict[int, d
             allowed = list(PERSONS)
         # creating + irregular verb: the irregularity type picks the person (#1440)
         if (use_patterns and card.get("category") == "creating"
-                and tense in conj_patterns.TENSES):
+                and tense in conj_patterns.tenses(lang)):
             try:
                 plan = [x for x in conj_patterns.focus_persons(lemma, tense, lang,
                                                                usage=usage, local=local,
@@ -1088,7 +671,7 @@ def assign_slots(cards: list[dict], lang: str, usage: dict | None = None,
     = weights(lang). The local count is bumped after each pick so one story
     spreads over several slots. Never raises.
 
-    Conjugation patterns (#1395, Spanish only, switchable in Settings): before
+    Conjugation patterns (#1395, switchable in Settings): before
     the rotation, a card gets (1) a slot whose conjugation PATTERN is due for
     review (each (pattern, mode) once per call), else (2) a slot of a not yet
     introduced pattern (not limited per day since #1401), else (3) the
@@ -1107,7 +690,7 @@ def assign_slots(cards: list[dict], lang: str, usage: dict | None = None,
         # Zeit des Tages (#1434): one tense, fixed person order. Cards it cannot
         # serve (no form in that tense) go through the normal logic below.
         focus_result: dict[int, dict] = {}
-        if lang == _FORM_LANG:
+        if lang == _FOCUS_LANG:
             focus = _focus_tense()
             if focus:
                 focus_result = _assign_focus(cards, focus, lang)
@@ -1115,7 +698,7 @@ def assign_slots(cards: list[dict], lang: str, usage: dict | None = None,
                 if not cards:
                     return focus_result
         planner = None
-        if lang == _FORM_LANG and (usage is None or conj_states is not None):
+        if (usage is None or conj_states is not None):
             try:
                 import conj_patterns
                 planner = conj_patterns.SlotPlanner.create(
@@ -1137,7 +720,7 @@ def assign_slots(cards: list[dict], lang: str, usage: dict | None = None,
         for card in cards:
             word = card.get("word_zh") or ""
             options = []
-            parsed = parse_form_card(word) if lang == _FORM_LANG else None
+            parsed = parse_form_card(word, lang)
             if parsed:
                 # Form card (#1296): the tense is fixed by the card, only the
                 # person rotates; the enabled-tenses config does not apply.
@@ -1203,7 +786,7 @@ def assign_slots(cards: list[dict], lang: str, usage: dict | None = None,
             counts[slot] = counts.get(slot, 0) + 1
             tense, _, person = slot.partition(":")
             entry = {"slot": slot, "form": form,
-                     "label": lexicon.slot_label(tense, person)}
+                     "label": lexicon.slot_label(tense, person, lang)}
             if planner is not None and pattern_key:
                 entry["pattern"] = pattern_key
             result[card["word_id"]] = entry
@@ -1219,75 +802,20 @@ def assign_slots(cards: list[dict], lang: str, usage: dict | None = None,
 # to live here were replaced by conjugation PATTERNS (conj_patterns.py, #1395).
 # ---------------------------------------------------------------------------
 
-# Tenses whose regularity follows another tense's (the lexicon-based
-# irregular_tenses() only covers FORM_CARD_TENSES).
-_DERIVED_TENSE = {"ind_cond": "ind_fut", "subj_pres": "ind_pres", "subj_impf": "ind_pret"}
-_PERSON_PRONOUNS = {
-    "yo": "1s", "tu": "2s", "el": "3s", "ella": "3s", "usted": "3s",
-    "nosotros": "1p", "nosotras": "1p", "vosotros": "2p", "vosotras": "2p",
-    "ellos": "3p", "ellas": "3p", "ustedes": "3p",
-}
 
-
-def _norm_label(label) -> str:
-    s = unicodedata.normalize("NFKD", str(label or "").lower())
-    return "".join(ch for ch in s if not unicodedata.combining(ch)).strip()
-
-
-def tense_code_for_label(label) -> str | None:
-    """Map a free-text conjugation tense label ("Pretérito indefinido",
-    "Imperfecto de subjuntivo", …) to a slot tense code; None for tenses that
-    are never drilled (Participio, Gerundio, Imperativo, pluscuamperfecto,
-    compound/perfect subjunctive, future perfect, …). Never raises."""
+def form_is_irregular(lemma: str, tense_label, person_label, form, lang: str) -> bool | None:
+    """Does this one conjugation-table cell sound different from the regular
+    formation (#1537)? None = no verdict. Verb expressions count as regular.
+    Never raises."""
     try:
-        s = _norm_label(label)
-        if not s or "pluscuamperfecto" in s or "anterior" in s or "compuesto" in s:
+        g = grammar(lang)
+        if not g:
             return None
-        if "progresivo" in s or "continuo" in s:
-            return "prog"
-        perfecto = re.search(r"\bperfecto\b", s) is not None  # not "imperfecto"
-        if "subjuntivo" in s:
-            if perfecto or "futuro" in s:
-                return None
-            if "imperfecto" in s or "preterito" in s:
-                return "subj_impf"
-            return "subj_pres"
-        if "imperativo" in s:
-            return None
-        if perfecto:
-            return None if ("futuro" in s or "condicional" in s) else "perf"
-        if "indefinido" in s or ("preterito" in s and "imperfecto" not in s):
-            return "ind_pret"
-        if "imperfecto" in s:
-            return "ind_impf"
-        if "futuro" in s:
-            return "ind_fut"
-        if "condicional" in s:
-            return "ind_cond"
-        if "presente" in s:
-            return "ind_pres"
-        return None
+        if is_verb_expression(lemma, lang):
+            return False
+        return g.form_is_irregular(lemma, tense_label, person_label, form)
     except Exception:
         return None
-
-
-def person_code_for_label(label) -> str | None:
-    """"yo" -> "1s", "él/ella/usted" -> "3s", "nosotros/as" -> "1p", … None if
-    the label is not a person pronoun. Never raises."""
-    try:
-        tokens = re.split(r"[\s/]+", _norm_label(label))
-        return _PERSON_PRONOUNS.get(tokens[0]) if tokens else None
-    except Exception:
-        return None
-
-
-def _base_verb(lemma: str) -> str:
-    """Lower-cased infinitive; reflexive -arse/-erse/-irse loses the "se"
-    (same rule as verb_regularity)."""
-    lemma = (lemma or "").strip().lower()
-    if len(lemma) > 4 and lemma.endswith(("arse", "erse", "irse")):
-        lemma = lemma[:-2]
-    return lemma
 
 
 def tense_is_irregular(lemma: str, tense: str, lang: str) -> bool:
@@ -1299,94 +827,31 @@ def tense_is_irregular(lemma: str, tense: str, lang: str) -> bool:
     the participle is (missing participle = regular).
     Never raises (False on error)."""
     try:
-        lemma = _base_verb(lemma)
-        if tense in IRREGULAR_CARD_TENSES:
+        g = grammar(lang)
+        if not g:
+            return False
+        lemma = g.base_verb(lemma)
+        if tense in g.IRREGULAR_CARD_TENSES:
             return bool(irregular_persons(lemma, tense, lang))
         if tense == "perf":
             return bool(irregular_persons(lemma, "part", lang))
         if tense == "prog":  # estar + gerund: only the gerund can be irregular
             return bool(irregular_persons(lemma, "ger", lang))
-        base = _DERIVED_TENSE.get(tense, tense)
+        base = g.DERIVED_TENSE.get(tense, tense)
         return base in irregular_tenses(lemma, lang)
     except Exception:
         return False
-
-
-_REFLEXIVE_PRONOUNS = ("me ", "te ", "se ", "nos ", "os ")
-
-
-def _label_tense_code(label) -> str | None:
-    s = _norm_label(label)
-    if s.startswith("participio"):
-        return "part"
-    if s.startswith("gerundio"):
-        return "ger"
-    if s.startswith("imperativo"):
-        return None if "negativ" in s else "imp_aff"
-    return tense_code_for_label(label)
-
-
-def form_is_irregular(lemma: str, tense_label, person_label, form, lang: str) -> bool | None:
-    """Does this one conjugation-table cell sound different from the regular
-    formation (#1537, #1539)? True/False, or None when there is no verdict
-    (not Spanish, unknown tense such as the negative imperative, not an
-    -ar/-er/-ir verb).
-
-    Pronunciation only, like irregular_persons(): resuelvo, tengo, traiga are
-    irregular; busqué, cojo, leyó are not. Perfecto = haber + participle:
-    irregular iff the participle is. Reflexive verbs are judged by the base
-    verb with the pronoun stripped. Cells listing variants ("resolviera /
-    resolviese") are irregular if any variant is. Never raises."""
-    try:
-        if is_verb_expression(lemma, lang):  # Verbausdrücke: regelmäßig
-            return False
-        if lang != _FORM_LANG:
-            return None
-        reflexive = _base_verb(lemma) != (lemma or "").strip().lower()
-        lemma = _base_verb(lemma)
-        tense = _label_tense_code(tense_label)
-        if tense is None:
-            return None
-        person = person_code_for_label(person_label) if person_label else ""
-        if tense in _NO_PERSON_TENSES:
-            person = ""
-        text = (form or "").strip().lower()
-        variants = [v.strip() for v in re.split(r"[/,]", text) if v.strip()]
-        if tense == "imp_aff" and reflexive and person:
-            # quéjate carries the pronoun at the end: judge the bare imperative
-            bare = lexicon.form_for(lemma, tense, person, lang)
-            variants = [bare] if bare else []
-        if not variants:
-            return None
-        verdicts = []
-        for v in variants:
-            for pron in _REFLEXIVE_PRONOUNS:
-                if v.startswith(pron):
-                    v = v[len(pron):]
-                    break
-            if tense == "perf":  # haber + participle: only the participle can be irregular
-                verdict = _cell_regular(v.split()[-1], lemma, "part", "")
-            elif tense == "prog":  # estar + gerund: only the gerund can be irregular
-                verdict = _cell_regular(v.split()[-1], lemma, "ger", "")
-            else:
-                verdict = _cell_regular(v, lemma, tense, person or "")
-            if verdict is None:
-                return None
-            verdicts.append(verdict)
-        return not all(verdicts)
-    except Exception:
-        return None
 
 
 def _slot_lemma(word_zh: str, lang: str) -> str | None:
     """The verb a story-sentence word stands for: a form card's lemma, or a
     slottable verb's (base) infinitive; None for any other word."""
     try:
-        parsed = parse_form_card(word_zh) if lang == _FORM_LANG else None
+        parsed = parse_form_card(word_zh, lang)
         if parsed:
-            return _base_verb(parsed[0])
+            return base_verb(parsed[0], lang)
         if is_slottable_verb(word_zh, lang):
-            return _base_verb(head_verb(word_zh, lang))
+            return base_verb(head_verb(word_zh, lang), lang)
     except Exception:
         pass
     return None

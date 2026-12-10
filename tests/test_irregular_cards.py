@@ -316,7 +316,7 @@ def test_apply_reports_entry_without_live_card(world):
 
 
 def test_seed_runs_only_the_create_part(world):
-    res = imports_routes.seed_es_irregular_form_cards()
+    res = imports_routes.seed_irregular_form_cards()
     assert res["errors"] == []
     assert len(res["created"]) == 3
     # nothing deleted or renamed by the button
@@ -398,7 +398,7 @@ def test_gate_never_pauses_imperative_participle_gerund(tmp_db):
 def test_verb_candidates_include_accented_ir(tmp_db):
     # #1554：oír/reír 以 -ír 结尾，SQL 也要把它们当作动词候选
     wid = database.insert_word({"word_zh": "oír", "lang": "es"})
-    assert wid in {v["word_id"] for v in database.es_verb_creating_cards()}
+    assert wid in {v["word_id"] for v in database.verb_creating_cards()}
 
 
 # --- #1706: Imperativo cards only ask tú ---------------------------------------------

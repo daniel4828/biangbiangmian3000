@@ -61,23 +61,25 @@ def _add_conjugation_patterns(word: dict) -> None:
     is shown without patterns."""
     try:
         import conj_patterns
-        if word.get("lang") != "es":
+        import verb_grammar
+        lang = word.get("lang")
+        if not verb_grammar.has(lang):
             return
-        states = database.get_conj_states("es")
-        stats = database.conj_log_stats("es")
+        states = database.get_conj_states(lang)
+        stats = database.conj_log_stats(lang)
         today = database.anki_today().isoformat()
         for row in word["conjugations"]:
-            tense = verb_slots.tense_code_for_label(row.get("tense"))
-            person = verb_slots.person_code_for_label(row.get("person"))
+            tense = verb_slots.tense_code_for_label(row.get("tense"), lang)
+            person = verb_slots.person_code_for_label(row.get("person"), lang)
             if tense is None or person is None:
                 continue
-            pat = conj_patterns.pattern_for(word.get("word_zh"), tense, person, "es")
+            pat = conj_patterns.pattern_for(word.get("word_zh"), tense, person, lang)
             if not pat:
                 continue
             row["pattern"] = {
                 "key": pat["key"], "label": pat["label"], "kind": pat["kind"],
-                "recog": conj_patterns.pattern_status("es", pat["key"], "recog", states, stats, today),
-                "prod": conj_patterns.pattern_status("es", pat["key"], "prod", states, stats, today),
+                "recog": conj_patterns.pattern_status(lang, pat["key"], "recog", states, stats, today),
+                "prod": conj_patterns.pattern_status(lang, pat["key"], "prod", states, stats, today),
             }
     except Exception as e:
         logger.warning("conjugation patterns failed for %r — %s", word.get("word_zh"), e)

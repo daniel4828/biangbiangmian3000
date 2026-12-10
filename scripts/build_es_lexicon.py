@@ -281,17 +281,17 @@ def parse_de_es(path: Path) -> dict[str, list[str]]:
     return out
 
 
-def parse_de_de(path: Path, lemmas) -> dict[str, dict[str, int]]:
-    """Spanish lemma (lowercase) -> {German headword: times seen}, inverted
-    from the German entries' Spanish translations. Insertion order = first
-    seen. Only Spanish words that are in `lemmas`."""
+def parse_de_de(path: Path, lemmas, lang: str = "es") -> dict[str, dict[str, int]]:
+    """Foreign (`lang`, default Spanish) lemma (lowercase) -> {German headword: times seen}, inverted
+    from the German entries' translations into `lang`. Insertion order = first
+    seen. Only words that are in `lemmas`. Shared with build_fr_lexicon.py."""
     out: dict[str, dict[str, int]] = {}
-    for entry in _iter_jsonl(path, '"lang_code": "es"'):
+    for entry in _iter_jsonl(path, f'"lang_code": "{lang}"'):
         german = entry.get("word")
         if not isinstance(german, str) or not german.strip():
             continue
         for t in entry.get("translations") or []:
-            if not isinstance(t, dict) or t.get("lang_code") != "es":
+            if not isinstance(t, dict) or t.get("lang_code") != lang:
                 continue
             spanish = (t.get("word") or "").strip().lower() if isinstance(t.get("word"), str) else ""
             if spanish in lemmas:

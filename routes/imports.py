@@ -11,6 +11,7 @@ import ai
 import database
 import importer
 import irregular_cards
+import verb_grammar
 from fastapi import APIRouter, Form, HTTPException, UploadFile
 from languages import DEFAULT_LANG, get_lang_config, is_valid_lang
 
@@ -335,7 +336,7 @@ def _generate_and_import_word(word_zh: str, lang: str, deck_id: int,
         database.stage_word_in_saved(
             entry["id"], database.get_or_create_saved_deck(lang))
     form_cards: list[str] = []
-    if lang == "es" and entry and not to_list:
+    if entry and not to_list:
         # Irregular tenses of a new verb get their form cards (#1539); they
         # copy the verb's deck/due. Not for ★ List (#1639): a word parked
         # there is one row; its form cards appear when it is promoted.
@@ -590,11 +591,11 @@ def add_word_to_list(word_zh: str, lang: str = "zh") -> dict:
     }
 
 
-def seed_es_irregular_form_cards(activate: bool = False) -> dict:
-    """Create the Spanish irregular-verb form cards (#1296, #1539) that the
+def seed_irregular_form_cards(activate: bool = False, lang: str = "es") -> dict:
+    """Create the irregular-verb form cards of `lang` (#1296, #1539) that the
     verbs in the collection are missing.
 
-    For every Spanish verb entry, one form card per tense in which it has an
+    For every verb entry, one form card per tense in which it has an
     irregular form (verb_slots.irregular_card_plan()) — "traer · Presente".
     Each new card copies the deck and due date of the verb's earliest existing
     form card, else of the verb's own creating card, and stays parked
@@ -604,7 +605,7 @@ def seed_es_irregular_form_cards(activate: bool = False) -> dict:
     migration script scripts/migrate_irregular_form_cards.py does that).
 
     activate=True (#1438) additionally moves every form card still parked in
-    the Spanish Saved deck into today's Spanish Daily `creating` deck as a
+    the language's Saved deck into today's Daily `creating` deck as a
     fresh new card (database.promote_saved_word, same as Browse's promote).
 
     Returns {"created": [word_zh], "skipped": [word_zh], "errors": [str],
@@ -612,17 +613,17 @@ def seed_es_irregular_form_cards(activate: bool = False) -> dict:
     (nothing to copy deck/due from).
     """
     activated: list[str] = []
-    saved_deck_id = database.get_or_create_saved_deck("es")
-    plan = irregular_cards.plan_migration(database.anki_today().isoformat())
-    applied = irregular_cards.apply_migration({"create": plan["create"]})
+    saved_deck_id = database.get_or_create_saved_deck(lang)
+    plan = irregular_cards.plan_migration(database.anki_today().isoformat(), lang)
+    applied = irregular_cards.apply_migration({"create": plan["create"]}, lang)
     created: list[str] = applied["created_words"]
     skipped: list[str] = [s["word_zh"] for s in plan["skipped"]]
     errors: list[str] = list(applied["errors"])
     if activate:
         target_day = database.anki_today().isoformat()
-        daily_deck_id, _ = database.get_or_create_daily_deck(target_day, "es")
+        daily_deck_id, _ = database.get_or_create_daily_deck(target_day, lang)
         leaf_decks = database.get_or_create_category_decks(daily_deck_id, target_day)
-        rows = database.saved_form_cards(saved_deck_id)
+        rows = database.saved_form_cards(saved_deck_id, lang)
         for r in rows:
             try:
                 if database.promote_saved_word(
@@ -639,35 +640,48 @@ def _sync_form_pause_and_invalidate() -> None:
     anything changed."""
     import tense_focus
     changed = tense_focus.sync_form_cards()
-    if _sync_irregular_vocab_and_invalidate(invalidate=False):
+    if _sync_irregular_vocab_and_invalidate("es", invalidate=False):
         changed = True
     if changed:
         queue_mgr.invalidate()
 
 
-def _sync_irregular_vocab_and_invalidate(invalidate: bool = True) -> int:
+def _sync_irregular_vocab_and_invalidate(lang: str, invalidate: bool = True) -> int:
     """Hide/restore the normal creating card of irregular verbs with form cards
     (#1552) per the setting; drops the cached queues if anything changed."""
     import conj_patterns
-    changed = database.sync_irregular_vocab_pause(not conj_patterns.vocab_creating_visible())
+    changed = database.sync_irregular_vocab_pause(
+        not conj_patterns.vocab_creating_visible(lang), lang)
     if changed and invalidate:
         queue_mgr.invalidate()
     return changed
 
 
-@router.post("/api/es/irregular-form-cards")
-def create_es_irregular_form_cards(body: dict | None = None):
-    """Create the irregular-verb form cards in Español ★ List (#1296).
+def _verb_lang(lang: str) -> str:
+    """Path parameter of the /api/{lang}/… verb endpoints: a language with a
+    verb grammar, else 404."""
+    if not verb_grammar.has(lang):
+        raise HTTPException(status_code=404, detail=f"No verb grammar for '{lang}'")
+    return lang
+
+
+@router.post("/api/{lang}/irregular-form-cards")
+def create_irregular_form_cards(lang: str, body: dict | None = None):
+    """Create the missing irregular-verb form cards of a language (#1296, #1717).
     Optional JSON body {"activate": true} also moves them into today's deck (#1438)."""
     import lexicon
     activate = (body or {}).get("activate", False)
     if not isinstance(activate, bool):
         raise HTTPException(status_code=400, detail="'activate' must be true or false")
-    if not lexicon.available("es"):
-        raise HTTPException(status_code=400, detail="Spanish lexicon is not available")
-    result = seed_es_irregular_form_cards(activate=activate)
+    _verb_lang(lang)
+    if not lexicon.available(lang):
+        raise HTTPException(status_code=400, detail=f"No lexicon for '{lang}'")
+    result = seed_irregular_form_cards(activate=activate, lang=lang)
     if activate:
-        _sync_form_pause_and_invalidate()
+        if lang == "es":
+            _sync_form_pause_and_invalidate()
+        else:
+            _sync_irregular_vocab_and_invalidate(lang, invalidate=False)
         queue_mgr.invalidate()
     return result
 
@@ -703,44 +717,42 @@ def put_tts_voice(body: dict):
     return _tts_voices_payload()
 
 
-def _verb_slot_weights_payload() -> dict:
+def _verb_slot_weights_payload(lang: str) -> dict:
     """Shared response of the verb-slot-weights endpoints (#1306)."""
-    import lexicon
     import verb_slots
-    defaults = verb_slots.default_weights("es")
+    from verb_grammar import common, labels
+    defaults = verb_slots.default_weights(lang)
     if not defaults:
         raise HTTPException(status_code=400, detail="Verb slot weights are not available")
-    tense_labels = {t: lexicon._TENSE_LABELS.get(t) or ("Perfecto" if t == "perf" else t)
-                    for t in defaults["tenses"]}
-    person_labels = {p: verb_slots._PERSON_DE.get(p, p) for p in defaults["persons"]}
-    return {"weights": verb_slots.weights("es"), "defaults": defaults,
-            "labels": {"tenses": tense_labels, "persons": person_labels}}
+    return {"weights": verb_slots.weights(lang), "defaults": defaults,
+            "labels": {"tenses": {t: labels.tense(t, lang) for t in defaults["tenses"]},
+                       "persons": {p: common.PERSON_DE.get(p, p) for p in defaults["persons"]}}}
 
 
-@router.get("/api/es/verb-slot-weights")
-def get_es_verb_slot_weights():
-    """Effective + default weights of the Spanish verb slot rotation (#1306)."""
-    return _verb_slot_weights_payload()
+@router.get("/api/{lang}/verb-slot-weights")
+def get_verb_slot_weights(lang: str):
+    """Effective + default weights of the verb slot rotation (#1306)."""
+    return _verb_slot_weights_payload(_verb_lang(lang))
 
 
-@router.put("/api/es/verb-slot-weights")
-def put_es_verb_slot_weights(body: dict):
+@router.put("/api/{lang}/verb-slot-weights")
+def put_verb_slot_weights(lang: str, body: dict):
     """Store a weight override, body {"tenses": {...}, "persons": {...}} (#1306)."""
     import verb_slots
     try:
-        clean = verb_slots.validate_weights("es", body)
+        clean = verb_slots.validate_weights(_verb_lang(lang), body)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    database.set_app_setting(verb_slots.SETTING_KEY, json.dumps(clean))
-    return _verb_slot_weights_payload()
+    database.set_app_setting(verb_slots.setting_key(lang), json.dumps(clean))
+    return _verb_slot_weights_payload(lang)
 
 
-@router.delete("/api/es/verb-slot-weights")
-def reset_es_verb_slot_weights():
+@router.delete("/api/{lang}/verb-slot-weights")
+def reset_verb_slot_weights(lang: str):
     """Drop the override: back to the configured defaults (#1306)."""
     import verb_slots
-    database.set_app_setting(verb_slots.SETTING_KEY, "")
-    return _verb_slot_weights_payload()
+    database.set_app_setting(verb_slots.setting_key(_verb_lang(lang)), "")
+    return _verb_slot_weights_payload(lang)
 
 
 def _tense_focus_payload() -> dict:
@@ -784,49 +796,51 @@ def step_es_tense_focus(body: dict):
     return _tense_focus_payload()
 
 
-@router.get("/api/es/conj-settings")
-def get_es_conj_settings():
+@router.get("/api/{lang}/conj-settings")
+def get_conj_settings(lang: str):
     """Conjugation pattern scheduler settings (#1395)."""
     import conj_patterns
-    return conj_patterns.settings()
+    return conj_patterns.settings(_verb_lang(lang))
 
 
-@router.put("/api/es/conj-settings")
-def put_es_conj_settings(body: dict):
+@router.put("/api/{lang}/conj-settings")
+def put_conj_settings(lang: str, body: dict):
     """Partial update {enabled?, desired_retention?, pull_per_day?,
     irregular_creating_unburied?, tense_cues?} (#1395)."""
     import conj_patterns
+    _verb_lang(lang)
     try:
         clean = conj_patterns.validate_settings(body)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    conj_patterns.save_settings(clean)
+    conj_patterns.save_settings(clean, lang)
     if "irregular_vocab_creating_visible" in clean:
-        _sync_irregular_vocab_and_invalidate()
-    return conj_patterns.settings()
+        _sync_irregular_vocab_and_invalidate(lang)
+    return conj_patterns.settings(_verb_lang(lang))
 
 
-@router.get("/api/es/conj-patterns")
-def get_es_conj_patterns():
+@router.get("/api/{lang}/conj-patterns")
+def get_conj_patterns(lang: str):
     """Every conjugation pattern (catalog + everything in the DB) with its
     recognition / production status (#1395)."""
     import conj_patterns
-    states = database.get_conj_states("es")
-    stats = database.conj_log_stats("es")
+    _verb_lang(lang)
+    states = database.get_conj_states(lang)
+    stats = database.conj_log_stats(lang)
     today = database.anki_today().isoformat()
-    items = {p["key"]: p for p in conj_patterns.catalog("es")}
+    items = {p["key"]: p for p in conj_patterns.catalog(lang)}
     for key, _mode in list(states) + list(stats):
         if key not in items:
             parts = key.split(":")
-            items[key] = {"key": key, "label": conj_patterns.label_for_key(key),
+            items[key] = {"key": key, "label": conj_patterns.label_for_key(key, lang),
                           "kind": {"reg": "regular", "irr": "group"}.get(parts[0], "verb"),
                           "tense": parts[1] if len(parts) > 1 else ""}
     patterns = []
     for p in items.values():
         patterns.append({
             **p,
-            "recog": conj_patterns.pattern_status("es", p["key"], "recog", states, stats, today),
-            "prod": conj_patterns.pattern_status("es", p["key"], "prod", states, stats, today),
+            "recog": conj_patterns.pattern_status(lang, p["key"], "recog", states, stats, today),
+            "prod": conj_patterns.pattern_status(lang, p["key"], "prod", states, stats, today),
         })
     return {"patterns": patterns, "today": today}
 
@@ -947,7 +961,7 @@ def word_to_day(word_id: int, body: dict | None = None):
     daily_deck_id, deck_path = database.get_or_create_daily_deck(target_day, lang)
     leaf_decks = database.get_or_create_category_decks(daily_deck_id, target_day)
     moved = database.reset_word_to_new(word_id, leaf_decks, target_day)
-    if lang == "es":
+    if verb_grammar.has(lang):
         _bring_form_cards(entry, leaf_decks, saved_deck_id, target_day)
     queue_mgr.invalidate()
     return {
@@ -960,13 +974,13 @@ def word_to_day(word_id: int, body: dict | None = None):
 
 def _bring_form_cards(entry: dict, leaf_decks: dict, saved_deck_id: int,
                       target_day: str) -> None:
-    """A Spanish verb leaving ★ List brings its form cards along (#1539, #1639):
+    """A verb leaving ★ List brings its form cards along (#1539, #1639):
     first the ones still parked in Saved, then any that do not exist yet — new
     verbs get no form cards while they sit in the list. The created ones copy
     the verb's creating card, which has just landed in the Daily deck. Both
     helpers never raise."""
     irregular_cards.promote_form_cards(
-        entry["word_zh"], leaf_decks["creating"], saved_deck_id, target_day)
+        entry["word_zh"], leaf_decks["creating"], saved_deck_id, target_day, entry["lang"])
     irregular_cards.create_cards_for_verb(entry["id"])
 
 
@@ -994,7 +1008,7 @@ def promote_saved(word_id: int, day: str = "today"):
     count = database.promote_saved_word(word_id, leaf_decks, saved_deck_id, target_day)
     if not count:
         raise HTTPException(status_code=404, detail="No saved cards found for this word")
-    if lang == "es" and entry:
+    if entry and verb_grammar.has(lang):
         _bring_form_cards(entry, leaf_decks, saved_deck_id, target_day)
     # Session queues are built once per Anki day and kept in memory, so a card
     # that becomes due today after the build would not be served until tomorrow

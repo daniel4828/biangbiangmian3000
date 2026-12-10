@@ -397,8 +397,8 @@ conjugation 挂载点后面。
 `languages.py` 的语言条目可带可选的 `articles`（目前只有西语：`{"m": "el", "f": "la"}`）。
 `languages.article_for(word, gender, lang)` 据此给名词词头配冠词：`m`→`el`、`f`→`la`，
 以重读 a/ha 开头的阴性名词（显式词表，如 `agua`、`alma`）单数用 `el`，`mf`→`el/la`，
-其余一律 `None`，不抛异常。`GET /api/word/{id}` 的 `article` 字段只供显示（复习卡背面和词条详情页）；
-`word_zh` 与编辑框仍是裸词。法语需要省音（`l'eau`），暂未支持。
+其余一律 `None`，不抛异常。法语（#1717）在元音和哑音 h 前省音（`l'eau`、`l'homme`，但 `le héros`），判定走 `verb_grammar/fr.py` 的 `elides()`。`GET /api/word/{id}` 的 `article` 字段只供显示（复习卡背面和词条详情页）；
+`word_zh` 与编辑框仍是裸词。
 
 ---
 
@@ -436,3 +436,37 @@ conjugation 挂载点后面。
 **中文的绑定一个字节都不许动**——生产库里全部中文牌组绑在 preset id=2（"Anki Default"）上，
 改错过一次浪费了三周（见 CLAUDE.md 的 #629）。所以 `get_or_create_deck` 里 `lang == 'zh'` 仍然
 走原来的 `_ensure_default_preset`，`_ensure_lang_preset` 只对非中文调用。
+
+---
+
+## 动词语法：引擎 + 每种语言一份语法（#1717）
+
+一门语言由四样东西组成，加新语言就是补齐它们：
+
+| 东西 | 位置 | 内容 |
+|---|---|---|
+| 注册条目 | `languages.py` | 名称、声库、牌组树根、冠词、`verb_slots`（参与轮换的时态 + 时态/人称权重） |
+| 词汇表 | `resources/{lang}-lexicon.json.gz` | 词形→原形、变位、频率、性别、英/德释义；由 `scripts/build_{lang}_lexicon.py` 离线生成 |
+| 语法 | `verb_grammar/{lang}.py` + `{lang}_patterns.py` | 词尾、什么算不规则、复合时态怎么拼、自反代词、变位模式分组 |
+| 时态名称 | `verb_grammar/labels.py` | 界面上显示的时态名；**两种语言不得共用同一个名称**（形态卡靠它判断语言，有测试守着） |
+
+**引擎与语言无关**：`verb_slots.py`（时态×人称轮换、形态卡）、`conj_patterns.py`（✓/✗ 变位评分的
+独立调度器）、`irregular_cards.py`。`verb_grammar/` 之外的代码不得用 `if lang == ...` 回答语法问题。
+接口清单见 `verb_grammar/__init__.py` 的 docstring。
+
+- **设置键**：西语沿用历史键 `es_*`，其它语言 `<lang>_*`（`conj_patterns._key()`、`verb_slots.setting_key()`）
+- **API**：`/api/{lang}/conj-settings|conj-patterns|verb-slot-weights|irregular-form-cards`，没有语法的语言返回 404
+- **前端**：`static/js/settings.js` 的 `VERB_LANGS` + `_verbLangPanelsHtml(lang)`，每种语言一页、同一套面板
+- **今日时态（#1434）只有西语有**：`tense_focus.py` 不泛化（Daniel 2026-12-10 决定，法语先不要）
+
+### 法语的特点
+
+- 轮换时态：Présent、Passé composé、Imparfait、Futur proche、Futur simple、Conditionnel présent、
+  Subjonctif présent、Impératif、Impératif négatif。Passé simple 与 Subjonctif imparfait 只在阅读时标注，不练
+- **不规则 = 发音不规则**（同西语 #1539）：`manger`/`commencer`/`appeler`/`acheter`/`payer` 没有形态卡，
+  只有自己的变位模式卡。形态卡时态：Présent、Imparfait（仅 être）、Futur simple、Subjonctif présent、
+  Impératif（être/avoir/savoir/vouloir）、Participe passé
+- Passé composé 的助动词：固定的 être 动词表 `ETRE_VERBS` + 所有自反动词；目标形用阳性，
+  提示词允许 AI 按主语配合
+- 省音（`m'appelle`、`n'ai`、`l'eau`）靠 `elides()`，送气 h 是显式词表
+- 一个槽位有两种写法时（paie/paye、assieds/assois）词汇表只标一种

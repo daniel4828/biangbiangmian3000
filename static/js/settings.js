@@ -3,7 +3,7 @@
 let _capturingAction = null;
 let _settingsMsg = '';
 let _dayCutoffHour = 5;
-let _settingsPage = null; // null = index; else 'review'|'cards'|'languages'|'spanish'|'stories'|'appearance'|'shortcuts'|'advanced'
+let _settingsPage = null; // null = index; else 'review'|'cards'|'languages'|'spanish'|'french'|'stories'|'appearance'|'shortcuts'|'advanced'
 let _settingsQuery = '';  // settings search box on the index page
 let _settingsPages = {};  // last pages object built by renderSettings(), searched by settingsSearch()
 
@@ -89,9 +89,11 @@ function openSettings() {
   _loadAgainRegenEnabled();
   _loadLangSettings();
   _loadDailyTarget();
-  _loadEsSlotWeights();
   _loadTtsVoices();
-  _loadEsConj();
+  for (const lang of Object.keys(VERB_LANGS)) {
+    _loadConj(lang);
+    _loadSlotWeights(lang);
+  }
   _loadEsTenseFocus();
   _loadSentencePrompt();
 }
@@ -222,27 +224,36 @@ async function stepEsTenseFocus(delta) {
   }
 }
 
-// ── Spanish conjugation pattern cards (Musterkarten, #1395) ─────────────────
-let _esConjSettings = null;      // GET /api/es/conj-settings
-let _esConjPatterns = null;      // GET /api/es/conj-patterns
-let _esConjSettingsError = '';
-let _esConjPatternsError = '';
-let _esConjBusy = false;
+// ── Verb languages: one settings page each, same blocks (#1395, #1717) ──────
+// A language appears here when the server has a verb grammar for it
+// (verb_grammar/). `examples` = signal words named in the hint text.
+const VERB_LANGS = {
+  es: { name: 'Spanish', icon: '🇪🇸', list: 'Español', blur: 'Imperfecto', signals: 'ayer, siempre, esta semana …' },
+  fr: { name: 'French', icon: '🇫🇷', list: 'Français', blur: 'Imparfait', signals: 'hier, toujours, cette semaine …' },
+};
+const _perVerbLang = value => Object.fromEntries(Object.keys(VERB_LANGS).map(l => [l, value]));
 
-async function _loadEsConj() {
+// ── Conjugation pattern cards (Musterkarten, #1395) ─────────────────────────
+const _conjSettings = _perVerbLang(null);      // GET /api/{lang}/conj-settings
+const _conjPatterns = _perVerbLang(null);      // GET /api/{lang}/conj-patterns
+const _conjSettingsError = _perVerbLang('');
+const _conjPatternsError = _perVerbLang('');
+let _conjBusy = false;
+
+async function _loadConj(lang) {
   try {
-    _esConjSettings = await api('GET', '/api/es/conj-settings');
-    _esConjSettingsError = '';
+    _conjSettings[lang] = await api('GET', `/api/${lang}/conj-settings`);
+    _conjSettingsError[lang] = '';
   } catch (e) {
-    _esConjSettings = null;
-    _esConjSettingsError = e.message;
+    _conjSettings[lang] = null;
+    _conjSettingsError[lang] = e.message;
   }
   try {
-    _esConjPatterns = await api('GET', '/api/es/conj-patterns');
-    _esConjPatternsError = '';
+    _conjPatterns[lang] = await api('GET', `/api/${lang}/conj-patterns`);
+    _conjPatternsError[lang] = '';
   } catch (e) {
-    _esConjPatterns = null;
-    _esConjPatternsError = e.message;
+    _conjPatterns[lang] = null;
+    _conjPatternsError[lang] = e.message;
   }
   renderSettings();
 }
@@ -256,17 +267,17 @@ function _conjCellHtml(st) {
   return main + small;
 }
 
-function _esConjSettingsHtml() {
-  if (_esConjSettingsError) return `<div class="keymap-label">${_escHtml(_esConjSettingsError)}</div>`;
-  if (!_esConjSettings) return '<div class="keymap-label">Loading…</div>';
-  const s = _esConjSettings;
-  const dis = _esConjBusy ? 'disabled' : '';
+function _conjSettingsHtml(lang) {
+  if (_conjSettingsError[lang]) return `<div class="keymap-label">${_escHtml(_conjSettingsError[lang])}</div>`;
+  if (!_conjSettings[lang]) return '<div class="keymap-label">Loading…</div>';
+  const s = _conjSettings[lang];
+  const dis = _conjBusy ? 'disabled' : '';
   return `
     <div class="keymap-row">
       <span class="keymap-label">Also rate the conjugation</span>
       <label class="switch-wrap">
         <input type="checkbox" ${s.enabled ? 'checked' : ''} ${dis}
-               onchange="saveEsConjSettings({enabled: this.checked})" style="width:18px;height:18px;cursor:pointer">
+               onchange="saveConjSettings('${lang}', {enabled: this.checked})" style="width:18px;height:18px;cursor:pointer">
       </label>
     </div>
     <div class="keymap-row">
@@ -276,47 +287,47 @@ function _esConjSettingsHtml() {
                onchange="setTenseBlur(this.checked)" style="width:18px;height:18px;cursor:pointer">
       </label>
     </div>
-    <div class="keymap-label" style="margin:-4px 0 8px 0;opacity:.7">In the label “Imperfecto · 3. Sg.” the tense is blurred until you tap it; the person stays readable. Saved on this device only.</div>
+    <div class="keymap-label" style="margin:-4px 0 8px 0;opacity:.7">In the label “${VERB_LANGS[lang].blur} · 3. Sg.” the tense is blurred until you tap it; the person stays readable. Saved on this device only.</div>
     <div class="keymap-row">
       <span class="keymap-label">Tense signal words</span>
       <label class="switch-wrap">
         <input type="checkbox" ${s.tense_cues ? 'checked' : ''} ${dis}
-               onchange="saveEsConjSettings({tense_cues: this.checked})" style="width:18px;height:18px;cursor:pointer">
+               onchange="saveConjSettings('${lang}', {tense_cues: this.checked})" style="width:18px;height:18px;cursor:pointer">
       </label>
     </div>
-    <div class="keymap-label" style="margin:-4px 0 8px 0;opacity:.7">Sentences with a verb slot get context that makes the tense clear (ayer, siempre, esta semana …), and the AI instead of Google writes the German translation with signal words. Off = Google only.</div>
+    <div class="keymap-label" style="margin:-4px 0 8px 0;opacity:.7">Sentences with a verb slot get context that makes the tense clear (${VERB_LANGS[lang].signals}), and the AI instead of Google writes the German translation with signal words. Off = Google only.</div>
     <div class="keymap-row">
       <span class="keymap-label">Target retention</span>
       <input type="number" min="0.80" max="0.97" step="0.01" value="${_escHtml(String(s.desired_retention))}" style="width:80px" ${dis}
-             onchange="saveEsConjSettings({desired_retention: Number(this.value)})">
+             onchange="saveConjSettings('${lang}', {desired_retention: Number(this.value)})">
     </div>
     <div class="keymap-row">
       <span class="keymap-label">Verb cards pulled forward per day</span>
       <input type="number" min="0" max="50" step="1" value="${_escHtml(String(s.pull_per_day))}" style="width:80px" ${dis}
-             onchange="saveEsConjSettings({pull_per_day: Number(this.value)})">
+             onchange="saveConjSettings('${lang}', {pull_per_day: Number(this.value)})">
     </div>
     <div class="keymap-label" style="margin:-4px 0 8px 0;opacity:.7">If a pattern is due but no matching verb card is, an already learned verb card is pulled forward to today. 0 = off.</div>
     <div class="keymap-row">
       <span class="keymap-label">Don't bury Creating for irregular verbs</span>
       <label class="switch-wrap">
         <input type="checkbox" ${s.irregular_creating_unburied ? 'checked' : ''} ${dis}
-               onchange="saveEsConjSettings({irregular_creating_unburied: this.checked})" style="width:18px;height:18px;cursor:pointer">
+               onchange="saveConjSettings('${lang}', {irregular_creating_unburied: this.checked})" style="width:18px;height:18px;cursor:pointer">
       </label>
     </div>
     <div class="keymap-row">
       <span class="keymap-label">Show the normal Creating card for irregular verbs</span>
       <label class="switch-wrap">
         <input type="checkbox" ${s.irregular_vocab_creating_visible ? 'checked' : ''} ${dis}
-               onchange="saveEsConjSettings({irregular_vocab_creating_visible: this.checked})" style="width:18px;height:18px;cursor:pointer">
+               onchange="saveConjSettings('${lang}', {irregular_vocab_creating_visible: this.checked})" style="width:18px;height:18px;cursor:pointer">
       </label>
     </div>
     <div class="keymap-label" style="margin:-4px 0 8px 0;opacity:.7">Off: the form cards replace it. Reading and Listening stay. Only affects verbs that have form cards.</div>`;
 }
 
-function _esConjPatternsHtml() {
-  if (_esConjPatternsError) return `<div class="keymap-label">${_escHtml(_esConjPatternsError)}</div>`;
-  if (!_esConjPatterns) return '<div class="keymap-label">Loading…</div>';
-  const pats = _esConjPatterns.patterns || [];
+function _conjPatternsHtml(lang) {
+  if (_conjPatternsError[lang]) return `<div class="keymap-label">${_escHtml(_conjPatternsError[lang])}</div>`;
+  if (!_conjPatterns[lang]) return '<div class="keymap-label">Loading…</div>';
+  const pats = _conjPatterns[lang].patterns || [];
   if (!pats.length) return '<div class="keymap-label">No patterns.</div>';
   let rows = '';
   let lastTense = null;
@@ -336,16 +347,16 @@ function _esConjPatternsHtml() {
     <tbody>${rows}</tbody></table>`;
 }
 
-async function saveEsConjSettings(partial) {
-  if (_esConjBusy) return;
-  _esConjBusy = true;
+async function saveConjSettings(lang, partial) {
+  if (_conjBusy) return;
+  _conjBusy = true;
   try {
-    _esConjSettings = await api('PUT', '/api/es/conj-settings', partial);
+    _conjSettings[lang] = await api('PUT', `/api/${lang}/conj-settings`, partial);
   } catch (e) {
     showError('Conjugation setting could not be saved: ' + e.message);
-    try { _esConjSettings = await api('GET', '/api/es/conj-settings'); } catch (_) { /* keep old */ }
+    try { _conjSettings[lang] = await api('GET', `/api/${lang}/conj-settings`); } catch (_) { /* keep old */ }
   } finally {
-    _esConjBusy = false;
+    _conjBusy = false;
     renderSettings();
   }
 }
@@ -388,7 +399,7 @@ async function _renderSetupVoice() {
   }
   const lang = setupLang();
   const langs = lang === 'multi' ? Object.keys(_ttsVoices.langs) : [lang];
-  const names = { zh: 'Chinesisch', es: 'Spanisch' };
+  const names = { zh: 'Chinesisch', es: 'Spanisch', fr: 'Französisch' };
   box.innerHTML = langs.filter(l => _ttsVoices.langs[l]).map(l => {
     const cfg = _ttsVoices.langs[l];
     const opts = cfg.options.map(o =>
@@ -407,53 +418,53 @@ async function setTtsVoice(lang, voice) {
   renderSettings();
 }
 
-// ── Spanish verb slot weights (issue #1306) ─────────────────────────────────
-let _esSlotWeights = null;      // GET /api/es/verb-slot-weights; null = not loaded
-let _esSlotWeightsFailed = false;
-let _esSlotWeightsBusy = false;
-let _esSlotDraft = null;        // typed-but-unsaved values, survives re-renders
+// ── Verb slot weights (issue #1306) ─────────────────────────────────────────
+const _slotWeights = _perVerbLang(null);  // GET /api/{lang}/verb-slot-weights; null = not loaded
+const _slotWeightsFailed = _perVerbLang(false);
+let _slotWeightsBusy = false;
+const _slotDraft = _perVerbLang(null);    // typed-but-unsaved values, survives re-renders
 
-async function _loadEsSlotWeights() {
+async function _loadSlotWeights(lang) {
   try {
-    _esSlotWeights = await api('GET', '/api/es/verb-slot-weights');
-    _esSlotWeightsFailed = false;
-    _esSlotDraft = null;
+    _slotWeights[lang] = await api('GET', `/api/${lang}/verb-slot-weights`);
+    _slotWeightsFailed[lang] = false;
+    _slotDraft[lang] = null;
   } catch (e) {
-    _esSlotWeights = null;
-    _esSlotWeightsFailed = true;
+    _slotWeights[lang] = null;
+    _slotWeightsFailed[lang] = true;
   }
   renderSettings();
 }
 
-function _esSlotWeightsHtml() {
-  if (_esSlotWeightsFailed) return '<div class="keymap-label">Could not load</div>';
-  if (!_esSlotWeights) return '<div class="keymap-label">Loading…</div>';
+function _slotWeightsHtml(lang) {
+  if (_slotWeightsFailed[lang]) return '<div class="keymap-label">Could not load</div>';
+  if (!_slotWeights[lang]) return '<div class="keymap-label">Loading…</div>';
   const group = (part, title) => {
-    const rows = Object.keys(_esSlotWeights.labels[part]).map(code => {
-      const v = _esSlotDraft?.[part]?.[code] ?? _esSlotWeights.weights[part][code];
+    const rows = Object.keys(_slotWeights[lang].labels[part]).map(code => {
+      const v = _slotDraft[lang]?.[part]?.[code] ?? _slotWeights[lang].weights[part][code];
       return `<div class="keymap-row">
-        <span class="keymap-label">${_escHtml(_esSlotWeights.labels[part][code])}</span>
+        <span class="keymap-label">${_escHtml(_slotWeights[lang].labels[part][code])}</span>
         <input type="number" min="0" step="any" value="${_escHtml(String(v))}" style="width:80px"
           data-slot-part="${part}" data-slot-code="${_escHtml(code)}"
-          oninput="_esSlotWeightInput(this)" ${_esSlotWeightsBusy ? 'disabled' : ''}>
+          oninput="_slotWeightInput('${lang}', this)" ${_slotWeightsBusy ? 'disabled' : ''}>
       </div>`;
     }).join('');
     return `<div class="keymap-label"><b>${title}</b></div>${rows}`;
   };
   return `${group('tenses', 'Tenses')}${group('persons', 'Persons')}
     <div class="keymap-row">
-      <button class="keymap-reset-all" onclick="saveEsSlotWeights()" ${_esSlotWeightsBusy ? 'disabled' : ''}>Save</button>
-      <button class="keymap-reset-all" onclick="resetEsSlotWeights()" ${_esSlotWeightsBusy ? 'disabled' : ''}>Reset to defaults</button>
+      <button class="keymap-reset-all" onclick="saveSlotWeights('${lang}')" ${_slotWeightsBusy ? 'disabled' : ''}>Save</button>
+      <button class="keymap-reset-all" onclick="resetSlotWeights('${lang}')" ${_slotWeightsBusy ? 'disabled' : ''}>Reset to defaults</button>
     </div>`;
 }
 
-function _esSlotWeightInput(el) {
-  if (!_esSlotDraft) _esSlotDraft = { tenses: {}, persons: {} };
-  _esSlotDraft[el.dataset.slotPart][el.dataset.slotCode] = el.value;
+function _slotWeightInput(lang, el) {
+  if (!_slotDraft[lang]) _slotDraft[lang] = { tenses: {}, persons: {} };
+  _slotDraft[lang][el.dataset.slotPart][el.dataset.slotCode] = el.value;
 }
 
-async function saveEsSlotWeights() {
-  if (!_esSlotWeights || _esSlotWeightsBusy) return;
+async function saveSlotWeights(lang) {
+  if (!_slotWeights[lang] || _slotWeightsBusy) return;
   const body = { tenses: {}, persons: {} };
   document.querySelectorAll('input[data-slot-part]').forEach(el => {
     const raw = el.value.trim();
@@ -462,35 +473,35 @@ async function saveEsSlotWeights() {
   for (const part of ['tenses', 'persons']) {
     for (const [code, v] of Object.entries(body[part])) {
       if (!Number.isFinite(v)) {
-        showError(`Weight for ${_esSlotWeights.labels[part][code]} must be a number`);
+        showError(`Weight for ${_slotWeights[lang].labels[part][code]} must be a number`);
         return;
       }
     }
   }
-  _esSlotWeightsBusy = true;
+  _slotWeightsBusy = true;
   renderSettings();
   try {
-    _esSlotWeights = await api('PUT', '/api/es/verb-slot-weights', body);
-    _esSlotDraft = null;
+    _slotWeights[lang] = await api('PUT', `/api/${lang}/verb-slot-weights`, body);
+    _slotDraft[lang] = null;
   } catch (e) {
     showError('Verb slot weights could not be saved: ' + e.message);
   } finally {
-    _esSlotWeightsBusy = false;
+    _slotWeightsBusy = false;
     renderSettings();
   }
 }
 
-async function resetEsSlotWeights() {
-  if (!_esSlotWeights || _esSlotWeightsBusy) return;
-  _esSlotWeightsBusy = true;
+async function resetSlotWeights(lang) {
+  if (!_slotWeights[lang] || _slotWeightsBusy) return;
+  _slotWeightsBusy = true;
   renderSettings();
   try {
-    _esSlotWeights = await api('DELETE', '/api/es/verb-slot-weights');
-    _esSlotDraft = null;
+    _slotWeights[lang] = await api('DELETE', `/api/${lang}/verb-slot-weights`);
+    _slotDraft[lang] = null;
   } catch (e) {
     showError('Verb slot weights could not be reset: ' + e.message);
   } finally {
-    _esSlotWeightsBusy = false;
+    _slotWeightsBusy = false;
     renderSettings();
   }
 }
@@ -617,10 +628,10 @@ async function runSentencePromptTest() {
 }
 
 // ── Daily card target (issue #1281) ─────────────────────────────────────────
-const _DAILY_TARGET_LANGS = { zh: 'Chinese', es: 'Spanish' };
-let _dailyTargets = { zh: null, es: null };
-let _dailyTargetFailed = { zh: false, es: false };
-let _dailyTargetSaving = { zh: false, es: false };
+const _DAILY_TARGET_LANGS = { zh: 'Chinese', es: 'Spanish', fr: 'French' };
+let _dailyTargets = { zh: null, es: null, fr: null };
+let _dailyTargetFailed = { zh: false, es: false, fr: false };
+let _dailyTargetSaving = { zh: false, es: false, fr: false };
 
 async function _loadDailyTarget() {
   await Promise.all(Object.keys(_DAILY_TARGET_LANGS).map(async lang => {
@@ -700,15 +711,15 @@ async function _saveDailyTarget(lang, fields) {
   }
 }
 
-// ── Spanish irregular verb form cards (issue #1296) ─────────────────────────
-async function createEsIrregularFormCards() {
-  const btn = document.getElementById('es-irregular-btn');
-  const msg = document.getElementById('es-irregular-msg');
+// ── Irregular verb form cards (issue #1296) ─────────────────────────────────
+async function createIrregularFormCards(lang) {
+  const btn = document.getElementById(`${lang}-irregular-btn`);
+  const msg = document.getElementById(`${lang}-irregular-msg`);
   if (!btn || !msg) return;
   btn.disabled = true;
   msg.textContent = 'Creating…';
   try {
-    const r = await api('POST', '/api/es/irregular-form-cards');
+    const r = await api('POST', `/api/${lang}/irregular-form-cards`);
     let text = `Created ${r.created.length}, skipped ${r.skipped.length}`;
     if (r.errors && r.errors.length) text += `, ${r.errors.length} errors: ${r.errors.join('; ')}`;
     msg.textContent = text;
@@ -718,6 +729,32 @@ async function createEsIrregularFormCards() {
   } finally {
     btn.disabled = false;
   }
+}
+
+// Settings blocks every verb language has (Spanish and French page).
+function _verbLangPanelsHtml(lang) {
+  const { list } = VERB_LANGS[lang];
+  return `
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Conjugation pattern cards</h2>
+      <p class="keymap-hint">After flipping a verb card you also rate the conjugation (✓/✗). Patterns are scheduled, not verbs: a missed pattern returns in a few days with another verb. Recognition (Reading + Listening) and production (Creating) are scheduled separately.</p>
+      ${_conjSettingsHtml(lang)}
+      <div class="keymap-hint">Keys: <b>${_keyLabel(_key('conj-ok'))}</b> ✓ / <b>${_keyLabel(_key('conj-fail'))}</b> ✗ — <button class="keymap-reset-all" onclick="openSettingsPage('shortcuts')">Change in Shortcuts</button></div>
+      ${_conjPatternsHtml(lang)}
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Irregular verb cards</h2>
+      <p class="keymap-hint">One card per irregular verb × tense, no AI cost. A new card gets the deck and due date of the verb's own Creating card; verbs in the ${list} ★ List keep theirs parked there.</p>
+      <div class="keymap-row">
+        <button class="keymap-reset-all" id="${lang}-irregular-btn" onclick="createIrregularFormCards('${lang}')">Create missing irregular verb cards</button>
+        <span id="${lang}-irregular-msg" class="keymap-label"></span>
+      </div>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Verb slot weights</h2>
+      <p class="keymap-hint">Higher = appears more often, 0 = never. Defaults come from subtitle corpus frequencies. Weights also set the order in which new patterns are introduced (higher first).</p>
+      ${_slotWeightsHtml(lang)}
+    </div>`;
 }
 
 // ── Languages on/off (issue #1252) ──────────────────────────────────────────
@@ -918,34 +955,18 @@ function renderSettings() {
       ${_ttsVoiceHtml('zh')}
       <h3 class="keymap-subheading">Spanish</h3>
       ${_ttsVoiceHtml('es')}
+      <h3 class="keymap-subheading">French</h3>
+      ${_ttsVoiceHtml('fr')}
       <p class="keymap-hint">Applies to newly generated audio; existing audio keeps its voice.</p>
     </div>` };
+  // Tense of the day is a Spanish-only block; the rest is the same per language.
   pages.spanish = { title: 'Spanish', icon: '🇪🇸', desc: 'Tense of the day, conjugation, irregular verbs', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Tense of the day</h2>
       <p class="keymap-hint">One tense per day; within it the persons rotate (yo, tú, él, nosotros, vosotros, ellos).</p>
       ${_esTenseFocusHtml()}
-    </div>
-    <div class="keymap-panel">
-      <h2 class="keymap-heading">Conjugation pattern cards</h2>
-      <p class="keymap-hint">After flipping a verb card you also rate the conjugation (✓/✗). Patterns are scheduled, not verbs: a missed pattern returns in a few days with another verb. Recognition (Reading + Listening) and production (Creating) are scheduled separately.</p>
-      ${_esConjSettingsHtml()}
-      <div class="keymap-hint">Keys: <b>${_keyLabel(_key('conj-ok'))}</b> ✓ / <b>${_keyLabel(_key('conj-fail'))}</b> ✗ — <button class="keymap-reset-all" onclick="openSettingsPage('shortcuts')">Change in Shortcuts</button></div>
-      ${_esConjPatternsHtml()}
-    </div>
-    <div class="keymap-panel">
-      <h2 class="keymap-heading">Irregular verb cards</h2>
-      <p class="keymap-hint">One card per irregular verb × tense, no AI cost. They land in the Español ★ List — promote them from Browse.</p>
-      <div class="keymap-row">
-        <button class="keymap-reset-all" id="es-irregular-btn" onclick="createEsIrregularFormCards()">Create irregular verb cards (★ List)</button>
-        <span id="es-irregular-msg" class="keymap-label"></span>
-      </div>
-    </div>
-    <div class="keymap-panel">
-      <h2 class="keymap-heading">Verb slot weights</h2>
-      <p class="keymap-hint">Higher = appears more often, 0 = never. Defaults come from subtitle corpus frequencies. Weights also set the order in which new patterns are introduced (higher first).</p>
-      ${_esSlotWeightsHtml()}
-    </div>` };
+    </div>${_verbLangPanelsHtml('es')}` };
+  pages.french = { title: 'French', icon: '🇫🇷', desc: 'Conjugation, irregular verbs', html: _verbLangPanelsHtml('fr') };
   pages.stories = { title: 'Stories & AI', icon: '📖', desc: 'Morning stories, Kontextsummary, Ask AI, GPT', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Morning pre-generation</h2>

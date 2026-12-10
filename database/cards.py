@@ -1,3 +1,4 @@
+import re
 import hashlib
 import json
 import logging
@@ -112,17 +113,17 @@ def promote_saved_word(word_id: int, target_deck_ids: dict,
     return reset_word_to_new(word_id, target_deck_ids, due, from_deck_id=saved_deck_id)
 
 
-def saved_form_cards(saved_deck_id: int) -> list[dict]:
-    """Spanish irregular form entries ({id, word_zh}) with a live card in the
+def saved_form_cards(saved_deck_id: int, lang: str = "es") -> list[dict]:
+    """Irregular form entries of `lang` ({id, word_zh}) with a live card in the
     given (Saved) deck, ordered by entry id."""
     conn = get_db()
     try:
         rows = conn.execute(
             """SELECT DISTINCT e.id, e.word_zh FROM entries e
                JOIN cards c ON c.word_id=e.id
-               WHERE e.source='irregular-forms' AND e.lang='es'
+               WHERE e.source='irregular-forms' AND e.lang=?
                  AND c.deleted_at IS NULL AND c.deck_id=? ORDER BY e.id""",
-            (saved_deck_id,)).fetchall()
+            (lang, saved_deck_id)).fetchall()
         return [dict(r) for r in rows]
     finally:
         conn.close()
@@ -135,35 +136,45 @@ _FORM_CARD_SELECT = """SELECT e.id AS word_id, e.word_zh, c.id AS card_id,
        LEFT JOIN decks d ON d.id=c.deck_id"""
 
 
-def es_verb_creating_cards() -> list[dict]:
-    """Spanish verb candidates (#1539): every es entry that is not a form card
-    and whose headword is a single lowercase word ending in ar/er/ir, with its
-    live `creating` card ({word_id, word_zh, card_id, deck_id, deck_name, due,
-    state}; the card fields are None when it has none). Plain SQL only — the
-    caller decides which of them really are verbs."""
+# Headwords that can be one infinitive, reflexive ones included for French
+# ("se souvenir", "s'asseoir"; Spanish form cards are not made for quejarse).
+_INFINITIVE = {
+    "es": re.compile(r"^[^ ]+(?:ar|er|ir|ír)$"),
+    "fr": re.compile(r"^(?:se )?[^ ]+(?:er|ir|ïr|re)$"),
+}
+
+
+def verb_creating_cards(lang: str = "es") -> list[dict]:
+    """Verb candidates of `lang` (#1539): every entry that is not a form card
+    and whose headword is a lowercase infinitive, with its live `creating` card
+    ({word_id, word_zh, card_id, deck_id, deck_name, due, state}; the card
+    fields are None when it has none). By spelling only — the caller decides
+    which of them really are verbs."""
+    pattern = _INFINITIVE.get(lang)
+    if pattern is None:
+        return []
     conn = get_db()
     try:
         rows = conn.execute(
             _FORM_CARD_SELECT + """
-               WHERE e.lang='es' AND COALESCE(e.source,'') != 'irregular-forms'
-                 AND e.word_zh NOT LIKE '% %'
-                 AND (e.word_zh LIKE '%ar' OR e.word_zh LIKE '%er' OR e.word_zh LIKE '%ir' OR e.word_zh LIKE '%ír')
-               ORDER BY e.id""").fetchall()
-        return [dict(r) for r in rows if r["word_zh"] == r["word_zh"].lower()]
+               WHERE e.lang=? AND COALESCE(e.source,'') != 'irregular-forms'
+               ORDER BY e.id""", (lang,)).fetchall()
+        return [dict(r) for r in rows
+                if r["word_zh"] == r["word_zh"].lower() and pattern.match(r["word_zh"])]
     finally:
         conn.close()
 
 
-def es_form_cards() -> list[dict]:
-    """Spanish irregular-verb form entries (source 'irregular-forms') with their
+def form_cards(lang: str = "es") -> list[dict]:
+    """Irregular-verb form entries of `lang` (source 'irregular-forms') with their
     live `creating` card: {word_id, word_zh, card_id, deck_id, deck_name, due,
     state}. Entries without a live card are left out."""
     conn = get_db()
     try:
         rows = conn.execute(
             _FORM_CARD_SELECT + """
-               WHERE e.lang='es' AND e.source='irregular-forms' AND c.id IS NOT NULL
-               ORDER BY e.id""").fetchall()
+               WHERE e.lang=? AND e.source='irregular-forms' AND c.id IS NOT NULL
+               ORDER BY e.id""", (lang,)).fetchall()
         return [dict(r) for r in rows]
     finally:
         conn.close()
@@ -355,19 +366,22 @@ def sync_form_card_pause(focus_tense: str | None) -> int:
         conn.close()
 
 
-VOCAB_PAUSE_KEY = "es_irregular_vocab_paused"
+def vocab_pause_key(lang: str) -> str:
+    """app_settings key of the marker: "es_irregular_vocab_paused" for Spanish."""
+    return f"{lang}_irregular_vocab_paused"
 
 
-def _irregular_vocab_target_rows(conn) -> list:
-    """Live `creating` cards of Spanish vocabulary entries whose headword is the
+def _irregular_vocab_target_rows(conn, lang: str) -> list:
+    """Live `creating` cards of vocabulary entries of `lang` whose headword is the
     lemma of at least one form-card entry with a live card (#1552):
     rows of id, state, pre_suspend_state, deck_name."""
     from verb_slots import split_form_card_word
     lemmas = set()
     for r in conn.execute(
             """SELECT DISTINCT e.word_zh FROM entries e JOIN cards c ON c.word_id=e.id
-               WHERE e.lang='es' AND e.source='irregular-forms' AND c.deleted_at IS NULL"""):
-        parsed = split_form_card_word(r["word_zh"])
+               WHERE e.lang=? AND e.source='irregular-forms' AND c.deleted_at IS NULL""",
+            (lang,)):
+        parsed = split_form_card_word(r["word_zh"], lang)
         if parsed:
             lemmas.add(parsed[0])
     if not lemmas:
@@ -375,30 +389,30 @@ def _irregular_vocab_target_rows(conn) -> list:
     rows = conn.execute(
         """SELECT c.id, c.state, c.pre_suspend_state, d.name AS deck_name, e.word_zh
            FROM cards c JOIN entries e ON e.id=c.word_id JOIN decks d ON d.id=c.deck_id
-           WHERE c.category='creating' AND c.deleted_at IS NULL AND e.lang='es'
-             AND COALESCE(e.source,'') != 'irregular-forms'""").fetchall()
+           WHERE c.category='creating' AND c.deleted_at IS NULL AND e.lang=?
+             AND COALESCE(e.source,'') != 'irregular-forms'""", (lang,)).fetchall()
     return [r for r in rows if r["word_zh"] in lemmas]
 
 
-def irregular_vocab_creating_card_ids(conn=None) -> set[int]:
-    """Ids of the normal `creating` cards of irregular Spanish verbs that have
+def irregular_vocab_creating_card_ids(conn=None, lang: str = "es") -> set[int]:
+    """Ids of the normal `creating` cards of irregular verbs of `lang` that have
     form cards (#1552)."""
     own_conn = conn is None
     if own_conn:
         conn = get_db()
     try:
-        return {r["id"] for r in _irregular_vocab_target_rows(conn)}
+        return {r["id"] for r in _irregular_vocab_target_rows(conn, lang)}
     finally:
         if own_conn:
             conn.close()
 
 
-def sync_irregular_vocab_pause(hide: bool) -> int:
-    """Hide (suspend) or restore the normal `creating` card of irregular Spanish
-    verbs that have form cards (#1552). Same marker mechanism as
+def sync_irregular_vocab_pause(hide: bool, lang: str = "es") -> int:
+    """Hide (suspend) or restore the normal `creating` card of irregular verbs
+    of `lang` that have form cards (#1552). Same marker mechanism as
     sync_form_card_pause: only cards in new/learning/review/relearn outside the
     'Saved' deck are suspended (pre_suspend_state remembers the state, ids go
-    into app_settings['es_irregular_vocab_paused']); manual suspensions, leeches
+    into app_settings[vocab_pause_key(lang)]); manual suspensions, leeches
     and ★ List cards are never touched. Idempotent. Returns the number of state
     changes."""
     import json
@@ -406,7 +420,7 @@ def sync_irregular_vocab_pause(hide: bool) -> int:
     conn = get_db()
     try:
         raw = conn.execute("SELECT value FROM app_settings WHERE key=?",
-                           (VOCAB_PAUSE_KEY,)).fetchone()
+                           (vocab_pause_key(lang),)).fetchone()
         marker: set[int] = set()
         if raw and raw["value"]:
             try:
@@ -419,7 +433,7 @@ def sync_irregular_vocab_pause(hide: bool) -> int:
         original = set(marker)
 
         conn.execute("BEGIN IMMEDIATE")
-        targets = {r["id"]: r for r in _irregular_vocab_target_rows(conn)}
+        targets = {r["id"]: r for r in _irregular_vocab_target_rows(conn, lang)}
         changed = 0
         if marker:
             ph = ",".join("?" * len(marker))
@@ -450,7 +464,7 @@ def sync_irregular_vocab_pause(hide: bool) -> int:
             conn.execute(
                 "INSERT INTO app_settings(key,value) VALUES(?,?) "
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (VOCAB_PAUSE_KEY, json.dumps(sorted(marker))))
+                (vocab_pause_key(lang), json.dumps(sorted(marker))))
         conn.commit()
         return changed
     except Exception:
@@ -873,23 +887,26 @@ def _get_virtually_buried_word_ids(
 
 
 def _irregular_verb_word_ids(conn, word_ids) -> set[int]:
-    """Subset of word_ids that are irregular Spanish verbs (plain verb entries,
-    not form cards - #1553), empty while the es_conj_irregular_no_bury setting
-    is off (#1395)."""
+    """Subset of word_ids that are irregular verbs of a language with a verb
+    grammar (plain verb entries, not form cards - #1553), without the languages
+    whose {lang}_conj_irregular_no_bury setting is off (#1395)."""
     if not word_ids:
         return set()
     import conj_patterns
     import verb_slots
-    if not conj_patterns.irregular_no_bury_active():
+    import verb_grammar
+    langs = [l for l in verb_grammar.langs() if conj_patterns.irregular_no_bury_active(l)]
+    if not langs:
         return set()
     ids = list(word_ids)
     ph = ",".join("?" * len(ids))
     rows = conn.execute(
-        f"SELECT id, word_zh FROM entries WHERE lang = 'es' AND id IN ({ph})", ids
+        f"SELECT id, word_zh, lang FROM entries WHERE id IN ({ph})", ids
     ).fetchall()
     return {r["id"] for r in rows
-            if verb_slots.split_form_card_word(r["word_zh"]) is None
-            and conj_patterns.is_irregular_card_word(r["word_zh"])}
+            if r["lang"] in langs
+            and verb_slots.split_form_card_word(r["word_zh"], r["lang"]) is None
+            and conj_patterns.is_irregular_card_word(r["word_zh"], r["lang"])}
 
 
 def resolve_bury_flags(preset: dict) -> tuple[bool, bool, bool]:

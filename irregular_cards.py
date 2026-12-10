@@ -2,8 +2,7 @@
 
 A verb gets one form card ("traer · Presente") for every tense in which it has
 an irregular form, judged by pronunciation (verb_slots.irregular_card_plan()).
-Tenses: Presente, Indefinido, Imperfecto, Futuro, Imperativo, Participio,
-Gerundio. The card rotates over the irregular persons only.
+Which tenses: IRREGULAR_CARD_TENSES of the language's verb grammar. The card rotates over the irregular persons only.
 
 New cards inherit their DECK and DUE DATE from a card the learner already has
 (the earliest old form card of the verb, else the verb's own creating card), so
@@ -20,12 +19,12 @@ import logging
 
 import database
 import lexicon
+import verb_grammar
 import verb_slots
 
 logger = logging.getLogger(__name__)
 
 FORM_SOURCE = "irregular-forms"
-_LANG = "es"
 # Old tense codes that continue as another one: the old Perfecto card becomes
 # the Participio card (the participle stands for the perfect).
 _TENSE_SUCCESSOR = {"perf": "part"}
@@ -60,13 +59,13 @@ def _brief(row: dict) -> dict:
             "due": _day(row["due"]), "state": row["state"]}
 
 
-def _create_form_card(item: dict, deck_id: int, due: str, state: str) -> int:
+def _create_form_card(item: dict, deck_id: int, due: str, state: str, lang: str) -> int:
     """Insert the entry and its single creating card (no AI: headword, gloss
     and note come from the lexicon and verb_slots)."""
-    info = lexicon.lemma_info(item["lemma"], _LANG) or {}
+    info = lexicon.lemma_info(verb_slots.base_verb(item["lemma"], lang), lang) or {}
     entry_id = database.insert_word({
         "word_zh": item["word_zh"],
-        "lang": _LANG,
+        "lang": lang,
         "note_type": "grammar",
         "pos": "Verbform",
         "definition": info.get("gloss_en") or "",
@@ -78,18 +77,18 @@ def _create_form_card(item: dict, deck_id: int, due: str, state: str) -> int:
     return entry_id
 
 
-def plan_migration(today: str) -> dict:
+def plan_migration(today: str, lang: str = "es") -> dict:
     """Compare the form cards in the database with what irregular_card_plan()
     wants and return what to keep / rename / delete / create (JSON-serialisable;
     nothing is written). `today` (YYYY-MM-DD) is the due date of last resort."""
-    verbs = {v["word_zh"]: v for v in database.es_verb_creating_cards()}
-    forms = database.es_form_cards()
+    verbs = {v["word_zh"]: v for v in database.verb_creating_cards(lang)}
+    forms = database.form_cards(lang)
     marker = _gate_marker()
 
     old_by_lemma: dict[str, list[dict]] = {}
     plan = {"keep": [], "rename": [], "delete": [], "create": [], "skipped": []}
     for row in forms:
-        split = verb_slots.split_form_card_word(row["word_zh"])
+        split = verb_slots.split_form_card_word(row["word_zh"], lang)
         if split is None:
             plan["skipped"].append({"word_zh": row["word_zh"],
                                     "reason": "headword is not a form card name"})
@@ -97,7 +96,7 @@ def plan_migration(today: str) -> dict:
         old_by_lemma.setdefault(split[0], []).append({**row, "tense": split[1]})
 
     for lemma in sorted(set(verbs) | set(old_by_lemma)):
-        desired = {p["tense"]: p for p in verb_slots.irregular_card_plan(lemma, _LANG)}
+        desired = {p["tense"]: p for p in verb_slots.irregular_card_plan(lemma, lang)}
         olds = old_by_lemma.get(lemma, [])
         covered: set[str] = set()  # desired tenses that keep an existing card
 
@@ -143,8 +142,8 @@ def plan_migration(today: str) -> dict:
     return plan
 
 
-def apply_migration(plan: dict) -> dict:
-    """Execute a plan from plan_migration(). Every item is attempted on its own;
+def apply_migration(plan: dict, lang: str = "es") -> dict:
+    """Execute a plan from plan_migration() for the same language. Every item is attempted on its own;
     failures are collected in "errors" (never swallowed). Returns
     {"kept", "renamed", "deleted", "created", "skipped", "created_words": [str],
     "errors": [str]}."""
@@ -174,32 +173,33 @@ def apply_migration(plan: dict) -> dict:
                    lambda it=it: database.update_word(it["word_id"], {"notes": it["note_de"]})):
             counts["kept"] += 1
     for it in plan.get("create", []):
-        if database.get_word_by_zh(it["word_zh"], _LANG):
+        if database.get_word_by_zh(it["word_zh"], lang):
             # The entry exists but its card was deleted earlier: inserting a
             # card would be ignored (UNIQUE) — say so instead of pretending.
             counts["errors"].append(
                 f"create {it['word_zh']}: entry exists without a live card")
             continue
         if attempt(f"create {it['word_zh']}",
-                   lambda it=it: _create_form_card(it, it["deck_id"], it["due"], it["state"])):
+                   lambda it=it: _create_form_card(it, it["deck_id"], it["due"], it["state"], lang)):
             counts["created"] += 1
             counts["created_words"].append(it["word_zh"])
     return counts
 
 
 def create_cards_for_verb(word_id: int) -> list[str]:
-    """Create the missing form cards of a newly added Spanish verb, mirroring
+    """Create the missing form cards of a newly added verb (es, fr), mirroring
     the verb's own creating card (same deck, same due date; suspended when that
     card is parked in Saved / suspended). Returns the created headwords. Never
     raises: failures are logged and what was created so far is returned."""
     created: list[str] = []
     try:
         entry = database.get_word(word_id)
-        if not entry or (entry.get("lang") or "zh") != _LANG:
+        lang = (entry or {}).get("lang") or "zh"
+        if not entry or not verb_grammar.has(lang):
             return created
-        if verb_slots.split_form_card_word(entry["word_zh"]):
+        if verb_slots.split_form_card_word(entry["word_zh"], lang):
             return created
-        plan = verb_slots.irregular_card_plan(entry["word_zh"], _LANG)
+        plan = verb_slots.irregular_card_plan(entry["word_zh"], lang)
         if not plan:
             return created
         card = database.live_creating_card(word_id)
@@ -210,10 +210,10 @@ def create_cards_for_verb(word_id: int) -> list[str]:
         state = "suspended" if _is_parked(card, _gate_marker()) else "new"
         due = _day(card["due"]) or database.anki_today().isoformat()
         for item in plan:
-            if database.get_word_by_zh(item["word_zh"], _LANG):
+            if database.get_word_by_zh(item["word_zh"], lang):
                 continue
             try:
-                _create_form_card(item, card["deck_id"], due, state)
+                _create_form_card(item, card["deck_id"], due, state, lang)
                 created.append(item["word_zh"])
             except Exception as e:
                 logger.exception("form card %r failed: %s", item["word_zh"], e)
@@ -223,17 +223,17 @@ def create_cards_for_verb(word_id: int) -> list[str]:
 
 
 def promote_form_cards(lemma: str, leaf_creating_deck_id: int, saved_deck_id: int,
-                       due: str) -> list[str]:
+                       due: str, lang: str = "es") -> list[str]:
     """When a verb is promoted out of Saved, promote its form cards that are
     still parked there into the same `creating` leaf deck (fresh new cards).
     Returns the promoted headwords. Never raises."""
     promoted: list[str] = []
     try:
         lemma = (lemma or "").strip().lower()
-        if not lemma or verb_slots.split_form_card_word(lemma):
+        if not lemma or verb_slots.split_form_card_word(lemma, lang):
             return promoted
-        for row in database.es_form_cards():
-            split = verb_slots.split_form_card_word(row["word_zh"])
+        for row in database.form_cards(lang):
+            split = verb_slots.split_form_card_word(row["word_zh"], lang)
             if not split or split[0] != lemma or row["deck_id"] != saved_deck_id:
                 continue
             if database.promote_saved_word(

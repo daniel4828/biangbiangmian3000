@@ -70,7 +70,7 @@ def _add_verbs():
 def activated(tmp_db):
     """All form cards moved out of Saved; today's tense is Presente."""
     _add_verbs()
-    res = imports_routes.seed_es_irregular_form_cards(activate=True)
+    res = imports_routes.seed_irregular_form_cards(activate=True)
     assert res["errors"] == []
     return res
 
@@ -285,7 +285,7 @@ def test_ensure_daily_targets_syncs_for_es_only(tmp_db, monkeypatch):
 
 def test_activate_moves_cards_out_of_saved_and_pauses_off_tense(tmp_db):
     _add_verbs()
-    res = imports_routes.create_es_irregular_form_cards({"activate": True})
+    res = imports_routes.create_irregular_form_cards("es", {"activate": True})
     assert len(res["activated"]) == 6 and res["errors"] == []
     saved = database.get_or_create_saved_deck("es")
     assert _row("tener · Presente")["deck"] != "Saved"
@@ -301,7 +301,7 @@ def test_activate_moves_cards_out_of_saved_and_pauses_off_tense(tmp_db):
 
 def test_default_does_not_activate(tmp_db):
     _add_verbs()
-    res = imports_routes.seed_es_irregular_form_cards()
+    res = imports_routes.seed_irregular_form_cards()
     assert res["activated"] == [] and len(res["created"]) == 6
     assert _row("tener · Presente")["deck"] == "Saved"
 
@@ -316,4 +316,4 @@ def test_endpoint_without_body_and_bad_activate(tmp_db):
     r = client.post("/api/es/irregular-form-cards", json={"activate": True})
     assert r.status_code == 200 and len(r.json()["activated"]) == 6
     with pytest.raises(HTTPException):
-        imports_routes.create_es_irregular_form_cards({"activate": 1})
+        imports_routes.create_irregular_form_cards("es", {"activate": 1})

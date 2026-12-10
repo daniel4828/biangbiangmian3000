@@ -44,6 +44,6 @@ def test_form_is_irregular(lemma, tense, person, form, expected):
 
 def test_no_verdict_cases():
     assert f("hablar", "Imperativo negativo", "tú", "no hables", "es") is None
-    assert f("parler", "Présent", "je", "parle", "fr") is None
+    assert f("parler", "Présent", "je", "parle", "zh") is None
     assert f("hablar", "Presente", "yo", "", "es") is None
     assert f("hablar", "Presente", "", "hablo", "es") is None  # person missing

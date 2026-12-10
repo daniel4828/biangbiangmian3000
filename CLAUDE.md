@@ -175,7 +175,8 @@
 ├── books/                 # 书籍阅读器（#836）：epub.py（纯标准库 zipfile+ElementTree）、
 │                          #   pdf.py（pypdf，按页抽文字层+记真实页码，不做 OCR）、paginate.py（定长切页）、
 │                          #   __init__.py 的 ingest_file() 是唯一入库入口
-├── verb_slots.py          # 西语动词时态×人称轮换（#1295）：为动词卡挑最少用过的槽位，故事句子必须用该变位形
+├── verb_grammar/          # 每种语言的动词语法（#1717）：es/fr + *_patterns + labels；引擎在 verb_slots/conj_patterns
+├── verb_slots.py          # 动词时态×人称轮换（#1295，es/fr）：为动词卡挑最少用过的槽位，故事句子必须用该变位形
 ├── lexicon.py             # 按语言的词形→原形词汇表（#1293）：读 resources/{lang}-lexicon.json.gz（目前只有 es），由 scripts/build_es_lexicon.py 离线生成；缺文件 = 没有词汇表，从不抛异常
 ├── zh_annotate.py         # 生词标注（#638，零 AI）：HSK 表+词库+jieba+pypinyin+谷歌翻译
 ├── translator.py          # 翻译：**三条通道依次降级**——谷歌 /m 网页（UA 必须伪装成浏览器，#890）→
@@ -542,6 +543,15 @@ FSRS 用毕业评分播种初始 stability/difficulty：默认权重下 **Good �
 
 Browse 的中文 ★ List 新增 `Frequency: most common first`，整词排名越小越靠前，未收录词排最后；每行显示排名或 unlisted。离开中文 Saved 视图恢复默认排序。西班牙语（#1386）同样有这个排序，排名取 `resources/es-lexicon.json.gz` 的原形频率。`word_frequency.py` 缓存读取 `resources/subtlex-ch-ranks.json`（SUBTLEX-CH，99,121 词，电影字幕语料）；`database/browse.py` 按词条语言返回 `frequency_rank`，非中文返回 null。无数据库迁移，无运行时下载。来源和重建方式见 `resources/README.md`。
 
+## 法语与西语同等支持（#1717）
+
+法语有了西语的全部动词功能：时态×人称轮换、变位模式卡（✓/✗ 第二评分）、不规则动词形态卡、信号词+LLM 德语译文、变位表、词汇表、词频、CEFR 提示阶段、每日补充（默认关）、带冠词的名词。下面各「西班牙语……」节描述的机制**对法语同样成立**，除非写明只有西语；设计与加新语言的步骤见 `docs/multilang.md`「动词语法」。
+
+- **结构**：引擎 `verb_slots.py` / `conj_patterns.py` / `irregular_cards.py` 与语言无关；语法在 `verb_grammar/{es,fr}.py` + `*_patterns.py`，时态名在 `verb_grammar/labels.py`（两种语言不得同名）。🔴 包外不许再写 `lang == "es"` 来回答语法问题，用 `verb_grammar.has/get(lang)`
+- **今日时态（#1434/#1438）只有西语有**（Daniel 2026-12-10：法语先不要），形态卡的引入闸门因此对法语不存在
+- API 是 `/api/{lang}/conj-settings|conj-patterns|verb-slot-weights|irregular-form-cards`（无语法的语言 404）；`/api/es/tense-focus` 只有 es。设置键 `es_*` 不变，法语为 `fr_*`。设置页 Spanish / French 共用 `_verbLangPanelsHtml(lang)`
+- 测试 `tests/test_fr_verbs.py`
+
 ## 西班牙语词汇表：词形→原形（#1293）
 
 之前罗曼语阅读器完全不认原形：点 `fui` 会把变位形原样丢给谷歌翻译，没存过的变位形全算"生词"，加词时发的也是变位形。现在仓库自带一份西班牙语词汇表 `resources/es-lexicon.json.gz`（词形→原形、动词时态/人称、频率排名、名词性别、英文释义、德语释义），做法同 #1246：静态资源，运行时零网络、零 AI。来源（doozan/spanish_data 的频率表和维基词典；#1305 起变位与德语释义来自 kaikki.org 的 Wiktionary 抽取，取代原来只有 637 个动词的 Jehle 表）、许可和校验和见 `resources/README.md`；由 `scripts/build_es_lexicon.py` 离线生成，不在运行时构建。
@@ -552,9 +562,9 @@ Browse 的中文 ★ List 新增 `Frequency: most common first`，整词排名�
 - **词条字典新增字段**：`lemma`（候选原形唯一时是原形，否则仍是词形）、`lemmas`（全部候选）、`grammar`、`definition`（英文释义兜底）。`word` 永远是词形——前端靠它定位点击。德语释义对唯一原形去翻译，多义/未知词形仍翻词形
 - **★ List 和 ✓ Known 发的是 `lemma`**（`_addWordFromDict` / `_markKnownFromDict`），点 `hablamos` 加进去的是 `hablar`。`routes/knowledge.py` 的 `_with_entry_ids` 在词形查不到条目时再按原形查一次
 - **西班牙语 A1 基线词表（#1294）**：Daniel 的分级测试结果是扎实的 A1，所以 `annotate/baseline_es.txt` 把词频排名前 300 的原形（排除专有名词）当作"已认识"。默认故意取紧：分级测试里排名 336 的 `ayer`、438 的 `lograr` 他仍不认识，给太宽会把真正的生词藏起来。这是**近似**：真正的 A1 表应是 ELELex（CEFRLex 西语），但构建环境下载不到。只存原形不存变位形——#1293 之后罗曼语标注器按原形判定。重建：`python scripts/build_es_baseline.py [--top 300]`
-- **名词带冠词显示（#1294）**：测试里出现过 "la clima" 这类性别错误，所以西语名词词头在复习卡背面和词条详情页显示为 "el clima" / "la cuenta"。`languages.article_for(word, gender, lang)` 按 `languages.py` 里的 `articles` 表取冠词；以 stressed a/ha 开头的阴性名词（`agua`、`águila`、`alma`、`arma`……，显式词表）单数用 `el`；`mf` 给 `el/la`；不抛异常。`GET /api/word/{id}` 多返回 `article` 字段，**只用于显示**：存库的 `word_zh` 仍是裸词，编辑框也不带冠词。法语暂不做（要处理 `l'` 省音）
+- **名词带冠词显示（#1294）**：测试里出现过 "la clima" 这类性别错误，所以西语名词词头在复习卡背面和词条详情页显示为 "el clima" / "la cuenta"。`languages.article_for(word, gender, lang)` 按 `languages.py` 里的 `articles` 表取冠词；以 stressed a/ha 开头的阴性名词（`agua`、`águila`、`alma`、`arma`……，显式词表）单数用 `el`；`mf` 给 `el/la`；不抛异常。法语同样支持（#1717，元音/哑音 h 前省音为 `l'`）。`GET /api/word/{id}` 多返回 `article` 字段，**只用于显示**：存库的 `word_zh` 仍是裸词，编辑框也不带冠词。
 - **全部词模式包含功能词（#1311）**：`_annotate_all()` 不再跳过 `stopwords_*.txt`（`era` 是 ser 的 Imperfecto，正是要查的词），这些词带 `function_word: true`；听力提示 `_hintKeepWord()` 对它们恒保持可见，与之前一致。Creating 卡背答案句 `#correct-answer-text` 同样 `_makeWordsTappable()`。
-- **法语不受影响**：没有 `fr-lexicon.json.gz` 就没有 `lemmas`/`grammar` 字段，`lemma == word`，行为与以前逐字节相同；以后给法语做一个同格式文件（再加一个 build 脚本）即可启用，不用改 `romance.py`
+- **法语自 #1717 起有自己的 `fr-lexicon.json.gz`**（`scripts/build_fr_lexicon.py`），走同一条路；没有词汇表文件的语言 `lemma == word`
 
 ## 西班牙语动词：时态×人称轮换（#1295）
 
@@ -565,10 +575,10 @@ Browse 的中文 ★ List 新增 `Frequency: most common first`，整词排名�
 - **默认权重**在 `languages.py` 的 `es["verb_slots"]`（`tense_weights` / `person_weights`，百分比）：时态 ind_pres 62 / ind_pret 14 / ind_impf 8 / subj_pres 7 / ind_fut 5 / perf 4 / subj_impf 1.3；人称 3s 47 / 1s 22.5 / 2s 12 / 3p 11 / 1p 7 / 2p 0.4。来源：doozan/spanish_data 的 frequency.csv（OpenSubtitles）按 es-lexicon 标签汇总。配置里没有权重的时态按 1（`ind_cond` 按 3）
 - **命令式有自己的人称权重（#1605）**：`imp_aff`/`imp_neg` 没有 yo，`3s`/`3p` 是 usted/ustedes，通用权重（3s = él，47）会让 usted 占 61%。`es["verb_slots"]["imperative_person_weights"]`（tú 55 / usted 20 / nosotros 15 / ustedes 10 / vosotros 0）按通用权重在命令式人称上的总和归一化，所以命令式整体份额不变。唯一入口 `verb_slots.person_weight(pw, tense, person)`：普通轮换、形态卡、今日时态、`conj_patterns.pick_person` 都走它，别处不许再直接读 `pw[person]` 当槽位权重；设置页暂不可改
 - **设置页可改权重**：设置页 Spanish 块的 "Verb slot weights"，覆盖值存 `app_settings.es_verb_slot_weights`（JSON `{"tenses":{},"persons":{}}`），`verb_slots.weights(lang)` = 默认值叠加覆盖值（只认已知代码、值须为 0–1000 的有限数；存的数据损坏就忽略并回落默认）；`GET/PUT/DELETE /api/es/verb-slot-weights`（PUT 校验失败 400，DELETE = 恢复默认）
-- **启用哪些时态在 `languages.py` 的 `es["verb_slots"]`**：现在是全部七个：Presente → Indefinido → Imperfecto → Perfecto → Futuro → Subjuntivo presente → Subjuntivo imperfecto。法语没有 `verb_slots` → 功能关闭，提示词逐字不变
+- **启用哪些时态在 `languages.py` 的 `es["verb_slots"]`**：现在是全部七个：Presente → Indefinido → Imperfecto → Perfecto → Futuro → Subjuntivo presente → Subjuntivo imperfecto。法语见 #1717
 - **Perfecto 是组合出来的**（`perf` 不是词汇表里的时态码）：`haber` 现在时对应人称 + 过去分词（`ha hablado`）。覆盖词汇表里约 2,900 个动词（#1305 起来自 Wiktionary 变位表）；没有该形式的槽位自动跳过
 - **Presente progresivo（#1606）**：`prog` 同样是组合时态：estar 现在时对应人称 + 副动词（`estoy hablando`，自反 `me estoy quejando`），权重 4，是 `es.verb_slots.tenses` 的第 11 个时态。不建形态卡、不进变位模式调度器（`conj_patterns.TENSES` 不含它，所以没有 ✓/✗ 变位评分）；已存的今日时态设置不会自动加入它，要在设置页勾选
-- **多词动词短语（#1508）**：`tener prisa`、`irle bien a alguien`、`darse cuenta de algo` 由 `expressions.expression_forms()` 生成表层形：动词按词汇表变位 + 其余词原样；占位词（alguien/algo/qn/qch）连同前面的介词去掉；附着代词挪到动词前（`le va bien`，反身 `se` → me/te/se/nos/os）。并入 `database.surface_forms()`，故事匹配、复习高亮/填空、知识模式都认得 `tengo prisa`。批次里有这类短语时故事提示词多一条规则，否则逐字不变。法语没有词汇表，目前返回空
+- **多词动词短语（#1508）**：`tener prisa`、`irle bien a alguien`、`darse cuenta de algo` 由 `expressions.expression_forms()` 生成表层形：动词按词汇表变位 + 其余词原样；占位词（alguien/algo/qn/qch）连同前面的介词去掉；附着代词挪到动词前（`le va bien`，反身 `se` → me/te/se/nos/os）。并入 `database.surface_forms()`，故事匹配、复习高亮/填空、知识模式都认得 `tengo prisa`。批次里有这类短语时故事提示词多一条规则，否则逐字不变。法语同样支持（#1717）
 - **自反动词已支持**（#1301，`quejarse` 等）：`target_form()` 把代词放到变位形前面（`me quejé`、`me he quejado`）；形态卡（#1296）不收自反动词
 - **匹配规则**：句子含目标形式（词边界、不分大小写）→ 记下 `verb_slot`/`grammar_hint`；AI 写了别的形式但仍能匹配（不定式、`surface_forms`）→ 卡片照收、**不挂标签**（标签会撒谎）。补漏句（`_patch_missing`）同样无槽位
 - **`database.surface_forms()` 对非中文并入 `lexicon.forms_of()`**：AI 生成的 `entry_forms` 不全时，高亮/填空/知识模式匹配照样认得变位形。西语反身动词也并入造句槽位的 `target_form()`，例如 `acostarse` 在重组题中会遮住 `se acosta`（#1647）
@@ -916,7 +926,7 @@ Leech 中文列表默认按词频排列并显示排名，同时保留其他排�
 - 默认顺序：Show all → HSK 1–6 → New words only → Unsaved words → Hide all。
 - HSK N 隐藏 N 级及以下，显示更高级和表外词；仅中文可用。`all_words` 返回每词的 `hsk`。
 - #1244：HSK 提示使用 `all_words.hint_hsk`（旧响应回退 `hsk`）。完整词表等级优先；未收录的代词复数（他们等）、词表内动词加给/到/完/过/着/了，按基础词和尾字的最高等级估算。原始 `hsk` 不变，不按单字最低等级猜所有组合词，无法判断的表外词仍显示。已有句子读取时即生效，无需重新生成。
-- **西语 CEFR 阶段（#1369）**：A1/A2/B1/B2（stage id 10–13，仅 es），规则同 HSK：CEFR N 隐藏 ≤N 级词。词级 `cefr` 由 `lexicon.cefr_from_rank()` 按词频排名近似（≤500 A1、≤1000 A2、≤2000 B1、≤4000 B2、≤8000 C1、其余 C2），取候选原形中最常用的那个；不是官方 CEFR 表。旧的已存阶段配置缺少的新阶段插在默认位置，不排到最后。Settings 的 Stages 列表只显示当前语言标签（`activeLang()`）的阶段（#1372）：中文 HSK、西语 CEFR；↑/↓ 跳过隐藏阶段，并且是**移动不是交换**，否则会顺带打乱另一种语言的顺序。非中文卡的目标遮挡走 `resolveTargetSurfaces()` + `card.word_forms`，否则变位形（ser → eres）永远露出来。
+- **西语 CEFR 阶段（#1369）**：A1/A2/B1/B2（stage id 10–13，es 与 fr），规则同 HSK：CEFR N 隐藏 ≤N 级词。词级 `cefr` 由 `lexicon.cefr_from_rank()` 按词频排名近似（≤500 A1、≤1000 A2、≤2000 B1、≤4000 B2、≤8000 C1、其余 C2），取候选原形中最常用的那个；不是官方 CEFR 表。旧的已存阶段配置缺少的新阶段插在默认位置，不排到最后。Settings 的 Stages 列表只显示当前语言标签（`activeLang()`）的阶段（#1372）：中文 HSK、西语 CEFR；↑/↓ 跳过隐藏阶段，并且是**移动不是交换**，否则会顺带打乱另一种语言的顺序。非中文卡的目标遮挡走 `resolveTargetSurfaces()` + `card.word_forms`，否则变位形（ser → eres）永远露出来。
 - Unsaved words 按 `word_id` 判断是否已收入词库；New words only 保留现有生词判断。所有阶段继续隐藏目标答案。
 - 所有会遮挡文字的阶段默认保留目标词前一个词作为回忆提示；Stages 设置可关闭，浏览器用 `listenHintPreviousWord` 保存。
 - 浏览器 `listenHintStages` 保存顺序及启用状态；`listenHintState` 保存稳定阶段 ID，兼容旧 0/1/2 默认值。取消默认阶段时使用第一个可用阶段；重新启用可恢复原默认。设置只在当前浏览器保存，且按语言分开（#1426）：`listenHintStages`、`listenHintState`、`listenHintPreviousWord` 三项都存为 `<key>:<lang>`；设置页用当前语言标签页，复习时用卡片语言。无后缀的旧键只作为回退读取（旧设置成为各语言的起始值），不再写入。
@@ -1304,14 +1314,14 @@ GET    /quick                                        → Mac 快捷窗口页（#
 POST /api/words/{id}/to-day                          → 词条详情页 → Today / → Tomorrow：body {day, confirm?}；只在 ★ List → 直接提升；已在学 → 先返回 needs_confirmation，confirm=true 才重置为新卡（同 #675/#888）
 POST /api/add-word-ai                                → 界面内添加生词（#627）；body {word_zh, day?:today|tomorrow|list, lang?:zh|fr}（#636、#677；#715 起界面一律传 list，接口三值仍有效；lang 见 #726，已存在的词按 entries.lang 落点、不听该参数）；新词返回 {job_id}，已有词直接返回 {status}。**全应用唯一的加词入口**（#643）：顶栏 ＋、播客生词表格、复习界面长按菜单都走它
 GET  /api/add-word-ai/progress/{job_id}              → 轮询后台生成+导入的结果
-POST /api/es/irregular-form-cards                    → 给收藏里的西语不规则动词补缺的形态卡（#1296；#1539 起只建不规则时态）：{created[], skipped[], errors[], activated[]}；零 AI、幂等；无 es 词汇表 → 400
+POST /api/{es|fr}/irregular-form-cards                 → 给收藏里的西语不规则动词补缺的形态卡（#1296；#1539 起只建不规则时态）：{created[], skipped[], errors[], activated[]}；零 AI、幂等；无 es 词汇表 → 400
                                                        可选 body {"activate": true}（#1438）→ 同时把 Saved 里的形态卡搬进今天的 creating 牌组并同步暂停；activate 非布尔 → 400；无 body 照旧
 GET    /api/es/tense-focus                           → 今日时态（#1434）：{settings, current, available}
 PUT    /api/es/tense-focus                           → 部分更新 {enabled?, tenses?, days?}；校验失败 400；成功后同步形态卡暂停（#1438）
 POST   /api/es/tense-focus/step                      → body {delta: 1|-1}，前进/后退一个时态；同样同步形态卡暂停
-GET    /api/es/verb-slot-weights                     → 西语动词槽位权重（#1306）：{weights, defaults, labels{tenses,persons}}
-PUT    /api/es/verb-slot-weights                     → body {tenses:{code:w}, persons:{code:w}}；未知代码/负数/非数字/整组全 0 → 400；返回同 GET
-DELETE /api/es/verb-slot-weights                     → 恢复默认权重；返回同 GET
+GET    /api/{es|fr}/verb-slot-weights                  → 西语动词槽位权重（#1306）：{weights, defaults, labels{tenses,persons}}
+PUT    /api/{es|fr}/verb-slot-weights                  → body {tenses:{code:w}, persons:{code:w}}；未知代码/负数/非数字/整组全 0 → 400；返回同 GET
+DELETE /api/{es|fr}/verb-slot-weights                  → 恢复默认权重；返回同 GET
 GET  /api/browse                                     → {deck_id?, category?, state?, q?, lang?}
 GET  /api/browse-words[?lang=] ；GET /api/search-words?q=[&lang=]  → Browse 页的词表/搜索（#815）：按 **entries.lang** 过滤（不是 decks.lang——无卡片的 reference 词条也要出现），不传则返回全部；前端还按语言过滤侧栏牌组树、非中文时隐藏 Hanzi 区
 DELETE /api/word/{id}                                → Browse 单行 🗑：硬删除词条及其全部卡片（级联，不进垃圾桶）；不存在返回 404（不假装成功）

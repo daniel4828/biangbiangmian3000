@@ -2046,7 +2046,7 @@ function _entryLang(wordData) {
 }
 
 // #1283: frequency rank in the vocab box's corner — lower = more common.
-// Chinese (SUBTLEX-CH) and Spanish (lemma rank, #1386) have ranks; frequency_rank arrives with /api/word/{id}.
+// Chinese (SUBTLEX-CH) and Spanish/French (lemma rank, #1386, #1717) have ranks; frequency_rank arrives with /api/word/{id}.
 function renderWordFreq() {
   const el = document.getElementById('word-freq');
   if (!el) return;
@@ -3031,7 +3031,7 @@ const _HINT_MIN = 0;
 const _HINT_LABELS = ['Show all', 'New words only', 'Hide all',
   'HSK 1', 'HSK 2', 'HSK 3', 'HSK 4', 'HSK 5', 'HSK 6', 'Unsaved words',
   'A1', 'A2', 'B1', 'B2'];
-// #1369: ids 10-13 are CEFR A1-B2 (Spanish only, like HSK 3-8 for Chinese):
+// #1369: ids 10-13 are CEFR A1-B2 (Spanish and French, like HSK 3-8 for Chinese):
 // "A1" hides words of word.cefr <= 1 and keeps harder and unlisted ones.
 const _HINT_ORDER = [0, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 1, 9, 2];
 
@@ -3068,7 +3068,7 @@ function _hintStageConfig(lang) {
 }
 function _hintStageAvailable(id, lang) {
   if (id >= 3 && id <= 8) return lang === 'zh';
-  if (id >= 10 && id <= 13) return lang === 'es';
+  if (id >= 10 && id <= 13) return lang === 'es' || lang === 'fr';
   return true;
 }
 function _hintEnabledStages() {
@@ -3149,7 +3149,7 @@ function _hintCurrentStage() {
 // The stage list lives on the Settings page (#1232), not on the card: it is
 // set once, and on the card it pushed the sentence around. There is no card
 // there, so it lists the stages of the language tab in use (#1372): HSK for
-// Chinese, CEFR for Spanish. Each language tab now has its own stage list,
+// Chinese, CEFR for Spanish and French. Each language tab now has its own stage list,
 // order and settings (#1426); ↑/↓ jump over stages hidden for that language.
 function _hintVisibleStageIds() {
   const lang = activeLang();
@@ -3959,7 +3959,7 @@ function _renderMultiRatingIfNeeded() {
   _renderConjRatingRow();
 }
 
-// ── Conjugation rating (Spanish verb slots → Musterkarten) ───────────────────
+// ── Conjugation rating (verb slots → Musterkarten) ───────────────────
 // null = no choice (nothing is sent), true = richtig, false = falsch.
 // When the row is shown it starts at true (richtig), see _renderConjRatingRow.
 let _conjChoice = null;

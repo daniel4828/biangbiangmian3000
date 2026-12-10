@@ -277,13 +277,18 @@ def get_word_conjugations(word_id: int) -> list[dict]:
 
 
 def _completed_conjugations(lemma: str, word_id: int, lang: str | None) -> list[dict]:
-    """Stored conjugation rows plus the Spanish tenses the AI never generated
+    """Stored conjugation rows plus (Spanish) the tenses the AI never generated
     (Imperativo, Imperfecto de subjuntivo; #1547), built from the lexicon at
     read time — nothing is written."""
     rows = get_word_conjugations(word_id) if word_id else []
+    import verb_grammar
     if lang == "es":
         import conj_table
         rows = conj_table.complete_conjugations(lemma, rows, lang)
+    elif lang == "fr" and not rows:
+        # A form card without a verb entry, or a verb added before the AI wrote tables
+        rows = verb_grammar.get(lang).conjugation_table(lemma)
+    if verb_grammar.has(lang):
         _mark_irregular(lemma, rows, lang)
     return rows
 
@@ -419,7 +424,7 @@ def surface_forms(word_id: int | None, word: str, lang: str) -> list[str]:
         # count are the six of that tense (plus the lemma) — this is what makes
         # highlight/cloze work on those cards.
         import verb_slots
-        parsed = verb_slots.parse_form_card(word)
+        parsed = verb_slots.parse_form_card(word, lang)
         if parsed:
             import lexicon
             lemma, tense = parsed
@@ -427,7 +432,7 @@ def surface_forms(word_id: int | None, word: str, lang: str) -> list[str]:
             forms.extend(f for f in (verb_slots.target_form(lemma, tense, p, lang)
                                      for p in verb_slots.form_card_persons(lemma, tense, lang))
                          if f)
-        elif lang == "es" and word.strip().lower().endswith(("arse", "erse", "irse")):
+        elif (g := verb_slots.grammar(lang)) and g.is_reflexive(word):
             # Story slots generate reflexive forms from the base verb, but the
             # lexicon may have no surface forms indexed under the reflexive lemma.
             cfg = verb_slots.config(lang)
@@ -452,42 +457,43 @@ def form_card_view(entry: dict | None) -> dict | None:
         return entry
     try:
         lang = entry.get("word_lang") or entry.get("lang")
-        if entry.get("note_type") != "grammar" or lang != "es":
+        import verb_grammar
+        if entry.get("note_type") != "grammar" or not verb_grammar.has(lang):
             return entry
         import verb_slots
-        parsed = verb_slots.parse_form_card(entry.get("word_zh"))
+        parsed = verb_slots.parse_form_card(entry.get("word_zh"), lang)
         if not parsed:
             return entry
         lemma, tense = parsed
         # #1569: headword and tense as separate fields — the UI shows the tense
         # as a tag and edits it in its own field; word_zh stays the stored key.
-        import lexicon
+        from verb_grammar import labels
         entry["form_lemma"] = lemma
-        entry["form_tense"] = lexicon._TENSE_LABELS.get(tense, tense)
-        entry["form_tense_options"] = [lexicon._TENSE_LABELS.get(t, t)
-                                       for t in verb_slots.IRREGULAR_CARD_TENSES]
-        row = [verb_slots.target_form(lemma, tense, p, "es")
-               for p in verb_slots.form_card_persons(lemma, tense, "es")]
+        entry["form_tense"] = labels.tense(tense, lang)
+        entry["form_tense_options"] = [labels.tense(t, lang)
+                                       for t in verb_grammar.get(lang).IRREGULAR_CARD_TENSES]
+        row = [verb_slots.target_form(lemma, tense, p, lang)
+               for p in verb_slots.form_card_persons(lemma, tense, lang)]
         row_text = ", ".join(f for f in row if f)
         entry["conjugation_row"] = row_text
         stored = (entry.get("definition_de") or "").strip()
         # old rows stored all six persons, whatever the card rotates over now
-        six_text = ", ".join(f for f in (verb_slots.target_form(lemma, tense, p, "es")
+        six_text = ", ".join(f for f in (verb_slots.target_form(lemma, tense, p, lang)
                                          for p in verb_slots.PERSONS) if f)
         old_rows = {row_text, six_text}
         if tense == "part":
             # #1550: Participio cards renamed from old Perfecto cards (#1539)
             # still store the Perfecto row ("he hecho, has hecho, …")
-            old_rows.add(", ".join(f for f in (verb_slots.target_form(lemma, "perf", p, "es")
+            old_rows.add(", ".join(f for f in (verb_slots.target_form(lemma, "perf", p, lang)
                                                for p in verb_slots.PERSONS) if f))
         if not stored or stored in old_rows:
             gloss = ""
-            head = get_word_by_zh(lemma, "es")
+            head = get_word_by_zh(lemma, lang)
             if head and (head.get("definition_de") or "").strip():
                 gloss = head["definition_de"]
             else:
                 import lexicon
-                gloss = (lexicon.lemma_info(lemma, "es") or {}).get("gloss_de") or ""
+                gloss = (lexicon.lemma_info(verb_slots.base_verb(lemma, lang), lang) or {}).get("gloss_de") or ""
             entry["definition_de"] = gloss
     except Exception as e:
         logger.warning("form_card_view failed for %s — %s", entry.get("word_zh"), e)
@@ -496,29 +502,30 @@ def form_card_view(entry: dict | None) -> dict | None:
 
 def form_card_detail(word: dict | None) -> dict | None:
     """Let a form card borrow etymology/examples/conjugations from the verb's
-    own es headword entry (#1446). Fills only values that are empty on the form
+    own headword entry (#1446). Fills only values that are empty on the form
     card; no DB writes; never raises. Mutates and returns `word`."""
     if not word:
         return word
     try:
         lang = word.get("word_lang") or word.get("lang")
-        if word.get("note_type") != "grammar" or lang != "es":
+        import verb_grammar
+        if word.get("note_type") != "grammar" or not verb_grammar.has(lang):
             return word
         import verb_slots
-        parsed = verb_slots.parse_form_card(word.get("word_zh"))
+        parsed = verb_slots.parse_form_card(word.get("word_zh"), lang)
         if not parsed:
             return word
-        head = get_word_by_zh(parsed[0], "es")
+        head = get_word_by_zh(parsed[0], lang)
         if not head:
             if not word.get("conjugations"):
-                word["conjugations"] = _completed_conjugations(parsed[0], None, "es")
+                word["conjugations"] = _completed_conjugations(parsed[0], None, lang)
             return word
         if not (word.get("etymology") or "").strip():
             word["etymology"] = head.get("etymology")
         if not word.get("examples"):
             word["examples"] = get_word_examples(head["id"])
         if not word.get("conjugations"):
-            word["conjugations"] = _completed_conjugations(parsed[0], head["id"], "es")
+            word["conjugations"] = _completed_conjugations(parsed[0], head["id"], lang)
         word["lemma_word_id"] = head["id"]
     except Exception as e:
         logger.warning("form_card_detail failed for %s — %s", word.get("word_zh"), e)

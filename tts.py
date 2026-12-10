@@ -85,6 +85,19 @@ VOICE_OPTIONS: dict[str, list[tuple[str, str]]] = {
         ("es-PE-CamilaNeural", "Camila – Peru, Frau"),
         ("es-US-PalomaNeural", "Paloma – USA, Frau"),
     ],
+    "fr": [
+        ("fr-FR-DeniseNeural", "Denise – Frankreich, Frau"),
+        ("fr-FR-EloiseNeural", "Éloise – Frankreich, Mädchen"),
+        ("fr-FR-HenriNeural", "Henri – Frankreich, Mann"),
+        ("fr-FR-VivienneMultilingualNeural", "Vivienne – Frankreich, Frau"),
+        ("fr-FR-RemyMultilingualNeural", "Rémy – Frankreich, Mann"),
+        ("fr-BE-CharlineNeural", "Charline – Belgien, Frau"),
+        ("fr-BE-GerardNeural", "Gérard – Belgien, Mann"),
+        ("fr-CH-ArianeNeural", "Ariane – Schweiz, Frau"),
+        ("fr-CH-FabriceNeural", "Fabrice – Schweiz, Mann"),
+        ("fr-CA-SylvieNeural", "Sylvie – Kanada, Frau"),
+        ("fr-CA-AntoineNeural", "Antoine – Kanada, Mann"),
+    ],
 }
 
 

@@ -552,9 +552,10 @@ def test_all_words_includes_function_words_flagged(annotator):
     assert not words["pequeña"].get("function_word")
 
 
-def test_french_is_unchanged_without_a_lexicon(annotator):
-    """No fr lexicon file: no lemma/grammar keys, lemma == word, gloss asked
-    for the surface form — the pre-#1293 result exactly."""
+def test_a_language_without_a_lexicon_is_unchanged(annotator):
+    """No lexicon file (French before #1717): no lemma/grammar keys, lemma ==
+    word, gloss asked for the surface form — the pre-#1293 result exactly."""
+    lexicon.inject("fr", None)
     assert lexicon.available("fr") is False
     new = _new("Cela va amoindrir le risque.", lang="fr")
     assert new["amoindrir"] == {"word": "amoindrir", "lemma": "amoindrir", "definition_de": "DE:amoindrir"}
