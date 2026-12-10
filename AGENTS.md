@@ -8,10 +8,6 @@
 - `CLAUDE.md` 很长，按标题搜索、分段读取，避免一次输出截断。不要把它直接复制或链接成 AGENTS.md，以免超过默认指令大小限制。
 - 下列 Codex 差异覆盖 CLAUDE.md 中对应的 Claude 专用要求；其余项目规则继续适用。
 
-## 本地语言调整（全局规则见 ~/.codex/AGENTS.md）
-
-（暂无。这里只写和全局规则不同的地方。）
-
 ## Codex 与 Claude Code 的差异
 
 - CLAUDE.md 中 R3、R5 的工作流责任适用于本机 Codex 主会话：在用户授权范围内完成 Issue、分支、PR，CI 通过后自行合并；不直接推送 main。云端 Codex 无法推送、创建或合并 PR 时，只完成工作区改动，交由本机 Codex 接手 Git/GitHub 发布；不要要求云端尝试这些操作。
@@ -20,7 +16,6 @@
 - 上述子代理禁令是任务约束，不等于工具权限隔离。不能因为 Claude 的 implementer 没有 Bash，就声称 Codex 子代理也没有 Shell；需要强制限制时先核实当前平台能力。
 - 并行修改使用独立 worktree，不操作 Claude Code 管理的 `.claude/worktrees/`。已有未提交内容不得覆盖或清理。
 - `.claude/settings.json`、`.claude/rules.txt`、Claude hooks、commands 和 MCP 设置不作为 Codex 自动加载的配置；不要直接复制它们到 Codex 设置。
-- 语言规则使用 Codex 的全局 AGENTS.md。语言日志的说明以当前可用的 `language-log` 技能为准；不要手动重复写日志，也不要仅凭 Claude 配置就宣称 Codex hook 已启用。
 
 ## 必须保留的开发规则
 
