@@ -518,15 +518,17 @@ def submit_review(card_id: int, rating: int, user_response: str | None = None,
 
 def _record_conjugation(card_before: dict, ok: bool, sentence_id: int) -> dict | None:
     """Rate the conjugation pattern of the sentence the card was shown with
-    (#1395). None (with an info log) when there is nothing to rate: not a
-    Spanish card, switched off, no verb slot, or no pattern for it."""
+    (#1395). None (with an info log) when there is nothing to rate: no card of a
+    language with a verb grammar, switched off, no verb slot, or no pattern for it."""
     import conj_patterns
     import verb_slots
 
-    if (card_before.get("word_lang") or "zh") != "es":
-        logger.info("conj rating skipped: card is not Spanish")
+    import verb_grammar
+    lang = card_before.get("word_lang") or "zh"
+    if not verb_grammar.has(lang):
+        logger.info("conj rating skipped: no verb grammar for %s", lang)
         return None
-    if not conj_patterns.settings()["enabled"]:
+    if not conj_patterns.settings(lang)["enabled"]:
         logger.info("conj rating skipped: switched off")
         return None
     sentence = database.get_story_sentence(sentence_id)
@@ -535,16 +537,16 @@ def _record_conjugation(card_before: dict, ok: bool, sentence_id: int) -> dict |
         logger.info("conj rating skipped: sentence #%s has no verb slot", sentence_id)
         return None
     word = card_before.get("word_zh")
-    lemma = verb_slots._slot_lemma(word, "es")
-    pat = conj_patterns.slot_pattern(word, slot, "es")
+    lemma = verb_slots._slot_lemma(word, lang)
+    pat = conj_patterns.slot_pattern(word, slot, lang)
     if not lemma or not pat:
         logger.info("conj rating skipped: no pattern for %r / %s", word, slot)
         return None
     tense, _, person = slot.partition(":")
     return conj_patterns.record(
-        "es", pat["key"], conj_patterns.mode_for_category(card_before.get("category")), ok,
+        lang, pat["key"], conj_patterns.mode_for_category(card_before.get("category")), ok,
         card_id=card_before["id"], sentence_id=sentence_id, slot=slot, lemma=lemma,
-        form=verb_slots.target_form(lemma, tense, person, "es"))
+        form=verb_slots.target_form(lemma, tense, person, lang))
 
 
 @router.get("/api/again-regen-enabled")

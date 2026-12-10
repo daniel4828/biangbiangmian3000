@@ -485,6 +485,34 @@ def pattern_note(lemma: str, tense: str, row: list[str]) -> str:
     return note or unregular_note(irregular)
 
 
+# Same labels and order as the tables the AI writes for new French verbs.
+_TABLE = (
+    ("ind_pres", "présent"), ("ind_impf", "imparfait"), ("ind_fut", "futur simple"),
+    ("ind_cond", "conditionnel présent"), ("perf", "passé composé"),
+    ("subj_pres", "subjonctif présent"), ("imp_aff", "impératif"),
+    ("part", "participe passé"), ("ger", "participe présent"),
+)
+_TABLE_PERSONS = {"1s": "je", "2s": "tu", "3s": "il/elle", "1p": "nous", "2p": "vous",
+                  "3p": "ils/elles"}
+
+
+def conjugation_table(lemma: str) -> list[dict]:
+    """Full table from the lexicon, shaped like the stored rows ({tense, person,
+    form, position}); [] when the verb is unknown. Never raises."""
+    rows: list[dict] = []
+    if not is_verb(lemma):
+        return rows
+    for tense, label in _TABLE:
+        persons = ("",) if tense in NO_PERSON_TENSES else (
+            IMP_PERSONS if tense == "imp_aff" else PERSONS)
+        for p in persons:
+            form = target_form(lemma, tense, p)
+            if form:
+                rows.append({"tense": label, "person": _TABLE_PERSONS.get(p, ""),
+                             "form": form, "position": len(rows)})
+    return rows
+
+
 # --- Conjugation-table labels --------------------------------------------------------
 
 _PERSON_PRONOUNS = {"je": "1s", "j'": "1s", "j": "1s", "tu": "2s", "il": "3s", "elle": "3s",

@@ -72,7 +72,8 @@ def test_group_helper(world):
     assert members[world["tener_word"]] == {world["tener_word"]}
     assert len(set(groups.values())) == 1
     assert sibling_group_key(7, "你好", "zh") == 7
-    assert sibling_group_key(8, "manger", "fr") == 8
+    assert sibling_group_key(8, "venir · Présent", "fr") == sibling_group_key(9, "venir", "fr")
+    assert sibling_group_key(8, "venir", "fr") != sibling_group_key(9, "venir", "es")
     assert sibling_group_key(9, "caer · Presente", "es") == sibling_group_key(10, "caer", "es")
 
 

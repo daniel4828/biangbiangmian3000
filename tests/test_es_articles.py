@@ -30,12 +30,23 @@ def test_article_both_genders():
 
 def test_article_none_cases():
     assert languages.article_for("de", "m", "zh") is None
-    assert languages.article_for("maison", "f", "fr") is None
     assert languages.article_for("clima", None, "es") is None
     assert languages.article_for("clima", "", "es") is None
     assert languages.article_for("", "m", "es") is None
     assert languages.article_for(None, None, None) is None
     assert languages.article_for("clima", "x", "es") is None
+
+
+def test_french_articles_elide():
+    assert languages.article_for("maison", "f", "fr") == "la"
+    assert languages.article_for("eau", "f", "fr") == "l'"
+    assert languages.article_for("homme", "m", "fr") == "l'"
+    assert languages.article_for("héros", "m", "fr") == "le"  # h aspiré
+    assert languages.article_for("héroïne", "f", "fr") == "l'"
+    assert languages.article_for("artiste", "mf", "fr") == "l'"
+    assert languages.article_for("ministre", "mf", "fr") == "le/la"
+    assert languages.article_for("l'ami", "m", "fr") is None
+    assert languages.article_for("la maison", "f", "fr") is None
 
 
 # ── GET /api/word/{id} ─────────────────────────────────────────────────────

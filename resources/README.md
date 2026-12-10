@@ -58,3 +58,24 @@ kaikki 数据由 wiktextract 从维基词典抽取（Tatu Ylonen, "Wiktextract: 
 重建：下载五份文件后运行
 `python scripts/build_es_lexicon.py frequency.csv es-en.data kaikki-es.jsonl kaikki-de-es.jsonl kaikki-de-de.jsonl`
 （脚本会打印每份输入的 SHA-256，写入上面的占位处）。
+
+# 法语词汇表（词形→原形）
+
+`fr-lexicon.json.gz`（#1717），格式与西语文件相同。署名是 CC BY-SA 的要求，不要删。下载于 2026-12-10：
+
+1. `Lexique383.tsv` —— New, B., Pallier, C., Brysbaert, M., & Ferrand, L. (2004). Lexique 2: A new French
+   lexical database. http://www.lexique.org ，CC BY-SA 4.0。提供原形清单、词性、名词性别、词形和电影字幕频率（= 排名）。
+   SHA-256：`637ba37a767a66679c48371d673ece50cbf541b49a4e40e598963d4f3fbce52b`
+2. `kaikki-fr.jsonl` —— 英文维基词典的法语词条抽取，
+   https://kaikki.org/dictionary/French/kaikki.org-dictionary-French.jsonl 。提供变位表、名词性别、英文释义。
+   SHA-256：`9053b1845fb3e045fa1fbe3f749122fa43e21b49bfa741cadd50255ae6ca0126`
+3. `kaikki-de-fr.jsonl` —— 德语维基词典的法语词条抽取，
+   https://kaikki.org/dewiktionary/Französisch/kaikki.org-dictionary-Französisch.jsonl 。提供德语译词。
+   SHA-256：`55b23b267f484c077f9006b3b1ed8c03081ff3c3b53a7f7e707e3ae8f6f0f728`
+4. `kaikki-de-de.jsonl` —— 德语维基词典的德语词条抽取（同西语第 5 项），只保留含 `"lang_code": "fr"` 的行；
+   反查德语译词。过滤后文件的 SHA-256：`66bfe3a6a6f24ad50f7412e3c872165bd1a269c648ff226ddbcc6f8a493e907b`
+
+规模：30,905 个原形（17,539 个带德语释义）、196,318 个词形、161,170 个带动词标注的词形，约 2.5 MB。
+少数最常用词的德语释义在脚本的 `_GERMAN_OVERRIDES` 里手工指定。
+
+重建：`python scripts/build_fr_lexicon.py Lexique383.tsv kaikki-fr.jsonl kaikki-de-fr.jsonl kaikki-de-de.jsonl`

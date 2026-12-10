@@ -879,11 +879,11 @@ async function renameDeck(id, currentName) {
 async function createDeck() {
   const path = await showPrompt('New deck path (use :: to nest, e.g. Daily::03-19)');
   if (!path || !path.trim()) return;
-  let lang = await showPrompt('Language: zh (Chinese) or fr (French)', activeLang());
+  let lang = await showPrompt('Language: zh (Chinese), es (Spanish) or fr (French)', activeLang());
   if (lang === null) return; // user cancelled
   lang = lang.trim().toLowerCase() || 'zh';
-  if (lang !== 'zh' && lang !== 'fr') {
-    showError(`Unknown language "${lang}" — expected zh or fr`);
+  if (!['zh', 'es', 'fr'].includes(lang)) {
+    showError(`Unknown language "${lang}" — expected zh, es or fr`);
     return;
   }
   try {

@@ -194,17 +194,24 @@ def ensure_daily_targets(lang: str | None) -> int:
     """Fill one registered language, or every language when `lang` is None or
     the multi-language sentinel. Disabled languages return 0 immediately."""
     total = 0
-    es_involved = lang == 'es' or not languages.is_valid_lang(lang)
-    if es_involved:
+    import verb_grammar
+    from .stories import get_disabled_langs
+    if languages.is_valid_lang(lang):
+        verb_langs = [lang] if verb_grammar.has(lang) else []
+    else:
+        off = get_disabled_langs()
+        verb_langs = [l for l in verb_grammar.langs() if l not in off]
+    if 'es' in verb_langs:
         # Pause off-tense form cards first so the fill sees the final queue (#1438).
         total += _sync_form_pause()
-        total += _sync_irregular_vocab_pause()
+    for l in verb_langs:
+        total += _sync_irregular_vocab_pause(l)
     if languages.is_valid_lang(lang):
         total += ensure_daily_target(lang)
     else:
         total += sum(ensure_daily_target(l) for l in languages.LANGUAGES)
-    if es_involved:
-        total += _pull_conj_cards()
+    for l in verb_langs:
+        total += _pull_conj_cards(l)
     return total
 
 
@@ -219,24 +226,24 @@ def _sync_form_pause() -> int:
         return 0
 
 
-def _sync_irregular_vocab_pause() -> int:
+def _sync_irregular_vocab_pause(lang: str) -> int:
     """#1552: hide/restore the normal creating card of irregular verbs that have
     form cards. Must never break the daily-target fill."""
     try:
         import conj_patterns
         from .cards import sync_irregular_vocab_pause
-        return sync_irregular_vocab_pause(not conj_patterns.vocab_creating_visible())
+        return sync_irregular_vocab_pause(not conj_patterns.vocab_creating_visible(lang), lang)
     except Exception as e:
         logging.getLogger(__name__).warning('irregular vocab pause sync failed - %s', e)
         return 0
 
 
-def _pull_conj_cards() -> int:
-    """Pull learned Spanish verb cards forward for due conjugation patterns
+def _pull_conj_cards(lang: str) -> int:
+    """Pull learned verb cards forward for due conjugation patterns
     (#1395). Must never break the daily-target fill."""
     try:
         import conj_patterns
-        return conj_patterns.ensure_pullforward('es')
+        return conj_patterns.ensure_pullforward(lang)
     except Exception as e:
         logging.getLogger(__name__).warning('conjugation pull-forward failed - %s', e)
         return 0
@@ -261,11 +268,12 @@ def ensure_daily_target(lang: str = 'zh') -> int:
     enabled_default = '1' if lang == 'zh' else '0'
     lang_preset = None
     hide_irregular_vocab = False
-    if lang == 'es':
+    import verb_grammar
+    if verb_grammar.has(lang):
         # #1552: read before the write transaction opens (separate connection).
         try:
             import conj_patterns
-            hide_irregular_vocab = not conj_patterns.vocab_creating_visible()
+            hide_irregular_vocab = not conj_patterns.vocab_creating_visible(lang)
         except Exception as e:
             logging.getLogger(__name__).warning('irregular vocab setting read failed - %s', e)
     try:
@@ -295,7 +303,7 @@ def ensure_daily_target(lang: str = 'zh') -> int:
         hidden_vocab_ids = set()
         if hide_irregular_vocab:
             from .cards import irregular_vocab_creating_card_ids
-            hidden_vocab_ids = irregular_vocab_creating_card_ids(conn)
+            hidden_vocab_ids = irregular_vocab_creating_card_ids(conn, lang)
         for c in rows:
             d = deck_map.get(c['deck_id'])
             if not d or d['id'] in blocked or d['lang'] != lang:
@@ -390,17 +398,17 @@ def ensure_daily_target(lang: str = 'zh') -> int:
         # This changes the target estimate, never the scheduler's bury policy.
         from .cards import resolve_bury_flags
         # #1553: siblings are the cards of one sibling group (database/siblings.py):
-        # the same word_id, or a Spanish verb + its irregular form cards.
+        # the same word_id, or a verb + its irregular form cards.
         # group key -> [(word_id, category, buried states)] of the usable cards.
         suppressed_states = {}
         usable = []
         category_order = {'listening': 0, 'reading': 1, 'creating': 2}
         state_order = {'learning': 0, 'relearn': 0, 'review': 1, 'new': 2}
-        # #1395: creating of an irregular Spanish verb is not buried by
+        # #1395: creating of an irregular verb is not buried by
         # reading/listening (same rule as bury_siblings / story suppression).
         from .cards import _irregular_verb_word_ids
         irregular_words = _irregular_verb_word_ids(
-            conn, {c['word_id'] for c in eligible if c['category'] == 'creating'}) if lang == 'es' else set()
+            conn, {c['word_id'] for c in eligible if c['category'] == 'creating'}) if verb_grammar.has(lang) else set()
         for c in sorted(eligible, key=lambda r: (state_order.get(r['state'], 3), category_order.get(r['category'], 3), r['id'])):
             gkey = sibling_group_key(c['word_id'], c['word_zh'], c['lang'])
             blockers = [b for b in suppressed_states.get(gkey, []) if c['state'] in b[2]]

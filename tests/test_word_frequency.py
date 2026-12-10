@@ -21,7 +21,7 @@ def test_word_detail_carries_frequency_rank(client):
     zh_id = _entry('的', 'zh')
     fr_id = _entry('de', 'fr')
     assert client.get(f'/api/word/{zh_id}').json()['frequency_rank'] == 1
-    assert client.get(f'/api/word/{fr_id}').json()['frequency_rank'] is None
+    assert client.get(f'/api/word/{fr_id}').json()['frequency_rank'] < 20
 
 
 @pytest.fixture

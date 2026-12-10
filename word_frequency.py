@@ -21,7 +21,7 @@ def frequency_rank(word: str, lang: str) -> int | None:
     """zh: SUBTLEX-CH whole-word rank. Other languages: lemma rank from the
     bundled lexicon (#1386); None when the language has no lexicon or the word
     is unlisted. Irregular form cards ("tener · Indefinido") use the lemma
-    before " · "; reflexive infinitives fall back to the stem without "se"."""
+    before " · "; reflexive infinitives fall back to the verb without "se"."""
     if lang == 'zh':
         return _ranks().get(word)
     try:
@@ -32,7 +32,11 @@ def frequency_rank(word: str, lang: str) -> int | None:
         if ' · ' in word:
             candidates.append(word.split(' · ', 1)[0].strip())
         for cand in list(candidates):
-            if len(cand) > 4 and cand.lower().endswith('se'):
+            if lang == 'fr':
+                from verb_grammar import fr
+                if fr.is_reflexive(cand):  # "se souvenir", "s'asseoir"
+                    candidates.append(fr.base_verb(cand))
+            elif len(cand) > 4 and cand.lower().endswith('se'):
                 candidates.append(cand[:-2])
         for cand in candidates:
             rank = _lexicon_rank(cand, lang)

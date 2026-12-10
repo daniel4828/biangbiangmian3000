@@ -149,7 +149,7 @@ def test_catalog_deterministic_and_complete(real_lex):
     order = verb_slots.config("es")["tenses"]
     tenses = [c["tense"] for c in cat]
     assert tenses == sorted(tenses, key=order.index)
-    assert conj_patterns.catalog("fr") == []
+    assert conj_patterns.catalog("zh") == []
     # #1468: Perfecto has no single-verb patterns (ver/ser/... use the participle group)
     assert not [k for k in keys if k.startswith("verb:") and k.endswith(":perf")]
     assert "verb:ver:perf" not in keys

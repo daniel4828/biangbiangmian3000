@@ -633,7 +633,7 @@ function _renderGrammarHint(s) {
 }
 
 // Blurred tense on the front of the verb slot tag. Stored per device
-// (localStorage, default on); switch under Settings → Spanish.
+// (localStorage, default on); switch under Settings → Spanish / French (one switch).
 function _tenseBlurEnabled() {
   try { return localStorage.getItem('esTenseBlur') !== 'false'; } catch { return true; }
 }

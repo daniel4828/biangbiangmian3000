@@ -170,20 +170,21 @@ def verb_slot_usage_by_word(word_ids: list[int]) -> dict[int, dict[str, tuple[in
 
 
 def _attach_conj_pattern(d: dict, lang: str | None) -> None:
-    """Spanish verb-slot sentences: attach the conjugation pattern the slot
+    """Verb-slot sentences (es, fr): attach the conjugation pattern the slot
     follows (#1395) as conj_pattern / conj_pattern_label / conj_rating (whether
     the UI should ask for a conjugation rating). Never raises."""
     try:
         slot = d.get("verb_slot")
-        if not slot or lang != "es":
+        import verb_grammar
+        if not slot or not verb_grammar.has(lang):
             return
         import conj_patterns
         for w in d.get("words") or []:
-            pat = conj_patterns.slot_pattern(w["word_zh"], slot, "es")
+            pat = conj_patterns.slot_pattern(w["word_zh"], slot, lang)
             if pat:
                 d["conj_pattern"] = pat["key"]
                 d["conj_pattern_label"] = pat["label"]
-                d["conj_rating"] = bool(conj_patterns.settings()["enabled"])
+                d["conj_rating"] = bool(conj_patterns.settings(lang)["enabled"])
                 return
     except Exception as e:
         logging.getLogger(__name__).warning("conj pattern for sentence %s failed — %s",

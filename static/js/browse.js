@@ -106,8 +106,8 @@ function onBrowseSort(val) {
 // appear while that view is active, and switching away falls back to the default
 // word sort (#773, generalized to flagged in #854). Must run BEFORE the list is
 // (re)rendered so _browseSort is already correct.
-// Languages whose words carry a frequency rank (zh SUBTLEX-CH, es lexicon lemma rank; #1386).
-function _hasFrequencyRanks(lang) { return lang === 'zh' || lang === 'es'; }
+// Languages whose words carry a frequency rank (zh SUBTLEX-CH, es/fr lexicon lemma rank; #1386, #1717).
+function _hasFrequencyRanks(lang) { return lang === 'zh' || lang === 'es' || lang === 'fr'; }
 
 function _syncSortOptions() {
   const showFrequency = ['saved', 'leech'].includes(_browseCardStatus) && _hasFrequencyRanks(activeLang()) && _browseMode !== 'hanzi';
@@ -438,7 +438,7 @@ function _wordRow(w) {
       <div class="bw-left">
         <span class="bw-hanzi">${w.word_zh}</span>
         <span class="bw-pinyin">${w.pinyin || ''}</span>
-        ${['saved', 'leech'].includes(_browseCardStatus) && _hasFrequencyRanks(activeLang()) ? `<span class="bw-pinyin" title="${activeLang() === 'es' ? 'Lemma frequency rank from OpenSubtitles (es lexicon); lower means more frequent' : 'SUBTLEX-CH whole-word frequency rank from film subtitles; lower means more frequent'}">${w.frequency_rank ? 'Rank #' + w.frequency_rank : 'Rank: unlisted'}</span>` : ''}
+        ${['saved', 'leech'].includes(_browseCardStatus) && _hasFrequencyRanks(activeLang()) ? `<span class="bw-pinyin" title="${activeLang() !== 'zh' ? 'Lemma frequency rank from film subtitles; lower means more frequent' : 'SUBTLEX-CH whole-word frequency rank from film subtitles; lower means more frequent'}">${w.frequency_rank ? 'Rank #' + w.frequency_rank : 'Rank: unlisted'}</span>` : ''}
       </div>
       <div class="bw-mid">
         <span class="bw-def">${def}</span>

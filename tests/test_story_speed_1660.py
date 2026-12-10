@@ -48,7 +48,7 @@ def test_patched_sdk_class_never_sees_cached_client(monkeypatch):
 # --- parallel translation -------------------------------------------------------
 
 def test_translate_story_sentences_tense_overrides_google(monkeypatch):
-    monkeypatch.setattr(ai, "_tense_cues_active", lambda: True)
+    monkeypatch.setattr(ai, "_tense_cues_active", lambda *a: True)
     parsed = [{"word_ids": [i], "sentence_zh": f"Frase {i}.", "verb_slot": "ind_pret:1s"}
               for i in range(20)]
     parsed[3].pop("verb_slot")  # not slotted -> keeps Google's German
@@ -79,7 +79,7 @@ def test_translate_story_sentences_tense_overrides_google(monkeypatch):
 
 
 def test_translate_story_sentences_propagates_cancel(monkeypatch):
-    monkeypatch.setattr(ai, "_tense_cues_active", lambda: True)
+    monkeypatch.setattr(ai, "_tense_cues_active", lambda *a: True)
     parsed = [{"word_ids": [1], "sentence_zh": "Hola.", "verb_slot": "ind_pres:1s"}]
     monkeypatch.setattr(ai, "_fill_translations", lambda *a, **k: None)
 

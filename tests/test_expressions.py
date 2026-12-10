@@ -56,6 +56,7 @@ def test_non_expressions_give_nothing():
 
 
 def test_french_without_lexicon_does_not_raise():
+    lexicon.inject("fr", None)
     assert expressions.expression_forms("avoir besoin de qch", "fr") == []
     assert expressions.expression_forms("se souvenir de qn", "fr") == []
 

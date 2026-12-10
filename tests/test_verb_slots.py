@@ -98,7 +98,7 @@ def test_is_slottable_verb():
     # multi-word verb expressions are slottable since #1546 ("voy a casa")
     assert verb_slots.is_slottable_verb("ir a casa", "es")
     assert not verb_slots.is_slottable_verb("hablar", "fr")
-    assert verb_slots.config("fr") is None
+    assert verb_slots.config("zh") is None
 
 
 def test_target_form_reflexive():
@@ -175,7 +175,7 @@ def test_assign_slots_seeded_rng_deterministic_and_error_safe():
     b = verb_slots.assign_slots(cards, "es", usage={}, rng=random.Random(7))
     assert a == b and a
     assert verb_slots.assign_slots(cards, "es", usage=42) == {}
-    assert verb_slots.assign_slots(cards, "fr", usage={}) == {}
+    assert verb_slots.assign_slots(cards, "zh", usage={}) == {}
 
 
 # --- weights (#1306) -----------------------------------------------------------
@@ -276,7 +276,7 @@ def test_default_weights_follow_config():
     assert list(d["tenses"]) == verb_slots.config("es")["tenses"]
     assert list(d["persons"]) == verb_slots.config("es")["persons"]
     assert d["tenses"]["ind_pres"] == 62 and d["persons"]["3s"] == 47
-    assert verb_slots.default_weights("fr") == {}
+    assert verb_slots.default_weights("zh") == {}
 
 
 def test_weights_override_merge(tmp_db):
@@ -319,7 +319,7 @@ def test_validate_weights():
         with pytest.raises(ValueError):
             verb_slots.validate_weights("es", data)
     with pytest.raises(ValueError):
-        verb_slots.validate_weights("fr", {"tenses": {}, "persons": {}})
+        verb_slots.validate_weights("zh", {"tenses": {}, "persons": {}})
 
 
 # --- weights API ---------------------------------------------------------------

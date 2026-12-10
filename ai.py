@@ -10,6 +10,7 @@ Supported model prefixes:
 """
 
 import concurrent.futures
+import itertools
 import json
 import logging
 import os
@@ -614,6 +615,7 @@ _GAP_RULE = (
 
 def _multi_story_prompt(cards: list[dict], word_list: str, *, mode: str, topic: str | None,
                         max_hsk: int, grammar_first: str, has_slots: bool,
+                        tense_cues: bool = False,
                         card_langs: list[str], has_expr: bool = False,
                         has_gap: bool = False) -> str:
     """Prompt for ONE coherent story whose sentences are each written in the
@@ -660,7 +662,7 @@ def _multi_story_prompt(cards: list[dict], word_list: str, *, mode: str, topic: 
         "\n- For items marked with →: the sentence MUST contain exactly the quoted "
         "conjugated form (not the infinitive); you may add a subject pronoun or "
         "other words around it"
-        + (_TENSE_CONTEXT_RULE if _tense_cues_active() else "")
+        + (_TENSE_CONTEXT_RULE if tense_cues else "")
     ) if has_slots else ""
     if has_expr:
         slot_rule += _EXPR_RULE
@@ -957,7 +959,7 @@ def generate_story(cards: list[dict], topic: str | None = None, max_hsk: int = 2
 
     # Verb slot rotation (#1295, non-zh with verb_slots config only): verb cards get
     # a (tense, person) slot and the sentence must use exactly that conjugated form.
-    # {} for zh/fr, so their prompts stay byte-identical.
+    # {} for languages without a grammar (zh), so their prompts stay byte-identical.
     slots: dict[int, dict] = {}
     if lang != "zh":
         import verb_slots
@@ -971,9 +973,13 @@ def generate_story(cards: list[dict], topic: str | None = None, max_hsk: int = 2
         else:
             slots = verb_slots.assign_slots(cards, lang) if verb_slots.config(lang) else {}
 
-    tense_cues = bool(slots) and _tense_cues_active()
+    cue_langs = {l for l in {_card_lang(c) for c in cards if c["word_id"] in slots}
+                 if _tense_cues_active(l)}
+    tense_cues = bool(cue_langs)
 
     def _slot_form_in_sentence(form: str, sentence: str) -> bool:
+        # The AI may write a typographic apostrophe (m’appelle)
+        form, sentence = form.replace("’", "'"), sentence.replace("’", "'")
         return re.search(rf"(?<!\w){re.escape(form)}(?!\w)", sentence, re.IGNORECASE) is not None
 
     # Surface forms per non-zh card, computed once (no DB query per sentence).
@@ -996,10 +1002,11 @@ def generate_story(cards: list[dict], topic: str | None = None, max_hsk: int = 2
         # "[Chinese] " / "[Spanish] " language tag in front of each item (multi only)
         tag = f"[{_multi_lang_label(_card_lang(c))}] " if multi else ""
         if slot:
-            ctx = verb_slots.tense_context(slot["slot"]) if tense_cues else ""
+            c_lang = _card_lang(c)
+            ctx = verb_slots.tense_context(slot["slot"], c_lang) if c_lang in cue_langs else ""
             word_list_lines.append(
                 f"{i + 1}. {tag}{c['word_zh']} → write exactly \"{slot['form']}\" "
-                f"({verb_slots.describe(slot['slot'])})"
+                f"({verb_slots.describe(slot['slot'], c_lang)})"
                 + (f" — context: {ctx}" if ctx else ""))
         elif _is_sentence(c['word_zh'], _card_lang(c)):
             word_list_lines.append(f"{i + 1}. {tag}[SENTENCE] {c['word_zh']}")
@@ -1037,7 +1044,7 @@ def generate_story(cards: list[dict], topic: str | None = None, max_hsk: int = 2
     elif multi:
         prompt = _multi_story_prompt(
             cards, word_list, mode=mode, topic=topic, max_hsk=max_hsk,
-            grammar_first=grammar_first, has_slots=bool(slots), has_expr=has_expr,
+            grammar_first=grammar_first, has_slots=bool(slots), tense_cues=tense_cues, has_expr=has_expr,
             has_gap=has_gap, card_langs=[_card_lang(c) for c in cards])
     else:
         cfg = languages.get_lang_config(lang)
@@ -1277,30 +1284,30 @@ _TENSE_CONTEXT_RULE = (
 )
 
 
-def _tense_cues_active() -> bool:
+def _tense_cues_active(lang: str = "es") -> bool:
     try:
         import conj_patterns
-        return conj_patterns.tense_cues_active()
+        return conj_patterns.tense_cues_active(lang)
     except Exception:
         return False
 
 
-def _tense_rules_de(slots: list[str]) -> str:
+def _tense_rules_de(slots: list[str], lang: str = "es") -> str:
     """One line per tense that occurs in `slots`: how German shows it."""
     import verb_slots
     lines = []
     for tense in dict.fromkeys((sl or "").partition(":")[0] for sl in slots):
-        cue = verb_slots.tense_cue_de(tense)
+        cue = verb_slots.tense_cue_de(tense, lang)
         if cue:
-            lines.append(f"- {verb_slots.describe(tense + ':').rstrip(', ')}: {cue}")
+            lines.append(f"- {verb_slots.describe(tense + ':', lang).rstrip(', ')}: {cue}")
     return "\n".join(lines)
 
 
 def translate_tense_sentences(items: list[dict], model: str = DEFAULT_MODEL) -> list[dict | None]:
-    """German translations that keep the Spanish tense recognisable (#1481).
+    """German translations that keep the original tense recognisable (#1481).
 
     `items` = [{"sentence": "Ayer fui al cine.", "slot": "ind_pret:1s",
-    "lang_name": "Spanish"}, …]. Returns one entry per item:
+    "lang_name": "Spanish", "lang": "es"}, …], all of one language. Returns one entry per item:
     {"de": German sentence, "why": short German note on why this tense (#1485,
     may be "")}, or None where the reply had nothing usable. Never raises
     (all None on any failure — the caller keeps Google's translation)."""
@@ -1309,8 +1316,9 @@ def translate_tense_sentences(items: list[dict], model: str = DEFAULT_MODEL) -> 
     out: list[dict | None] = [None] * len(items)
     try:
         import verb_slots
+        lang = items[0].get("lang") or "es"
         lines = "\n".join(
-            f'{i + 1}. [{verb_slots.describe(it["slot"])}] {it["sentence"]}'
+            f'{i + 1}. [{verb_slots.describe(it["slot"], lang)}] {it["sentence"]}'
             for i, it in enumerate(items))
         lang_name = items[0].get("lang_name") or "Spanish"
         prompt = (
@@ -1321,7 +1329,7 @@ def translate_tense_sentences(items: list[dict], model: str = DEFAULT_MODEL) -> 
             "German does not distinguish these tenses by verb form alone (Perfekt and "
             "Präteritum are used almost interchangeably), so the tense must be "
             "unmistakable from the German wording:\n"
-            f"{_tense_rules_de([it['slot'] for it in items])}\n\n"
+            f"{_tense_rules_de([it['slot'] for it in items], lang)}\n\n"
             "Rules:\n"
             "- Translate every time expression and signal word of the original.\n"
             "- If the original has no such marker, add a short, natural one in German "
@@ -1370,16 +1378,27 @@ def _compute_tense_translations(sentences: list[dict], progress_key: str | None 
                                 lang: str = "zh") -> "tuple[list[dict], list[dict | None]]":
     """LLM part of the tense translation: returns (todo sentences, one result or
     None per sentence). Does not touch `sentences`. ([], []) when nothing to do."""
-    todo = [s for s in sentences if s.get("verb_slot") and s.get("sentence_zh")]
-    if not todo or not _tense_cues_active():
+    def lang_of(s: dict) -> str:
+        return s.get("lang") or (lang if lang != MULTI_LANG else "es")
+
+    active = {l: _tense_cues_active(l) for l in
+              {lang_of(s) for s in sentences if s.get("verb_slot")}}
+    # Sorted by language: every batch below holds one language only.
+    todo = sorted((s for s in sentences if s.get("verb_slot") and s.get("sentence_zh")
+                   and active[lang_of(s)]), key=lang_of)
+    if not todo:
         return [], []
     _set_progress(progress_key, phase="translating",
                   msg=f"Translating tenses… ({len(todo)})", percent=92)
     items = [{"sentence": s["sentence_zh"], "slot": s["verb_slot"],
-              "lang_name": languages.get_lang_config(
-                  s.get("lang") or (lang if lang != MULTI_LANG else "es"))["name_en"]}
+              "lang": lang_of(s),
+              "lang_name": languages.get_lang_config(lang_of(s))["name_en"]}
              for s in todo]
-    batches = [items[i:i + _TENSE_BATCH_SIZE] for i in range(0, len(items), _TENSE_BATCH_SIZE)]
+    batches = []
+    for _, group in itertools.groupby(items, key=lambda it: it["lang"]):
+        group = list(group)
+        batches += [group[i:i + _TENSE_BATCH_SIZE]
+                    for i in range(0, len(group), _TENSE_BATCH_SIZE)]
     if len(batches) == 1:
         return todo, translate_tense_sentences(batches[0])
     results: list[dict | None] = []

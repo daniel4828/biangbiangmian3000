@@ -40,7 +40,7 @@ test('reordering and disabling persist from settings', () => {
  assert.match(options.innerHTML,/Move HSK 4 up/);
 });
 test('non-Chinese skips HSK and last available stage cannot be disabled', () => {
- const c=setup(); c.currentCardLang=()=> 'fr'; c.activeLang=()=> 'fr';
+ const c=setup(); c.currentCardLang=()=> 'it'; c.activeLang=()=> 'it';
  assert.equal(Array.from(c._hintEnabledStages()).join(','),'0,1,9,2');
  c.document={getElementById:()=>({value:0,innerHTML:''})}; c.onListenHintSlider=()=>{};
  for(const id of [1,9,2,0]) c.changeHintStage(id,false);
@@ -50,7 +50,7 @@ test('non-Chinese skips HSK and last available stage cannot be disabled', () => 
 test('Spanish gets CEFR stages and no HSK; Chinese gets HSK and no CEFR', () => {
  assert.equal(Array.from(setup({}, 'es')._hintEnabledStages()).join(','),'0,10,11,12,13,1,9,2');
  assert.equal(Array.from(setup({}, 'zh')._hintEnabledStages()).join(','),'0,3,4,5,6,7,8,1,9,2');
- assert.equal(Array.from(setup({}, 'fr')._hintEnabledStages()).join(','),'0,1,9,2');
+ assert.equal(Array.from(setup({}, 'it')._hintEnabledStages()).join(','),'0,1,9,2');
 });
 test('CEFR threshold keeps harder and unlisted words', () => {
  const c=setup({}, 'es');

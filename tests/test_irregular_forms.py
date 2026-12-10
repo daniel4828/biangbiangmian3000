@@ -221,7 +221,7 @@ def test_seed_creates_form_cards_for_collection_verbs_once(tmp_db, monkeypatch):
     verb = database.insert_word({"word_zh": "tener", "lang": "es"})
     database.insert_card(verb, "creating", saved, state="suspended", due="2026-03-01")
 
-    res = imports_routes.seed_es_irregular_form_cards()
+    res = imports_routes.seed_irregular_form_cards()
     assert res["errors"] == [] and res["skipped"] == []
     # only the verbs in the collection, only their irregular tenses (#1539)
     assert sorted(res["created"]) == ["tener · Futuro", "tener · Indefinido", "tener · Presente"]
@@ -237,7 +237,7 @@ def test_seed_creates_form_cards_for_collection_verbs_once(tmp_db, monkeypatch):
     assert len(cards) == 1
     assert tuple(cards[0]) == ("creating", "suspended", saved, "2026-03-01")
 
-    again = imports_routes.seed_es_irregular_form_cards()
+    again = imports_routes.seed_irregular_form_cards()
     assert again["created"] == [] and again["errors"] == []
 
 
@@ -347,7 +347,7 @@ def test_get_word_by_zh_lang_filter(tmp_db):
 def test_endpoint_requires_lexicon(tmp_db):
     lexicon.inject("es", None)
     with pytest.raises(HTTPException) as exc:
-        imports_routes.create_es_irregular_form_cards()
+        imports_routes.create_irregular_form_cards("es")
     assert exc.value.status_code == 400
 
 
