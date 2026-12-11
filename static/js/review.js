@@ -31,6 +31,7 @@ async function _withDeckOpenBusy(fn) {
 async function startReview(id, cat, name, noStory = false, quick = false) {
   _adoptDeckLang(id);
   _multiLangSession = false;
+  _existingSentencesSession = false;
   navPush('review');
   quickMode = quick;
   // Single-category session (#1651): a cancelled mixed setup leaves rootDeckId
@@ -450,8 +451,9 @@ function startReviewMixedSingle(id, name, noStory = false) {
 }
 
 // ── Start mixed (all-category) review session ────────────────────────────────
-async function startReviewMixed(id, name, noStory = false, quick = false) {
+async function startReviewMixed(id, name, noStory = false, quick = false, existing = false) {
   navPush('review');
+  _existingSentencesSession = !!existing && !noStory && !quick;
   quickMode  = quick;
   rootDeckId = id;
   deckId     = id;
@@ -465,7 +467,7 @@ async function startReviewMixed(id, name, noStory = false, quick = false) {
   _updateReviewRRBadge(id);
   // The story for this mixed session is still generating in the background:
   // re-open it instead of starting a second generation (same as startReview).
-  if (!noStory && !quick) {
+  if (!noStory && !quick && !_existingSentencesSession) {
     const bgCtx = _bgStories[_mixedBgKey(id)];
     if (bgCtx) {
       delete _bgStories[bgCtx.key];
@@ -484,6 +486,10 @@ async function startReviewMixed(id, name, noStory = false, quick = false) {
       await _doStartReviewMixed(null, 2, null, null, 50, 'story', true);
       return;
     }
+    if (_existingSentencesSession) {
+      await _doStartReviewExisting(todayData);
+      return;
+    }
     const c = todayData.counts;
     const total = (c.new || 0) + (c.learning || 0) + (c.review || 0);
     const learning = c.learning_future || 0;
@@ -497,6 +503,54 @@ async function startReviewMixed(id, name, noStory = false, quick = false) {
   } catch (e) {
     await _startQuickFallback(e.message);
   }
+}
+
+// All → "Use existing sentences" (#1723): no AI. Every due card gets the
+// newest sentence ever generated for its word (today's first, else older).
+async function _doStartReviewExisting(todayData) {
+  setLoading('Loading sentences…');
+  try {
+    story = await api('GET', `/api/story/${rootDeckId}/unified/existing${_langQP('?')}`);
+    category = todayData.card.category;
+    _prefetchStoryAudio(story?.sentences);
+    showView('review');
+    loadCard(todayData.card, todayData.counts);
+  } catch (e) {
+    showError('Failed to start session: ' + e.message);
+    rootDeckId = null;
+    showView('decks');
+  }
+}
+
+// ── All row: choose new story vs. existing sentences (#1723) ────────────────
+let _allStartArgs = null;   // {multi, id, lang}
+function openAllStartChoice(multi, id, lang) {
+  _allStartArgs = { multi, id, lang };
+  document.getElementById('all-start-modal-overlay').style.display = 'block';
+  document.getElementById('all-start-modal').style.display = 'flex';
+  document.addEventListener('keydown', _allStartEsc, true);
+}
+function _allStartEsc(e) {
+  if (e.key !== 'Escape') return;
+  e.stopPropagation(); e.preventDefault();
+  closeAllStartChoice();
+}
+function closeAllStartChoice() {
+  document.removeEventListener('keydown', _allStartEsc, true);
+  document.getElementById('all-start-modal-overlay').style.display = 'none';
+  document.getElementById('all-start-modal').style.display = 'none';
+}
+function confirmAllStart(existing) {
+  const a = _allStartArgs;
+  closeAllStartChoice();
+  if (!a) return;
+  if (a.multi) {
+    _multiLangSession = true;
+    return startReviewMixed(a.id, 'Languages', false, false, existing);
+  }
+  _multiLangSession = false;
+  _setLangQuiet(a.lang);
+  return startReviewMixed(_homeAllId, _LANG_TAB_LABELS[a.lang] || a.lang, false, false, existing);
 }
 
 async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', noStory = false, chapterIds = null, articles = null, episodeIds = null, bookChapterId = null) {
@@ -601,6 +655,7 @@ function confirmUnfinishedStart() {
 // ── Start "Unfinished Cards" review session ───────────────────────────────────
 async function startReviewUnfinished() {
   _multiLangSession = false;
+  _existingSentencesSession = false;
   navPush('review');
   deckName = 'Unfinished Cards';
   story    = null;
@@ -778,11 +833,13 @@ function loadCard(c, counts) {
     // In unfinished "existing story" mode, only fetch a cached story (never generate).
     const unfNoGen = unfinishedMode && _unfinishedStoryMode === 'existing';
     const storyUrl = `/api/story/${storyDeckId}/unified` + (unfNoGen ? `?no_generate=true${_langQP('&')}` : (_langQ() ? `?${_langQ()}` : ''));
-    fetch(storyUrl)
-      .then(r => r.ok ? r.json() : null)
+    // All → existing sentences (#1723): never ask for the stored story (that
+    // endpoint generates one); go straight to the word's own latest sentence.
+    (_existingSentencesSession ? Promise.resolve(null)
+      : fetch(storyUrl).then(r => r.ok ? r.json() : null))
       .then(s => {
         if (card !== snap) return;
-        if (!unfNoGen) fetch(`/api/preload-session/${storyDeckId}/unified${_langQP('?')}`, { method: 'POST' }).catch(() => {});
+        if (!unfNoGen && !_existingSentencesSession) fetch(`/api/preload-session/${storyDeckId}/unified${_langQP('?')}`, { method: 'POST' }).catch(() => {});
         if (s?.sentences) {
           story    = s;
           sentence = story.sentences.find(s => s.word_ids?.includes(card.word_id)) || null;

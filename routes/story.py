@@ -1928,6 +1928,39 @@ def story_count(deck_id: int, category: str, lang: str | None = None):
     }
 
 
+@router.get("/api/story/{deck_id}/{category}/existing")
+def story_existing(deck_id: int, category: str, lang: str | None = None):
+    """Virtual story from sentences already generated, no AI call (#1723).
+
+    "All" → "Use existing sentences": every due card gets the most recent
+    sentence ever generated for its word. Today's sentences are the newest, so
+    they win automatically; otherwise an older one is used. Cards without any
+    sentence are simply absent (the review shows the bare word). Nothing is
+    written — the result is not a stored story and has no id.
+    """
+    lang = lang or database.get_deck_lang(deck_id)
+    cards = _get_cards_for_story(deck_id, category, lang=lang)
+    sentences: list[dict] = []
+    seen: set[int] = set()
+    for c in cards:
+        s = database.get_latest_sentence_for_word(c["word_id"])
+        if not s or s["id"] in seen:
+            continue
+        seen.add(s["id"])
+        # The word's own language is authoritative; "multi" is never a sentence language.
+        s_lang = s.get("lang") or c.get("word_lang") or s.get("story_lang") or lang
+        if s_lang == "multi":
+            s_lang = c.get("word_lang") or "zh"
+        _add_tokens([s], lang=s_lang)
+        s["lang"] = s_lang
+        s["position"] = len(sentences)
+        sentences.append(s)
+    logger.info("story  EXISTING deck=%d cat=%s lang=%s cards=%d sentences=%d",
+                deck_id, category, lang, len(cards), len(sentences))
+    return {"id": None, "existing": True, "topic": "Existing sentences",
+            "lang": lang, "sentences": sentences}
+
+
 @router.get("/api/tts-file")
 async def tts_file(text: str, lang: str = "zh"):
     """Return the cached mp3 for text (generating it if needed). Used by the browser Audio API."""

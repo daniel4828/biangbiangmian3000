@@ -385,10 +385,10 @@ def get_latest_sentence_for_word(word_id: int) -> dict | None:
     """
     conn = get_db()
     sent_row = conn.execute(
-        """SELECT ss.*, s.date AS story_date FROM story_sentences ss
+        """SELECT ss.*, s.date AS story_date, s.lang AS story_lang FROM story_sentences ss
            JOIN story_sentence_words sw ON sw.sentence_id = ss.id
            JOIN stories s ON s.id = ss.story_id
-           WHERE sw.word_id = ?
+           WHERE sw.word_id = ? AND ss.followup_word_id IS NULL
            ORDER BY s.generated_at DESC, ss.id DESC
            LIMIT 1""",
         (word_id,),

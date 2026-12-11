@@ -1198,6 +1198,21 @@
   </div>
 </div>
 
+<!-- All start choice (#1723): new story vs. sentences already generated -->
+<div id="all-start-modal-overlay" onclick="closeAllStartChoice()" style="display:none"></div>
+<div id="all-start-modal" style="display:none">
+  <div class="edit-modal-header">
+    <span class="edit-modal-title">All</span>
+    <button class="edit-modal-close" onclick="closeAllStartChoice()">✕</button>
+  </div>
+  <button class="all-start-option" onclick="confirmAllStart(false)">
+    <b>✨ New story</b><small>One story for all due cards (today's, if already generated)</small>
+  </button>
+  <button class="all-start-option" onclick="confirmAllStart(true)">
+    <b>♻ Use existing sentences</b><small>Each card's latest sentence — today's first, otherwise older. No AI.</small>
+  </button>
+</div>
+
 <!-- Unfinished-deck start modal: pick card scope + story mode each time -->
 <div id="unfinished-modal-overlay" onclick="closeUnfinishedModal()" style="display:none"></div>
 <div id="unfinished-modal" style="display:none">

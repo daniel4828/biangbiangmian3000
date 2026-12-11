@@ -60,6 +60,7 @@ function renderMarkdown(text) {
 // ── State ──────────────────────────────────────────────────────────────────
 let deckId      = null;
 let rootDeckId      = null;   // set when studying all categories (mixed mode)
+let _existingSentencesSession = false;  // All → "Use existing sentences" (#1723): never generate a story
 let unfinishedMode  = false;  // set when studying the "Unfinished Cards" virtual deck
 // Unfinished-deck options. Scope persists; story mode is re-chosen each session.
 let _unfinishedScope     = localStorage.getItem('unfinishedScope') || 'unfinished'; // 'unfinished' | 'all'
