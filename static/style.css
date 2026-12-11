@@ -1447,11 +1447,13 @@ body.ra-fullscreen-open #error-banner {
 #deck-open-busy .spinner { margin-bottom: 10px; }
 
 #setup-modal-overlay,
+#all-start-modal-overlay,
 #unfinished-modal-overlay {
   position: fixed; inset: 0;
   background: rgba(0,0,0,0.4);
   z-index: 100;
 }
+#all-start-modal,
 #unfinished-modal {
   position: fixed;
   top: 50%; left: 50%;
@@ -1468,6 +1470,15 @@ body.ra-fullscreen-open #error-banner {
   padding: 20px 24px 24px;
   gap: 16px;
 }
+.all-start-option {
+  display: flex; flex-direction: column; gap: 4px;
+  text-align: left; padding: 14px 16px;
+  border: 1px solid var(--border, rgba(0,0,0,0.12));
+  border-radius: var(--radius); background: var(--card);
+  color: inherit; font: inherit; cursor: pointer;
+}
+.all-start-option:hover { border-color: var(--accent, #4a7); }
+.all-start-option small { opacity: 0.7; }
 .unf-group { display: flex; flex-direction: column; gap: 8px; }
 .unf-group-label {
   font-size: 12px;

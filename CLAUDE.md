@@ -729,6 +729,15 @@ Leech 中文列表默认按词频排列并显示排名，同时保留其他排�
 - 只支持 `story`/`qa`/`expository`；Again 单句重生成用卡片自己牌组的语言
 - 复习时顶栏隐藏语言标签（#1424）；跨语言复习使用中性色，卡片语言由面包屑显示（#1645）。
 
+## All：新故事 / 沿用已有句子（#1723）
+
+主页点 **All**（单语言和 🌐 多语言都一样）先弹出选择框 `#all-start-modal`（`review.js` 的 `openAllStartChoice()` / `confirmAllStart()`）：
+- **✨ New story**：原行为（今天已有统一故事就直接用，没有就打开故事设置）
+- **♻ Use existing sentences**：零故事生成。`GET /api/story/{deck_id}/unified/existing?lang=` 对 `_get_cards_for_story()` 的每张卡取 `get_latest_sentence_for_word()`（按 `generated_at` 倒序，所以今天生成的优先，否则用以前的），拼成虚拟故事（`id: null`，`existing: true`），**不写库**。没有句子的卡只显示单词
+- 前端标志 `_existingSentencesSession`：开着时 `loadCard` 的异步补句跳过 `/api/story/.../unified`（那个端点会生成故事），直接走 `/api/sentence-for-word`；其它入口（`startReview`、`startReviewUnfinished`、`startReviewMixed` 不带 existing）都会复位它
+- `get_latest_sentence_for_word()` 排除旧 Folgesätze 行（`followup_word_id`）
+- Again 单句重生成照旧（那是另一个功能）。测试 `tests/test_all_existing_sentences.py`
+
 ## Archive：故事与学习会话的回看（#1023）
 
 应用生成的两样东西一直没有回看入口：**每一篇故事**和**每一次学习会话**，数据早在库里（`stories` / `review_log`），界面上够不着。主页导航行 `📜 Archive`，两个标签。

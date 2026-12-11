@@ -594,7 +594,8 @@ function _homeLanguageRows(allDeck, regularDecks) {
   const allRRBadge = allRRVal !== null
     ? `<span class="deck-rr-badge" title="Today's retention: ${_formatRR(allRRVal)} (${allRRData.total} reviews)">${_formatRR(allRRVal)}</span>`
     : '';
-  const allClick = multi ? `startReviewMulti(${allDeck.id})` : `startReviewLang('${groups[0]?.lang || 'zh'}')`;
+  // #1723: All asks first — new story, or reuse already generated sentences.
+  const allClick = `openAllStartChoice(${multi}, ${allDeck.id}, '${groups[0]?.lang || 'zh'}')`;
   let html = `
       <div class="tree-row tree-parent">
         <span class="tree-toggle"></span>
