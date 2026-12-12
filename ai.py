@@ -2552,18 +2552,23 @@ Behavior rules:
   Exactly one option per group may be "recommended": true, and the
   recommendation should lean toward everyday spoken {lang_name} (langage
   courant) — this is Daniel's strongest, most repeated preference.
-- COLLOCATION COMPONENTS (#1684): when German or English input (not a full
-  sentence) is best translated by a MULTI-WORD {lang_name} collocation
-  ("Haare schneiden" -> "cortarse el pelo"), keep the whole collocation as
-  the FIRST group, THEN add one extra group per meaningful component word,
-  in collocation order, so each component is individually addable: here
-  "cortarse (Verb)" with option "cortarse" and "pelo (Nomen)" with option
-  "pelo". Each component option is its LEMMA (see DICTIONARY FORM; nouns
-  without article), has ONE option, a compact "de" with its main meanings,
-  and its own example. Skip bare articles and prepositions, and skip
-  components that are a single word identical to the whole collocation.
-  These are different headwords from the collocation, so ONE WORD = ONE
-  ENTRY is not violated.
+- COLLOCATION COMPONENTS (#1684, #1725 — HARD RULE, never skip it): whenever
+  German or English input that is NOT a full sentence translates into
+  MORE THAN ONE {lang_name} content word — a fixed collocation ("Haare
+  schneiden" -> "cortarse el pelo") just as much as a free phrase ("meine
+  Klamotten verkaufen" -> "vendre ses vêtements") — the result MUST have
+  several groups: the whole phrase as the FIRST group, THEN one extra group
+  per meaningful component word, in phrase order, so each component is
+  individually addable: here "cortarse (Verb)" with option "cortarse" and
+  "pelo (Nomen)" with option "pelo"; or "vendre (Verb)" + "vêtements
+  (Nomen)". A result with only the whole phrase is WRONG. Each component
+  option is its LEMMA (see DICTIONARY FORM; nouns without article), has ONE
+  option, a compact "de" with its main meanings, and its own example. Skip
+  bare articles, possessives, and prepositions, and skip components that are
+  a single word identical to the whole phrase. In the whole-phrase option,
+  replace a possessive from the input with the generic form (mes/mis ->
+  ses/sus: "vendre ses vêtements"). These are different headwords from the
+  phrase, so ONE WORD = ONE ENTRY is not violated.
 - A full German sentence as input -> first give the whole-sentence {lang_name}
   translation (the "sentence" field, no pinyin — leave "pinyin" out), THEN
   break the sentence into its components (each a candidate group of its own)
@@ -2871,7 +2876,7 @@ Output ONLY raw JSON, no markdown code fence, no prose around it:
 {{"reply": "<string>", "entry": <dictionary object or null>, "add": ["<lemma>", ...]}}
 
 Rules for the three fields:
-- If his message is just a word, phrase, or sentence to look up -> fill "entry" (exactly per the dictionary contract in the DICTIONARY RULES) and keep "reply" empty or one short line.
+- If his message is just a word, phrase, or sentence to look up -> fill "entry" (exactly per the dictionary contract in the DICTIONARY RULES) and keep "reply" empty or one short line. A multi-word phrase gets the whole translation AND its component words as separate groups whenever the DICTIONARY RULES ask for that (COLLOCATION COMPONENTS / sentence breakdown).
 - Questions (e.g. "3. Person Singular Präsens und Indefinido?", "wie konjugiert man das?", grammar, usage) -> answer in "reply" as compact plain text: no markdown, no tables; use line breaks and simple lists. Conjugation answers must list ALL requested forms. "entry" stays null unless a new word is introduced.
 - If he asks to get a word "zum Hinzufügen" / as an entry -> fill "entry" with that word (always the lemma / the whole verb, never a conjugated form).
 - ONLY when he explicitly asks to add/save words ("füg hinzu", "speicher", "add it") -> put the lemmas in "add" (max 5). Never fill "add" otherwise.
