@@ -221,7 +221,7 @@ def test_romance_rules_split_collocation_components():
 
 def test_romance_rules_split_free_phrases_too():
     """#1725: 'meine Klamotten verkaufen' -> vendre ses vêtements + vendre + vêtements."""
-    rules = ai._dictionary_rules("fr")
+    rules = " ".join(ai._dictionary_rules("fr").split())
     assert "meine Klamotten verkaufen" in rules
     assert '"vendre (Verb)"' in rules and "vêtements" in rules
     assert "with only the whole phrase is WRONG" in rules
