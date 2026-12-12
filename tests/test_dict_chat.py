@@ -217,3 +217,11 @@ def test_romance_rules_split_collocation_components():
     assert "COLLOCATION COMPONENTS" in rules
     assert '"cortarse"' in rules and '"pelo"' in rules
     assert "COLLOCATION COMPONENTS" not in ai._dictionary_rules("zh")
+
+
+def test_romance_rules_split_free_phrases_too():
+    """#1725: 'meine Klamotten verkaufen' -> vendre ses vêtements + vendre + vêtements."""
+    rules = ai._dictionary_rules("fr")
+    assert "meine Klamotten verkaufen" in rules
+    assert '"vendre (Verb)"' in rules and "vêtements" in rules
+    assert "with only the whole phrase is WRONG" in rules
