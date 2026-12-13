@@ -596,6 +596,19 @@ def _guess_unmatched_lang(is_cjk: bool, parsed: list[dict], cards: list[dict], c
     return "zh"
 
 
+def _multi_script_ok(sentence: str, word: str, card_lang: str) -> bool:
+    """Strenge Schriftprüfung im 🌐-Modus (#1727): Mischsätze wie
+    `Luis cuida su 免疫系统。` dürfen keine Karte der falschen Sprache treffen.
+    zh-Karte: der Satz ohne das Zielwort muss selbst noch überwiegend CJK sein.
+    Andere Sprachen: der Satz darf gar kein CJK-Zeichen enthalten."""
+    if card_lang == "zh":
+        remainder = sentence.replace(word, "") if word else sentence
+        if not remainder.strip():
+            return True
+        return zh_annotate.cjk_ratio(remainder) >= 0.2
+    return zh_annotate.cjk_ratio(sentence) == 0
+
+
 # Prompt rule for verb-initial multi-word expressions (#1508).
 _EXPR_RULE = (
     "\n- For multi-word expressions that start with a verb (e.g. \"tener prisa\", "
@@ -1146,6 +1159,10 @@ Return ONLY a numbered list of {lang_name} sentences, no explanation:
                 # Multi: a Chinese card only matches a CJK sentence, every other
                 # card only a Latin-script one.
                 if multi and (c_lang == "zh") != s_is_cjk:
+                    continue
+                # #1727: Mischsätze (Latein + chinesisches Zielwort und umgekehrt)
+                # treffen keine Karte; die Schrift außerhalb des Zielworts zählt.
+                if multi and not _multi_script_ok(s_zh, card["word_zh"], c_lang):
                     continue
                 slot = slots.get(wid)
                 if slot and _slot_form_in_sentence(slot["form"], s_zh):

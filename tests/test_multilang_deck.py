@@ -86,6 +86,39 @@ def test_multi_zh_card_does_not_match_latin_sentence(tmp_db, no_translation):
     assert any(s["word_ids"] == [1] and "生态" in s["sentence_zh"] for s in sentences)
 
 
+def test_multi_mixed_sentence_does_not_match_zh_card(tmp_db, no_translation):
+    """#1727: spanischer Satz mit chinesischem Zielwort trifft die zh-Karte nicht."""
+    text = "Luis cuida su 免疫系统。"
+    cards = [_card(1, "免疫系统", "zh")]
+    with patch("ai._call_api", return_value=f"1. {text}"):
+        sentences, _ = ai.generate_story(cards, lang="multi")
+    assert not any(s["sentence_zh"] == text and s["word_ids"] == [1] for s in sentences)
+
+
+def test_multi_chinese_sentence_with_latin_names_still_matches(tmp_db, no_translation):
+    cards = [_card(1, "喝茶", "zh")]
+    with patch("ai._call_api", return_value="1. Marie和Paul一起喝茶。"):
+        sentences, _ = ai.generate_story(cards, lang="multi")
+    assert sentences[0]["word_ids"] == [1]
+
+
+def test_multi_latin_sentence_with_chinese_word_does_not_match_es_card(tmp_db, no_translation):
+    text = "La casa de mi amigo es muy grande y bonita, 生态."
+    cards = [_card(2, "casa", "es")]
+    with patch("ai._call_api", return_value=f"1. {text}"):
+        sentences, _ = ai.generate_story(cards, lang="multi")
+    assert not any(s["sentence_zh"] == text and s["word_ids"] == [2] for s in sentences)
+
+
+def test_multi_script_ok_cases():
+    assert ai._multi_script_ok("Luis cuida su 免疫系统。", "免疫系统", "zh") is False
+    assert ai._multi_script_ok("免疫系统", "免疫系统", "zh") is True
+    assert ai._multi_script_ok("Marie和Paul一起喝茶。", "喝茶", "zh") is True
+    assert ai._multi_script_ok("这里的生态很好。", "生态", "zh") is True
+    assert ai._multi_script_ok("La casa es grande.", "casa", "es") is True
+    assert ai._multi_script_ok("La casa es grande, 生态.", "casa", "es") is False
+
+
 def test_multi_unmatched_sentence_gets_a_language(tmp_db, no_translation):
     cards = [_card(1, "生态", "zh"), _card(2, "casa", "es")]
     raw = "1. 这里的生态很好。\n2. La casa es muy grande.\n3. Hoy hace sol."
