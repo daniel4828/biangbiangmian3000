@@ -222,6 +222,8 @@
 
 系统运行在一台 Linux VPS 上，Daniel 通过手机/电脑浏览器访问 `https://biangbiangmian3000.danielschreiber.eu`（登录保护；凭据不入库——仓库是公开的）。
 
+**服务器用户（2026-12-13 起，#1730）：** 服务以独立用户 **`biang`** 运行（不能 SSH 登录、没有 sudo，只能 `sudo systemctl restart biangbiangmian3000`），代码在 `/home/biang/biangbiangmian3000`，部署日志 `/home/biang/deploy.log`，cron 全部由 `deploy/crontab.managed` 管理。代理只用 `ssh vps-agentes`（没有 sudo）：能读部署日志、`systemctl status`，**读不到 `/home/biang` 里的文件和生产库**。需要 root 或要动生产库的事，写成脚本让 Daniel 用 `sudo` 运行（规则见 `~/.codex/AGENTS.md`「服务器访问：没有 root」）。不再用 `ssh root@…` / `ssh anki@…`。
+
 ### 登录与认证
 
 - **登录是 HTML 表单 + 长期签名 Cookie（#666）**，不是 HTTP Basic Auth：iOS 钥匙串只保存**表单**登录，原生 Basic 弹窗它一律不存也不自动填，Daniel 每次进都要手打密码。`GET/POST /login`（`static/login.html`，两个输入框必须带 `autocomplete="username"` / `current-password`，这正是钥匙串识别的前提）→ 校验通过下发 `anki_session` Cookie（HMAC 签名，含过期时间戳，有效期一年，HttpOnly/SameSite=Lax，HTTPS 下 Secure）。签名密钥由 `AUTH_USERNAME`+`AUTH_PASSWORD` 派生 —— 改密码即自动作废全部旧会话，无需存密钥
@@ -231,7 +233,7 @@
 
 ### 数据库与部署
 
-- **唯一生产数据库在服务器上**（`/home/anki/biangbiangmian3000/data/srs.db`）。本地开发只用 `run.dev.sh` + `data/dev.db`。**本地的 `data/srs.db` 已过时，绝不要把它当作现状或复制回服务器。**
+- **唯一生产数据库在服务器上**（`/home/biang/biangbiangmian3000/data/srs.db`）。本地开发只用 `run.dev.sh` + `data/dev.db`。**本地的 `data/srs.db` 已过时，绝不要把它当作现状或复制回服务器。**
 - **自动部署：** 服务器 cron 每分钟运行 `deploy/deploy.sh`——**PR 合并到 main ≈ 1 分钟后自动上线**（拉取、装依赖、重启 systemd 服务 `biangbiangmian3000`）。这行 cron 由 `deploy/crontab.managed` 管理（`deploy.sh` 每轮调用 `install_cron.sh` 同步，#1454）
 - **自动备份（#1279）：** 服务器 cron 每 6 小时跑 `scripts/backup_db.sh`（快照 + zstd 压缩 + `scripts/backup_retention.py` 清理：2 天全留 → 14 天每天一份 → 60 天每周一份 → 更早每月永久一份；只认 `srs_<时间>.db[.zst]`，一次性手工备份不碰）。🔴 **这行 cron 由仓库管理**：写在 `deploy/crontab.managed`，`deploy.sh` 每轮调用 `deploy/install_cron.sh` 同步进 crontab——改备份 cron 只改那个文件，不要 `crontab -e`。2026-10 之前它是手工加的一行、从不删除，攒到 37 GB 把磁盘塞到 94%
 - HTTPS 由 Caddy 反向代理提供（证书自动续期）；从零搭建教程见 `DEPLOY.md`
@@ -243,7 +245,7 @@
 - **排查线上故障第一步永远是看日志**：`journalctl -u biangbiangmian3000` —— 播客卡死（#565/#566）、早晨预生成失败（#517）这些事故，日志里都写着原因，靠猜要多花几小时
 - 常用途径：读 systemd 服务状态与日志、看 cron 是否在跑、确认部署是否真的上线了（`deploy/deploy.sh` 每分钟一轮）、查生产数据库的**只读**问题
 - **服务器*系统*时区仍是 `Asia/Shanghai`（UTC+8）**（同服务器有其他项目，所以不改），但**应用进程由 `app_tz.py` 设为 `Europe/Berlin`**（`APP_TIMEZONE` 环境变量可覆盖，#1456）：`database/core.py` 一导入就生效，所以应用和所有 import `database` 的脚本里 `anki_today()`、`datetime.now()` 和 Anki 日分界都按德国时间。早晨预生成已搬进 `deploy/crontab.managed`，按德国时间 06:00（每小时触发、命令内判断，#1456）；其余手工行都是分钟级轮询，不依赖时区。SQLite 的 `datetime('now')`（`generated_at`、`reviewed_at`）是 UTC。诊断"今天有多少卡到期"时要分清是哪个时钟：应用进程 = 德国时间，crontab = 上海时间，SQLite `now` = UTC。**备份文件名 `srs_<时间>` 自 #1463 起是德国时间**（之前是上海时间；两种名字共存期间排序最多差 7 小时，无害）
-- 🔴 **生产库上的写操作要先问 Daniel**：`/home/anki/biangbiangmian3000/data/srs.db` 是唯一真库。只读查询（`SELECT`）随便跑；`UPDATE`/`DELETE`/迁移必须先说清楚要改什么、影响多少行，得到同意再动。备份是每 6 小时一次，最坏能丢 6 小时
+- 🔴 **生产库上的写操作要先问 Daniel**：`/home/biang/biangbiangmian3000/data/srs.db` 是唯一真库。只读查询（`SELECT`）随便跑；`UPDATE`/`DELETE`/迁移必须先说清楚要改什么、影响多少行，得到同意再动。备份是每 6 小时一次，最坏能丢 6 小时
 - **改代码仍然走 PR，不要 SSH 上去直接改文件**：服务器每分钟 `git pull`，手改的文件下一轮就被覆盖，而且改动不进版本库、没人知道（R1/R9 在服务器上同样成立）
 - **具体连接方式（主机、用户名、密钥路径）保存在 Claude 的项目记忆中，不写入公开仓库** —— 本仓库是公开的
 
