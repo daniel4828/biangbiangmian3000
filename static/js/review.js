@@ -28,9 +28,9 @@ async function _withDeckOpenBusy(fn) {
 }
 
 // ── Start review session ────────────────────────────────────────────────────
-async function startReview(id, cat, name, noStory = false, quick = false) {
+async function startReview(id, cat, name, noStory = false, quick = false, multi = false) {
   _adoptDeckLang(id);
-  _multiLangSession = false;
+  _multiLangSession = !!multi;
   _existingSentencesSession = false;
   navPush('review');
   quickMode = quick;
@@ -52,7 +52,8 @@ async function startReview(id, cat, name, noStory = false, quick = false) {
   // setup modal — we must not start a second generation.
   if (!noStory && !quick) {
     const bgCtx = _bgStories[`${id}/${cat}`];
-    if (bgCtx) {
+    // All + category exists both as 🌐 and single-language session (#1728)
+    if (bgCtx && !!bgCtx.multi === !!multi) {
       delete _bgStories[bgCtx.key];
       _resumeBackgroundReview(bgCtx);
       return;
@@ -443,6 +444,12 @@ function regenerateStoryMulti(id) {
   return regenerateStoryFromList(id);
 }
 
+// L/R/C pills on the All row with several languages (#1728): one category,
+// all languages (🌐 session).
+function startReviewMultiCat(id, cat, quick = false) {
+  return startReview(id, cat, 'Languages', false, quick, true);
+}
+
 // Home-list entry for the normal "All"/deck rows: always a single-language session.
 function startReviewMixedSingle(id, name, noStory = false) {
   _multiLangSession = false;
@@ -524,8 +531,36 @@ async function _doStartReviewExisting(todayData) {
 
 // ── All row: choose new story vs. existing sentences (#1723) ────────────────
 let _allStartArgs = null;   // {multi, id, lang}
+
+// #1728: remember the choice for the rest of the day (default on).
+function allStartRememberEnabled() {
+  try { return localStorage.getItem('allStartRemember') !== '0'; } catch (e) { return true; }
+}
+function setAllStartRememberEnabled(on) {
+  try {
+    localStorage.setItem('allStartRemember', on ? '1' : '0');
+    if (!on) localStorage.removeItem('allStartChoice');
+  } catch (e) { /* storage unavailable: nothing to remember anyway */ }
+}
+// Local date (YYYY-MM-DD) of now − 4 h: the Anki day starts at 04:00 (mirrors
+// the default day boundary; the setting itself lives on the server).
+function _ankiDayKey(now = new Date()) {
+  const d = new Date(now.getTime() - 4 * 3600 * 1000);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 function openAllStartChoice(multi, id, lang) {
   _allStartArgs = { multi, id, lang };
+  if (allStartRememberEnabled()) {
+    try {
+      const stored = JSON.parse(localStorage.getItem('allStartChoice') || 'null');
+      if (stored && stored.day === _ankiDayKey()) {
+        confirmAllStart(!!stored.existing);
+        return;
+      }
+    } catch (e) { /* corrupt entry: fall through and ask */ }
+  }
   document.getElementById('all-start-modal-overlay').style.display = 'block';
   document.getElementById('all-start-modal').style.display = 'flex';
   document.addEventListener('keydown', _allStartEsc, true);
@@ -544,6 +579,11 @@ function confirmAllStart(existing) {
   const a = _allStartArgs;
   closeAllStartChoice();
   if (!a) return;
+  if (allStartRememberEnabled()) {
+    try {
+      localStorage.setItem('allStartChoice', JSON.stringify({ day: _ankiDayKey(), existing: !!existing }));
+    } catch (e) { /* storage unavailable: just don't remember */ }
+  }
   if (a.multi) {
     _multiLangSession = true;
     return startReviewMixed(a.id, 'Languages', false, false, existing);

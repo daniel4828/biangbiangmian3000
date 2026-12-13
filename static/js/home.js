@@ -573,6 +573,41 @@ function startReviewLang(lang) {
   return startReviewMixed(_homeAllId, _LANG_TAB_LABELS[lang] || lang);
 }
 
+// L/R/C pills of one language group, acting on the All root scoped to that
+// language (what the All row under the language's tab did before #1390).
+// Shared by the language rows and the single-language All row (#1728).
+function _langPillsHtml(allDeck, g, label) {
+  const langCats = (allDeck.lang_cat_counts || {})[g.lang] || null;
+  const enabled = {};
+  for (const cat of ['reading', 'listening', 'creating'])
+    enabled[`${cat}_enabled`] = flatten(g.decks).some(d => d[`${cat}_enabled`]) ? 1 : 0;
+  const pseudo = { ...allDeck, ...enabled, name: label.replace(/^\S+\s/, ''), children: g.decks,
+                   cat_counts: langCats };
+  return buildCategoryButtons(pseudo)
+    .replaceAll('event.stopPropagation();', `event.stopPropagation();_setLangQuiet('${g.lang}');`);
+}
+
+// L/R/C pills on the All row with several languages (#1728): one category
+// across all languages (🌐 session). No suspend/gear/regen: those would act
+// on every language at once.
+function _allMultiCatPills(allDeck, groups) {
+  const LABELS = { listening: 'L', reading: 'R', creating: 'C' };
+  const perLang = allDeck.lang_cat_counts || {};
+  return ['listening', 'reading', 'creating'].map(cat => {
+    const enabled = groups.some(g => flatten(g.decks).some(d => d[`${cat}_enabled`]));
+    if (!enabled) return '';
+    const hasLeaf = groups.some(g => getDeepCategoryLeaves({ children: g.decks }).some(l => l.category === cat));
+    if (!hasLeaf) return '';
+    const c = { new: 0, learning: 0, review: 0, learning_soon: 0 };
+    for (const g of groups) {
+      const lc = perLang[g.lang];
+      const src = lc ? (lc[cat] || {}) : aggregateCounts({ children: g.decks }, cat);
+      for (const k of ['new', 'learning', 'review', 'learning_soon']) c[k] += src[k] || 0;
+    }
+    return `<span class="cat-pill-group"><span class="cat-pill-wrap"><button class="cat-pill" onclick="event.stopPropagation();startReviewMultiCat(${allDeck.id},'${cat}')"><span class="cat-pill-label">${LABELS[cat]}</span><span class="cat-pill-counts">${countHtml(c)}</span></button><button class="cat-pill-quick" onclick="event.stopPropagation();startReviewMultiCat(${allDeck.id},'${cat}',true)" title="Speed mode — words only, no sentences">⚡</button></span></span>`;
+  }).join('');
+}
+
 function _homeLanguageRows(allDeck, regularDecks) {
   // Only enabled languages (#1252): a switched-off language leaves no deck.
   const langs = ['zh', ..._availableLangs.filter(l => l !== 'zh')].filter(l => _availableLangs.includes(l));
@@ -606,6 +641,9 @@ function _homeLanguageRows(allDeck, regularDecks) {
         <span class="deck-counts"><span class="n-new">${allCounts.new}</span>${lrnHtml(allCounts)}<span class="n-rev">${allCounts.review}</span></span>
         ${allRRBadge}
         <button class="bury-btn bury-${allBuryMode}" onclick="event.stopPropagation();toggleBury(${allDeck.id})" title="${allBuryTitle}">${allBuryIcon}</button>
+        <div class="cat-pills-row">${multi
+          ? _allMultiCatPills(allDeck, groups)
+          : (groups[0] ? _langPillsHtml(allDeck, groups[0], _HOME_LANG_LABELS[groups[0].lang] || _LANG_TAB_LABELS[groups[0].lang] || groups[0].lang) : '')}</div>
       </div>`;
 
   // ── One deck per language, expandable to that language's decks ──
@@ -619,14 +657,6 @@ function _homeLanguageRows(allDeck, regularDecks) {
     }
     const open = expanded.has(g.lang);
     const label = _HOME_LANG_LABELS[g.lang] || _LANG_TAB_LABELS[g.lang] || g.lang;
-    const enabled = {};
-    for (const cat of ['reading', 'listening', 'creating'])
-      enabled[`${cat}_enabled`] = flatten(g.decks).some(d => d[`${cat}_enabled`]) ? 1 : 0;
-    const pseudo = { ...allDeck, ...enabled, name: label.replace(/^\S+\s/, ''), children: g.decks,
-                     cat_counts: langCats };
-    // Pills act on the All root scoped to this language, exactly what
-    // the All row under this language's tab did before #1390.
-    const setLang = s => s.replaceAll('event.stopPropagation();', `event.stopPropagation();_setLangQuiet('${g.lang}');`);
     html += `
       <div class="tree-row tree-parent home-lang-row" data-lang="${g.lang}">
         <span class="tree-toggle" onclick="toggleHomeLang('${g.lang}')">${open ? '▼' : '▶'}</span>
@@ -636,7 +666,7 @@ function _homeLanguageRows(allDeck, regularDecks) {
         </span>
         <span class="deck-counts"><span class="n-new">${c.new}</span>${lrnHtml(c)}<span class="n-rev">${c.review}</span></span>
         <button class="gear-btn" onclick="event.stopPropagation();openLangQueueMix('${g.lang}')" title="Categories & queue mix">⚙</button>
-        <div class="cat-pills-row">${setLang(buildCategoryButtons(pseudo))}</div>
+        <div class="cat-pills-row">${_langPillsHtml(allDeck, g, label)}</div>
       </div>`;
     if (open) html += renderDeckRows(g.decks, 1, deckSortMode);
   }
