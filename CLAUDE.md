@@ -222,7 +222,7 @@
 
 系统运行在一台 Linux VPS 上，Daniel 通过手机/电脑浏览器访问 `https://biangbiangmian3000.danielschreiber.eu`（登录保护；凭据不入库——仓库是公开的）。
 
-**服务器用户（2026-12-13 起，#1730）：** 服务以独立用户 **`biang`** 运行（不能 SSH 登录、没有 sudo，只能 `sudo systemctl restart biangbiangmian3000`），代码在 `/home/biang/biangbiangmian3000`，部署日志 `/home/biang/deploy.log`，cron 全部由 `deploy/crontab.managed` 管理。代理只用 `ssh vps-agentes`（没有 sudo）：能读部署日志、`systemctl status`，**读不到 `/home/biang` 里的文件和生产库**。需要 root 或要动生产库的事，写成脚本让 Daniel 用 `sudo` 运行（规则见 `~/.codex/AGENTS.md`「服务器访问：没有 root」）。不再用 `ssh root@…` / `ssh anki@…`。
+**服务器用户（2026-12-13 起，#1730）：** 服务以独立用户 **`biang`** 运行（不能 SSH 登录、没有 sudo，只能 `sudo systemctl restart biangbiangmian3000`），代码在 `/home/biang/biangbiangmian3000`，部署日志 `/home/biang/deploy.log`，cron 全部由 `deploy/crontab.managed` 管理。代理只用 `ssh vps-agentes`（没有 sudo）：能读部署日志、`systemctl status`，读不到 `/home/biang` 里的文件。**生产库只读查询**：`ssh vps-agentes "sudo -n -u biang /usr/local/bin/db-readonly biang 'SELECT …'"`（实时数据，只允许 SELECT 和 `PRAGMA table_info` 之类，一次一条，最多 1000 行）。需要 root 或要动生产库的事，写成脚本让 Daniel 用 `sudo` 运行（规则见 `~/.codex/AGENTS.md`「服务器访问：没有 root」）。不再用 `ssh root@…` / `ssh anki@…`。
 
 ### 登录与认证
 
