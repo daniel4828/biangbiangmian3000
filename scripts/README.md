@@ -257,7 +257,7 @@ notebooklm auth check --test
 
 ```cron
 # 每天凌晨刷新一次 NotebookLM 会话，防止过期
-0 3 * * * NOTEBOOKLM_HOME=/home/anki/.notebooklm /usr/local/bin/notebooklm auth refresh --quiet >> /home/anki/biangbiangmian3000/data/notebooklm-refresh.log 2>&1
+0 3 * * * NOTEBOOKLM_HOME=/home/biang/.notebooklm /usr/local/bin/notebooklm auth refresh --quiet >> /home/biang/biangbiangmian3000/data/notebooklm-refresh.log 2>&1
 ```
 
 凭据文件不存在或加载失败时，`_transcribe_via_notebooklm` 只记 info 日志并
@@ -295,13 +295,13 @@ SIGNAL_ACCOUNT=+49xxxxxxxxx
 SIGNAL_CLI_PATH=/usr/local/bin/signal-cli   # 可省略，默认就是 "signal-cli"
 ```
 
-关联数据（session/身份密钥）存在 `/home/anki/.local/share/signal-cli`——
+关联数据（session/身份密钥）存在 `/home/biang/.local/share/signal-cli`——
 **必须**始终以 `anki` 用户执行 `signal-cli` 命令（包括手动测试），换用户
 会看不到这个已关联的账号，需要重新扫码关联。`SIGNAL_ACCOUNT` 未配置时
 `send_signal` 只记 info 日志并返回 `False`（视为"未启用"）——**不会**让
 爬虫报错，与邮件通知完全独立、互不影响。
 
-🔴 **`/home/anki/.local/share/signal-cli` 必须纳入服务器备份**——丢了这
+🔴 **`/home/biang/.local/share/signal-cli` 必须纳入服务器备份**——丢了这
 个目录（换机、误删）唯一的恢复办法是重新扫码关联，没有其他找回途径。
 issue #749 的 Signal 知识库入口（见下面 `signal_check.py`）复用的是同一
 个关联账号/同一份会话数据，所以这个目录现在同时承载"发通知"和"收链接"
@@ -544,7 +544,7 @@ whisper-cli -h | head -3
 
 ```bash
 # 每 5 分钟看一眼有没有可以跑的本地转录（自己会判断该不该跑）
-*/5 * * * * cd /home/anki/biangbiangmian3000 && /home/anki/biangbiangmian3000/.venv/bin/python scripts/audio_worker.py >> /home/anki/logs/audio_worker.log 2>&1
+*/5 * * * * cd /home/biang/biangbiangmian3000 && /home/biang/biangbiangmian3000/.venv/bin/python scripts/audio_worker.py >> /home/biang/logs/audio_worker.log 2>&1
 ```
 
 ### 环境变量小结
@@ -577,13 +577,13 @@ ERROR: [youtube] <id>: Sign in to confirm you're not a bot.
 3. 传到服务器：
 
 ```bash
-scp cookies.txt anki@<服务器>:/home/anki/biangbiangmian3000/data/youtube_cookies.txt
+scp cookies.txt biang@<服务器>:/home/biang/biangbiangmian3000/data/youtube_cookies.txt
 ```
 
 4. 权限收紧（里面是登录凭据）：
 
 ```bash
-ssh anki@<服务器> "chmod 600 /home/anki/biangbiangmian3000/data/youtube_cookies.txt"
+ssh biang@<服务器> "chmod 600 /home/biang/biangbiangmian3000/data/youtube_cookies.txt"
 ```
 
 不需要改 `.env`——默认路径就是 `data/youtube_cookies.txt`。

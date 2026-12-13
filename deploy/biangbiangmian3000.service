@@ -4,13 +4,15 @@ After=network.target
 
 [Service]
 Type=simple
-# 替换为你在服务器上创建的非 root 用户（见 DEPLOY.md 第 2 步）
-User=anki
-Group=anki
+# 项目自己的用户（2026-12-13 起 biang，不能登录；#1730）
+User=biang
+Group=biang
 # 替换为项目在服务器上的实际路径
-WorkingDirectory=/home/anki/biangbiangmian3000
-EnvironmentFile=/home/anki/biangbiangmian3000/.env
-ExecStart=/home/anki/biangbiangmian3000/.venv/bin/python main.py
+WorkingDirectory=/home/biang/biangbiangmian3000
+EnvironmentFile=/home/biang/biangbiangmian3000/.env
+# 只在本机监听，外部只经 Caddy（#1730）
+Environment=HOST=127.0.0.1
+ExecStart=/home/biang/biangbiangmian3000/.venv/bin/python main.py
 Restart=always
 RestartSec=3
 

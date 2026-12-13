@@ -1,5 +1,7 @@
 # 部署指南 —— Hetzner VPS（Ubuntu 24.04）
 
+> **2026-12-13 起：** 生产服务以用户 `biang` 运行（不是 `anki`），root 和 anki 都不能再 SSH 登录。下面的首次安装步骤是历史记录；现在的做法见 `CLAUDE.md`「生产环境」和 `~/.codex/AGENTS.md`「服务器访问：没有 root」。
+
 本文档假设你从一台全新的 Hetzner VPS（Ubuntu 24.04）开始，一步步把 biangbiangmian3000
 部署到线上，最终可以用手机浏览器通过 HTTPS 访问。任何人（或任何 AI 代理）照着做即可上线，
 不需要额外背景知识。
@@ -180,7 +182,7 @@ DuckDNS 支持通配符解析——`*.你的域名.duckdns.org` 全部自动指�
 ```caddyfile
 # 追加到 /etc/caddy/Caddyfile（完整示例见 deploy/Caddyfile.example）
 home.your-domain.duckdns.org {
-	root * /home/anki/biangbiangmian3000/homepage
+	root * /home/biang/biangbiangmian3000/homepage
 	file_server
 }
 ```
@@ -202,7 +204,7 @@ PR 流程即可——自动部署会连同主页一起拉取更新，详见 `hom
 以 `anki` 用户运行一次：
 
 ```bash
-cd /home/anki/biangbiangmian3000 && bash deploy/install_cron.sh
+cd /home/biang/biangbiangmian3000 && bash deploy/install_cron.sh
 ```
 
 它把 `deploy/crontab.managed` 里的 cron 行（备份和部署都在里面，#1454）写进 `anki` 的 crontab：
@@ -212,16 +214,16 @@ cd /home/anki/biangbiangmian3000 && bash deploy/install_cron.sh
 `deploy.sh` 内部用 `flock` 防止并发运行；如果一分钟内上一次部署还没跑完，会自动跳过。
 
 要让 `deploy.sh` 里的 `sudo systemctl restart biangbiangmian3000` 免密码执行，
-给 `anki` 用户加一条 sudoers 规则（用 `sudo visudo -f /etc/sudoers.d/biangbiangmian3000`）：
+给 `biang` 用户加一条 sudoers 规则（用 `sudo visudo -f /etc/sudoers.d/biangbiangmian3000`）：
 
 ```
-anki ALL=(ALL) NOPASSWD: /bin/systemctl restart biangbiangmian3000
+biang ALL=(root) NOPASSWD: /usr/bin/systemctl restart biangbiangmian3000, /bin/systemctl restart biangbiangmian3000
 ```
 
 查看部署日志：
 
 ```bash
-tail -f /home/anki/deploy.log
+tail -f /home/biang/deploy.log
 ```
 
 ---
@@ -244,7 +246,7 @@ crontab（两行标记之间的块，幂等；其余 cron 行不动；顺带删�
 
 ```bash
 # 在本地 Mac 上运行（可以加进 backup.sh 或单独写一个 cron）
-rsync -avz anki@<服务器IP>:/home/anki/biangbiangmian3000/data/backups/ ~/Documents/biangbiangmian3000/data/remote_backups/
+rsync -avz biang@<服务器IP>:/home/biang/biangbiangmian3000/data/backups/ ~/Documents/biangbiangmian3000/data/remote_backups/
 ```
 
 ---
@@ -253,7 +255,7 @@ rsync -avz anki@<服务器IP>:/home/anki/biangbiangmian3000/data/backups/ ~/Docu
 
 1. 浏览器访问 `https://your-domain.example.com`，确认页面加载。
 2. `curl -s https://your-domain.example.com/api/decks` 应返回 200 和牌组 JSON。
-3. 修改本地代码，`git push` 到 `main` 后，最多等 1 分钟，`tail -f /home/anki/deploy.log`
+3. 修改本地代码，`git push` 到 `main` 后，最多等 1 分钟，`tail -f /home/biang/deploy.log`
    应能看到自动部署日志，且网站已更新（可以先在无关文件里加一行注释验证流程通不通）。
 
 ---

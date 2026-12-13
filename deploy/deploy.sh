@@ -15,7 +15,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LOCK_FILE="/tmp/biangbiangmian3000-deploy.lock"
+LOCK_FILE="$HOME/.biangbiangmian3000-deploy.lock"  # 不放 /tmp：那里别的用户留下的同名文件打不开（fs.protected_regular，#1730）
 
 exec 200>"$LOCK_FILE"
 if ! flock -n 200; then
