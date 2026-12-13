@@ -10,7 +10,7 @@ let _settingsPages = {};  // last pages object built by renderSettings(), search
 // Extra search words per panel (by its <h2> text): German, English, Spanish,
 // Chinese and paraphrases, so a panel is found without knowing its English name.
 const SETTINGS_SEARCH_KEYWORDS = {
-  'Home page': 'startseite start home hauptseite inicio portada pagina principal 首页 主页 vorschlage vorschlag empfehlungen sugerencias recomendaciones 推荐 建议 unfinished unvollstandig unfertig offen ubrig liegengeblieben tarjetas pendientes sin terminar 未完成 剩下 podcast 播客 早咖啡 entdecken',
+  'Home page': 'startseite start home hauptseite inicio portada pagina principal 首页 主页 vorschlage vorschlag empfehlungen sugerencias recomendaciones 推荐 建议 unfinished unvollstandig unfertig offen ubrig liegengeblieben tarjetas pendientes sin terminar 未完成 剩下 podcast 播客 早咖啡 entdecken all auswahl merken remember choice recordar eleccion 记住 选择 新故事 现有句子',
   'Theme': 'design thema farbe farben dunkel hell nachtmodus darkmode aussehen dark light night tema modo oscuro claro color apariencia 主题 深色 浅色 夜间 暗色 外观 颜色',
   'Languages': 'sprachen sprache idiomas idioma lenguas 语言 中文 chinesisch spanisch franzosisch chinese spanish french espanol frances chino ausblenden deaktivieren abschalten ausschalten desactivar ocultar 关闭 隐藏',
   'Daily card target': 'tagesziel tagliches ziel karten pro tag neue karten anzahl menge auffullen nachfullen limit objetivo diario meta tarjetas por dia nuevas cantidad 每日 目标 每天 卡片 数量 新卡 补充 leech sternliste star list lista creating prozent porcentaje 比例',
@@ -1008,7 +1008,7 @@ function renderSettings() {
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Home page</h2>
-      <p class="keymap-hint">Daily suggestions: today's 声动早咖啡 episode and knowledge-base picks. Unfinished Cards: a virtual deck with all cards left over from earlier days. Both off by default. Saved in this browser only.</p>
+      <p class="keymap-hint">Daily suggestions: today's 声动早咖啡 episode and knowledge-base picks. Unfinished Cards: a virtual deck with all cards left over from earlier days. Both off by default. All: once you pick New story or Existing sentences, the rest of the day starts the same way (on by default). Saved in this browser only.</p>
       <div class="keymap-row">
         <span class="keymap-label">Daily suggestions</span>
         <label class="switch-wrap"><input type="checkbox" ${homeDiscoveryEnabled() ? 'checked' : ''}
@@ -1018,6 +1018,11 @@ function renderSettings() {
         <span class="keymap-label">Unfinished Cards deck</span>
         <label class="switch-wrap"><input type="checkbox" ${homeUnfinishedEnabled() ? 'checked' : ''}
           onchange="setHomeUnfinishedEnabled(this.checked)" style="width:18px;height:18px;cursor:pointer"></label>
+      </div>
+      <div class="keymap-row">
+        <span class="keymap-label">Remember All choice for the day</span>
+        <label class="switch-wrap"><input type="checkbox" ${allStartRememberEnabled() ? 'checked' : ''}
+          onchange="setAllStartRememberEnabled(this.checked)" style="width:18px;height:18px;cursor:pointer"></label>
       </div>
     </div>` };
   pages.shortcuts = shortcutsPage;
