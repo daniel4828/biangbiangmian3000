@@ -55,6 +55,7 @@ def lookup(body: DictLookupRequest):
         logger.error("dict lookup failed for %r: %s", query, e)
         raise HTTPException(500, str(e))
 
+    result = ai.ensure_components(result, body.lang, body.model)
     return _store(query, body.lang, body.replace_id, result, model_used)
 
 
@@ -124,7 +125,7 @@ def chat_stream(body: DictChatRequest):
 
 
 def _finish_chat(msgs: list[dict], lang: str, data: dict, model_used: str) -> dict:
-    entry = data["entry"]
+    entry = ai.ensure_components(data["entry"], lang, model_used)
     row_id = None
     if entry is not None:
         row_id = _store(msgs[-1]["content"], lang, None, entry, model_used)["id"]
@@ -184,6 +185,7 @@ def lookup_stream(body: DictLookupRequest):
                 parts.append(delta)
                 yield _sse({"type": "delta", "text": delta})
             result = ai.parse_dictionary_response("".join(parts))
+            result = ai.ensure_components(result, body.lang, body.model)
             record = _store(query, body.lang, body.replace_id, result, model_used)
         except Exception as e:  # noqa: BLE001 — every failure must reach the client as an error event
             logger.error("dict lookup (stream) failed for %r: %s", query, e)

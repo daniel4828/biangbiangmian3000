@@ -2407,6 +2407,11 @@ Behavior rules:
   Exactly one option per group may be "recommended": true, and the
   recommendation should lean toward spoken/colloquial Chinese (kǒuyǔ) — this
   is Daniel's strongest, most repeated preference.
+- PHRASE COMPONENTS (HARD RULE): German or English input that is not a single
+  word and translates into more than one Chinese word -> the whole phrase as
+  the FIRST group, THEN one group per meaningful component word in phrase
+  order, each with ONE option and individually addable (see the first example:
+  "派任务" + "派" + "任务"). A result with only the whole phrase is WRONG.
 - A full German sentence as input -> first give the whole-sentence Chinese
   translation + pinyin (the "sentence" field), THEN break the sentence into
   its components (each a candidate group of its own) so every component is
@@ -2465,20 +2470,53 @@ a/b/c... never digits):
   }},
   "groups": [
     {{
-      "label": "setzen / assign (Verb)",
+      "label": "派任务 (jemandem eine Aufgabe geben)",
       "options": [
         {{
           "key": "a",
-          "zh": "派",
-          "pinyin": "pài",
-          "de": "beauftragen, jdm. eine Aufgabe geben",
-          "fr": "assigner",
+          "zh": "派任务",
+          "pinyin": "pài rènwu",
+          "de": "jdm. eine Aufgabe geben",
           "usage": "sehr umgangssprachlich, im Alltag am natürlichsten.",
           "register": "spoken_colloquial",
           "recommended": true,
           "example_zh": "老师又给我派任务了。",
           "example_pinyin": "Lǎoshī yòu gěi wǒ pài rènwu le.",
           "example_de": "Der Lehrer hat mir schon wieder eine Aufgabe gegeben."
+        }}
+      ]
+    }},
+    {{
+      "label": "派 (Verb)",
+      "options": [
+        {{
+          "key": "a",
+          "zh": "派",
+          "pinyin": "pài",
+          "de": "beauftragen, schicken",
+          "usage": "umgangssprachlich, jemanden mit etwas beauftragen.",
+          "register": "spoken_colloquial",
+          "recommended": true,
+          "example_zh": "公司派他去北京。",
+          "example_pinyin": "Gōngsī pài tā qù Běijīng.",
+          "example_de": "Die Firma schickt ihn nach Peking."
+        }}
+      ]
+    }},
+    {{
+      "label": "任务 (Nomen)",
+      "options": [
+        {{
+          "key": "a",
+          "zh": "任务",
+          "pinyin": "rènwu",
+          "de": "Aufgabe, Auftrag",
+          "usage": "neutral, im Alltag und bei der Arbeit üblich.",
+          "register": "neutral",
+          "recommended": true,
+          "example_zh": "这个任务很难。",
+          "example_pinyin": "Zhège rènwu hěn nán.",
+          "example_de": "Diese Aufgabe ist sehr schwer."
         }}
       ]
     }}
@@ -2677,6 +2715,36 @@ Chinese dictionary) — put the {lang_name} word/sentence there:
           "recommended": true,
           "example_zh": "Le prof m'a encore confié une tâche.",
           "example_de": "Der Lehrer hat mir schon wieder eine Aufgabe gegeben."
+        }}
+      ]
+    }},
+    {{
+      "label": "confier (Verb)",
+      "options": [
+        {{
+          "key": "a",
+          "zh": "confier",
+          "de": "anvertrauen, übertragen",
+          "usage": "neutral, auch für Aufgaben und Geheimnisse.",
+          "register": "spoken_neutral",
+          "recommended": true,
+          "example_zh": "Je lui ai confié mon secret.",
+          "example_de": "Ich habe ihm mein Geheimnis anvertraut."
+        }}
+      ]
+    }},
+    {{
+      "label": "tâche (Nomen)",
+      "options": [
+        {{
+          "key": "a",
+          "zh": "tâche",
+          "de": "Aufgabe, Arbeit",
+          "usage": "neutral, im Alltag und bei der Arbeit üblich.",
+          "register": "spoken_neutral",
+          "recommended": true,
+          "example_zh": "Cette tâche est trop difficile.",
+          "example_de": "Diese Aufgabe ist zu schwer."
         }}
       ]
     }}
@@ -2883,6 +2951,101 @@ def _validate_dictionary_result(result, raw: str = "") -> dict:
                 )
 
     return _merge_duplicate_options(result)
+
+
+_COMPONENTS_PROMPT = """{rules}
+
+=== TASK ===
+The phrase "{phrase}" (translation of "{meaning}") was looked up, but the result
+has only the whole phrase and no component words. Return ONLY raw JSON, no
+markdown code fence, no prose: {{"groups": [...]}} with one group per
+meaningful component word of the phrase, in phrase order. Each group has
+exactly ONE option; the option "zh" is the lemma (French/Spanish: infinitive /
+singular / masculine singular, nouns without article; Chinese: the word) with
+"de", "usage", "register", "example_zh", "example_de" (Chinese also "pinyin"
+and "example_pinyin"). Skip articles, possessives, prepositions and particles.
+Do not repeat the whole phrase."""
+
+
+def _is_multiword(text: str, lang: str) -> bool:
+    text = text.strip()
+    if lang == "zh":
+        return len(re.findall(r"[一-鿿]", text)) >= 3
+    return bool(re.search(r"\s", text))
+
+
+def _needs_components(entry: dict, lang: str) -> str | None:
+    """The multi-word phrase if German/English input produced a phrase/sentence
+    entry with only the whole phrase and no component groups (#1734), else None."""
+    if not isinstance(entry, dict):
+        return None
+    input_lang = entry.get("input_lang")
+    if not isinstance(input_lang, str) or input_lang == lang:
+        return None
+    if entry.get("kind") not in ("phrase", "sentence"):
+        return None
+    groups = entry.get("groups")
+    if not isinstance(groups, list) or len(groups) != 1 or not isinstance(groups[0], dict):
+        return None
+    options = groups[0].get("options")
+    if not isinstance(options, list) or not options:
+        return None
+    zhs = []
+    for opt in options:
+        zh = str(opt.get("zh", "")).strip() if isinstance(opt, dict) else ""
+        if not zh or not _is_multiword(zh, lang):
+            return None
+        zhs.append(zh)
+    for opt in options:
+        if opt.get("recommended"):
+            return str(opt["zh"]).strip()
+    return zhs[0]
+
+
+def ensure_components(entry: dict | None, lang: str, model: str | None = None) -> dict | None:
+    """Safety net (#1734): when the model returned only the whole phrase, ask
+    once more for the component-word groups and append them. Never raises; on
+    any failure the original entry is returned unchanged."""
+    if entry is None:
+        return entry
+    phrase = _needs_components(entry, lang)
+    if phrase is None:
+        return entry
+    try:
+        prompt = _COMPONENTS_PROMPT.format(
+            rules=_dictionary_rules(lang), phrase=phrase,
+            meaning=str(entry.get("headline_de") or ""),
+        )
+        raw = _call_api(dictionary_model(model), [{"role": "user", "content": prompt}],
+                        max_tokens=2500, purpose="dictionary_components", thinking=False)
+        data = json.loads(_strip_code_fence(raw).strip())
+        if isinstance(data, dict):
+            data = data.get("groups")
+        if not isinstance(data, list):
+            raise ValueError("components reply has no groups list")
+        phrase_key = phrase.strip().casefold()
+        new_groups = []
+        for group in data:
+            options = group.get("options") if isinstance(group, dict) else None
+            if not isinstance(options, list):
+                continue
+            valid = [o for o in options
+                     if isinstance(o, dict) and str(o.get("zh") or "").strip()
+                     and str(o["zh"]).strip().casefold() != phrase_key]
+            if not valid:
+                continue
+            for o in valid:
+                o["key"] = "a"
+            group["options"] = valid
+            new_groups.append(group)
+        if not new_groups:
+            raise ValueError("components reply had no valid groups")
+        merged = dict(entry)
+        merged["groups"] = list(entry["groups"]) + new_groups
+        return _merge_duplicate_options(merged)
+    except Exception as e:
+        logger.warning("ensure_components failed for %r: %s", phrase, e)
+        return entry
 
 
 _DICTIONARY_CHAT_WRAPPER = """You are the conversational front end of a dictionary for a German-speaking learner (Daniel, native German). Reply in GERMAN prose. Never use Japanese.
