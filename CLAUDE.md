@@ -1032,6 +1032,7 @@ Daniel 长期把 DeepSeek 聊天当中文词典用，再手工把结果复制进
 - `add` 只在 Daniel 明确说「添加/speicher」时才填；页面对每个词自动走 `addWordViaAi(word,'list')`（仍是唯一加词入口，#643）
 - **一词一条目**：一个词不许在结果里变成两个可加入的选项。提示词要求只给一个 group/option，`de` 紧凑列全部义项，可选数组 `senses[]`（每义项 de + 例句）；前端 `_dictOption` 渲染编号义项列表
 - 安全网 `ai._merge_duplicate_options()`（lookup、stream、chat 的解析路径都会跑）：按 `zh`（strip+casefold）去重，重复项并入第一个选项的 `senses`，空 group 删除，不动 `sentence`
+- 组成词安全网（#1734）：德/英输入、kind 为 phrase/sentence、却只有一个组且选项是多词时，`ai.ensure_components()` 再发一次小调用（purpose `dictionary_components`）只要组成词的组并追加；失败只记 warning、原结果不变；lookup/lookup-stream/chat/chat-stream 都在存库前调用。提示词里的 JSON 示例本身也改成「整体 + 组成词」——模型照抄示例，原来的单组示例正是 #1684/#1725 的规则不生效的原因。
 - 原生面板通过 `window.webkit.messageHandlers.quick` 收 `{type:"height"}` / `{type:"close"}`；原生侧可调 `window.quickFocus()`
 - 测试见 `tests/test_dict_chat.py`
 
