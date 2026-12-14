@@ -402,14 +402,14 @@ def ensure_daily_target(lang: str = 'zh') -> int:
         # group key -> [(word_id, category, buried states)] of the usable cards.
         suppressed_states = {}
         usable = []
-        category_order = {'listening': 0, 'reading': 1, 'creating': 2}
-        state_order = {'learning': 0, 'relearn': 0, 'review': 1, 'new': 2}
+        from .sibling_priority import sibling_category_ranks, sibling_rank
+        cat_ranks = sibling_category_ranks(lang)
         # #1395: creating of an irregular verb is not buried by
         # reading/listening (same rule as bury_siblings / story suppression).
         from .cards import _irregular_verb_word_ids
         irregular_words = _irregular_verb_word_ids(
             conn, {c['word_id'] for c in eligible if c['category'] == 'creating'}) if verb_grammar.has(lang) else set()
-        for c in sorted(eligible, key=lambda r: (state_order.get(r['state'], 3), category_order.get(r['category'], 3), r['id'])):
+        for c in sorted(eligible, key=lambda r: sibling_rank(r['state'], r['category'], r['id'], cat_ranks)):
             gkey = sibling_group_key(c['word_id'], c['word_zh'], c['lang'])
             blockers = [b for b in suppressed_states.get(gkey, []) if c['state'] in b[2]]
             # #1395 exemption only against reading/listening of the SAME entry;

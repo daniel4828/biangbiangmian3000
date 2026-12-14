@@ -3,6 +3,7 @@ from .presets import *
 from .decks import *
 from .entries import *
 from .siblings import *
+from .sibling_priority import *
 from .cards import *
 from .browse import *
 from .stories import *

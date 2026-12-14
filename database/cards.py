@@ -808,13 +808,12 @@ def _get_virtually_buried_word_ids(
 ) -> set[int]:
     """Return the subset of word_ids suppressed by a higher-priority sibling card due today.
 
-    Each word is "owned" by the due card with the best combined rank:
-      state rank  : learning/relearn=0, review=1, new=2
-      category rank: listening=0, reading=1, creating=2
-    A card is suppressed if a sibling with a strictly lower combined rank exists and is due.
+    Each word is "owned" by the due card with the best rank
+    (database/sibling_priority.sibling_rank): learning/relearn first, then the
+    language's sibling priority (default creating → listening → reading,
+    changeable per language in Settings), then review before new, then card id.
     Siblings are the cards of the same sibling group (#1553, database/siblings.py):
-    same word_id, or - Spanish - a verb and its irregular form cards. Two cards of
-    the same state/category rank (two form cards) are ordered by card id.
+    same word_id, or - Spanish/French - a verb and its irregular form cards.
     """
     if not word_ids:
         return set()
@@ -827,10 +826,13 @@ def _get_virtually_buried_word_ids(
     else:
         cte = "WITH sibmap(word_id, sib) AS (SELECT NULL, NULL WHERE 0) "
         cte_params = []
-    rows = conn.execute(
-        cte + f"""SELECT DISTINCT c_mine.word_id AS word_id, c_sib.word_id AS sib_word_id,
-                   c_sib.category AS sib_category
+    cand = conn.execute(
+        cte + f"""SELECT c_mine.word_id AS word_id, c_mine.id AS mine_id,
+                   c_mine.state AS mine_state, COALESCE(e.lang, 'zh') AS lang,
+                   c_sib.id AS sib_id, c_sib.word_id AS sib_word_id,
+                   c_sib.category AS sib_category, c_sib.state AS sib_state
             FROM cards c_mine
+            JOIN entries e ON e.id = c_mine.word_id
             JOIN cards c_sib ON c_sib.id != c_mine.id
                  AND (c_sib.word_id = c_mine.word_id
                       OR c_sib.word_id IN (SELECT m.sib FROM sibmap m WHERE m.word_id = c_mine.word_id))
@@ -843,34 +845,17 @@ def _get_virtually_buried_word_ids(
               AND (
                 (c_sib.state IN ('learning', 'relearn') AND {_learning_due_now_sql('c_sib.')})
                 OR (c_sib.state IN ('review', 'new') AND c_sib.due <= ?)
-              )
-              AND (
-                CASE c_sib.state
-                  WHEN 'learning' THEN 0 WHEN 'relearn' THEN 0 WHEN 'review' THEN 1 ELSE 2
-                END <
-                CASE c_mine.state
-                  WHEN 'learning' THEN 0 WHEN 'relearn' THEN 0 WHEN 'review' THEN 1 ELSE 2
-                END
-                OR (
-                  CASE c_sib.state
-                    WHEN 'learning' THEN 0 WHEN 'relearn' THEN 0 WHEN 'review' THEN 1 ELSE 2
-                  END =
-                  CASE c_mine.state
-                    WHEN 'learning' THEN 0 WHEN 'relearn' THEN 0 WHEN 'review' THEN 1 ELSE 2
-                  END
-                  AND (
-                    CASE c_sib.category WHEN 'listening' THEN 0 WHEN 'reading' THEN 1 ELSE 2 END <
-                    CASE c_mine.category WHEN 'listening' THEN 0 WHEN 'reading' THEN 1 ELSE 2 END
-                    OR (
-                      CASE c_sib.category WHEN 'listening' THEN 0 WHEN 'reading' THEN 1 ELSE 2 END =
-                      CASE c_mine.category WHEN 'listening' THEN 0 WHEN 'reading' THEN 1 ELSE 2 END
-                      AND c_sib.id < c_mine.id
-                    )
-                  )
-                )
               )""",
         (*cte_params, *word_ids, category, today, now, today, today),
     ).fetchall()
+    from .sibling_priority import sibling_category_ranks, sibling_rank
+    ranks_by_lang: dict[str, dict] = {}
+    rows = []
+    for r in cand:
+        cr = ranks_by_lang.setdefault(r["lang"], sibling_category_ranks(r["lang"]))
+        if (sibling_rank(r["sib_state"], r["sib_category"], r["sib_id"], cr)
+                < sibling_rank(r["mine_state"], category, r["mine_id"], cr)):
+            rows.append(r)
     suppressed = {r["word_id"] for r in rows}
     if suppressed and category == "creating":
         # #1395: irregular Spanish verbs - reading/listening of the SAME entry
@@ -2071,14 +2056,55 @@ def _leaf_decks_with_category(root_deck_id: int, lang: str | None = None) -> lis
     return [(r["id"], r["category"]) for r in rows if r["category"] and _keep(r["id"], r["category"])]
 
 
-def get_due_cards_any_cat(root_deck_id: int, lang: str | None = None) -> list[dict]:
-    """All due cards across every category under root_deck_id, priority-sorted.
+def _drop_outranked_siblings(cards: list[dict], langs_of: dict, conn) -> list[dict]:
+    """All-categories session: of several due cards of one sibling group keep
+    only the one with the best sibling rank (database/sibling_priority). The
+    others would be buried by bury_siblings() as soon as the first one is
+    reviewed anyway - this decides WHICH one that is (default: creating), instead
+    of whichever category happened to come first in the queue.
 
-    Cards are ordered so that the highest-priority card is first.  When a story
-    exists the order follows its narrative position; otherwise cards are sorted
-    by state (learning/relearn → review → new), category order, and due time.
+    Only cards the winner's preset would really bury are dropped, and the #1395
+    exemption (an irregular verb's creating card survives its own reading /
+    listening card) is kept.
     """
-    leaf_pairs = _leaf_decks_with_category(root_deck_id, lang=lang)
+    if len(cards) < 2:
+        return cards
+    from .sibling_priority import sibling_category_ranks, sibling_rank
+    group_of = sibling_group_map({c["word_id"] for c in cards}, conn)
+    ranks_by_lang: dict[str, dict] = {}
+    groups: dict = {}
+    for c in cards:
+        groups.setdefault(group_of.get(c["word_id"], c["word_id"]), []).append(c)
+    drop: set[int] = set()
+    irregular = None
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        lg = langs_of.get(members[0]["deck_id"], "zh")
+        cr = ranks_by_lang.setdefault(lg, sibling_category_ranks(lg))
+        members.sort(key=lambda c: sibling_rank(c["state"], c["category"], c["id"], cr))
+        winner = members[0]
+        bury_new, bury_review, bury_learning = resolve_bury_flags(
+            get_preset_for_deck(winner["deck_id"]) or {})
+        for c in members[1:]:
+            st = c["state"]
+            if not ((st == "new" and bury_new) or (st == "review" and bury_review)
+                    or (st in ("learning", "relearn") and bury_learning)):
+                continue
+            if (c["category"] == "creating" and c["word_id"] == winner["word_id"]
+                    and winner["category"] in ("reading", "listening")):
+                if irregular is None:
+                    irregular = _irregular_verb_word_ids(conn, {x["word_id"] for x in cards})
+                if c["word_id"] in irregular:
+                    continue
+            drop.add(c["id"])
+    return [c for c in cards if c["id"] not in drop] if drop else cards
+
+
+def _any_cat_selection(root_deck_id: int, leaf_pairs: list) -> list[dict]:
+    """Which cards an all-categories session serves (unordered): every leaf's
+    due cards, the new-card caps, and one card per sibling group. Shared by
+    get_due_cards_any_cat() and count_due_any_cat() so header and queue agree."""
     all_cards = []
     for deck_id, cat in leaf_pairs:
         # Per-category overrides are ignored in an all-categories session (#1698)
@@ -2123,7 +2149,22 @@ def get_due_cards_any_cat(root_deck_id: int, lang: str | None = None) -> list[di
         kept_ids = {c["id"] for c in limit_new_cards(cat_new, root_new_remaining)}
         remove_ids = {c["id"] for c in cat_new if c["id"] not in kept_ids}
         all_cards = [c for c in all_cards if c["id"] not in remove_ids]
+    all_cards = _drop_outranked_siblings(all_cards, langs_of, conn)
     conn.close()
+    return all_cards
+
+
+def get_due_cards_any_cat(root_deck_id: int, lang: str | None = None) -> list[dict]:
+    """All due cards across every category under root_deck_id, priority-sorted.
+
+    Cards are ordered so that the highest-priority card is first.  When a story
+    exists the order follows its narrative position; otherwise cards are sorted
+    by state (learning/relearn → review → new), category order, and due time.
+    """
+    leaf_pairs = _leaf_decks_with_category(root_deck_id, lang=lang)
+    all_cards = _any_cat_selection(root_deck_id, leaf_pairs)
+    if not all_cards:
+        return []
 
     # Build category order index from root deck's preset
     preset = get_preset_for_deck(root_deck_id)
@@ -2218,8 +2259,10 @@ def count_due_any_cat(root_deck_id: int, lang: str | None = None) -> dict:
     # own, so the header must too (#1608). Word-dedup first and caps second
     # dropped a creating card whenever its word's listening card was over the
     # listening cap — the queue still served it and the number never moved.
-    by_cat = count_due_by_category(root_deck_id, lang=lang)
-    counts["new"] = sum(c.get("new", 0) for c in by_cat.values())
+    # Since the per-language sibling priority the queue also keeps only one card
+    # per word, so count the new cards it really serves (same selection).
+    counts["new"] = sum(1 for c in _any_cat_selection(root_deck_id, leaf_pairs)
+                        if c["state"] == "new")
     return counts
 
 
@@ -2424,9 +2467,9 @@ def count_due_multi(deck_ids: list[int], category: str, *, root_deck_id: int | N
 def count_due_deduped(leaf_pairs: list[tuple[int, str]]) -> dict:
     """Count unique due words across multiple category leaf decks for parent badge display.
 
-    Each word is counted once, in the category of its highest-priority due card:
-      state rank  : learning/relearn=0, review=1, new=2  (lower = better)
-      category rank: listening=0, reading=1, creating=2  (lower = better)
+    Each word is counted once, in the category of its highest-priority due card
+    (database/sibling_priority.sibling_rank: learning first, then the language's
+    sibling priority, then review before new).
 
     Respects the bury_siblings setting. Falls back to a simple sum if disabled.
     """
@@ -2458,8 +2501,10 @@ def count_due_deduped(leaf_pairs: list[tuple[int, str]]) -> dict:
         total["learning_soon_first_min"], total["learning_soon_last_min"] = _combine_soon_minutes(soon_pairs)
         return total
 
-    cat_rank_map = {"listening": 0, "reading": 1, "creating": 2}
-    # word_id -> (state_rank, cat_rank, state, deck_id, category)
+    from .sibling_priority import sibling_category_ranks, sibling_rank
+    langs_of_leaf = deck_langs({d for d, _ in leaf_pairs}, conn)
+    ranks_by_lang: dict[str, dict] = {}
+    # group key -> (rank, state, deck_id, category, is_lrn, automatic)
     best: dict[int, tuple] = {}
     new_remaining_map: dict[tuple, int] = {}
     auto_ids = daily_target_card_ids(conn)
@@ -2490,15 +2535,16 @@ def count_due_deduped(leaf_pairs: list[tuple[int, str]]) -> dict:
         group_of = sibling_group_map({r["word_id"] for r in rows}, conn)  # #1553
         for r in rows:
             gkey = group_of[r["word_id"]]
-            sr = 0 if r["state"] in ("learning", "relearn") else 1 if r["state"] == "review" else 2
-            cr = cat_rank_map[category]
+            lg = langs_of_leaf.get(deck_id, "zh")
+            rank = sibling_rank(r["state"], category, r["id"],
+                                ranks_by_lang.setdefault(lg, sibling_category_ranks(lg)))
             # A young 'review' card (interval below learned_interval) is tallied
-            # as learning; dedup priority still uses the raw state rank so which
+            # as learning; dedup priority still uses the raw state so which
             # category a word is attributed to is unchanged.
             is_lrn = (r["state"] in ("learning", "relearn")
                       or (r["state"] == "review" and (r["interval"] or 0) < threshold))
-            if gkey not in best or (sr, cr) < best[gkey][:2]:
-                best[gkey] = (sr, cr, r["state"], deck_id, category, is_lrn, r["id"] in auto_ids)
+            if gkey not in best or rank < best[gkey][0]:
+                best[gkey] = (rank, r["state"], deck_id, category, is_lrn, r["id"] in auto_ids)
 
     # Cards coming back later today (#844). Deduped by word for the same reason
     # the counts above are: one word must not inflate a parent badge three times.
@@ -2530,7 +2576,7 @@ def count_due_deduped(leaf_pairs: list[tuple[int, str]]) -> dict:
     new_by_deck: dict[tuple, int] = {}
 
     auto_new_count = 0
-    for sr, cr, state, deck_id, category, is_lrn, automatic in best.values():
+    for _rank, state, deck_id, category, is_lrn, automatic in best.values():
         if state == "new" and automatic:
             auto_new_count += 1
             continue

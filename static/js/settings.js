@@ -89,6 +89,7 @@ function openSettings() {
   _loadAgainRegenEnabled();
   _loadLangSettings();
   _loadDailyTarget();
+  _loadSiblingPriority();
   _loadTtsVoices();
   for (const lang of Object.keys(VERB_LANGS)) {
     _loadConj(lang);
@@ -711,6 +712,55 @@ async function _saveDailyTarget(lang, fields) {
   }
 }
 
+// ── Sibling priority: which card of a word keeps its day ───────────────────
+// When a word has several cards due on the same day (e.g. Creating and
+// Listening), only one is shown; the others move to tomorrow. Per language.
+const _SIBLING_ORDERS = [
+  'creating,listening,reading', 'creating,reading,listening',
+  'listening,creating,reading', 'listening,reading,creating',
+  'reading,creating,listening', 'reading,listening,creating',
+];
+const _SIBLING_CAT_LABEL = { creating: 'Creating', listening: 'Listening', reading: 'Reading' };
+let _siblingPriority = null;
+let _siblingPriorityFailed = false;
+
+async function _loadSiblingPriority() {
+  try {
+    _siblingPriority = await api('GET', '/api/sibling-priority');
+    _siblingPriorityFailed = false;
+  } catch (e) {
+    _siblingPriority = null;
+    _siblingPriorityFailed = true;
+  }
+  renderSettings();
+}
+
+function _siblingPriorityHtml() {
+  if (!_siblingPriority) {
+    return `<p class="keymap-hint">${_siblingPriorityFailed ? 'Could not load' : 'Loading…'}</p>`;
+  }
+  return Object.keys(_DAILY_TARGET_LANGS).map(lang => {
+    const cur = (_siblingPriority.orders[lang] || _siblingPriority.default).join(',');
+    const opts = _SIBLING_ORDERS.map(o => `<option value="${o}" ${o === cur ? 'selected' : ''}>${
+      o.split(',').map(c => _SIBLING_CAT_LABEL[c]).join(' → ')}</option>`).join('');
+    return `<div class="keymap-row">
+      <span class="keymap-label">${_DAILY_TARGET_LANGS[lang]}</span>
+      <select class="opt-input" onchange="setSiblingPriority('${lang}', this.value)">${opts}</select>
+    </div>`;
+  }).join('');
+}
+
+async function setSiblingPriority(lang, value) {
+  const previous = _siblingPriority;
+  try {
+    _siblingPriority = await api('PUT', '/api/sibling-priority', { lang, order: value.split(',') });
+  } catch (e) {
+    _siblingPriority = previous;
+    showError('Priority could not be saved: ' + e.message);
+  }
+  renderSettings();
+}
+
 // ── Irregular verb form cards (issue #1296) ─────────────────────────────────
 async function createIrregularFormCards(lang) {
   const btn = document.getElementById(`${lang}-irregular-btn`);
@@ -894,6 +944,11 @@ function renderSettings() {
       <h2 class="keymap-heading">Daily card target</h2>
       <p class="keymap-hint">When fewer cards are due than the target (1–500), cards are added from Leeches and the ★ List, most common words first. Set per language; "Creating %" is the share of added cards that are Creating (empty = no split). Turning it off keeps cards already added.</p>
       ${_dailyTargetHtml()}
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Card priority per word</h2>
+      <p class="keymap-hint">When a word has several cards due on the same day, the first category here is shown; the others move to tomorrow. A card in its learning steps always stays. Default: Creating first.</p>
+      ${_siblingPriorityHtml()}
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Day boundary</h2>

@@ -446,6 +446,14 @@ FSRS 用毕业评分播种初始 stability/difficulty：默认权重下 **Good �
 
 类别 ⚙ 底部「Reset to new…」：把某语言某类别所有 learning/review/relearn 卡重置为新卡（字段同 `reset_word_to_new`，牌组不变，due=今天，`review_log` 保留）。**不动** suspended（手动、leech、各种闸门）和 `Saved` 牌组。`GET /api/category-reset` 预览张数，`POST` body `{expected:N}` 与当前张数不一致 → 409，什么都不写。不可撤销，所以前端先显示张数再 `confirm()`。测试 `tests/test_category_reset.py`
 
+## 同词多卡同天到期：谁保留（按语言设置）
+
+一个词（或西/法语动词 + 它的形态卡，#1553）有几张卡同一天到期时，只有一张留在当天，其它被埋到明天。原来固定是 listening → reading → creating（creating 总被挤走）；现在由 `database/sibling_priority.py` 决定，**默认所有语言 Creating → Listening → Reading**（Daniel 2026-12-14），设置页 Review →「Card priority per word」可按语言改（`app_settings.sibling_priority`，`{"zh": "creating,listening,reading"}`；`GET/PUT /api/sibling-priority`，PUT body `{lang, order:[…]}`，非法 400）。
+- 排序键 `sibling_rank()`：① learning/relearn 永远优先（学习步骤里的卡不被挤走）② 语言的类别顺序 ③ review 先于 new ④ 卡片 id。**类别顺序压过 review/new**：新的 creating 卡也会挤走到期的 listening 复习卡
+- 用到的地方：`_get_virtually_buried_word_ids`（故事词表）、`count_due_deduped`（父牌组角标）、`get_due_cards_any_cat` 里的 `_drop_outranked_siblings`（All/语言行混合会话只给赢的那张；只丢赢家预设真会埋的状态，保留 #1395 不规则动词例外）、`daily_target` 的可用估计
+- 单类别会话（点 L/R/C 胶囊）不变：先复习哪张就埋其它的。别把它和牌组的 `category_order`（会话内显示顺序）混为一谈
+- 测试 `tests/test_sibling_priority.py`
+
 ## 多语言支持
 
 同一个软件、同一个数据库里学习多种语言（2026-07-06 起，议题 #428–#431）。当前：中文（zh，默认）+ 法语（fr，CEFR B1）+ 西班牙语（es，CEFR A2）——两种罗曼语的释义都以德语为主。

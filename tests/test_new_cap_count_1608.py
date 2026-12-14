@@ -54,7 +54,10 @@ def test_header_new_count_matches_queue_when_listening_is_capped():
     queue_new = [c for c in database.get_due_cards_any_cat(root, lang='es') if c['state'] == 'new']
     counts = database.count_due_any_cat(root, lang='es')
 
-    assert len(queue_new) == 6  # 3 listening + 3 creating
+    # 3 listening + 3 creating survive the caps; per word only one card is
+    # served (creating wins), so 3..6 remain - and the header must agree.
+    assert 3 <= len(queue_new) <= 6
+    assert len({c['word_id'] for c in queue_new}) == len(queue_new)
     assert counts['new'] == len(queue_new)
 
 

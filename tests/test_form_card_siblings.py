@@ -179,13 +179,14 @@ def test_chinese_siblings_stay_per_word(tmp_db):
     _all_flags(a, "listening")
     assert _buried(a_c) == _today()
     assert _buried(b_l) is None and _buried(b_c) is None
-    # suppression: a_c is buried, b_c is suppressed by b_l (same word only)
+    # suppression: a_c is buried, b_l is suppressed by b_c (same word only;
+    # creating wins by default, database/sibling_priority.py)
     kept = {c["id"] for c in database.get_due_cards(leaves["creating"], "creating",
                                                     sibling_suppression=True)}
-    assert kept == set()
+    assert kept == {b_c}
     kept = {c["id"] for c in database.get_due_cards(leaves["listening"], "listening",
                                                     sibling_suppression=True)}
-    assert kept == {a_l, b_l}
+    assert kept == {a_l}
 
 
 def test_leaf_badge_counts_verb_once(world):

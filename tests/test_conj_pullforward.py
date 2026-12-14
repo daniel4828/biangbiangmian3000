@@ -229,6 +229,9 @@ def test_setting_off_restores_old_bury_behaviour():
 
 def test_story_list_suppression_follows_the_rule():
     from database.cards import _get_virtually_buried_word_ids
+    # #1395 is about listening/reading winning over creating: use that order
+    # (the default is creating first since the per-language sibling priority).
+    database.set_sibling_priority("es", ["listening", "reading", "creating"])
     ids = _word_cards("tener")
     wid = database.get_card(ids["creating"])["word_id"]
     today, now = _iso(0), _today().isoformat() + "T23:59:59"

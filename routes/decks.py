@@ -270,6 +270,26 @@ def put_daily_target(body: dict):
     return result
 
 
+@router.get("/api/sibling-priority")
+def get_sibling_priority():
+    """Per language: which card of a word keeps its day when several are due."""
+    return {"orders": {lg: list(database.get_sibling_priority(lg)) for lg in languages.LANGUAGES},
+            "default": list(database.DEFAULT_ORDER)}
+
+
+@router.put("/api/sibling-priority")
+def put_sibling_priority(body: dict):
+    lang = body.get("lang")
+    if lang not in languages.LANGUAGES:
+        raise HTTPException(400, f"Unknown language: {lang!r}")
+    try:
+        database.set_sibling_priority(lang, body.get("order"))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    queue_mgr.invalidate()
+    return get_sibling_priority()
+
+
 @router.get("/api/decks")
 def get_decks(unfinished_scope: str = "unfinished", lang: str | None = None):
     if database.ensure_daily_targets(lang):
