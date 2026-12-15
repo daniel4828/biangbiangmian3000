@@ -286,13 +286,19 @@ def get_today_unfinished_decks(scope: str = "unfinished", lang: str | None = Non
     return database.get_unfinished_deck_categories(scope, lang=lang)
 
 
+def _any_cat_counts(root_deck_id: int, lang: str | None, key: tuple | None) -> dict:
+    """count_due_any_cat() with the new count taken from the live queue (#1738)."""
+    new = _queue_mgr.count_new(key) if key is not None else None
+    return database.count_due_any_cat(root_deck_id, lang=lang, new_count=new)
+
+
 @router.get("/api/today-mixed/{deck_id}")
 def get_today_mixed(deck_id: int, lang: str | None = None):
     if database.ensure_daily_targets(lang):
         _queue_mgr.invalidate()
     key, build_fn = _key_and_build(root_deck_id=deck_id, lang=lang)
     card = _next_card_from_queue(key, build_fn)
-    counts = database.count_due_any_cat(deck_id, lang=lang)
+    counts = _any_cat_counts(deck_id, lang, key)
     counts["by_cat"] = database.count_due_by_category(deck_id, lang=lang)
     return {"card": card, "counts": counts}
 
@@ -442,7 +448,7 @@ def submit_review(card_id: int, rating: int, user_response: str | None = None,
     elif root_deck_id:
         _queue_mgr.after_review(queue_key, card_id, updated, newly_buried)
         next_card = _next_card_from_queue(queue_key, build_fn)
-        counts = database.count_due_any_cat(root_deck_id, lang=lang)
+        counts = _any_cat_counts(root_deck_id, lang, queue_key)
         counts["by_cat"] = database.count_due_by_category(root_deck_id, lang=lang)
     elif parent_deck_id:
         _queue_mgr.after_review(queue_key, card_id, updated, newly_buried)
@@ -602,7 +608,7 @@ def requeue_card(card_id: int, root_deck_id: int | None = None,
         key, build_fn = _key_and_build(root_deck_id=root_deck_id, lang=lang)
         _queue_mgr.soft_requeue(key, card_id, due)
         next_card = _next_card_from_queue(key, build_fn)
-        counts = database.count_due_any_cat(root_deck_id, lang=lang)
+        counts = _any_cat_counts(root_deck_id, lang, key)
         counts["by_cat"] = database.count_due_by_category(root_deck_id, lang=lang)
     elif parent_deck_id:
         ids = leaf_ids(parent_deck_id, cat, lang=lang)

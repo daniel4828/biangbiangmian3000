@@ -2276,7 +2276,8 @@ def get_due_cards_any_cat(root_deck_id: int, lang: str | None = None) -> list[di
     return all_cards
 
 
-def count_due_any_cat(root_deck_id: int, lang: str | None = None) -> dict:
+def count_due_any_cat(root_deck_id: int, lang: str | None = None,
+                      new_count: int | None = None) -> dict:
     """Deduplicated due counts across all categories under root_deck_id.
 
     Each word is counted once (in its highest-priority category), matching
@@ -2284,6 +2285,12 @@ def count_due_any_cat(root_deck_id: int, lang: str | None = None) -> dict:
     """
     leaf_pairs = _leaf_decks_with_category(root_deck_id, lang=lang)
     counts = count_due_deduped(leaf_pairs)
+    # new_count: the live review queue already knows how many new cards it still
+    # serves (it was built from this same selection) - the review routes pass it
+    # so the 1-2 s selection below doesn't run after every rating (#1738).
+    if new_count is not None:
+        counts["new"] = new_count
+        return counts
     # New cards: the queue (get_due_cards_any_cat) caps each category on its
     # own, so the header must too (#1608). Word-dedup first and caps second
     # dropped a creating card whenever its word's listening card was over the
@@ -2559,13 +2566,21 @@ def count_due_deduped(leaf_pairs: list[tuple[int, str]]) -> dict:
     best: dict[int, tuple] = {}
     new_remaining_map: dict[tuple, int] = {}
     auto_ids = daily_target_card_ids(conn)
+    # Presets in bulk: two get_preset_for_deck() calls per leaf were most of the
+    # time of this function with a few hundred daily decks (#1738).
+    base_presets = _get_presets_bulk(list({d for d, _ in leaf_pairs}))
+    cat_presets = {
+        cat: _get_presets_bulk(list({d for d, c in leaf_pairs if c == cat}), cat)
+        for cat in {c for _, c in leaf_pairs}
+    }
 
     for deck_id, category in leaf_pairs:
-        pr = get_preset_for_deck(deck_id)
+        pr = base_presets.get(deck_id) or get_preset_for_deck(deck_id)
         threshold = pr.get("learned_interval", 4)
         # The new-card limit honours per-category preset overrides (#1492),
         # like count_due() and the queue do.
-        cat_pr = get_preset_for_deck(deck_id, category)
+        cat_pr = (cat_presets[category].get(deck_id)
+                  or get_preset_for_deck(deck_id, category))
         new_done = _count_new_introduced_today(conn, deck_id, category, today)
         new_remaining_map[(deck_id, category)] = max(0, cat_pr["new_per_day"] - new_done)
 

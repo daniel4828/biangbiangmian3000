@@ -39,6 +39,7 @@ class SessionQueue:
         main_ids: list[int],
         intraday: list[dict],
         built_date: str,
+        new_ids: set[int] | None = None,
     ) -> None:
         self.main = deque(main_ids)          # card IDs, pre-interleaved
         self.intraday = deque(intraday)      # [{id, due}, ...], sorted by due
@@ -46,6 +47,11 @@ class SessionQueue:
         # timestamp WITHOUT touching its DB scheduling state. Purely in-memory.
         self.requeued = deque()              # [{id, due}, ...], sorted by due
         self.built_date = built_date
+        # Cards that were still new when the queue was built and that the queue
+        # will still serve (#1738). The header's "new" count reads this instead
+        # of re-running the whole any-cat selection after every review, which
+        # took 1-2 s with a few hundred daily decks.
+        self.new_ids = set(new_ids or ())
 
 
 class QueueManager:
@@ -149,6 +155,7 @@ class QueueManager:
             return
 
         q = self._queues[key]
+        q.new_ids.discard(card_id)   # answered: no longer a new card
         new_state = updated.get("state", "")
         new_due   = updated.get("due", "")
         becomes_intraday = new_state in ("learning", "relearn") and "T" in new_due
@@ -212,6 +219,7 @@ class QueueManager:
             q.main = deque(cid for cid in q.main if cid not in remove_set)
             q.intraday = deque(e for e in q.intraday if e["id"] not in remove_set)
             q.requeued = deque(e for e in q.requeued if e["id"] not in remove_set)
+            q.new_ids -= remove_set
             logger.debug(
                 "[QueueMgr] discard_everywhere key=%s removed=%s", key, removed,
             )
@@ -240,6 +248,15 @@ class QueueManager:
             key, card_id, due, [(e["id"], e["due"]) for e in q.requeued],
         )
         return True
+
+    def count_new(self, key: tuple) -> int | None:
+        """New cards this queue will still serve, or None without a live queue
+        for `key` (caller falls back to counting from the database)."""
+        q = self._queues.get(key)
+        if q is None:
+            return None
+        live = set(q.main) | {e["id"] for e in q.intraday} | {e["id"] for e in q.requeued}
+        return len(q.new_ids & live)
 
     def invalidate(self, key: tuple | None = None) -> None:
         """Discard one queue (or all queues) so the next access rebuilds."""
@@ -280,7 +297,9 @@ class QueueManager:
         ]
         main_ids = [c["id"] for c in cards if not _is_intraday(c)]
 
-        self._queues[key] = SessionQueue(main_ids, intraday, today)
+        self._queues[key] = SessionQueue(
+            main_ids, intraday, today,
+            new_ids={c["id"] for c in cards if c.get("state") == "new"})
 
         logger.debug(
             "=== [QueueMgr] 队列构建 (_build) ===\n"
