@@ -1,0 +1,40 @@
+# AI 词典页与 Mac 快捷窗口
+
+> 从 `CLAUDE.md` 原文搬来（#1739）。改这一块之前先读完本文件；改完的架构决策写回这里。
+
+## AI 词典页 `/dict`（#746）
+
+Daniel 长期把 DeepSeek 聊天当中文词典用，再手工把结果复制进加词框。这个页面把词典搬进应用：输入德语/英语/中文的词、词组或句子 → AI 返回**结构化**查词结果 → 每个候选译法旁边一个 `★` 按钮直接加进 ★ List。**单轮问答，不做追问**（Daniel 明确说他从不追问，查完直接输下一个）。
+
+- **结构化 JSON 而非自由 Markdown**：这是整个功能成立的前提——只有结构化才能让选项变成可点的按钮。契约见 `ai.DICTIONARY_PROMPT` 里嵌的示例（`headline`/`kind`/`sentence`/`groups[].options[]`）
+- **提示词移植自 `de-zh-bot` 技能**（`ai.DICTIONARY_PROMPT`）：中文输入**直接给全部义项、不给选择**；德/英输入一律先分析 + `a/b/c` 选项（**不用数字**）+ 明确推荐、**倾向口语**（Daniel 反复强调的偏好）；整句先整句翻译再逐词拆解，每个成分单独可加词；解释语言德语，单词可附法语
+- **加词仍走 `/api/add-word-ai`**（`shared.js` 的 `addWordViaAi()`）：`★` 之后照常花 30 秒生成完整词条（例句/汉字分解/量词/同义反义词齐全）。词典**不得**成为第二条加词管线（#643），哪怕它手里已经有译文——省下的那一次调用换来的是内容简陋、与其它词条不一致的条目
+- **解析失败不写库**：`ai.dictionary_lookup()` 解析不出 JSON 或缺 `groups`/`zh` 就抛 `ValueError` → 500 带原始回复前 500 字。空壳词典条目比报错更糟
+- **流式输出（#1381）**：模型要写 300–500 token 的 JSON，原来整段写完前端才渲染，等 4–14 秒。现在 `/dict` 页和顶栏搜索弹窗走 `POST /api/dict/lookup-stream`（`ai._stream_api` 逐段 yield，记账与 `_call_api` 一致）。必须是 `text/event-stream`：GZip 中间件和 Caddy 对这个类型不缓冲，别改成别的 media type。事件 `delta` → `done`（带已存库的 record）或 `error`；**全文收齐后才 `ai.parse_dictionary_response()` 校验并存库**，校验失败只发 `error`、什么都不写（Repeat 的旧答案原样保留）。前端 `shared.js` 的 `parsePartialJson()` 容错解析半截 JSON，`dictLookupStream()` 每帧最多回调一次 `onPartial`；渲染用 `renderDictResult(..., {pending:true})`，此时**不显示 ★ 和 ↻ Repeat**——半截的 `zh` 绝不能被加进词表。`/api/dict/lookup` 非流式端点保留
+- **↻ Repeat 按钮（#777）**：结果标题行右侧，用**同样的 query 原样再问一次**（AI 有随机性，多半会换个说法）。`POST /api/dict/lookup` 的可选 `replace_id` 让这次结果 **UPDATE 覆盖那一行**而不是新增 —— 重查的语义是"刚才那个答案不好"，不是"两个都留着"。三条规矩：① `replace_id` 指向不存在的行 → 404，绝不静默降级成新增；② 解析失败（`ValueError`）时什么都不写，**旧的好答案原样保留** —— 一次失败的重试不能毁掉它本想改进的东西；③ 覆盖时 `query`/`lang` 不动，只换答案，`created_at` 刷新（历史仍按"最后回答时间"排序）。从历史里点开的旧记录同样能 Repeat
+- **`dict_queries.headline` 是反范式的一列**：历史列表不该为了显示一行标题去解析 50 份 `result_json`
+- **`lang` 目前只支持 `zh`**，传别的值返回 400——拿中文提示词去答法语请求会静默生成一个**看起来合理但错误**的词条（同 #726 在加词侧的教训）
+- **页面不加载 `app.js`**（同 `/add` #668、`/save` #681）；`?q=` 打开即查询，随后 `history.replaceState` 抹掉参数——否则刷新或 iOS 恢复标签页会静默再花一次 AI 钱（#686 踩过）
+- AI 返回的文本一律 `textContent`/`createElement` 渲染，全页无 `innerHTML` 拼接
+
+---
+
+## Mac 快捷窗口与词典聊天（#1510）
+
+- `mac/` 里是原生 Mac 应用（用 `mac/install.sh` 构建安装）：全局快捷键弹出浮动面板，面板里是 WKWebView，加载服务器的 `/quick`；该应用不含任何词典逻辑
+- 🔴 **改完 Mac 应用（`mac/` 或 `static/quick.html`）就直接重启它**，不等 Daniel 说（2026-11-14 他明确要求）：改了 `mac/` → 合并后跑 `bash mac/install.sh`（构建+退出旧版+启动）；只改了 `quick.html` → 等部署上线后 `pkill -x biangbiang-quick; open "/Applications/Biangbiang Quick.app"`（页面只在启动时加载）。两者都要在沙箱外执行
+- 面板位置（#1528/#1532）：下边缘默认在屏幕高度 1/8（12.5%）处，向上生长，最高到距顶部 12.5%；新问题锚定在消息区顶部，回答从头可读；页面逐个测固定部分上报自然高度（#1526）
+- **位置和大小由 Daniel 在菜单「Fenster…」里自己改（#1534）**：`PanelSettings`（`QuickPanel.swift`）读 `UserDefaults` 的 `panelBottomPercent`/`panelTopPercent`/`panelWidth`/`panelMaxHeight`，空 = 默认，下次打开生效。拖动上边缘同样写 `panelWidth`/`panelMaxHeight`。**他要换数值时提醒他用这个菜单，不必改代码**
+- `/quick`（`static/quick.html`，不加载 `app.js`）是小型多轮聊天：输入框固定在底部、回答在上方、面板向上生长；语言 zh/es/fr 存 `localStorage.quickLang`；「Neu」清空对话
+- 语言下拉菜单（#1649）收起时只显示当前语言；输入框中的 Tab 可继续切换语言。
+- **每次打开都是新对话（#1543）**：`show()` 先调 `window.quickNewChat()` 清空、回调里再显示（避免旧对话闪一下）；菜单勾选项「Beim Öffnen neuer Chat」（`UserDefaults` `newChatOnOpen`，默认开）可关掉
+- **聊天历史（#1584）**：每轮成功后前端把整段对话 PUT 到 `quick_chats` 表（前端持有 turns、服务器只存）；顶栏「Verlauf」/⌘Y 打开列表，点开恢复并可继续聊；恢复时不重跑加词（只显示 `★ 词`）；保存失败只在 `#err` 提示，不打断聊天
+- **恢复上个聊天与回复时输入（#1631）**：输入框内 Shift+Tab 恢复刚离开的对话及草稿；页面重载后从服务器历史恢复最近的一条其他对话。「Neu」仍开启新聊天。回复生成期间可编辑下一问，上一轮结束后再发送；请求失败保留下一问的草稿。
+- `POST /api/dict/chat` 本身仍无状态，客户端每轮发整段历史（服务端只取最后 20 条），助手那一轮的 content 用返回的 `history_text`
+- `ai.dictionary_chat()` 不用 system 角色：规则 + 转写全放在唯一一条 user 消息里；输出 JSON `{reply, entry|null, add[]}`，`entry` 与 /lookup 的词典契约完全一致，复用同一个校验函数
+- `add` 只在 Daniel 明确说「添加/speicher」时才填；页面对每个词自动走 `addWordViaAi(word,'list')`（仍是唯一加词入口，#643）
+- **一词一条目**：一个词不许在结果里变成两个可加入的选项。提示词要求只给一个 group/option，`de` 紧凑列全部义项，可选数组 `senses[]`（每义项 de + 例句）；前端 `_dictOption` 渲染编号义项列表
+- 安全网 `ai._merge_duplicate_options()`（lookup、stream、chat 的解析路径都会跑）：按 `zh`（strip+casefold）去重，重复项并入第一个选项的 `senses`，空 group 删除，不动 `sentence`
+- 组成词安全网（#1734）：德/英输入、kind 为 phrase/sentence、却只有一个组且选项是多词时，`ai.ensure_components()` 再发一次小调用（purpose `dictionary_components`）只要组成词的组并追加；失败只记 warning、原结果不变；lookup/lookup-stream/chat/chat-stream 都在存库前调用。提示词里的 JSON 示例本身也改成「整体 + 组成词」——模型照抄示例，原来的单组示例正是 #1684/#1725 的规则不生效的原因。
+- 原生面板通过 `window.webkit.messageHandlers.quick` 收 `{type:"height"}` / `{type:"close"}`；原生侧可调 `window.quickFocus()`
+- 测试见 `tests/test_dict_chat.py`

@@ -1,0 +1,62 @@
+# 复习界面与前端细节
+
+> 从 `CLAUDE.md` 原文搬来（#1739）。改这一块之前先读完本文件；改完的架构决策写回这里。
+
+## 听力提示阶段（#1224）
+
+- 阶段设置在 **Settings 页的「Stages」**（#1232 从复习卡片上搬走：卡片上只留滑块）：勾选启用阶段，用 ↑ / ↓ 调整顺序；至少保留一个启用阶段。设置页没有当前卡片，所以列出全部阶段；非中文卡片复习时自动跳过 HSK 阶段。
+- 默认顺序：Show all → HSK 1–6 → New words only → Unsaved words → Hide all。
+- HSK N 隐藏 N 级及以下，显示更高级和表外词；仅中文可用。`all_words` 返回每词的 `hsk`。
+- #1244：HSK 提示使用 `all_words.hint_hsk`（旧响应回退 `hsk`）。完整词表等级优先；未收录的代词复数（他们等）、词表内动词加给/到/完/过/着/了，按基础词和尾字的最高等级估算。原始 `hsk` 不变，不按单字最低等级猜所有组合词，无法判断的表外词仍显示。已有句子读取时即生效，无需重新生成。
+- **西语 CEFR 阶段（#1369）**：A1/A2/B1/B2（stage id 10–13，es 与 fr），规则同 HSK：CEFR N 隐藏 ≤N 级词。词级 `cefr` 由 `lexicon.cefr_from_rank()` 按词频排名近似（≤500 A1、≤1000 A2、≤2000 B1、≤4000 B2、≤8000 C1、其余 C2），取候选原形中最常用的那个；不是官方 CEFR 表。旧的已存阶段配置缺少的新阶段插在默认位置，不排到最后。Settings 的 Stages 列表只显示当前语言标签（`activeLang()`）的阶段（#1372）：中文 HSK、西语 CEFR；↑/↓ 跳过隐藏阶段，并且是**移动不是交换**，否则会顺带打乱另一种语言的顺序。非中文卡的目标遮挡走 `resolveTargetSurfaces()` + `card.word_forms`，否则变位形（ser → eres）永远露出来。
+- Unsaved words 按 `word_id` 判断是否已收入词库；New words only 保留现有生词判断。所有阶段继续隐藏目标答案。
+- 所有会遮挡文字的阶段默认保留目标词前一个词作为回忆提示；Stages 设置可关闭，浏览器用 `listenHintPreviousWord` 保存。
+- 浏览器 `listenHintStages` 保存顺序及启用状态；`listenHintState` 保存稳定阶段 ID，兼容旧 0/1/2 默认值。取消默认阶段时使用第一个可用阶段；重新启用可恢复原默认。设置只在当前浏览器保存，且按语言分开（#1426）：`listenHintStages`、`listenHintState`、`listenHintPreviousWord` 三项都存为 `<key>:<lang>`；设置页用当前语言标签页，复习时用卡片语言。无后缀的旧键只作为回退读取（旧设置成为各语言的起始值），不再写入。
+
+## 主界面主题（#1271）
+
+主界面顶栏的 `System / Light / Dark` 原生选择器在所有视图和手机上可用，默认跟随系统。`static/theme.js` 在样式表之前同步执行，把 `localStorage.theme` 的选择解析为根元素 `data-theme` 和 `color-scheme`，避免首次渲染闪白；只有选择 `System` 时才响应系统配色变化。存储不可用时仍允许当前页面切换。
+
+`style.css` 的深色语义变量覆盖背景、卡片、文字、表单、日历及提示色；图表和词汇状态保留原有可区分的色板。内嵌词典变量跟随主界面，独立 `/dict` 页面继续跟随系统。主题逻辑不依赖 `app.js`，行为测试运行 `node --test tests/theme.test.cjs`。
+
+## 顶栏后台任务指示器（#821）
+
+在故事加载页点「Continue in background」之后，主页看起来完全空闲，但 AI 调用、翻译、TTS 预加载还在跑一分钟；加词（约 30 秒）、知识库素材处理（可达十几分钟）同样是"提交完就没影了"。顶栏右侧的 ⚙ 徽标回答"现在服务器在干什么"，点开是明细列表。
+
+- **`routes/tasks.py` 只做聚合，绝不新建第二套记账**：每个长任务都已经把进度写在某处（`ai._story_progress`、`tts._preload_progress`、`routes/imports._import_jobs`、`routes/podcast._PROCESSING_IDS`），平行的注册表迟早和它们漂移，然后开始撒谎 —— 与 #643 坚持单一加词管线是同一条道理
+- **唯一例外是 Again 单句重生成**（`routes/review._spawn_again_regen`）：它此前没有任何记账，`tasks.register()`/`finish()` 就是补上的那个最小注册表。**别的地方不要用它** —— 除非同样确实没有自己的状态。`finish()` 必须写在 `finally:` 里，泄漏一条 = 一个永远转不完的任务
+- **终态不是任务**：`_story_progress` 里 `done`/`error`/`idle` 的条目是留给加载页最后读一次的历史，聚合时必须滤掉；TTS 同理（`done >= total`）
+- **单个采集器抛异常不许拖垮整个列表**：半份列表仍然告诉 Daniel 有东西在跑，500 什么都不告诉他。牌组/单集被删时标题回落成 id，不是报错
+- **前端轮询是自适应的**（`static/app.js`）：有任务或面板打开时 3 秒，空闲时 15 秒 —— 每个打开的标签页都在轮询，闲置装机不该被打满。**请求失败不清空指示器**：请求掉了不等于活儿停了
+- 无任务时整个按钮隐藏 —— 常驻的「0 tasks」只是噪音
+
+## 复习收尾提醒（#701）
+
+清空队列（0 open cards）后，被评为 Again 的卡片还留在学习步骤里（`1m 10m 1d 3d`）分批回来，Daniel 离开界面就无从知道它们什么时候到期。服务器 cron 每 5 分钟跑 `scripts/due_check.py` → `POST /api/review/due-notify-check`，条件成立时发一封邮件。
+
+- **三条同时成立才发**（`database.due_notification_status()`）：`due_now > 0`（有已到期的 learning/relearn 卡）、`later_today == 0`（现在→明天日界点之间没有还在等的学习卡）、`other_due == 0`（new + review 到期卡已清零，即队列确实空过）
+- **`later_today == 0` 是这个功能的全部意义**：第一张卡回来就通知，等于把 Daniel 叫回去做两张卡再干等十分钟，那还不如不提醒
+- **1d/3d 步骤的卡刻意不参与判断**：它们到期在明天日界之后，属于别的一天；等它们就永远发不出去
+- **计数复用 `count_due_all_decks()`**，不手写 COUNT(*)：新卡每日上限、锁定的未来 Daily 牌组、禁用的 reading 类别它都处理过了，自己写一份迟早和界面角标说两套话
+- **"明天日界点"必须算成完整 ISO datetime**（`get_day_cutoff_hour()`）：`cards.due` 对 learning 卡存的是 datetime，拿日期字符串比会把凌晨 0–5 点的卡算成明天
+- **每个 Anki 日最多一封**，标记存 `app_settings.due_notify_last_day`；`?force=true` 只跳过去重，条件不成立照样不发
+- **SMTP 未配置 = 跳过不是失败，且此时不写标记** —— 否则等配置好了当天再也收不到
+- 发信走 `podcast.send_mail()`（从 `send_email()` 抽出的通用函数，播客/知识库通知与本提醒共用一份 SMTP 逻辑）
+
+---
+
+## 桌面侧边菜单按钮（#1496）
+
+顶栏左侧 ☰ 在所有屏幕宽度下可见，点击复用 `toggleSideMenuCollapsed()`：桌面 ≥1000px 折叠/展开常驻菜单并保存 `sideMenuCollapsed`，与 ⌘B 一致；窄屏保持抽屉开关行为。即使桌面菜单已收起，也可通过按钮进入 Settings。
+
+## 复习语速按语言保存（#1700）
+
+复习卡上的语速滑块（☆/★）默认值按语言分开：`localStorage` 键 `reviewTtsRate:<lang>`，语言取当前卡片（`currentCardLang()`），每张卡在 `showFront()` 时按该卡语言重置。无后缀的旧键 `reviewTtsRate` 只作回退读取，不再写入（同 #1426）。知识库/听读播放器的语速（`knowledgeTtsRate`）不受影响。测试 `tests/review_rate_lang.test.cjs`。
+
+## 复习语速控件（#1702 → #1704）
+
+卡片头只有一个药丸按钮 `#review-rate-btn`（显示 `1.35×`，与已存默认值不同时变蓝）。点开是速度选择器 `#review-rate-picker`（`story-setup.js` 的 `_rrp*`，照搬 lernapp 播放器的 `speedPicker()`）：大号数值、横向刻度尺（0.5–2，0.05 吸附，手指滑/鼠标拖/方向键）、圆形快捷键 0.75/0.9/1/1.25/1.5、`☆ Save as default (LANG)` 存当前卡片语言的默认值（#1700）。改动立即生效，点外面或 Esc 关闭，卡片隐藏语速时自动关闭。快捷键 `nudgeReviewTtsRate()` 不变。
+
+## 重组句子翻译常驻（#1494）
+
+Creating 正面工具栏在「译文」旁提供 👀 按钮，复用 `alwaysTranslation` localStorage 偏好。开启后立即显示翻译，并保留到下一张卡及刷新；关闭只改变后续默认，不隐藏当前翻译。手动隐藏翻译仍会取消常驻偏好。没有翻译时不显示按钮。
