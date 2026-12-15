@@ -384,6 +384,7 @@ decks → stories → story_sentences → entries（外键）
 - 类别胶囊的 ⚙ 打开**类别模式**：只显示调度字段，换预设只改绑定（`GET/PUT /api/category-preset`），保存走 `PUT /api/presets/{id}`；「Language default」= 解绑。
 - 牌组 ⚙ 是**牌组模式**：只有显示顺序、埋藏、启用类别、类别顺序、音频，没有调度。
 - 启用/停用类别的开关不受绑定影响（`_CATEGORY_DISABLED_SQL` 仍读牌组自己的 preset）。被绑定的预设不能删。
+- #1736：根牌组的新卡上限只作用于与根牌组同语言的叶子（All = 中文）；非中文语言没有绑定时，语言级总上限取语言预设（⚙ 显示的那个，含类别覆盖）。中文不变。
 
 ### 状态机
 `new` → `learning`（学习步骤）→ `review`（毕业）；`review` 评 Again → `relearn` → 完成步骤后回 `review`。

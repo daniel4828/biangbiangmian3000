@@ -115,16 +115,17 @@ def test_remaining_shrinks_after_cards_introduced_today():
     assert es['cat_counts']['listening']['new'] == 1
 
 
-def test_without_binding_limits_stay_per_leaf():
+def test_without_binding_language_preset_is_total_cap():
+    """#1736: ohne Bindung gilt für Nicht-zh das Sprach-Preset als Gesamtlimit
+    (das Preset, das das ⚙ anzeigt), nicht mehr pro Blatt."""
     leaves, _ = _setup()
-    assert database.lang_new_remaining('listening') == {}
-    # 3 Blätter × je 3 (Preset-Limit), kein Elterndeck-Limit bei root_deck_id=None
-    assert database.count_due_multi(leaves, 'listening', root_deck_id=None)['new'] == 9
-    assert len(_new_in_queue(leaves)) == 9
+    assert database.lang_new_remaining('listening') == {'es': 3}
+    assert database.count_due_multi(leaves, 'listening', root_deck_id=None)['new'] == 3
+    assert len(_new_in_queue(leaves)) == 3
 
     _bind('es')
     database.set_category_preset('es', 'listening', None)
-    assert database.count_due_multi(leaves, 'listening', root_deck_id=None)['new'] == 9
+    assert database.count_due_multi(leaves, 'listening', root_deck_id=None)['new'] == 3
 
 
 def test_other_language_unaffected_by_binding():
