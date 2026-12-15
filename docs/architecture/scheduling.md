@@ -1,0 +1,98 @@
+# 调度、队列与每日补充
+
+> 从 `CLAUDE.md` 原文搬来（#1739）。改这一块之前先读完本文件；改完的架构决策写回这里。
+
+## 调度算法 —— FSRS-5（默认）+ SM-2 回退
+
+复习阶段的调度自 2026-06（PR #343）起使用 **FSRS-5**（`fsrs.py`，DSR 记忆模型：Difficulty/Stability/Retrievability）。`enable_fsrs=0` 时回退到旧 SM-2（`srs.py` 的 `calc_review`）。FSRS 的难度向均值回归，消除了 SM-2 的"ease 地狱"。
+
+> 🔴 **改任何调度参数前先跑 `SELECT preset_id, COUNT(*) FROM decks GROUP BY 1`。** Daniel 全部牌组都绑在 `deck_presets` 的 **id=2（"Anki Default"）**，preset 1（"Default"）上一张卡都没有。2026-07-15 那次调优改的是 preset 1，等于什么都没做，白白浪费三周才发现（#629）。
+
+**生产实测参数（2026-08-08，#629）：** 内置默认权重对 Daniel 系统性乐观——实测遗忘率 `creating` 31%、`listening` 21%，且遗忘率随间隔的曲线是**平的**（1-3 天就忘 20.7%）。平坦曲线 = 整体校准偏差，不是长期衰退；连 1-3 天都记不住说明卡片毕业时根本没学扎实。已把 preset 2 改为 `desired_retention=0.95`、`learning_steps='1m 10m 1d 3d'`、`relearning_steps='10m 1d'`，并写入用 `scripts/fsrs_optimize.py` 训练出的个人权重（验证集 log loss +3.0%）。想重训直接跑该脚本（默认只读，`--write` 才写库）。
+
+### 按类别的调度预设（#1372）
+
+`category_presets(lang, category, preset_id)` 把（语言, 类别）绑定到一个预设：有绑定时，该语言该类别的卡一律用它调度（`get_card`、`get_preset_for_deck(d, cat)`、`_get_presets_bulk(ids, cat)`、统计里的 learned_interval/步骤），**不改写 `decks.preset_id`**——SQL 统一用 `database.effective_preset_id_sql()`。没有绑定 = 原行为，中文默认无绑定（preset 2 不动）。
+- 类别胶囊的 ⚙ 打开**类别模式**：只显示调度字段，换预设只改绑定（`GET/PUT /api/category-preset`），保存走 `PUT /api/presets/{id}`；「Language default」= 解绑。
+- 牌组 ⚙ 是**牌组模式**：只有显示顺序、埋藏、启用类别、类别顺序、音频，没有调度。
+- 启用/停用类别的开关不受绑定影响（`_CATEGORY_DISABLED_SQL` 仍读牌组自己的 preset）。被绑定的预设不能删。
+- #1736：根牌组的新卡上限只作用于与根牌组同语言的叶子（All = 中文）；非中文语言没有绑定时，语言级总上限取语言预设（⚙ 显示的那个，含类别覆盖）。中文不变。
+
+### 状态机
+`new` → `learning`（学习步骤）→ `review`（毕业）；`review` 评 Again → `relearn` → 完成步骤后回 `review`。
+
+### 学习/重学阶段（步骤制；默认 learning_steps=`1 10` 分钟，relearning_steps=`10`）
+- **Again** → 回 step 0
+- **Hard** → `learning_hard_1d` 开关（默认开）：任意步一律延迟 `learning_hard_days`（默认 1 天，可为小数）——让半记住的卡明天再现；开关关闭时用 Anki 经典行为（步骤均值/×1.5）
+- **Good** → 推进一步；最后一步 → 毕业
+- **Easy** → 立即毕业
+- **1 天按钮碰撞（#1242）**：学习/重学时若 Hard 与原本的 Good 都显示 1 天，且 Easy 至少 3 天，Good 提前毕业，落在 Hard（1 天）到 Easy 毕业天数之间的百分比位置：每个预设可配 `learning_good_compromise_pct`（默认 35%，#1376，偏向 Hard），`good = round(1 + (easy-1)·pct/100)`，夹在 2 天与 easy-1 天之间；预设开关 `learning_good_compromise` 关闭则完全不碰（Good 照旧）。例如 `1d / 1d / 13d` 变为 `1d / 5d / 13d`；实际随机浮动后的 Good 仍至少 2 天，且短于 Easy 的基础天数。其他步骤照旧。
+- **短期记忆（#470）**：FSRS 开启时，步骤阶段每次作答都更新 S/D——新卡第一次作答即播种，之后 Again ×0.50 / Hard ×0.84 / 推进步骤的 Good ×1.41（短期公式 w17/w18）；毕业间隔与按钮预览因此随作答历史自适应（先 Again 再 Good ≈ 1 天，纯 Good 仍 ≈ 3 天）
+
+### 毕业间隔
+FSRS 用毕业评分播种初始 stability/difficulty：默认权重下 **Good ≈ 3 天，Easy ≈ 16 天**（`fsrs.init_stability`）。FSRS 关闭时用预设的 `graduating_interval`（1）/ `easy_interval`（4）。
+
+### 复习阶段（FSRS）
+- 每次复习按已过天数计算可提取性 R，更新 S/D；下次间隔 = R 衰减到 `desired_retention`（默认 0.9）所需的天数
+- **Again** = 遗忘：lapses+1，温和降低 stability，进入 relearn 步骤
+- 间隔上限 `maximum_interval`（默认 36500）；预览确定性显示、提交时才加 Anki 风格随机模糊（fuzz）；强制 Again<Hard≤Good<Easy 单调
+- **Shift+S** 打开调度检查器面板（当前卡的 S/D/R 与每个按钮的结果）
+
+### 难词（leech）
+- 复习态：lapses ≥ `leech_threshold`（默认 3）→ 暂停并标记 `is_leech`
+- 学习态：Again 次数 ≥ `learning_leech_threshold`（默认 6）→ 同上
+- **Shift+L** 复习时手动标记难词
+
+---
+
+## 队列设计
+
+`routes/queue_manager.py` 实现 Anki v3 风格的持久会话队列（SessionQueue/QueueManager）：
+- 每个 Anki 日（德国时间凌晨 4 点为界，设置页 Day boundary）首次访问时构建一次，之后在内存中维护
+- **主队列**：预先交错排列的卡片 ID（日内学习 + 复习 + 新建混合）；**日内学习队列**：按时间戳排序，每次取卡前检查
+- 失效条件：Anki 日期变更、撤销、队列耗尽、删除/埋藏卡片；缓存键 `(mode, deck_id_or_ids, category)`
+- `POST /api/review` 返回 `{next_card, counts}`——无需额外请求
+- **有故事时的排序一律走 `database.story_sort_key()`，不许再写 `story_pos.get(word_id, <最大值>)`（#732）**：故事只覆盖**生成那一刻到期**的词，所以复习到一半加词再重新生成，早上剩下的卡（尤其按了 Again 的）必然被甩出新故事。原来三处排序都把它们赋成 9999 / `len(sentences)` / `inf`，于是排在**所有新卡之后**——新卡多的日子永远轮不到，而牌组角标照常显示，看起来就像卡片丢了。没有故事时走的是 learning-first（Anki 默认），这条保障在有故事时必须同样成立。分三组：① 不在故事里的**非新卡**（到期欠账，且没有句子可读）→ ② 故事内按叙事顺序 → ③ 不在故事里的**新卡**（生成之后才加进来或提升的词）
+- **重新生成故事会覆盖当时全部到期的卡**，剩下没做完的卡因此和新词一起拿到新句子；生成之后才到期的卡（例如随后按了 Again）沿用旧句子，由 `_attach_again_sentence` 单独重生成
+
+---
+
+### 自定义队列混合（#1694）
+
+`deck_presets.queue_mix`（JSON 或 NULL）：`{"learning":[s,e],"review":[s,e],"new":[s,e]}`，单位是本次会话的百分比（0 = 开头，100 = 结尾）。**NULL = 原行为**（learning 优先 #920 + `new_review_order`/`interday_learning_review_order`），一个字节不变。设了之后这两个下拉框失效，由它决定顺序。
+- 分组：learning = 学习/重学步骤 + 间隔低于 `learned_interval` 的复习卡；review = 已学会；new = 新卡。第 i 张（共 n 张）目标位置 = `s + (e-s)·(i+0.5)/n`，按目标位置合并（`database.apply_queue_mix()`），组内顺序不变；有故事时组内按故事位置（`remix_with_story()`）
+- 卡片带 `_mix_ordered`/`_mix_group`/`_mix_spec` 标记；`QueueManager._build` 看到它时，已到期的学习卡留在主队列的混合位置（同 #462 的故事模式），之后才到期的（Again 后）照旧插队
+- 多牌组/unified 会话取**第一个叶子牌组**的预设（根牌组 All 被所有语言共用，不能用它）。`get_due_cards_any_cat()` 收集后先剥掉逐叶子 `get_due_cards()` 留下的 `_mix_*` 标记（#1708）：叶子预设不同时一半卡带标记、一半不带，曾让 All 的故事计数 500、直接退回 Words only
+- 写入走 `normalize_queue_mix()`（非法 → `ValueError` → 400，先校验再写）；读取走 `parse_queue_mix()`（坏数据 = 关闭，不抛异常）
+- 界面：牌组 ⚙ 的「Custom queue mix」（开关 + 三行起止 + 预览条 + Evenly mixed）。**主页语言行（🇪🇸 Español 等）的 ⚙（#1696）**打开同一个弹窗的「只有队列混合」模式（`data-opt-mode="queuemix"`），走 `GET/PUT /api/lang-queue-mix?lang=`，写进该语言所有未删除牌组用到的每个预设（`database.set_lang_queue_mix()`，先校验再写），弹窗里列出受影响的预设名。**#1711 起同一个弹窗还有 Categories 三块开关（读/听/创）**：`PUT` body 可带 `switches`；中文写进中文牌组用到的全部预设，其他语言只写语言预设（`database.lang_switch_preset_ids()`，同首页读取规则 #898，绝不写西语牌组绑定的共享预设）；body 不含 `queue_mix` 时不动队列混合。
+- **类别覆盖（#1698）**：类别胶囊 ⚙（类别模式）有 Use language setting / Off / Custom 三态，存 `app_settings.queue_mix_cat`（`{"es:listening": {mix}|"off"}`，不写预设——没有 #1372 绑定时各类别共用一个预设）。**规则：从哪里开始复习就用哪里的设置**——单类别会话（`get_due_cards`/`get_due_cards_multi`）走 `database.resolve_queue_mix(preset, lang, category)`：覆盖优先，`off` = 原顺序，没有覆盖 = 继承预设；全类别会话（`get_due_cards_any_cat`，内部 `_cat_override=False`）只看预设。multi 解析为 None 时要剥掉逐牌组调用留下的 `_mix_*` 标记。测试见 `tests/test_queue_mix.py`
+
+### 按类别的新卡顺序（#1713）
+
+类别胶囊 ⚙（类别模式）的「New card order (this category)」：Use deck setting（原行为）/ Newest added first / Oldest added first / Random。存 `app_settings.new_order_cat`（`{"zh:creating": "newest"}`），`GET/PUT /api/category-new-order?lang=&category=`。
+- 「加入时间」= 卡片 id；`random` 用 `sha1(今天:id)`，同一天稳定（队列重建不会换掉故事里的新卡）
+- `database.reorder_new_cards(cards, langs_of)` 只在各组自己的位置里重排新卡，**在所有新卡上限之前**调用：`get_due_cards`（叶子内）、`get_due_cards_multi`、`get_due_cards_any_cat`（跨叶子）——所以它决定的是「今天进队列的是哪一批新卡」。原来的 gather order 只在叶子内部排，跨牌组做不到「全部新卡里最新的先来」
+- 只改新卡之间的顺序，新卡/学习/复习的混合（queue mix、new/review order）不变；全类别会话（All、语言行）同样生效——这是选卡，不是会话混合（与 #1698 的「从哪开始用哪的设置」不冲突）
+- 测试 `tests/test_new_order_cat.py`
+
+### 按类别一键重置为新卡（#1715）
+
+**界面按钮已于 2026-12-15 按 Daniel 要求移除**，后端接口保留。原为类别 ⚙ 底部「Reset to new…」：把某语言某类别所有 learning/review/relearn 卡重置为新卡（字段同 `reset_word_to_new`，牌组不变，due=今天，`review_log` 保留）。**不动** suspended（手动、leech、各种闸门）和 `Saved` 牌组。`GET /api/category-reset` 预览张数，`POST` body `{expected:N}` 与当前张数不一致 → 409，什么都不写。不可撤销，所以前端先显示张数再 `confirm()`。测试 `tests/test_category_reset.py`
+
+## 同词多卡同天到期：谁保留（按语言设置）
+
+一个词（或西/法语动词 + 它的形态卡，#1553）有几张卡同一天到期时，只有一张留在当天，其它被埋到明天。原来固定是 listening → reading → creating（creating 总被挤走）；现在由 `database/sibling_priority.py` 决定，**默认所有语言 Creating → Listening → Reading**（Daniel 2026-12-14），设置页 Review →「Card priority per word」可按语言改（`app_settings.sibling_priority`，`{"zh": "creating,listening,reading"}`；`GET/PUT /api/sibling-priority`，PUT body `{lang, order:[…]}`，非法 400）。
+- 排序键 `sibling_rank()`：① learning/relearn 永远优先（学习步骤里的卡不被挤走）② 语言的类别顺序 ③ review 先于 new ④ 卡片 id。**类别顺序压过 review/new**：新的 creating 卡也会挤走到期的 listening 复习卡
+- 用到的地方：`_get_virtually_buried_word_ids`（故事词表）、`count_due_deduped`（父牌组角标）、`get_due_cards_any_cat` 里的 `_drop_outranked_siblings`（All/语言行混合会话只给赢的那张；只丢赢家预设真会埋的状态，保留 #1395 不规则动词例外）、`daily_target` 的可用估计
+- 单类别会话（点 L/R/C 胶囊）不变：先复习哪张就埋其它的。别把它和牌组的 `category_order`（会话内显示顺序）混为一谈
+- 测试 `tests/test_sibling_priority.py`
+
+## 每日 50 张卡自动补充（#1281）
+
+设置页的 **Daily card target** 开关默认开启；仅针对中文，按现有 Anki 学习日边界计算。当天到期且可学习的不同卡片与当天已经作答的不同卡片合计不足 50 时，从 Leech、★ List 交替补入，两个列表内部按 SUBTLEX-CH 整词词频排名升序（未收录排末尾）；一方耗尽后继续使用另一方。重复作答只算一张卡。为遵守同词卡片的埋藏规则，每天每词最多自动补一张，且跳过当天已经安排或作答的词；候选不足时只补现有可用的卡。
+
+`database/daily_target.py` 在 SQLite 事务内计算缺额、选卡、重置并记录当天补卡 ID 和下次来源，防止并发请求或刷新重复补入。自动补入的卡移入当天 Daily 分类子牌组，完全重置为 `new`，不改同词其他卡、不删除作答历史。**#1412 起补入的卡不再豁免 `new_per_day`**：补充只在叶子牌组（含 #1372 类别绑定）和根牌组 All 的类别上限内补卡，已补入的卡同样受上限约束（例如把 Listening 调成 0，当天已补的 Listening 立即消失，缺口由其它类别补）；另外仍遵守删除、埋藏、暂停、未来牌组和类别开关；关闭自动补充不撤回已经补入的卡，也不修改 preset。补充入口覆盖牌组列表、直接复习以及故事生成（包括早晨 cron），发生补卡时清空内存队列。
+
+Leech 中文列表默认按词频排列并显示排名，同时保留其他排序。每行 **Set as New Card** 完全重置该词当前标记为 Leech 的卡，保留原牌组与健康卡；原 **Unleech** 继续只解除 Leech 并恢复原进度。`POST /api/cards/bulk-leech-new` 接收 `{word_ids:[...]}`；`GET/PUT /api/daily-target` 返回 `{enabled:bool,target:int}`。
+
+**按语言设置（#1386）**：每日补充对每种语言各自独立，`GET /api/daily-target?lang=`、PUT body 可带 `lang`（默认 `zh`，非法值 400）。中文设置键保持不变（`daily_target_enabled` / `daily_target_batch` / `daily_target_next_source` / `daily_target_count`），其它语言加后缀 `_<lang>`；西班牙语默认**关闭**，中文默认开启。目标数量可在设置页按语言修改（整数 1–500，默认 50，键 `daily_target_count[_<lang>]`；PUT 可带 `enabled` 和/或 `target`，先全部校验再写入）；调低不会撤回已补入的卡。西语排名取 `resources/es-lexicon.json.gz` 的原形频率排名（形态卡 `tener · Indefinido` 用 ` · ` 前的原形，自反动词 `quejarse` 找不到时去掉 `se` 再查）；补入的西语卡落在 `Español::<日期> · <类别>`（牌组 `lang='es'`，预设用 `_ensure_lang_preset`）。**类别配比（#1390）**：设置项 `creating_pct`（0–100，键 `daily_target_creating_pct[_<lang>]`，空串 = 不配比）决定补入的卡里 creating 占多少，其余给 listening/reading。西语默认 50，中文默认不配比（原行为）。每次选卡挑当前偏差最大的一组。改配比后，当天**还没作答的**补入卡会与它在 Saved 里挂起的同词兄弟卡互换（换下的卡回 Saved 挂起），所以当天就生效；Leech 来的卡没有 Saved 兄弟，不换。**互换只换进还有新卡余量的类别，配比只数可见（未被上限隐藏）或当天已作答的补入卡（#1414）**：否则 Listening 绑定 Neue/Tag = 0 时，Creating 卡被换成看不见的 Listening 卡，每次保存设置都再换掉几张（生产 2026-11-02 只剩 3 张 Creating）。某类别没有余量或被关闭时只跳过该类别，不排除整个词，缺口由其它类别补满（#1416；原来会把同词另一类别的卡也排除，生产上补充一张都加不进来）。`ensure_daily_targets(lang)` 是各路由的统一入口（`lang` 为 None/multi 时遍历全部语言）；`daily_target_card_ids()` 返回所有语言当天补入卡的并集。
