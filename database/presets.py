@@ -158,6 +158,35 @@ def get_bound_new_per_day(lang: str, category: str) -> int | None:
     return row["ov"] if row["ov"] is not None else row["base"]
 
 
+def get_lang_new_per_day(lang: str, category: str) -> int | None:
+    """Language-wide new/day for (lang, category) (#1736): the bound preset
+    wins (get_bound_new_per_day); otherwise, for non-default languages, the
+    language preset (the one the ⚙ shows) incl. its category override.
+    None = no language-wide cap (default language unbound, or no lang preset)."""
+    from languages import DEFAULT_LANG
+
+    bound = get_bound_new_per_day(lang, category)
+    if bound is not None:
+        return bound
+    if not lang or lang == DEFAULT_LANG:
+        return None
+    preset = get_lang_preset(lang)
+    if not preset:
+        return None
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT new_per_day FROM preset_category_overrides "
+            "WHERE preset_id = ? AND category = ?",
+            (preset["id"], category),
+        ).fetchone()
+    finally:
+        conn.close()
+    if row and row["new_per_day"] is not None:
+        return row["new_per_day"]
+    return preset["new_per_day"]
+
+
 def set_category_preset(lang: str, category: str, preset_id: int | None) -> None:
     """Bind (lang, category) to a preset; preset_id=None removes the binding."""
     if category not in _VALID_BINDING_CATEGORIES:

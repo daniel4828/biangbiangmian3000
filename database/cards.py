@@ -6,7 +6,7 @@ import math
 from datetime import date, datetime, time, timedelta, timezone
 from languages import DEFAULT_LANG
 from .core import get_db, anki_today, get_day_cutoff_hour
-from .presets import get_preset_for_deck, effective_preset_id_sql, get_bound_new_per_day
+from .presets import get_preset_for_deck, effective_preset_id_sql, get_bound_new_per_day, get_lang_new_per_day
 from .decks import get_deck, get_locked_deck_ids
 from .entries import surface_forms
 from .siblings import sibling_group_members, sibling_group_map
@@ -681,6 +681,7 @@ def parent_new_remaining(parent_id: int, deck_ids: list[int], category: str) -> 
     summed every dated leaf's own limit (3 dates x 50 = 150) although the
     queue only ever hands out 50. None = no cap (single leaf / no preset).
     """
+    deck_ids = _root_lang_deck_ids(parent_id, deck_ids)
     if len(deck_ids) <= 1:
         return None
     preset = get_preset_for_deck(parent_id, category)
@@ -692,6 +693,19 @@ def parent_new_remaining(parent_id: int, deck_ids: list[int], category: str) -> 
     finally:
         conn.close()
     return max(0, preset["new_per_day"] - done)
+
+
+def _root_lang_deck_ids(root_deck_id, deck_ids, conn=None) -> list[int]:
+    """Leaves a root deck's new/day cap applies to (#1736): only those sharing
+    the root's language. The shared root All carries the Chinese preset;
+    capping Français/Español with it made their own settings meaningless.
+    Single-language roots (Français deck itself) keep every leaf = unchanged."""
+    deck_ids = list(deck_ids)
+    if not deck_ids:
+        return deck_ids
+    langs = deck_langs([root_deck_id, *deck_ids], conn)
+    root_lang = langs.get(root_deck_id, "zh")
+    return [d for d in deck_ids if langs.get(d, "zh") == root_lang]
 
 
 def deck_langs(deck_ids, conn=None) -> dict[int, str]:
@@ -717,11 +731,16 @@ def deck_langs(deck_ids, conn=None) -> dict[int, str]:
 def lang_new_remaining(category: str, langs=None, conn=None) -> dict[str, int]:
     """New cards still allowed today per language for one category (#1599).
 
-    Only languages with a (lang, category) binding appear: the bound preset's
+    Languages with a (lang, category) binding appear: the bound preset's
     effective new_per_day (incl. category override) is a TOTAL daily cap over
     all dated leaf decks of that language and category, not a per-leaf limit.
-    Languages without a binding are absent = unchanged per-leaf behaviour.
+    #1736: unbound non-default languages that have decks of this category also
+    appear, capped by their language preset (get_lang_new_per_day) - the one
+    the category ⚙ shows. Unbound default language (zh) is absent = unchanged
+    per-leaf behaviour.
     """
+    from languages import DEFAULT_LANG
+
     own = conn is None
     if own:
         conn = get_db()
@@ -729,13 +748,19 @@ def lang_new_remaining(category: str, langs=None, conn=None) -> dict[str, int]:
         bound = [r["lang"] for r in conn.execute(
             "SELECT lang FROM category_presets WHERE category = ?", (category,)
         ).fetchall()]
+        for r in conn.execute(
+            "SELECT DISTINCT COALESCE(lang, 'zh') AS lang FROM decks "
+            "WHERE category = ? AND deleted_at IS NULL", (category,)
+        ).fetchall():
+            if r["lang"] != DEFAULT_LANG and r["lang"] not in bound:
+                bound.append(r["lang"])
         if langs is not None:
             wanted = set(langs)
             bound = [lg for lg in bound if lg in wanted]
         today = anki_today().isoformat()
         result: dict[str, int] = {}
         for lg in bound:
-            limit = get_bound_new_per_day(lg, category)
+            limit = get_lang_new_per_day(lg, category)
             if limit is None:
                 continue
             ids = [r["id"] for r in conn.execute(
@@ -2137,7 +2162,9 @@ def _any_cat_selection(root_deck_id: int, leaf_pairs: list) -> list[dict]:
     conn = get_db()
     cats_in_tree = {cat for _, cat in leaf_pairs}
     for cat in cats_in_tree:
-        cat_deck_ids = [did for did, c in leaf_pairs if c == cat]
+        # #1736: the root's cap only governs leaves of the root's language
+        cat_deck_ids = _root_lang_deck_ids(
+            root_deck_id, [did for did, c in leaf_pairs if c == cat], conn)
         if len(cat_deck_ids) <= 1:
             continue
         root_preset = get_preset_for_deck(root_deck_id, cat)
@@ -2145,7 +2172,9 @@ def _any_cat_selection(root_deck_id: int, leaf_pairs: list) -> list[dict]:
             continue
         root_new_done = _count_new_introduced_today_multi(conn, cat_deck_ids, cat, today)
         root_new_remaining = max(0, root_preset["new_per_day"] - root_new_done)
-        cat_new = [c for c in all_cards if c["state"] == "new" and c["category"] == cat]
+        root_ids = set(cat_deck_ids)
+        cat_new = [c for c in all_cards if c["state"] == "new" and c["category"] == cat
+                   and c["deck_id"] in root_ids]
         kept_ids = {c["id"] for c in limit_new_cards(cat_new, root_new_remaining)}
         remove_ids = {c["id"] for c in cat_new if c["id"] not in kept_ids}
         all_cards = [c for c in all_cards if c["id"] not in remove_ids]
@@ -2292,6 +2321,30 @@ def _lang_capped_new_total(per_deck: dict, category: str) -> int:
     return sum(min(n, rem[lg]) if lg in rem else n for lg, n in sums.items())
 
 
+def _apply_root_new_cap(root_deck_id, deck_ids, category, per_deck, current_new,
+                        conn, auto_counts) -> int:
+    """Root deck's combined new cap on an already language-capped new total
+    (#1736). Only leaves sharing the root's language are clamped; the rest of
+    current_new (other languages, already clamped by their own language caps)
+    passes through. All leaves in the root's language = the old formula."""
+    root_ids = _root_lang_deck_ids(root_deck_id, deck_ids, conn)
+    if len(root_ids) <= 1:
+        return current_new
+    root_preset = get_preset_for_deck(root_deck_id, category)
+    if not root_preset:
+        return current_new
+    today = anki_today().isoformat()
+    root_new_done = _count_new_introduced_today_multi(conn, root_ids, category, today)
+    root_new_remaining = max(0, root_preset["new_per_day"] - root_new_done)
+    root_set = set(root_ids)
+    auto_new = sum(n for (did, cat), n in auto_counts.items()
+                   if did in root_set and cat == category)
+    root_part = _lang_capped_new_total(
+        {d: per_deck.get(d, {}) for d in root_ids}, category)
+    other = current_new - root_part
+    return other + auto_new + min(max(0, root_part - auto_new), root_new_remaining)
+
+
 def count_due_by_category(root_deck_id: int, lang: str | None = None) -> dict:
     """Per-category {new, learning, review} counts for mixed review display."""
     leaf_pairs = _leaf_decks_with_category(root_deck_id, lang=lang)
@@ -2300,8 +2353,10 @@ def count_due_by_category(root_deck_id: int, lang: str | None = None) -> dict:
         ids_by_category.setdefault(category, []).append(deck_id)
 
     result: dict[str, dict[str, int]] = {}
+    per_deck_by_cat: dict[str, dict] = {}
     for category, cat_deck_ids in ids_by_category.items():
         per_deck = _count_due_bulk(cat_deck_ids, category)
+        per_deck_by_cat[category] = per_deck
         agg = {"new": 0, "learning": 0, "review": 0, "learning_soon": 0}
         soon_pairs = []
         for c in per_deck.values():
@@ -2313,20 +2368,12 @@ def count_due_by_category(root_deck_id: int, lang: str | None = None) -> dict:
         result[category] = agg
 
     # Apply root deck's per-category new cap (Anki parent-deck behaviour)
-    today = anki_today().isoformat()
     conn = get_db()
     for category in result:
         cat_deck_ids = [did for did, cat in leaf_pairs if cat == category]
-        if len(cat_deck_ids) <= 1:
-            continue
-        root_preset = get_preset_for_deck(root_deck_id, category)
-        if not root_preset:
-            continue
-        root_new_done = _count_new_introduced_today_multi(conn, cat_deck_ids, category, today)
-        root_new_remaining = max(0, root_preset["new_per_day"] - root_new_done)
-        auto_new = sum(n for (did, cat), n in daily_target_new_counts(conn).items()
-                       if did in cat_deck_ids and cat == category)
-        result[category]["new"] = auto_new + min(max(0, result[category]["new"] - auto_new), root_new_remaining)
+        result[category]["new"] = _apply_root_new_cap(
+            root_deck_id, cat_deck_ids, category, per_deck_by_cat[category],
+            result[category]["new"], conn, daily_target_new_counts(conn))
     conn.close()
 
     return result
@@ -2407,10 +2454,17 @@ def get_due_cards_multi(deck_ids: list[int], category: str, *, root_deck_id: int
             root_new_limit = root_preset["new_per_day"]
             today = anki_today().isoformat()
             conn = get_db()
-            root_new_done = _count_new_introduced_today_multi(conn, deck_ids, category, today)
+            # #1736: the root's cap governs only leaves of the root's language
+            root_ids = set(_root_lang_deck_ids(root_deck_id, deck_ids, conn))
+            root_new_done = _count_new_introduced_today_multi(conn, list(root_ids), category, today) if root_ids else 0
             conn.close()
             root_new_remaining = max(0, root_new_limit - root_new_done)
-            new_cards = limit_new_cards(new_cards, root_new_remaining)
+            if len(root_ids) > 1:
+                limited = limit_new_cards(
+                    [c for c in new_cards if c["deck_id"] in root_ids], root_new_remaining)
+                kept = {c["id"] for c in limited}
+                new_cards = [c for c in new_cards
+                             if c["deck_id"] not in root_ids or c["id"] in kept]
 
     learning_cards.sort(key=lambda c: (learning_rank(c), c["due"]))
     review_cards.sort(key=lambda c: c["due"])
@@ -2450,16 +2504,13 @@ def count_due_multi(deck_ids: list[int], category: str, *, root_deck_id: int | N
     total["new"] = _lang_capped_new_total(per_deck, category)  # #1599
 
     if root_deck_id is not None and len(deck_ids) > 1:
-        root_preset = get_preset_for_deck(root_deck_id, category)
-        if root_preset:
-            root_new_limit = root_preset["new_per_day"]
-            today = anki_today().isoformat()
-            conn = get_db()
-            root_new_done = _count_new_introduced_today_multi(conn, deck_ids, category, today)
+        conn = get_db()
+        try:
+            total["new"] = _apply_root_new_cap(
+                root_deck_id, deck_ids, category, per_deck, total["new"],
+                conn, daily_target_new_counts())
+        finally:
             conn.close()
-            auto_new = sum(n for (did, cat), n in daily_target_new_counts().items()
-                           if did in deck_ids and cat == category)
-            total["new"] = auto_new + min(max(0, total["new"] - auto_new), max(0, root_new_limit - root_new_done))
 
     return total
 

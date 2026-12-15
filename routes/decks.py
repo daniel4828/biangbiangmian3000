@@ -123,11 +123,15 @@ def _attach_counts(flat_decks: list) -> None:
             d[lg] = d.get(lg, 0) + c.get("new", 0)
         for cat, cc in cat_counts.items():
             rem = _lang_rem(cat)
-            cc["new"] = sum(min(n, rem[lg]) if lg in rem else n
-                            for lg, n in new_by_lang[cat].items())
+            per_lang = {lg: (min(n, rem[lg]) if lg in rem else n)
+                        for lg, n in new_by_lang[cat].items()}
             remaining = database.parent_new_remaining(deck_id, cat_ids[cat], cat)
-            if remaining is not None and cc["new"] > remaining:
-                cc["new"] = remaining
+            if remaining is not None:
+                # #1736: the parent's cap only clamps its own language's part
+                root_lang = database.deck_langs([deck_id]).get(deck_id, "zh")
+                if root_lang in per_lang and per_lang[root_lang] > remaining:
+                    per_lang[root_lang] = remaining
+            cc["new"] = sum(per_lang.values())
         return cat_counts
 
     for deck in flat_decks:
