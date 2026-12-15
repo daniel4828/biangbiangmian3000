@@ -873,11 +873,11 @@ def _get_virtually_buried_word_ids(
               )""",
         (*cte_params, *word_ids, category, today, now, today, today),
     ).fetchall()
-    from .sibling_priority import sibling_category_ranks, sibling_rank
-    ranks_by_lang: dict[str, dict] = {}
+    from .sibling_priority import CategoryRanks, sibling_rank
+    ranks_by_lang = CategoryRanks()
     rows = []
     for r in cand:
-        cr = ranks_by_lang.setdefault(r["lang"], sibling_category_ranks(r["lang"]))
+        cr = ranks_by_lang[r["lang"]]
         if (sibling_rank(r["sib_state"], r["sib_category"], r["sib_id"], cr)
                 < sibling_rank(r["mine_state"], category, r["mine_id"], cr)):
             rows.append(r)
@@ -2094,9 +2094,9 @@ def _drop_outranked_siblings(cards: list[dict], langs_of: dict, conn) -> list[di
     """
     if len(cards) < 2:
         return cards
-    from .sibling_priority import sibling_category_ranks, sibling_rank
+    from .sibling_priority import CategoryRanks, sibling_rank
     group_of = sibling_group_map({c["word_id"] for c in cards}, conn)
-    ranks_by_lang: dict[str, dict] = {}
+    ranks_by_lang = CategoryRanks()
     groups: dict = {}
     for c in cards:
         groups.setdefault(group_of.get(c["word_id"], c["word_id"]), []).append(c)
@@ -2106,7 +2106,7 @@ def _drop_outranked_siblings(cards: list[dict], langs_of: dict, conn) -> list[di
         if len(members) < 2:
             continue
         lg = langs_of.get(members[0]["deck_id"], "zh")
-        cr = ranks_by_lang.setdefault(lg, sibling_category_ranks(lg))
+        cr = ranks_by_lang[lg]
         members.sort(key=lambda c: sibling_rank(c["state"], c["category"], c["id"], cr))
         winner = members[0]
         bury_new, bury_review, bury_learning = resolve_bury_flags(
@@ -2552,9 +2552,9 @@ def count_due_deduped(leaf_pairs: list[tuple[int, str]]) -> dict:
         total["learning_soon_first_min"], total["learning_soon_last_min"] = _combine_soon_minutes(soon_pairs)
         return total
 
-    from .sibling_priority import sibling_category_ranks, sibling_rank
+    from .sibling_priority import CategoryRanks, sibling_rank
     langs_of_leaf = deck_langs({d for d, _ in leaf_pairs}, conn)
-    ranks_by_lang: dict[str, dict] = {}
+    ranks_by_lang = CategoryRanks()
     # group key -> (rank, state, deck_id, category, is_lrn, automatic)
     best: dict[int, tuple] = {}
     new_remaining_map: dict[tuple, int] = {}
@@ -2588,7 +2588,7 @@ def count_due_deduped(leaf_pairs: list[tuple[int, str]]) -> dict:
             gkey = group_of[r["word_id"]]
             lg = langs_of_leaf.get(deck_id, "zh")
             rank = sibling_rank(r["state"], category, r["id"],
-                                ranks_by_lang.setdefault(lg, sibling_category_ranks(lg)))
+                                ranks_by_lang[lg])
             # A young 'review' card (interval below learned_interval) is tallied
             # as learning; dedup priority still uses the raw state so which
             # category a word is attributed to is unchanged.

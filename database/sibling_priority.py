@@ -25,7 +25,7 @@ DEFAULT_ORDER = ("creating", "listening", "reading")
 _KEY = "sibling_priority"
 
 __all__ = ["DEFAULT_ORDER", "get_sibling_priority", "set_sibling_priority",
-           "sibling_category_ranks", "sibling_rank"]
+           "sibling_category_ranks", "sibling_rank", "CategoryRanks"]
 
 
 def _parse(raw) -> tuple[str, ...] | None:
@@ -66,6 +66,19 @@ def set_sibling_priority(lang: str, order) -> tuple[str, ...]:
 
 def sibling_category_ranks(lang: str | None) -> dict[str, int]:
     return {c: i for i, c in enumerate(get_sibling_priority(lang))}
+
+
+class CategoryRanks(dict):
+    """lang -> sibling_category_ranks(lang), read from app_settings once per lang.
+
+    The callers loop over hundreds of cards. They used to write
+    `ranks.setdefault(lg, sibling_category_ranks(lg))`, but setdefault evaluates
+    its argument every time - one app_settings query per card, which made every
+    review submit ~0.4 s slower."""
+
+    def __missing__(self, lang):
+        ranks = self[lang] = sibling_category_ranks(lang)
+        return ranks
 
 
 def sibling_rank(state: str, category: str, card_id: int, cat_ranks: dict) -> tuple:

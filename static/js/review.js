@@ -875,11 +875,24 @@ function loadCard(c, counts) {
     const storyUrl = `/api/story/${storyDeckId}/unified` + (unfNoGen ? `?no_generate=true${_langQP('&')}` : (_langQ() ? `?${_langQ()}` : ''));
     // All → existing sentences (#1723): never ask for the stored story (that
     // endpoint generates one); go straight to the word's own latest sentence.
-    (_existingSentencesSession ? Promise.resolve(null)
+    // Mixed session whose story is already in memory: the card is simply not in
+    // it, so the story request would only return the same story. Refresh it in
+    // the background (it also triggers the top-up) but don't make this card wait
+    // for it - that serial round trip delayed the listening audio by seconds.
+    const storyLoaded = rootDeckId && !unfinishedMode && story?.sentences?.length;
+    if (storyLoaded && !_existingSentencesSession) {
+      fetch(storyUrl).then(r => r.ok ? r.json() : null).then(s => {
+        if (s?.sentences && rootDeckId === storyDeckId) {
+          story = s;
+          _prefetchStoryAudio(story.sentences);
+        }
+      }).catch(() => {});
+    }
+    ((_existingSentencesSession || storyLoaded) ? Promise.resolve(null)
       : fetch(storyUrl).then(r => r.ok ? r.json() : null))
       .then(s => {
         if (card !== snap) return;
-        if (!unfNoGen && !_existingSentencesSession) fetch(`/api/preload-session/${storyDeckId}/unified${_langQP('?')}`, { method: 'POST' }).catch(() => {});
+        if (!unfNoGen && !_existingSentencesSession && !storyLoaded) fetch(`/api/preload-session/${storyDeckId}/unified${_langQP('?')}`, { method: 'POST' }).catch(() => {});
         if (s?.sentences) {
           story    = s;
           sentence = story.sentences.find(s => s.word_ids?.includes(card.word_id)) || null;

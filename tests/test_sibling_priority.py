@@ -93,3 +93,26 @@ def test_api_roundtrip(tmp_db):
     assert r.json()["orders"]["es"] == ["reading", "listening", "creating"]
     assert client.put("/api/sibling-priority", json={"lang": "xx", "order": ["a"]}).status_code == 400
     assert client.put("/api/sibling-priority", json={"lang": "es", "order": ["a"]}).status_code == 400
+
+
+def test_setting_read_once_per_language_not_per_card(tmp_db, monkeypatch):
+    """Regression: `ranks.setdefault(lg, sibling_category_ranks(lg))` evaluated its
+    argument for every card - one app_settings query each, ~0.4 s per review."""
+    import database.sibling_priority as sp
+    root = database.get_or_create_deck("All")
+    daily = database.get_or_create_deck("Daily · test", parent_id=root)
+    leaves = database.get_or_create_category_decks(daily, "Daily · test")
+    day = database.anki_today().isoformat()
+    for i in range(30):
+        wid = database.insert_word({"word_zh": f"词{i}", "lang": "zh"})
+        for cat in ("listening", "reading", "creating"):
+            database.insert_card(wid, cat, leaves[cat], state="review", due=day)
+    calls = []
+    real = sp.get_app_setting
+    monkeypatch.setattr(sp, "get_app_setting",
+                        lambda key, *a: calls.append(key) or real(key, *a))
+    database.get_due_cards_any_cat(root)
+    database.count_due_any_cat(root)
+    database.get_due_cards(leaves["listening"], "listening", sibling_suppression=True)
+    # a handful of calls (one per function and language), never one per card
+    assert 0 < len(calls) <= 6
