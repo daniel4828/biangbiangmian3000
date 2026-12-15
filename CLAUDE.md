@@ -2,6 +2,13 @@
 
 > 🔴 **全局规则（`~/.codex/AGENTS.md`）照常适用，这里不重复。本文件只放项目专属规则。**
 
+## Apple-Code eingefroren (Daniel, 2026-12-15)
+
+Daniel steigt aus Apple aus (Android/GrapheneOS + Linux). Am nativen Apple-Teil (`ios/`, `mac/`) keine neuen
+Funktionen, keinen Umbau: nur kleinste Reparaturen auf ausdrücklichen Wunsch. Neues in Web-App/Server bauen,
+die native Hülle dünn halten, damit eine spätere Android-App (Kotlin oder PWA) einfach wird.
+Plan: `~/Documents/app-standards/android.md`.
+
 > **所有 AI 代理（dàilǐ - agent）和开发者必须遵守（zūnshǒu - comply with）以下规则。这些是固定规则，不是建议。**
 
 ## 目录
