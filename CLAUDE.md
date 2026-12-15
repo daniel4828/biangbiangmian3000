@@ -445,7 +445,7 @@ FSRS 用毕业评分播种初始 stability/difficulty：默认权重下 **Good �
 
 ### 按类别一键重置为新卡（#1715）
 
-类别 ⚙ 底部「Reset to new…」：把某语言某类别所有 learning/review/relearn 卡重置为新卡（字段同 `reset_word_to_new`，牌组不变，due=今天，`review_log` 保留）。**不动** suspended（手动、leech、各种闸门）和 `Saved` 牌组。`GET /api/category-reset` 预览张数，`POST` body `{expected:N}` 与当前张数不一致 → 409，什么都不写。不可撤销，所以前端先显示张数再 `confirm()`。测试 `tests/test_category_reset.py`
+**界面按钮已于 2026-12-15 按 Daniel 要求移除**，后端接口保留。原为类别 ⚙ 底部「Reset to new…」：把某语言某类别所有 learning/review/relearn 卡重置为新卡（字段同 `reset_word_to_new`，牌组不变，due=今天，`review_log` 保留）。**不动** suspended（手动、leech、各种闸门）和 `Saved` 牌组。`GET /api/category-reset` 预览张数，`POST` body `{expected:N}` 与当前张数不一致 → 409，什么都不写。不可撤销，所以前端先显示张数再 `confirm()`。测试 `tests/test_category_reset.py`
 
 ## 同词多卡同天到期：谁保留（按语言设置）
 
