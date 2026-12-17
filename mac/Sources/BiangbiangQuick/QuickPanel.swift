@@ -212,6 +212,7 @@ final class QuickPanelController: NSObject, NSWindowDelegate, WKScriptMessageHan
     }
 
     private func present() {
+        applyOpacity()  // #1744: auch bei jedem Öffnen, falls die Seite den Wert noch nicht hat
         applyFrame()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(webView)
