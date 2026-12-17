@@ -75,6 +75,15 @@ enum ChatSettings {
     }
 }
 
+/// Deckkraft des Fensterhintergrunds in % (#1744); im Menü „Transparenz…“ änderbar. Standard: 100.
+enum LookSettings {
+    static let opacityKey = "backgroundOpacity"
+    static var opacity: Double {
+        get { min(max((UserDefaults.standard.object(forKey: opacityKey) as? NSNumber)?.doubleValue ?? 100, 0), 100) }
+        set { UserDefaults.standard.set(min(max(newValue, 0), 100), forKey: opacityKey) }
+    }
+}
+
 enum ServerSettings {
     static let key = "serverURL"
     static let defaultURL = "https://biangbiangmian3000.danielschreiber.eu"
@@ -128,7 +137,8 @@ final class QuickPanelController: NSObject, NSWindowDelegate, WKScriptMessageHan
         let controller = WKUserContentController()
         config.userContentController = controller
         webView = WKWebView(frame: .zero, configuration: config)
-        webView.underPageBackgroundColor = .windowBackgroundColor
+        webView.underPageBackgroundColor = .clear
+        webView.setValue(false, forKey: "drawsBackground")
         webView.autoresizingMask = [.width, .height]
 
         panel = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: Self.defaultWidth, height: Self.minHeight),
@@ -167,6 +177,12 @@ final class QuickPanelController: NSObject, NSWindowDelegate, WKScriptMessageHan
             return
         }
         webView.load(URLRequest(url: url))
+    }
+
+    /// Schickt die Hintergrund-Deckkraft an die Seite (#1744).
+    func applyOpacity() {
+        let value = LookSettings.opacity / 100
+        webView.evaluateJavaScript("window.quickSetOpacity && window.quickSetOpacity(\(value))", completionHandler: nil)
     }
 
     // MARK: Anzeigen
@@ -292,8 +308,11 @@ final class QuickPanelController: NSObject, NSWindowDelegate, WKScriptMessageHan
         if path == "/login" {
             // Das Anmeldeformular braucht Platz, die Seite meldet dort keine Höhe.
             setContentHeight(maxHeight)
-        } else if path == "/quick", let lang = ServerSettings.lastLang {
-            webView.evaluateJavaScript("window.quickSetLang && window.quickSetLang('\(lang)')", completionHandler: nil)
+        } else if path == "/quick" {
+            applyOpacity()
+            if let lang = ServerSettings.lastLang {
+                webView.evaluateJavaScript("window.quickSetLang && window.quickSetLang('\(lang)')", completionHandler: nil)
+            }
         } else if path == "/" || path.isEmpty {
             // Nach der Anmeldung leitet der Server auf die ganze App weiter: zurück zur Schnellseite.
             reload()

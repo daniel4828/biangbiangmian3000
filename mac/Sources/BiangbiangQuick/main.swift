@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var panel: QuickPanelController?
     private var hotKeyRef: EventHotKeyRef?
     private var hotKeyFailed = false
+    private var opacityLabel: NSTextField?
     private let loginItem = NSMenuItem(title: "Beim Login starten", action: #selector(toggleLogin), keyEquivalent: "")
     private let newChatItem = NSMenuItem(title: "Beim Öffnen neuer Chat", action: #selector(toggleNewChat), keyEquivalent: "")
 
@@ -60,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(newChatItem)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Fenster…", action: #selector(editPanel), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Transparenz…", action: #selector(editOpacity), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Server-Adresse…", action: #selector(editServer), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Neu laden", action: #selector(reloadPanel), keyEquivalent: "").target = self
         menu.addItem(.separator())
@@ -171,6 +173,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         default:
             return
         }
+    }
+
+    /// Deckkraft des Hintergrunds (#1744). Der Regler wirkt sofort als Vorschau; Abbrechen stellt den alten Wert wieder her.
+    @objc private func editOpacity() {
+        NSApp.activate(ignoringOtherApps: true)
+        let oldValue = LookSettings.opacity
+        let slider = NSSlider(value: oldValue, minValue: 0, maxValue: 100, target: self, action: #selector(opacitySliderChanged(_:)))
+        slider.isContinuous = true
+        slider.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        let label = NSTextField(labelWithString: "\(Int(oldValue)) %")
+        opacityLabel = label
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.addArrangedSubview(slider)
+        stack.addArrangedSubview(label)
+        stack.frame = NSRect(x: 0, y: 0, width: 260, height: 50)
+        let alert = NSAlert()
+        alert.messageText = "Transparenz"
+        alert.informativeText = "Deckkraft des Hintergrunds. 100 % = undurchsichtig, 0 % = ganz durchsichtig. Text bleibt lesbar."
+        alert.accessoryView = stack
+        alert.addButton(withTitle: "Speichern")
+        alert.addButton(withTitle: "Abbrechen")
+        alert.addButton(withTitle: "Zurücksetzen")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            LookSettings.opacity = slider.doubleValue
+        case .alertThirdButtonReturn:
+            UserDefaults.standard.removeObject(forKey: LookSettings.opacityKey)
+        default:
+            LookSettings.opacity = oldValue
+        }
+        panel?.applyOpacity()
+        opacityLabel = nil
+    }
+
+    @objc private func opacitySliderChanged(_ sender: NSSlider) {
+        opacityLabel?.stringValue = "\(Int(sender.doubleValue)) %"
+        LookSettings.opacity = sender.doubleValue
+        panel?.applyOpacity()
     }
 
     @objc private func editServer() {
