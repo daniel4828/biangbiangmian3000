@@ -94,6 +94,9 @@
   /* Resize grips (native panel only): top edge = height, top corners = height + width. */
   .grip { position: fixed; z-index: 10; display: none; }
   body.native .grip { display: block; }
+  /* #1744: background opacity slider, top right (Mac app only). */
+  #opacity { display: none; flex: none; width: 72px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  body.native #opacity { display: block; }
   .grip.top { top: 0; left: 14px; right: 14px; height: 7px; cursor: ns-resize; }
   .grip.topleft { top: 0; left: 0; width: 14px; height: 14px; cursor: nwse-resize; }
   .grip.topright { top: 0; right: 0; width: 14px; height: 14px; cursor: nesw-resize; }
@@ -135,6 +138,7 @@
     <button type="button" id="addw" title="Direkt als Karte in die ★ List (⌘↵)">★ Karte</button>
     <button type="button" id="new">Neu</button>
     <span class="kbd-hint" title="⌘↵ Karte · Tab: Sprache wechseln · Shift+Tab: letzter Chat · ⌘Y Verlauf · ⌥⇧K">⌘↵ Karte · ⇥ Sprache · ⇧⇥ Letzter Chat · ⌘Y Verlauf · ⌥⇧K</span>
+    <input type="range" id="opacity" min="0" max="100" step="1" value="100" title="Transparenz" aria-label="Transparenz">
   </div>
   <div id="messages"><div id="log"></div><div id="history"></div></div>
   <div id="err"></div>
@@ -636,8 +640,15 @@
   // #1744: Mac app sets the background opacity (menu „Transparenz…“), 0–1.
   window.quickSetOpacity = v => {
     const a = Math.min(1, Math.max(0, Number(v)));
-    if (!Number.isNaN(a)) document.documentElement.style.setProperty('--alpha', (a * 100) + '%');
+    if (Number.isNaN(a)) return;
+    document.documentElement.style.setProperty('--alpha', (a * 100) + '%');
+    document.getElementById('opacity').value = String(Math.round(a * 100));
   };
+  document.getElementById('opacity').addEventListener('input', e => {
+    const v = Number(e.target.value);
+    document.documentElement.style.setProperty('--alpha', v + '%');
+    post({ type: 'opacity', value: v / 100 });  // the app stores it (UserDefaults)
+  });
   window.addEventListener('focus', focusInput);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') focusInput();

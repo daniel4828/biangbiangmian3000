@@ -293,6 +293,9 @@ final class QuickPanelController: NSObject, NSWindowDelegate, WKScriptMessageHan
             beginResize(edge: body["edge"] as? String ?? "top")
         case "close":
             hide()
+        case "opacity":
+            // #1744: Regler oben rechts im Fenster, Wert 0–1.
+            if let number = body["value"] as? NSNumber { LookSettings.opacity = number.doubleValue * 100 }
         case "lang":
             if let value = body["value"] as? String, value.allSatisfy({ $0.isASCII && $0.isLetter }) {
                 UserDefaults.standard.set(value, forKey: ServerSettings.langKey)
