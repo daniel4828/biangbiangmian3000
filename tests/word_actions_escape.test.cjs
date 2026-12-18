@@ -25,8 +25,10 @@ function setup() {
     _escHtml: s => s, _placeWordActions() {}, setTimeout() {},
     _raCloseFullscreen() { ctx._raFsOpen = false; },
   });
-  for (const name of ['_raBindFsKeys', '_openWordActions', '_openKnownWordActions',
-    '_wordActionsOutside', '_wordActionsEscape', 'closeWordActions']) {
+  // _wordGrammarHtml, _tapDayButtonsHtml and _bindTapDayButtons are helpers the
+  // two openers call while building the panel; load the real ones.
+  for (const name of ['_raBindFsKeys', '_wordGrammarHtml', '_tapDayButtonsHtml', '_bindTapDayButtons',
+    '_openWordActions', '_openKnownWordActions', '_wordActionsOutside', '_wordActionsEscape', 'closeWordActions']) {
     const start = source.indexOf(`function ${name}(`);
     const end = source.indexOf('\n}', start) + 2;
     vm.runInContext(source.slice(start, end), ctx);

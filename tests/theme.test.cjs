@@ -7,7 +7,17 @@ function boot({ saved, dark = false, blocked = false } = {}) {
   const writes = [];
   const root = { dataset: {}, style: {} };
   const media = { matches: dark, addEventListener: (_, fn) => { media.change = fn; } };
-  const document = { documentElement: root };
+  // theme.js also keeps <meta name="theme-color"> in sync: it looks the tag up
+  // and, when the page has none, creates one and appends it to <head>.
+  const metas = [];
+  const document = {
+    documentElement: root,
+    head: { appendChild(node) { metas.push(node); } },
+    createElement(tag) { return { tagName: tag }; },
+    querySelector(selector) {
+      return selector.startsWith('meta[name="theme-color"]') ? (metas[0] ?? null) : null;
+    },
+  };
   const window = { matchMedia: () => media };
   const context = { document, window, localStorage: {
     getItem() { if (blocked) throw new Error('blocked'); return saved ?? null; },
@@ -15,7 +25,7 @@ function boot({ saved, dark = false, blocked = false } = {}) {
   } };
   const file = path.join(__dirname, '../static/theme.js');
   vm.runInNewContext(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '', context);
-  return { root, writes, window,
+  return { root, writes, window, metas,
     system(value) { media.matches = value; media.change?.(); } };
 }
 test('system theme applies immediately', () => {
@@ -23,12 +33,17 @@ test('system theme applies immediately', () => {
   assert.equal(app.root.dataset.theme, 'dark');
   assert.equal(app.root.style.colorScheme, 'dark');
   assert.equal(app.window.getThemeChoice(), 'system');
+  assert.equal(app.metas.length, 1);
+  assert.equal(app.metas[0].name, 'theme-color');
+  assert.equal(app.metas[0].content, '#141b24');
 });
 test('saved manual light wins over OS dark', () => {
   const app = boot({ saved: 'light', dark: true });
   assert.equal(app.root.dataset.theme, 'light');
   assert.equal(app.window.getThemeChoice(), 'light');
   app.system(true); assert.equal(app.root.dataset.theme, 'light');
+  assert.equal(app.metas.length, 1);
+  assert.equal(app.metas[0].content, '#f1f5f9');
 });
 test('setThemeChoice persists and system choice resumes OS tracking', () => {
   const app = boot(); app.window.setThemeChoice('dark');
@@ -37,6 +52,9 @@ test('setThemeChoice persists and system choice resumes OS tracking', () => {
   app.window.setThemeChoice('system'); assert.equal(app.root.dataset.theme, 'light');
   app.system(true); assert.equal(app.root.dataset.theme, 'dark');
   assert.equal(app.window.getThemeChoice(), 'system');
+  // The same meta tag is reused (found by querySelector), not duplicated.
+  assert.equal(app.metas.length, 1);
+  assert.equal(app.metas[0].content, '#141b24');
 });
 test('invalid saved value uses system', () => {
   const app = boot({ saved: 'invalid', dark: true });

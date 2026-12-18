@@ -1793,3 +1793,380 @@ Implement this continuity mechanism now, then continue with the
 complete original engineering assignment.
 
 Do not stop after setting up the documentation.
+
+---
+
+# Part 3: product decision of 2026-12-18 (overrides part 1 for these features)
+
+# Product decision — Remove unused features
+
+I have decided to simplify BiangBiangMian significantly.
+
+I never use the following features and no longer want to maintain them:
+
+- Podcasts
+- Audiobooks
+- Transcription
+- Email-based content processing and imports
+- Instagram integration and imports
+- Related content acquisition and processing workflows
+
+This explicitly overrides my previous instruction to preserve all
+existing advanced functionality for these feature categories.
+
+## 1. Remove these features completely
+
+Investigate their implementation and dependencies, then remove
+feature-specific:
+
+- Navigation entries.
+- Pages and dialogs.
+- Settings.
+- Frontend components.
+- Backend routes.
+- Business logic.
+- Background workers and scheduled jobs.
+- External integrations.
+- Configuration options.
+- Dependencies.
+- Tests that exclusively cover removed functionality.
+- Obsolete documentation.
+- Administrative controls.
+- Feature-specific infrastructure.
+
+Remove dead code and simplify the surrounding architecture.
+
+I want an actual reduction in application complexity, maintenance
+effort and technical debt. Merely hiding these features in the
+interface is insufficient.
+
+## 2. Protect core functionality
+
+Preserve functionality shared with the core learning experience,
+especially:
+
+- Vocabulary management.
+- Flashcards and spaced repetition.
+- Pronunciation and text-to-speech.
+- Vocabulary audio playback.
+- AI-assisted vocabulary generation.
+- Example sentences.
+- Ordinary vocabulary imports and exports.
+- Learning statistics.
+- Offline learning.
+- Existing useful learning workflows.
+- Authentication and account-related email functionality where needed.
+
+Distinguish vocabulary pronunciation audio from podcast and audiobook
+functionality.
+
+Trace dependencies carefully before removing shared components.
+
+## 3. Preserve existing learning data
+
+Preserve all vocabulary, cards, review history and learning progress
+that may originally have been created through a removed feature.
+
+Do not delete existing learning material merely because its original
+source is being discontinued.
+
+Do not destructively delete historical production data.
+
+Prepare a safe migration or archival strategy for obsolete
+feature-specific database tables and files.
+
+Document what can eventually be removed and its storage implications.
+
+## 4. Simplify the resulting UX
+
+Use this opportunity to reconsider the information architecture.
+
+Remove unnecessary navigation complexity and reorganize the application
+around its actual purpose:
+
+Learning languages and vocabulary effectively.
+
+The removal of these features should make the application easier
+to understand, faster to navigate and easier to maintain.
+
+## 5. Identify further candidates for removal
+
+While investigating the application, identify other independent,
+peripheral features that appear to add substantial complexity to the
+core learning product.
+
+Prepare a concise list containing:
+
+- Feature.
+- Purpose.
+- Architectural complexity.
+- Maintenance burden.
+- Dependencies.
+- Expected benefit of removal.
+- Your recommendation.
+
+Do not remove additional unrelated features without my approval.
+
+## 6. Integrate this decision into the ongoing project
+
+Update PROJECT.md, PLAN.md, DECISIONS.md, PROGRESS.md and HANDOVER.md
+to reflect this product decision.
+
+Prioritize removing these features before investing substantial effort
+in adapting them for multi-user support, redesigning their interfaces
+or improving their infrastructure.
+
+There is no reason to spend engineering resources making discontinued
+features production-ready.
+
+Delegate the investigation and removal to appropriate subagents.
+
+Verify that the remaining application works correctly and that no
+broken references, orphaned jobs or unnecessary dependencies remain.
+
+Continue autonomously with the original engineering assignment after
+this change.
+
+---
+
+# Part 4: product decision of 2026-12-18, mobile first (extends part 1, sections 17, 18 and 27)
+
+# Product decision — Mobile-first design
+
+I expect most of my family and friends to use BiangBiangMian
+primarily on their smartphones.
+
+Therefore, the smartphone experience is the primary design target
+for this release.
+
+This applies to the entire application, including navigation,
+onboarding, learning, vocabulary management and settings.
+
+## 1. Mobile-first development
+
+Design every important user journey for smartphones first.
+
+Then adapt it intelligently to tablets and desktop computers.
+
+Do not simply shrink a desktop interface to fit a smaller screen.
+
+The application should feel like a carefully designed mobile
+application when used on a smartphone.
+
+Preserve a powerful and comfortable desktop experience for me,
+including keyboard shortcuts and efficient advanced workflows.
+
+## 2. One-handed usability
+
+Assume that users frequently study:
+
+- On public transport.
+- While walking or standing.
+- During short breaks.
+- While holding their phone with one hand.
+- In interrupted sessions of a few minutes.
+
+Design accordingly:
+
+- Place frequent actions within comfortable thumb reach.
+- Use sufficiently large touch targets.
+- Provide adequate spacing between interactive elements.
+- Minimize unnecessary reaching towards the top of the screen.
+- Avoid interactions that depend on hovering.
+- Avoid gestures that conflict with browser or operating system
+  navigation.
+- Prevent accidental destructive actions.
+
+## 3. Mobile navigation
+
+Develop a coherent smartphone navigation system.
+
+Evaluate whether persistent bottom navigation is appropriate
+for the most important destinations.
+
+Keep the primary navigation small and immediately understandable.
+
+Prioritize:
+
+- Learning.
+- Vocabulary and decks.
+- Adding learning material.
+- Progress.
+- Account and settings.
+
+Avoid excessive nested menus, crowded toolbars and unnecessary
+navigation levels.
+
+Choose the final structure based on actual user journeys.
+
+## 4. Optimize the review experience
+
+The review screen is the most important screen in the application.
+
+It should be exceptionally comfortable on a smartphone.
+
+Prioritize:
+
+- Large, readable vocabulary.
+- Excellent typography for Chinese characters.
+- Easy access to pronunciation audio.
+- Comfortable answer revelation.
+- Large, clearly differentiated rating buttons.
+- Stable button positions throughout the session.
+- Minimal visual distractions.
+- Immediate interaction feedback.
+- Fast transitions between cards.
+- Protection against accidental double taps.
+- Easily accessible Undo.
+- Clear progress information.
+
+Users should be able to complete ordinary reviews with one thumb.
+
+Avoid requiring scrolling for ordinary short cards whenever possible.
+
+Handle longer content gracefully without hiding essential actions.
+
+Do not obscure learning content with persistent controls.
+
+## 5. Mobile vocabulary entry
+
+Make adding new vocabulary comfortable on a phone.
+
+Minimize typing, unnecessary form fields and configuration steps.
+
+Consider:
+
+- Intelligent defaults.
+- Appropriate mobile keyboard behaviour.
+- Convenient pasting.
+- Existing clipboard workflows.
+- Fast access to frequently used decks.
+- AI-assisted vocabulary generation.
+- Clear previews before saving.
+- Efficient correction of generated content.
+
+Ensure that the virtual keyboard never makes essential actions
+inaccessible.
+
+## 6. Smartphone-specific technical requirements
+
+Account for:
+
+- iPhone safe areas.
+- Android system navigation areas.
+- Dynamic browser toolbars.
+- Changing viewport heights.
+- Virtual keyboards.
+- Portrait and landscape orientation.
+- Different screen sizes.
+- Browser text scaling.
+- System dark mode where supported.
+- Slow or unstable mobile connections.
+- Backgrounding and returning to the application.
+- Screen locking and unlocking.
+- Interrupted network requests.
+- Existing PWA and native wrapper behaviour where applicable.
+
+Ensure that the application resumes gracefully after interruptions.
+
+Preserve unsaved input and learning progress wherever practical.
+
+## 7. Performance
+
+Optimize for ordinary smartphones, including older and less
+powerful devices.
+
+Prioritize:
+
+- Fast initial loading.
+- Immediate response to touch.
+- Fast card transitions.
+- Efficient resource loading.
+- Low unnecessary network usage.
+- Smooth scrolling.
+- Minimal layout shifts.
+- Reasonable memory and battery consumption.
+
+Avoid expensive decorative animations.
+
+Use subtle transitions only where they improve comprehension
+or interaction feedback.
+
+## 8. Mobile visual verification
+
+Inspect and verify the actual rendered application at representative
+mobile viewport widths, including:
+
+- 320 px
+- 360 px
+- 375 px
+- 390 px
+- 430 px
+
+Also verify tablet and desktop layouts.
+
+Check every important journey, including:
+
+- Invitation acceptance.
+- Registration and login.
+- First-time onboarding.
+- Empty account.
+- Creating a deck.
+- Adding vocabulary.
+- Reviewing cards.
+- Revealing answers.
+- Rating cards.
+- Undo.
+- Statistics.
+- Settings.
+- Account management.
+- Error recovery.
+
+Test with realistic learning content, including long translations,
+Chinese characters and large decks.
+
+Verify that there is no unintended horizontal scrolling, clipping,
+overlapping content or inaccessible controls.
+
+Where possible, test both mobile Safari and Android Chrome using
+permitted environments.
+
+Clearly distinguish simulated viewport verification from real-device
+testing.
+
+Respect all existing browser and testing restrictions.
+
+## 9. Dedicated mobile UX subagent
+
+Assign a dedicated subagent responsibility for mobile UX.
+
+Its responsibilities include:
+
+- Auditing the existing smartphone experience.
+- Identifying desktop assumptions.
+- Designing mobile interaction patterns.
+- Reviewing touch ergonomics.
+- Checking navigation consistency.
+- Identifying accessibility issues.
+- Reviewing the final integrated mobile experience.
+
+Use an independent reviewer for the final mobile UX assessment.
+
+## 10. Definition of done
+
+The smartphone experience is a primary release criterion.
+
+A complete desktop implementation with an uncomfortable smartphone
+experience is insufficient.
+
+The application should feel intentionally designed for everyday
+smartphone use.
+
+A family member should be able to open BBM, complete a useful
+two-minute learning session and put their phone away without
+encountering unnecessary friction.
+
+Update the persistent project requirements, implementation plan,
+acceptance criteria and handover documentation accordingly.
+
+Continue autonomously with the existing engineering assignment.

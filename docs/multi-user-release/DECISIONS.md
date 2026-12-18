@@ -31,3 +31,9 @@ Admins manage accounts, never read learning content. Server-wide functions are a
 
 ## D8. Release gate overrides repository rules R1/R3 (ACCEPTED)
 Work stays on `release/multi-user`. No merge to `main`, deployment or live migration without explicit authorization.
+
+## D9. Remove podcasts, audiobooks, transcription, e-mail import, Instagram and related content acquisition (ACCEPTED, product owner, 2026-12-18)
+Full text: `PROJECT.md`, part 3. Removal happens before multi-user work on these areas. Code goes; **data stays**: no table or file is dropped, vocabulary and reviews that came from these features remain. Exact boundary: `tasks/T05.md`. D7's list of owner-only integrations shrinks accordingly.
+
+## D10. The smartphone is the primary design target (ACCEPTED, product owner, 2026-12-18)
+Full text: `PROJECT.md`, part 4. Comfortable one-handed use at 320 to 430 px is a release criterion; desktop keeps keyboard shortcuts and advanced workflows. Built in the web app (PWA), not in the frozen native Apple code. Simulated viewports and real devices are reported separately. Design work: `MOBILE-UX.md`.

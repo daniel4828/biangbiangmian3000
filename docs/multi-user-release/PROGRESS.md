@@ -7,3 +7,6 @@
 - Baseline tests run; results in `TESTING.md`.
 - Read auth, review, queue, sync, backup and deployment code; confirmed single-user state in `ARCHITECTURE.md`.
 - Decided D1 to D3 and D8; D4 to D7 proposed.
+- Product decision received: remove podcasts, audiobooks, transcription, e-mail import, Instagram and related acquisition (D9). T05 to T08 inserted before T10.
+- Product decision received: mobile first (D10). T59 to T64 define the work; T59 (audit and design) started.
+- T02 Node part verified: 103/103 pass, diff reviewed, no assertion weakened. Open: the 19 Python tests that attempt network access.
