@@ -13,3 +13,4 @@
 - T01 delivered: 80 behaviour tests plus 6 strict expected failures that reproduce real defects (double submission, partial write, four incomplete Undo fields).
 - T30 reviewed: 33 tests pass; six corrections requested before commit.
 - T10 started (account context).
+- T30 corrections reviewed; orchestrator additionally closed a throttle bypass with malformed usernames. 44 tests. Not yet connected to HTTP (T31).

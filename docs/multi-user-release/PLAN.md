@@ -17,7 +17,7 @@ Implementation goes to the `implementer` agent (no shell); the orchestrator revi
 | T20 | M3 | `database.transaction()` | T10 | Fault injection leaves no partial state | TODO |
 | T21 | M3 | Review operation ID, retry, stale-state handling | T20 | Scenarios E, F, G | TODO |
 | T22 | M3 | Persistent scoped Undo | T21 | Scenario D, restart, repeated Undo | TODO |
-| T30 | M4 | Control DB: accounts, invitations, sessions, recovery | T10 | Scenario O | IN_PROGRESS |
+| T30 | M4 | Control DB: accounts, invitations, sessions, recovery | T10 | Scenario O | VERIFIED |
 | T31 | M4 | Auth routes and middleware, admin functions, script access | T30 | Scenarios A, B, O | TODO |
 | T40 | M5 | Move every in-memory registry to account scope | T11 | Scenarios C, I | TODO |
 | T41 | M5 | Per-account files; owner-only and admin-only routes | T31 | Route-by-route authorization test | TODO |

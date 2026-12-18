@@ -22,7 +22,7 @@ Nothing.
 T01, T02, T30; next T10 (`database/core.py`, account context).
 
 ## Active subagent assignments
-Running: T05 (backend map; frontend map is stored in `tasks/T05.md`), T10 (`account_context.py`, `database/core.py`, locked-deck cache), T30 (six corrections after review), T59 (mobile UX design). Done: T01, T02 (Node part). Scope and progress: `tasks/<TASK-ID>.md`.
+Running: T05 (backend map; frontend map is stored in `tasks/T05.md`), T10 (`account_context.py`, `database/core.py`, locked-deck cache), T59 (mobile UX design). Done: T01, T02 (Node part), T30. Scope and progress: `tasks/<TASK-ID>.md`.
 
 ## Important architectural decisions
 `DECISIONS.md`: one database file per account; the owner keeps `data/srs.db` in place; identity in a ContextVar that fails closed.
