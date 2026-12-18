@@ -1,11 +1,14 @@
 import app_tz  # noqa: F401  (sets the process time zone, #1456)
+import contextvars
 import json
 import logging
 import os
 import re
 import sqlite3
+import threading
 from datetime import date, datetime, timedelta
 
+import account_context
 from languages import DEFAULT_LANG, deck_root, is_valid_lang
 
 logger = logging.getLogger(__name__)
@@ -19,35 +22,86 @@ DEFAULT_DAY_CUTOFF_HOUR = 5  # New day starts at 5am by default (issue #588)
 # must not open a DB connection each call. This module-level cache is refreshed
 # by refresh_day_cutoff_hour() at the end of init_db() and whenever the setting
 # is changed via the API. (issue #588)
-_day_cutoff_hour = DEFAULT_DAY_CUTOFF_HOUR
+_day_cutoff_hour = DEFAULT_DAY_CUTOFF_HOUR  # single-user scope (no account); tests patch this
+
+# Multi-account: one cached cutoff per account id (T10, #1748). The module global
+# above stays the value for the "" scope (accounts off, no account set).
+_day_cutoff_by_account: dict = {}
+_day_cutoff_lock = threading.Lock()
+
+
+class AccountDatabaseMissingError(RuntimeError):
+    """An account is set but its database file does not exist (and we are not in
+    init_db()). get_db() never silently creates account databases."""
+
+
+# Private switch: only init_db() may create a missing account database file.
+_allow_db_create: contextvars.ContextVar = contextvars.ContextVar(
+    "_allow_db_create", default=False
+)
+
+
+def _read_cutoff_from_db() -> int | None:
+    """Read day_cutoff_hour from the current database; None if unset/invalid."""
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT value FROM app_settings WHERE key = 'day_cutoff_hour'"
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is not None:
+        h = int(row["value"])
+        if 0 <= h <= 23:
+            return h
+    return None
 
 
 def get_day_cutoff_hour() -> int:
     """Hour (0-23) at which a new Anki day begins. Reads the cached value; the
-    cache is seeded/refreshed by refresh_day_cutoff_hour(). (issue #588)"""
-    return _day_cutoff_hour
+    cache is seeded/refreshed by refresh_day_cutoff_hour(). With an account the
+    value is cached per account and loaded lazily once. (issue #588)"""
+    key = account_context.scope_key()
+    if key == "":
+        return _day_cutoff_hour
+    with _day_cutoff_lock:
+        cached = _day_cutoff_by_account.get(key)
+    if cached is not None:
+        return cached
+    # Lazy load. The account file may not exist yet (inside init_db) or have no
+    # app_settings table yet: then use the default WITHOUT caching it.
+    try:
+        h = _read_cutoff_from_db()
+    except (AccountDatabaseMissingError, sqlite3.OperationalError):
+        return DEFAULT_DAY_CUTOFF_HOUR
+    if h is None:
+        h = DEFAULT_DAY_CUTOFF_HOUR
+    with _day_cutoff_lock:
+        _day_cutoff_by_account[key] = h
+    return h
 
 
 def refresh_day_cutoff_hour() -> int:
-    """Reload the day-cutoff hour from app_settings into the module cache and
-    return it. Called at init and after the setting is updated. Falls back to
-    the default on any error or invalid value. (issue #588)"""
+    """Reload the day-cutoff hour from app_settings into the cache (module
+    global without an account, per-account dict with one) and return it. Called
+    at init and after the setting is updated. Falls back to the default on any
+    error or invalid value. (issue #588)"""
     global _day_cutoff_hour
+    key = account_context.scope_key()  # raises in multi-user mode without account
     try:
-        conn = get_db()
-        try:
-            row = conn.execute(
-                "SELECT value FROM app_settings WHERE key = 'day_cutoff_hour'"
-            ).fetchone()
-        finally:
-            conn.close()
-        if row is not None:
-            h = int(row["value"])
-            if 0 <= h <= 23:
+        h = _read_cutoff_from_db()
+        if h is not None:
+            if key == "":
                 _day_cutoff_hour = h
+            else:
+                with _day_cutoff_lock:
+                    _day_cutoff_by_account[key] = h
     except Exception:
         pass
-    return _day_cutoff_hour
+    if key == "":
+        return _day_cutoff_hour
+    with _day_cutoff_lock:
+        return _day_cutoff_by_account.get(key, DEFAULT_DAY_CUTOFF_HOUR)
 
 
 def anki_today() -> date:
@@ -58,7 +112,7 @@ def anki_today() -> date:
     late-night review sessions still count as the previous calendar day.
     """
     now = datetime.now()
-    if now.hour < _day_cutoff_hour:
+    if now.hour < get_day_cutoff_hour():
         return (now - timedelta(days=1)).date()
     return now.date()
 
@@ -67,9 +121,31 @@ def anki_today() -> date:
 # Connection
 # ---------------------------------------------------------------------------
 
+def current_db_path() -> str:
+    """Database file for the current context: the account's file when an account
+    is set, the module global DB_PATH when multi-user is off, otherwise raise
+    NoAccountError (fail closed: never the owner's database by accident)."""
+    account = account_context.current()
+    if account is not None:
+        return account.db_path
+    if account_context.multi_user_enabled():
+        raise account_context.NoAccountError(
+            "Database access without an account in multi-user mode"
+        )
+    return DB_PATH
+
+
 def get_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+    path = current_db_path()
+    if (account_context.current() is not None
+            and not _allow_db_create.get()
+            and not os.path.exists(path)):
+        raise AccountDatabaseMissingError(
+            f"Account database does not exist: {path}"
+        )
+    conn = sqlite3.connect(path, timeout=10.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 10000")
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
@@ -81,7 +157,20 @@ def _existing_tables(conn) -> set:
 
 
 def init_db() -> None:
+    """Create/migrate the database of the current context. The only place that
+    may create a missing account database file."""
     os.makedirs("data", exist_ok=True)
+    parent = os.path.dirname(current_db_path())
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    token = _allow_db_create.set(True)
+    try:
+        _init_db_impl()
+    finally:
+        _allow_db_create.reset(token)
+
+
+def _init_db_impl() -> None:
     with open(SCHEMA_PATH, "r") as f:
         schema = f.read()
     conn = get_db()

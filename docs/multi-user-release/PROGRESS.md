@@ -14,3 +14,6 @@
 - T30 reviewed: 33 tests pass; six corrections requested before commit.
 - T10 started (account context).
 - T30 corrections reviewed; orchestrator additionally closed a throttle bypass with malformed usernames. 44 tests. Not yet connected to HTTP (T31).
+- T10 verified: account context and per-account database, fail closed. Full suite with `-n 6`: 2587 passed, 4 skipped, 6 xfailed; failures: 6 known `install_cron` sandbox failures and 1 wrong test expectation, corrected and rerun.
+- One earlier `-n 6` run aborted with "Different tests were collected"; not reproduced in the next run, cause unknown.
+- T05 maps delivered (backend and frontend). T06/T07 start with a preparation step: move the parts the core needs out of the modules to be removed.
