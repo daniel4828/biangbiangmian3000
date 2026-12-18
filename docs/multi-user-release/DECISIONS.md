@@ -44,3 +44,12 @@ Full text: `PROJECT.md`, part 4. Comfortable one-handed use at 320 to 430 px is 
 - **Keep, core:** tappable words, glosses and sentence translation on cards, TTS, Archive of stories and sessions, dictionary, quick window.
 - Old stories made from removed material stay readable; their source link becomes plain text.
 - To be checked against the backend map before any code is deleted.
+
+## D12. Defaults for the open mobile questions in MOBILE-UX.md section 11 (PROPOSED by the orchestrator; the product owner can change them)
+- **Q1 Study now:** starts at once with existing sentences; new stories are made in the background or on request, within the account's AI limit.
+- **Q2 New words:** active in the chosen deck, with a "Save for later" switch. The owner's existing list workflow keeps working.
+- **Q3 Starter words:** small built-in lists, only from sources whose licence is checked; without them onboarding leads to adding the first word.
+- **Q4 Interface language:** English, as fixed in the project rules; mixed German, Spanish and Chinese labels are unified.
+- **Q5 Zoom:** pinch zoom is allowed again (accessibility); accidental double-tap zoom stays prevented through `touch-action`.
+- **Q6 Tablet below 1000 px:** uses the Add and Words tabs instead of the floating search field.
+- **Q7 Audio:** plays automatically by default, with a setting per device.

@@ -17,3 +17,4 @@
 - T10 verified: account context and per-account database, fail closed. Full suite with `-n 6`: 2587 passed, 4 skipped, 6 xfailed; failures: 6 known `install_cron` sandbox failures and 1 wrong test expectation, corrected and rerun.
 - One earlier `-n 6` run aborted with "Different tests were collected"; not reproduced in the next run, cause unknown.
 - T05 maps delivered (backend and frontend). T06/T07 start with a preparation step: move the parts the core needs out of the modules to be removed.
+- T59 design reviewed and accepted (`MOBILE-UX.md`). It is based on source reading only; nothing was rendered, so sizes and contrast must be checked during T60 to T64.

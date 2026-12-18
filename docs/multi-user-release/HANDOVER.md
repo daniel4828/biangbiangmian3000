@@ -22,7 +22,7 @@ Nothing.
 T01, T02, T30; next T10 (`database/core.py`, account context).
 
 ## Active subagent assignments
-Running: T06 and T07 step A (move shared code out of the discontinued modules, no deletion yet), T59 (mobile UX design). Done: T01, T02 (Node part), T05, T10, T30. Scope and progress: `tasks/<TASK-ID>.md`.
+Running: T06 and T07 step A (move shared code out of the discontinued modules, no deletion yet). Done: T01, T02 (Node part), T05, T10, T30, T59. Scope and progress: `tasks/<TASK-ID>.md`.
 
 ## Important architectural decisions
 `DECISIONS.md`: one database file per account; the owner keeps `data/srs.db` in place; identity in a ContextVar that fails closed.
