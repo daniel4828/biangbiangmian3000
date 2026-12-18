@@ -243,50 +243,11 @@ def _raw_update(episode_id: int, **fields):
     conn.close()
 
 
-def test_backfill_fills_processed_at_from_email_sent_at(tmp_db):
-    ep = _episode()
-    _raw_update(ep, status="summarized", email_sent_at="2026-01-02T03:04:05", processed_at=None)
-    database.init_db()
-    assert database.get_episode(ep)["processed_at"] == "2026-01-02T03:04:05"
 
 
-def test_backfill_falls_back_to_created_at_when_never_mailed(tmp_db):
-    ep = _episode()
-    _raw_update(ep, status="summarized", email_sent_at=None, processed_at=None)
-    database.init_db()
-    row = database.get_episode(ep)
-    assert row["processed_at"] == row["created_at"]
 
 
-def test_backfill_leaves_unprocessed_rows_alone(tmp_db):
-    ep = _episode()
-    _raw_update(ep, status="pending", processed_at=None)
-    database.init_db()
-    assert database.get_episode(ep)["processed_at"] is None
 
 
-def test_backfill_is_idempotent_and_never_overwrites(tmp_db):
-    ep = _episode()
-    _raw_update(ep, status="summarized", email_sent_at="2026-01-02T03:04:05",
-                processed_at="2026-06-06T06:06:06", platform="web")
-
-    database.init_db()
-    database.init_db()
-
-    row = database.get_episode(ep)
-    assert row["processed_at"] == "2026-06-06T06:06:06"
-    assert row["platform"] == "web"
 
 
-@pytest.mark.parametrize("kind,url,transcript_source,expected", [
-    ("podcast", "https://example.com/ep", None, "podcast"),
-    ("video", "https://www.youtube.com/watch?v=abc", "youtube_captions", "youtube"),
-    ("video", "https://www.instagram.com/reel/xyz/", "groq_whisper", "instagram"),
-    ("article", "https://www.faz.net/artikel", "article", "web"),
-    ("article", "", "pasted", "paste"),
-])
-def test_backfill_infers_platform(tmp_db, kind, url, transcript_source, expected):
-    ep = _episode(kind=kind, youtube_url=url)
-    _raw_update(ep, platform=None, transcript_source=transcript_source)
-    database.init_db()
-    assert database.get_episode(ep)["platform"] == expected

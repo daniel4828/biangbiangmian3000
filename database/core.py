@@ -743,7 +743,7 @@ def _init_db_impl() -> None:
     # original (now-retired, #497) YouTube source.
     if "podcast_config" not in existing:
         seed = {
-            "email_to": "u82g@outlook.com",
+            "email_to": "",
             "detail_level": "detailed",
             "enabled": "1",
         }
@@ -918,30 +918,8 @@ def _init_db_impl() -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_processed_at "
                  "ON podcast_episodes(processed_at)")
 
-    # Backfill the #935 columns for rows that predate them. Written to be
-    # idempotent rather than marker-guarded (every statement is restricted to
-    # rows where the target column is still NULL), because init_db() re-runs on
-    # every production restart — every ~2 minutes, see deploy/deploy.sh. Rows
-    # Daniel later edits by hand keep their values: they are no longer NULL.
-    #
-    #   processed_at: email_sent_at is the closest existing stamp for "the
-    #     summary finished" (the notification goes out right after); rows that
-    #     were never mailed fall back to created_at. Only 'summarized' rows get
-    #     one — anything else genuinely has not been processed yet.
-    #   platform: inferred from kind + URL. author is deliberately NOT
-    #     backfilled — channel_id holds a domain as often as a name, and a wrong
-    #     author is worse than an empty one; #937/#938 fill it going forward.
-    conn.execute(
-        "UPDATE podcast_episodes SET processed_at = COALESCE(email_sent_at, created_at) "
-        "WHERE status = 'summarized' AND processed_at IS NULL")
-    conn.execute(
-        "UPDATE podcast_episodes SET platform = CASE "
-        "  WHEN kind = 'podcast' THEN 'podcast' "
-        "  WHEN youtube_url LIKE '%youtube.com%' OR youtube_url LIKE '%youtu.be%' THEN 'youtube' "
-        "  WHEN youtube_url LIKE '%instagram.com%' THEN 'instagram' "
-        "  WHEN transcript_source = 'pasted' AND (youtube_url IS NULL OR youtube_url = '') THEN 'paste' "
-        "  ELSE 'web' END "
-        "WHERE platform IS NULL")
+    # The #935 backfill of processed_at/platform was removed (#1748): archived
+    # data must never be modified by startup.
 
     # One-time full index build (#939). Marker-guarded, not idempotent-by-
     # construction: this reads every transcript in the library, and production
@@ -971,48 +949,8 @@ def _init_db_impl() -> None:
     conn.commit()
 
 
-    # Purge stale legacy YouTube rows (#497): yt-dlp is retired, so any row
-    # that never got a transcript is now permanently stuck (it can never be
-    # retried successfully) and would just keep eating the auto-retry pass's
-    # budget forever. YouTube video ids are always exactly 11 chars of
-    # [A-Za-z0-9_-]; RSS guids never match that (ximalaya uses
-    # "xmly_track_<digits>", fireside uses UUIDs) so this is a safe, precise
-    # filter. Summarized rows are always kept — they have a real transcript
-    # worth preserving even though the source is dead. These episodes will
-    # re-enter cleanly via the new RSS feeds.
-    #
-    # TWO guards, both added in #688 after this deleted Daniel's freshly added
-    # videos: the knowledge base (#651) writes the very same 11-char YouTube
-    # video_id, so every newly ingested video sat in this filter's crosshairs
-    # until it reached 'summarized' — and since NotebookLM transcription takes
-    # minutes while production redeploys (and thus restarts, and thus re-runs
-    # init_db) every 2 minutes, they were reliably deleted mid-processing.
-    #   1. kind = 'podcast' — the legacy rows all predate the kind column and
-    #      carry its 'podcast' default; video/article rows are never touched.
-    #   2. a one-shot marker — a data-destroying cleanup has no business
-    #      running on every single startup forever.
-    # Deliberately outside the "podcast_episodes existed before" migration
-    # block above: a brand-new database must set the marker too, so the
-    # cleanup can never fire on rows created later in its life.
-    already_purged = conn.execute(
-        "SELECT value FROM app_settings WHERE key = 'purged_legacy_youtube_rows'"
-    ).fetchone()
-    if not already_purged:
-        stale = conn.execute(
-            "SELECT id, video_id FROM podcast_episodes WHERE status != 'summarized' AND kind = 'podcast'"
-        ).fetchall()
-        stale_ids = [r["id"] for r in stale if re.fullmatch(r"[A-Za-z0-9_-]{11}", r["video_id"] or "")]
-        if stale_ids:
-            conn.executemany(
-                "DELETE FROM podcast_episodes WHERE id = ?", [(i,) for i in stale_ids])
-            # knowledge_fts is a virtual table with no foreign keys (#939), so
-            # its rows would otherwise outlive the episode and keep showing up
-            # as hits for material that no longer exists.
-            conn.executemany(
-                "DELETE FROM knowledge_fts WHERE episode_id = ?", [(i,) for i in stale_ids])
-        conn.execute(
-            "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('purged_legacy_youtube_rows', '1')")
-        conn.commit()
+    # The marker-guarded purge of legacy YouTube rows (#497, #688) was removed
+    # (#1748): archived material must never be modified by startup.
 
     # One-time migration (#803): entry_conjugations -> entry_forms. entry_forms
     # generalizes the old tense x person grid to also cover noun/adjective
@@ -1063,55 +1001,9 @@ def _init_db_impl() -> None:
             "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('backfilled_leeched_at', '1')")
         conn.commit()
 
-    # One-time cache flush (#1001): renditions, full texts and book pages
-    # generated before #1001 have the vocabulary glosses baked into their
-    # text ("mot (Bedeutung)", "词（pīnyīn - Gloss）"). Nothing writes those
-    # any more — the reader glosses words on demand instead (#967/#996) — but
-    # the stored copies would keep showing them forever.
-    #
-    # Dropped rather than rewritten: three storage formats and two languages
-    # families' annotation shapes would each need their own regex, and every
-    # one of these rows is a pure cache — Google Translate rebuilds it for
-    # free the next time the page is opened. Marker-guarded like every other
-    # destructive step in here (#688): production re-runs init_db() every two
-    # minutes, and without the marker this would wipe the caches forever.
-    already_flushed_glosses = conn.execute(
-        "SELECT value FROM app_settings WHERE key = 'flushed_inline_gloss_caches'"
-    ).fetchone()
-    if not already_flushed_glosses:
-        for table in ("knowledge_renditions", "knowledge_fulltexts", "book_renditions"):
-            try:
-                conn.execute(f"DELETE FROM {table}")
-            except sqlite3.OperationalError:
-                pass   # table not created yet on a database this old
-        conn.execute(
-            "INSERT OR REPLACE INTO app_settings (key, value) "
-            "VALUES ('flushed_inline_gloss_caches', '1')")
-        conn.commit()
-
-    # One-time transcript normalization (#500): NotebookLM ASR output stored
-    # before the fix is Traditional Chinese with per-character spacing —
-    # rewrite existing rows with the same cleanup podcast._normalize_transcript
-    # now applies on ingest (logic duplicated here because core.py must not
-    # import podcast.py — podcast.py imports database). Idempotent: already
-    # clean rows rewrite to themselves and are skipped.
-    import re as _re
-    try:
-        from zhconv import convert as _zh_convert
-    except ImportError:
-        _zh_convert = None
-    rows = conn.execute(
-        "SELECT id, transcript_zh FROM podcast_episodes "
-        "WHERE transcript_zh IS NOT NULL AND transcript_zh != ''"
-    ).fetchall()
-    for row in rows:
-        cleaned = _re.sub(r"(?<=[一-鿿　-〿＀-￯])\s+|\s+(?=[一-鿿　-〿＀-￯])", "", row["transcript_zh"])
-        if _zh_convert is not None:
-            cleaned = _zh_convert(cleaned, "zh-cn")
-        if cleaned != row["transcript_zh"]:
-            conn.execute("UPDATE podcast_episodes SET transcript_zh = ? WHERE id = ?",
-                         (cleaned, row["id"]))
-    conn.commit()
+    # The one-time cache flush of renditions/fulltexts/book pages (#1001) and
+    # the transcript rewrite (#500) were removed (#1748): archived data must
+    # never be modified by startup.
 
     # One-time migration (#610): the old prompt_templates table held at most one
     # custom template per mode; the new prompt_presets table supports several
@@ -1154,15 +1046,8 @@ def _init_db_impl() -> None:
         conn.execute("ALTER TABLE audio_tracks ADD COLUMN source_text TEXT")
         conn.commit()
 
-    # Recover audio_jobs left 'running' by a process that died mid-job (#1053):
-    # whisper.cpp can take hours, and production restarts every ~2 minutes
-    # (deploy/deploy.sh) — a job that was genuinely running when that happened
-    # is now an orphan no worker will ever come back to finish. Naturally
-    # idempotent (not marker-guarded): once no row is left in 'running', this
-    # is a no-op on every subsequent restart, same as podcast_episodes'
-    # processing_started_at recovery (#598) this mirrors.
-    conn.execute("UPDATE audio_jobs SET status = 'pending', started_at = NULL WHERE status = 'running'")
-    conn.commit()
+    # The startup reset of audio_jobs left 'running' (#1053) was removed
+    # (#1748): archived data must never be modified by startup.
 
     conn.close()
 

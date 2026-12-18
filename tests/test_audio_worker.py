@@ -214,17 +214,8 @@ def test_claim_does_not_hand_the_same_job_to_two_callers(tmp_db):
     assert database.claim_next_audio_job() is None
 
 
-def test_init_db_recovers_running_jobs_and_is_idempotent(tmp_path, monkeypatch):
-    monkeypatch.setattr(database.core, "DB_PATH", str(tmp_path / "recover.db"))
-    database.init_db()
-    database.enqueue_audio_job("episode", 1, "zh", "/tmp/a.mp3")
-    database.claim_next_audio_job()          # -> running
-    assert [j["status"] for j in database.list_audio_jobs()] == ["running"]
-
-    # Production restarts every ~2 minutes, so this runs again and again.
-    database.init_db()
-    database.init_db()
-    assert [j["status"] for j in database.list_audio_jobs()] == ["pending"]
+# The startup recovery of 'running' audio jobs was removed (#1748); that
+# archived rows stay untouched is pinned in tests/test_archived_data_untouched.py.
 
 
 # ── 6/7. asr_local's own guarantees ─────────────────────────────────────────

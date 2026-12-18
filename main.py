@@ -199,21 +199,10 @@ try:
     import uvicorn
 
     from offline import LOCAL_MODE, OFFLINE_MODE
-    from routes import decks, review, story, browse, imports, podcast as podcast_routes, knowledge as knowledge_routes, dictionary as dictionary_routes, tasks as tasks_routes, books as books_routes, mailbox as mailbox_routes, audio as audio_routes, ai_settings as ai_settings_routes
+    from routes import decks, review, story, browse, imports, podcast as podcast_routes, knowledge as knowledge_routes, dictionary as dictionary_routes, tasks as tasks_routes, books as books_routes, mailbox as mailbox_routes, audio as audio_routes, ai_settings as ai_settings_routes, words as words_routes
 
     @asynccontextmanager
     async def lifespan(app):
-        # Recover podcast episodes orphaned by a mid-transcription restart/crash
-        # (#598): _process_episode marks an episode 'processing' while it works,
-        # so any 'processing' row at startup is a leftover (nothing runs yet) —
-        # flip it to 'error' so run_check's auto-retry reprocesses it, reusing
-        # any stored transcript. Best-effort: never block or crash startup.
-        try:
-            recovered = database.recover_orphaned_podcast_episodes()
-            if recovered:
-                logger.info("podcast: recovered %d episode(s) orphaned by a restart", recovered)
-        except Exception as e:
-            logger.warning("podcast: orphan recovery skipped at startup: %s", e)
         yield  # startup done; below runs at shutdown
         if os.environ.get("DEV_CLEAR_DB"):
             import shutil
@@ -622,6 +611,7 @@ try:
     app.include_router(imports.router)
     app.include_router(podcast_routes.router)
     app.include_router(knowledge_routes.router)
+    app.include_router(words_routes.router)
     app.include_router(dictionary_routes.router)
     app.include_router(tasks_routes.router)
     app.include_router(books_routes.router)

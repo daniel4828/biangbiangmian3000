@@ -57,6 +57,12 @@ function renderMarkdown(text) {
   return out.join('');
 }
 
+// #1109: the full-screen player's rate control (see _raFsRateInput) is a
+// continuous slider, not a preset list — these are the two bounds it's
+// clamped to. Moved here from player.js (#1748, T07): the review speed
+// picker in story-setup.js uses them too, and they are read at load time.
+const RATE_MIN = 0.5, RATE_MAX = 2;
+
 // ── State ──────────────────────────────────────────────────────────────────
 let deckId      = null;
 let rootDeckId      = null;   // set when studying all categories (mixed mode)

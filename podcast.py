@@ -1888,38 +1888,8 @@ def _rendition_fr_html(episode: dict) -> str | None:
         return None
 
 
-def send_mail(subject: str, body_html: str, *, context: str = "mail") -> bool:
-    """Send one HTML mail to the configured recipient. Returns True if sent,
-    False if skipped because SMTP isn't configured — skipping is not an error,
-    callers just don't record a send. `context` only labels the log line.
-
-    Shared by the podcast/knowledge notifications and the review reminder
-    (#701) so there is one place that knows how this mailbox is reached."""
-    host = os.environ.get("SMTP_HOST")
-    username = os.environ.get("SMTP_USERNAME")
-    password = os.environ.get("SMTP_PASSWORD")
-    from_addr = os.environ.get("SMTP_FROM") or username
-    if not host or not username or not password or not from_addr:
-        logger.info("podcast: SMTP not configured, skipping email for %s", context)
-        return False
-
-    port = int(os.environ.get("SMTP_PORT", "587"))
-    cfg = database.get_podcast_config()
-    to_addr = cfg.get("email_to") or "u82g@outlook.com"
-
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = subject
-    msg["From"] = from_addr
-    msg["To"] = to_addr
-    msg.attach(MIMEText(body_html, "html", "utf-8"))
-
-    with smtplib.SMTP(host, port, timeout=30) as server:
-        server.starttls()
-        server.login(username, password)
-        server.sendmail(from_addr, [to_addr], msg.as_string())
-
-    logger.info("podcast: email sent for %s to %s", context, to_addr)
-    return True
+# send_mail lives in mailer.py (#1748); re-exported here for existing callers.
+from mailer import send_mail  # noqa: E402,F401
 
 
 def send_email(episode: dict) -> bool:

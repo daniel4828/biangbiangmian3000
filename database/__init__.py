@@ -8,6 +8,7 @@ from .cards import *
 from .browse import *
 from .stories import *
 from .stats import *
+from .known_words import *
 from .podcast import *
 from .knowledge import *
 from .search import *

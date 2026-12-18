@@ -5,6 +5,7 @@ Fast tests, no credentials/network: feed _parse_tingwu_transcript synthetic
 Tingwu-shaped JSON and assert the flattened text carries [MM:SS] prefixes.
 """
 
+import mailer
 import podcast
 
 
@@ -95,7 +96,7 @@ def _send_email_capture(monkeypatch, episode, feed_title):
         def login(self, *a): pass
         def sendmail(self, frm, to, msg): sent["msg"] = msg
 
-    monkeypatch.setattr(podcast.smtplib, "SMTP", FakeSMTP)
+    monkeypatch.setattr(mailer.smtplib, "SMTP", FakeSMTP)
     assert podcast.send_email(episode) is True
     return sent["msg"]
 

@@ -18,3 +18,6 @@
 - One earlier `-n 6` run aborted with "Different tests were collected"; not reproduced in the next run, cause unknown.
 - T05 maps delivered (backend and frontend). T06/T07 start with a preparation step: move the parts the core needs out of the modules to be removed.
 - T59 design reviewed and accepted (`MOBILE-UX.md`). It is based on source reading only; nothing was rendered, so sizes and contrast must be checked during T60 to T64.
+- T06/T07 step A verified: mail sender, known words, word routes, word tools, key capture and Archive moved out of the discontinued modules. Frontend move checked line by line (only comments differ), Node 104/104.
+- Startup no longer changes archived rows: purge, cache flush, transcript rewrite, job reset, status recovery and `processed_at`/`platform` backfill removed; tests that pinned them removed, `tests/test_archived_data_untouched.py` added.
+- A hardcoded recipient address was removed from the code (it remains in the public Git history). The reminder mail now needs `NOTIFY_EMAIL_TO` or the existing database setting.

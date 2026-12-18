@@ -12,7 +12,7 @@ import logging
 import os
 
 import database
-import podcast
+import mailer
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ def check_and_notify(force: bool = False) -> dict:
 
     # SMTP 未配置时 send_mail 返回 False —— 那是"跳过"不是失败，所以也不写
     # 标记：等配置好了当天仍然能收到提醒。
-    sent = podcast.send_mail(
+    sent = mailer.send_mail(
         f"复习收尾：{status['due_now']} 张卡片已重新到期",
         _build_email_html(status),
         context="due-notify",

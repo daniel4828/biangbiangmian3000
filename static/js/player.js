@@ -15,11 +15,7 @@
 // for that. Costs nothing to add: rate is the browser's audio.playbackRate
 // (#993), so no audio is ever regenerated for a new step.
 const KNOWLEDGE_TTS_RATES = [0.5, 0.6, 0.75, 1, 1.25, 1.5, 1.75, 2];
-// #1109: the full-screen player's rate control (see _raFsRateInput) is a
-// continuous slider, not this preset list — these are the two bounds it's
-// clamped to. Kept next to KNOWLEDGE_TTS_RATES since both describe the same
-// axis, just at two different granularities.
-const RATE_MIN = 0.5, RATE_MAX = 2;
+// RATE_MIN / RATE_MAX (the full-screen slider's bounds) moved to app.js (#1748, T07).
 const _KTTS_CHUNK_MAX = 180;   // chars per request — one edge-tts round trip
 
 // #1109: the two <select>s below (the summary bar's and the read-along
@@ -2431,25 +2427,6 @@ function _raFsUpdate() {
 // all lines is acceptable — the line count is the sentence count of one
 // article/chapter, i.e. low hundreds at most, not the tens of thousands a
 // per-tick full-table scan elsewhere in this file would be unacceptable for.
-// #1184: px between the active block's bottom and the text container's bottom edge.
-const _RA_FS_BOTTOM_GAP = 16;
-
-// #1184: the active block sits at the BOTTOM of the viewport, as the last
-// thing visible — Daniel reads the lines already spoken above it, not what is
-// coming. line.offsetHeight already includes the gloss-on German translation
-// (rendered via ::after), so with translations on the translation is the last
-// visible thing instead; same formula either way. A block taller than the
-// container pins to the top so its start is at least readable.
-// _RA_FS_BOTTOM_GAP keeps it clear of the container's bottom edge.
-// Also called from _ensureSentenceGlosses when a translation lands under the
-// active line: keeping the line's top fixed there (the generic anchor
-// compensation) would push the new translation below the bottom edge.
-function _raFsScrollLineIntoPlace(line, container, smooth) {
-  const bottomAligned = line.offsetTop + line.offsetHeight - container.clientHeight + _RA_FS_BOTTOM_GAP;
-  const top = line.offsetHeight > container.clientHeight ? line.offsetTop : bottomAligned;
-  container.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
-}
-
 function _raFsSetActive(idx) {
   if (!_raFsOpen || idx === _raFsActiveIdx) return;
   const container = document.getElementById('ra-fs-text');

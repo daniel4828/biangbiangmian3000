@@ -762,9 +762,8 @@ function _hideKnowledgeToast() {
 
 // Swipe, iPhone-Mail style. Plain touch events — this project has no build
 // step and no room for a gesture library.
-const _SWIPE_TRIGGER = 90;     // px past which the action fires on release
+// _SWIPE_TRIGGER and _SWIPE_DECIDE live in word-tools.js (#1748, T07).
 const _SWIPE_MAX = 130;        // px the row can be dragged
-const _SWIPE_DECIDE = 12;      // px of movement before the axis is locked in
 
 let _swipe = null;
 
