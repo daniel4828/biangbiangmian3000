@@ -6,13 +6,13 @@ Implementation goes to the `implementer` agent (no shell); the orchestrator revi
 | ID | Milestone | Objective | Depends on | Acceptance | Status |
 |---|---|---|---|---|---|
 | T00 | M0 | Baseline, inventory, handover documents | - | Documents committed, baseline recorded | IMPLEMENTED |
-| T01 | M1 | Characterization tests for review, siblings, leech, Undo | T00 | Tests pass on old code; known defects listed separately | IN_PROGRESS |
+| T01 | M1 | Characterization tests for review, siblings, leech, Undo | T00 | Tests pass on old code; known defects listed separately | VERIFIED |
 | T02 | M1 | Hermetic, faster test suite; repair stale Node tests without weakening them | T00 | No test reaches the network; causes recorded | IMPLEMENTED |
 | T05 | M1 | Map discontinued features and their shared code; define the boundary | T00 | Boundary recorded with evidence | IN_PROGRESS |
 | T06 | M1 | Remove discontinued backend, jobs, scripts, configuration, dependencies and tests | T05 | Suite passes, no broken references, learning data untouched | TODO |
 | T07 | M1 | Remove discontinued frontend and simplify navigation | T05 | No dead links or calls to removed routes | TODO |
 | T08 | M1 | Archive plan for obsolete tables and files; list of further removal candidates | T06 | Documents ready, nothing deleted | TODO |
-| T10 | M2 | Account context, per-account `get_db()`, fail-closed mode | T01 | Two accounts isolated; existing suite unchanged | TODO |
+| T10 | M2 | Account context, per-account `get_db()`, fail-closed mode | T01 | Two accounts isolated; existing suite unchanged | IN_PROGRESS |
 | T11 | M2 | `AccountScoped` state and context-copying background helper | T10 | No raw `Thread(` in app code; leak tests | TODO |
 | T20 | M3 | `database.transaction()` | T10 | Fault injection leaves no partial state | TODO |
 | T21 | M3 | Review operation ID, retry, stale-state handling | T20 | Scenarios E, F, G | TODO |

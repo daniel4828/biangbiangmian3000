@@ -13,7 +13,7 @@ Branch `release/multi-user`, based on `main` 28421dac. Worktree: `.claude/worktr
 M0, then M1 (behaviour protection).
 
 ## Completed and verified
-Baseline test results (`TESTING.md`).
+Baseline (`TESTING.md`); T01 review characterization tests; T02 Node harnesses (103/103).
 
 ## Implemented but unverified
 Nothing.
@@ -22,13 +22,13 @@ Nothing.
 T01, T02, T30; next T10 (`database/core.py`, account context).
 
 ## Active subagent assignments
-T01 (tests), T30 (accounts store), T05 (two read-only maps) and T59 (mobile UX design) run in parallel on separate files; T02 is delivered and under review. Scope and progress: `tasks/<TASK-ID>.md`.
+Running: T05 (backend map; frontend map is stored in `tasks/T05.md`), T10 (`account_context.py`, `database/core.py`, locked-deck cache), T30 (six corrections after review), T59 (mobile UX design). Done: T01, T02 (Node part). Scope and progress: `tasks/<TASK-ID>.md`.
 
 ## Important architectural decisions
 `DECISIONS.md`: one database file per account; the owner keeps `data/srs.db` in place; identity in a ContextVar that fails closed.
 
 ## Current technical problems
-18 Node tests already fail on `main`. Some Python tests attempt network access.
+19 Python tests attempt network access (`TESTING.md`). Six strict expected failures in `tests/test_review_characterization.py` mark real review defects that T20 to T22 must fix.
 
 ## Test status
 See `TESTING.md`.

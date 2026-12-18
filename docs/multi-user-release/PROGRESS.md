@@ -10,3 +10,6 @@
 - Product decision received: remove podcasts, audiobooks, transcription, e-mail import, Instagram and related acquisition (D9). T05 to T08 inserted before T10.
 - Product decision received: mobile first (D10). T59 to T64 define the work; T59 (audit and design) started.
 - T02 Node part verified: 103/103 pass, diff reviewed, no assertion weakened. Open: the 19 Python tests that attempt network access.
+- T01 delivered: 80 behaviour tests plus 6 strict expected failures that reproduce real defects (double submission, partial write, four incomplete Undo fields).
+- T30 reviewed: 33 tests pass; six corrections requested before commit.
+- T10 started (account context).

@@ -37,3 +37,10 @@ Full text: `PROJECT.md`, part 3. Removal happens before multi-user work on these
 
 ## D10. The smartphone is the primary design target (ACCEPTED, product owner, 2026-12-18)
 Full text: `PROJECT.md`, part 4. Comfortable one-handed use at 320 to 430 px is a release criterion; desktop keeps keyboard shortcuts and advanced workflows. Built in the web app (PWA), not in the frozen native Apple code. Simulated viewports and real devices are reported separately. Design work: `MOBILE-UX.md`.
+
+## D11. Boundary of the removal in D9 (PROPOSED; interpretation by the orchestrator, reported to the product owner)
+- **Remove:** podcasts, audiobooks, transcription, read-along player, listening shelf, mailbox and newsletters, Instagram, Spotify, YouTube, Signal inbox, and the knowledge base that collects and processes this material (articles, uploads, summaries, feeds, `/save`), plus the story modes that need it (`knowledge`, `contextsummary`) and the home suggestions built from it.
+- **Keep and list as candidates (T08), because the decision does not name them:** e-book reader with its story mode, `paste` and `kahneman` story modes.
+- **Keep, core:** tappable words, glosses and sentence translation on cards, TTS, Archive of stories and sessions, dictionary, quick window.
+- Old stories made from removed material stay readable; their source link becomes plain text.
+- To be checked against the backend map before any code is deleted.
