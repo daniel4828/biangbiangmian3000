@@ -11,6 +11,10 @@ Plan: `~/Documents/app-standards/android.md`.
 
 > **所有 AI 代理（dàilǐ - agent）和开发者必须遵守（zūnshǒu - comply with）以下规则。这些是固定规则，不是建议。**
 
+## 🔴 进行中：多用户发布（#1748）
+
+接手这项工作时，先读 `docs/multi-user-release/HANDOVER.md` 和 `docs/multi-user-release/RESUME-PROMPT.md`。分支：`release/multi-user`。没有 Daniel 的明确授权，不得合并到 `main`、不得部署、不得迁移生产数据（覆盖 CLAUDE.md 的 R1/R3）。
+
 ## 详细文档索引（#1739）
 
 本文件只放**每次会话都要知道**的东西。各功能的设计、坑和历史决定在 `docs/architecture/`（原文从本文件搬过去，一个字没删）。

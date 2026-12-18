@@ -1,0 +1,33 @@
+# Decisions
+
+Status: ACCEPTED (binding), PROPOSED (design chosen, not yet proven in code).
+
+## D1. One SQLite database per account, plus one control database (ACCEPTED 2026-12-18)
+- **Problem:** about 60 tables, none with an owner column; IDs are global; ownership must hold for every route.
+- **Alternatives:** (a) shared DB with `user_id` on every table: every query, unique constraint and join changes, and one forgotten filter leaks data; the owner's history needs a risky row migration. (b) hybrid: shared dictionary plus private cards: entries carry personal notes, and editing would cross accounts.
+- **Chosen:** `data/accounts.db` (accounts, invitations, sessions, admin audit) and one learning DB per account. The owner's account points at the **existing `data/srs.db`, in place**. Others live in `data/users/<account-id>/srs.db`.
+- **Why:** every normal query already goes through `database.core.get_db()`. Choosing the file there isolates all routes at one boundary; a guessed card ID can only address the caller's own file.
+- **Trade-offs:** schema migrations run once per account file; backup must cover several files; no cross-account queries (not wanted); common vocabulary is stored more than once (small).
+- **Migration:** no learning rows are rewritten. Adoption = create the owner account that references `data/srs.db`.
+- **Rollback:** previous code keeps working on `data/srs.db`; new tables there must stay additive.
+
+## D2. Account identity travels in a `ContextVar`, fails closed (ACCEPTED)
+Set from the server-side session only, never from client input. In multi-user mode `get_db()` without an account raises; it must never fall back to the owner's DB. Threads do not inherit context: all background work goes through one helper that copies it. With accounts disabled (tests, dev, CLI) `DB_PATH` behaves as today, so patching `database.core.DB_PATH` stays valid.
+
+## D3. Process memory is keyed by account (ACCEPTED)
+Queues, Undo, job registries, progress, per-user settings caches. Pure language resources (lexicon, HSK) and the text-addressed TTS cache stay shared.
+
+## D4. A review is one transaction with a client operation ID (PROPOSED)
+An ambient `database.transaction()` makes nested `get_db()` calls share one connection, so the existing per-function commits become part of one unit: card, log, siblings, conjugation, note, Undo record. A `review_operations` row with a unique client ID stores the outcome; a retry returns it instead of reviewing again. A stale card version is rejected with 409. Scheduling maths is unchanged.
+
+## D5. Undo is persisted per account and per browser session (PROPOSED)
+Stored with the operation, so it survives a restart. Undo is refused with a clear message if the card has been reviewed again since.
+
+## D6. Accounts and sessions (PROPOSED)
+Argon2id via `argon2-cffi`; random opaque session tokens, only their hash stored, revocable; single-use expiring invitations and recovery links created by an administrator (no e-mail infrastructure needed). Login throttling and same-origin checks for state changes.
+
+## D7. Administrator role (PROPOSED)
+Admins manage accounts, never read learning content. Server-wide functions are admin-only: logs, restart, prompts that affect the server. Personal integrations bound to the owner's credentials (IMAP mailbox, Signal, podcast cron, laptop sync, Codex subscription) are owner-only.
+
+## D8. Release gate overrides repository rules R1/R3 (ACCEPTED)
+Work stays on `release/multi-user`. No merge to `main`, deployment or live migration without explicit authorization.

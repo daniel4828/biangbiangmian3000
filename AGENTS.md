@@ -2,6 +2,10 @@
 
 本项目同时支持 Codex 和 Claude Code。`CLAUDE.md` 继续作为项目架构和功能说明的唯一事实来源；本文件只提供 Codex 入口和平台差异，不复制整份说明。
 
+## 🔴 进行中：多用户发布（#1748）
+
+接手这项工作时，先读 `docs/multi-user-release/HANDOVER.md` 和 `docs/multi-user-release/RESUME-PROMPT.md`。分支：`release/multi-user`。没有 Daniel 的明确授权，不得合并到 `main`、不得部署、不得迁移生产数据（覆盖 CLAUDE.md 的 R1/R3）。
+
 ## 开始工作
 
 - 先读 `CLAUDE.md` 的「固定规则」「Git & GitHub 工作流」「项目简介与技术栈」「规范与约束」，再按任务读取相关功能章节；修改或运行测试前读「测试」章节。
