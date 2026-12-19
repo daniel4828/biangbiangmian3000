@@ -1137,7 +1137,7 @@ function showView(name) {
   // loading screen ends that run, so they must not survive into the next
   // unrelated setLoading().
   if (name !== 'loading') _storyLoadingSources = [];
-  ['loading', 'decks', 'review', 'done', 'browse', 'word-detail', 'hanzi-detail', 'stats', 'settings', 'books', 'archive'].forEach(v => {
+  ['loading', 'decks', 'review', 'done', 'browse', 'word-detail', 'hanzi-detail', 'stats', 'settings', 'archive'].forEach(v => {
     document.getElementById(`view-${v}`).style.display = 'none';
   });
   document.getElementById(`view-${name}`).style.display =
@@ -1155,7 +1155,6 @@ function showView(name) {
     name === 'hanzi-detail' ? 'Hanzi Detail' :
     name === 'stats'        ? 'Stats' :
     name === 'settings'     ? 'Settings' :
-    name === 'books'        ? 'Books' :
     name === 'archive'      ? 'Archive' : 'biangbiangmian3000';
   if (name === 'decks') quickMode = false;
   // #1055 replaced the header ＋ with the search box, which needs no per-view

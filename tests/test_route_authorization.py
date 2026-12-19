@@ -22,7 +22,6 @@ from fastapi.testclient import TestClient
 
 import account_context
 import ai
-import books
 import codex_sub
 import database
 import database.core as db_core
@@ -241,7 +240,7 @@ def test_kahneman_material_is_the_owners(world, alice, ben, monkeypatch, tmp_pat
 
 @pytest.fixture
 def alice_data(world, alice):
-    """Alice's database holds a deck, word, card, story and book with ids Ben
+    """Alice's database holds a deck, word, card and story with ids Ben
     cannot have; their names all contain SECRET."""
     ctx = web_auth.to_context_account(world)
     with account_context.use(ctx):
@@ -259,23 +258,16 @@ def alice_data(world, alice):
         story_id = database.create_story(
             "2026-12-19", "reading", 9001,
             [{"position": 1, "sentence_zh": f"{SECRET}Sentence", "word_ids": [9001]}])
-        books_dir = Path(account_context.files_dir("books"))
-        books_dir.mkdir(parents=True, exist_ok=True)
-        book_file = books_dir / "alice-secret.epub"
-        book_file.write_bytes(b"alice-book-bytes")
-        book_id = database.create_book(f"{SECRET}Book", None, "zh", "epub",
-                                       str(book_file), 1000)
-        database.add_pages(book_id, [{"source_text": f"<p>{SECRET}Page</p>"}])
-    return {"story_id": story_id, "book_id": book_id, "book_file": book_file}
+    return {"story_id": story_id}
 
 
 def test_ben_cannot_read_alices_ids(alice_data, alice, ben):
     b = cookie_client(ben)
-    sid, bid = alice_data["story_id"], alice_data["book_id"]
+    sid = alice_data["story_id"]
     reads = [
-        ("/api/word/9001", None), (f"/api/stories/{sid}", 404), (f"/api/books/{bid}/page/1", 404),
-        (f"/api/books/{bid}/chapters", 404), ("/api/words/9001/cards", None),
-        ("/api/decks", None), ("/api/books", None), ("/api/stories", None),
+        ("/api/word/9001", None), (f"/api/stories/{sid}", 404),
+        ("/api/words/9001/cards", None),
+        ("/api/decks", None), ("/api/stories", None),
         ("/api/browse", None), ("/api/browse-words", None), ("/api/starred-sentences", None),
     ]
     for path, expected in reads:
@@ -289,14 +281,9 @@ def test_ben_cannot_read_alices_ids(alice_data, alice, ben):
 
 def test_ben_cannot_change_alices_ids(alice_data, alice, ben):
     b = cookie_client(ben)
-    bid = alice_data["book_id"]
     assert send(b, "DELETE", "/api/word/9001").status_code == 404
     assert send(b, "POST", "/api/cards/9001/unleech").status_code == 404
     assert send(b, "POST", "/api/cards/9001/move", json={"deck_id": 9001}).status_code == 404
-    assert send(b, "DELETE", f"/api/books/{bid}").status_code == 404
-    assert send(b, "PATCH", f"/api/books/{bid}", json={"title": "pwned"}).status_code == 404
-    assert send(b, "POST", f"/api/books/{bid}/progress",
-                json={"lang": "zh", "page_no": 1}).status_code == 404
     # no status assertion: these may be no-ops or errors in Ben's own database
     send(b, "DELETE", "/api/cards/9001")
     send(b, "DELETE", "/api/decks/9001")
@@ -306,43 +293,7 @@ def test_ben_cannot_change_alices_ids(alice_data, alice, ben):
     a = cookie_client(alice)
     assert a.get("/api/word/9001").json()["word_zh"] == f"{SECRET}Word"
     assert f"{SECRET}Deck" in a.get("/api/decks").text
-    assert f"{SECRET}Book" in a.get("/api/books").text
     assert a.get(f"/api/stories/{alice_data['story_id']}").status_code == 200
-    assert alice_data["book_file"].exists()
-
-
-def test_stored_book_path_outside_the_account_root_is_not_touched(world, alice, ben, tmp_path):
-    foreign = tmp_path / "owner" / "files" / "alice-private.epub"
-    foreign.parent.mkdir(parents=True, exist_ok=True)
-    foreign.write_bytes(b"private")
-    ben_ctx = web_auth.to_context_account(accounts.get_account_by_key("ben"))
-    with account_context.use(ben_ctx):
-        bid = database.create_book("Tricky", None, "zh", "epub", str(foreign), 1000)
-    b = cookie_client(ben)
-    r = send(b, "POST", f"/api/books/{bid}/rescan-chapters")
-    assert r.status_code == 400  # treated as "original file not found"
-    assert send(b, "DELETE", f"/api/books/{bid}").status_code == 200
-    assert foreign.exists()      # the row is gone, Alice's file is not
-
-
-def test_book_upload_lands_in_the_accounts_files_root(world, alice, ben, monkeypatch):
-    monkeypatch.setattr(books, "ingest_file",
-                        lambda path, filename, title=None, **kw: {"title": title, "page_count": 1})
-    b = cookie_client(ben)
-    r = b.post("/api/books", headers=ORIGIN, data={"title": "BenBook"},
-               files={"file": ("ben.epub", b"epub-bytes", "application/epub+zip")})
-    assert r.status_code == 200, r.text
-    job = r.json()["job_id"]
-    for _ in range(100):
-        if b.get(f"/api/books/upload-progress/{job}").json()["status"] != "running":
-            break
-        time.sleep(0.05)
-    ben_root = Path(accounts.get_account_by_key("ben")["files_root"]) / "books"
-    assert len(list(ben_root.iterdir())) == 1
-    alice_books = Path(world["files_root"]) / "books"
-    assert not alice_books.exists() or not list(alice_books.iterdir())
-    # the other account sees neither the job nor the file
-    assert cookie_client(alice).get(f"/api/books/upload-progress/{job}").status_code == 404
 
 
 # --- file-serving routes: path traversal ---------------------------------------------------------

@@ -22,11 +22,6 @@ let _navSuppress = false;  // true while a restore closure replays a screen
 // that are not a place you can come back to (loading, done).
 function _navHere() {
   const view = _currentView;
-  if (view === 'books') {
-    const id = _bookState.bookId, page = _bookState.pageNo, lang = _bookState.lang;
-    if (id) return { key: `books:${id}`, restore: () => openBook(id, page, lang) };
-    return { key: 'books', restore: () => openBooks() };
-  }
   // browse and review are restored by simply showing the view again: their
   // state is still in memory, so the scroll position, filters and the current
   // card survive — reloading them would throw all of that away. Both guard on
@@ -124,7 +119,6 @@ function _goHomeNow() {
   rootDeckId = null; unfinishedMode = false; _sessionReviewedCount = 0;
   _multiLangSession = false;
   browseWords = []; _browseSelected.clear();
-  _bookState.bookId = null;
   loadDecks();
 }
 
@@ -1296,17 +1290,6 @@ function renderFsrsInspector() {
 
 document.addEventListener('keydown', async e => {
   const inInput = _isEditableFocusTarget(document.activeElement);
-
-  // Book reader (#836): ←/→ turn the page. Guarded on the reader actually
-  // being open — the jump-to-page box is an input, so `inInput` keeps arrow
-  // keys working normally inside it.
-  if (_currentView === 'books' && _bookState.bookId && !inInput &&
-      !e.metaKey && !e.ctrlKey && !e.altKey &&
-      (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-    e.preventDefault();
-    turnBookPage(e.key === 'ArrowRight' ? 1 : -1);
-    return;
-  }
 
   if (e.key === 'Escape') {
     if (_fsrsInspectorOpen()) {

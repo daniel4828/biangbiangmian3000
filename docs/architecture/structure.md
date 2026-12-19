@@ -16,11 +16,10 @@
 ├── routes/                # FastAPI 路由模块
 │   ├── browse.py / decks.py / imports.py / review.py / story.py / words.py（known-words / new-words / translate-sentences，#1748 前在 knowledge.py）
 │   ├── tasks.py           # 顶栏后台任务指示器（#821）：`GET /api/tasks` 聚合各子系统已有的进度状态
-│   ├── books.py           # 书籍阅读器 API（#836）：上传/列表/删除/取一页/存进度
 │   ├── sync.py            # 一键同步（#625，只在笔记本实例注册）
 │   ├── queue_manager.py   # Anki v3 风格持久会话队列
 │   └── utils.py           # 共用工具（DISABLE_AI, leaf_ids, queue_manager 单例）
-├── static/                # 前端（#1668 起 app.js 拆成多个普通 <script>：static/app.js = 核心/状态，static/js/{home,browse,settings,knowledge,player,knowledge-detail,tools,review,story-setup,misc,stats,books,boot}.js，按 index.html 的顺序加载，boot.js 必须最后；加载时只能用本文件或更早文件里定义的名字。测试读前端源码一律走 tests/frontend_source.py / .cjs，别再直接读 static/app.js；index.html + style.css；shared.js = 两页共用的 api()/addWordViaAi()，add.html = 独立加词页 #668，save.html = 独立收藏页 #681，dict.html = 独立 AI 词典页 #746，login.html = 登录页 #666；这三个独立页都故意不加载 app.js）
+├── static/                # 前端（#1668 起 app.js 拆成多个普通 <script>：static/app.js = 核心/状态，static/js/{home,browse,settings,knowledge,player,knowledge-detail,tools,review,story-setup,misc,stats,archive,shell,boot}.js，按 index.html 的顺序加载，boot.js 必须最后；加载时只能用本文件或更早文件里定义的名字。测试读前端源码一律走 tests/frontend_source.py / .cjs，别再直接读 static/app.js；index.html + style.css；shared.js = 两页共用的 api()/addWordViaAi()，add.html = 独立加词页 #668，save.html = 独立收藏页 #681，dict.html = 独立 AI 词典页 #746，login.html = 登录页 #666；这三个独立页都故意不加载 app.js）
 │
 │   # ── 调度与导入 ──
 ├── srs.py                 # 调度编排：学习步骤、状态转换，调用 fsrs.py
@@ -34,9 +33,7 @@
 ├── podcast.py             # [已删除 #1748] 播客爬虫（#479）：播客 RSS 直链发现新单集（#497，退役 YouTube/yt-dlp）、每源 auto_process 开关+非自动源只入库元数据（#502，podcast_feeds 表）、转录链 NotebookLM 免费主力+听悟+Whisper 保底、单步异常不中止整链（#510 重排，链式降级，原 #498/#485/#486）、摘要 NotebookLM chat.ask 免费优先+DeepSeek/gpt API 链回退（api 路径内部 DeepSeek 优先省钱，#532；勾了 china-kritisch 的素材跳过 DeepSeek 直接用 OpenAI，#731）、邮件通知+Signal 通知（signal-cli 关联设备，发 Note to Self，#521，二者独立可选、互不影响；消息抬头播客名·星期·日期、链接在末尾，单集日期按 Europe/Berlin 显示，#532）、摘要 table.media 风格（`<p>` 段落+每段首句 `<b>` 加粗总结，#567）+详情页 Regenerate summary 按钮、邮件主题=`播客名 - 单集标题`（查不到播客名只用标题，不要退回死前缀）+ `summary_zh` 开头中文总结（#708 起是 `summary_de` 的**完整翻译**：同段落数、同顺序、同事实，同样 `<p>`+段首 `<b>`，HSK4-5 用词；提示词里德语先写、中文后译，JSON 里 `summary_de` 排在前面；渲染三处——邮件 `podcast._summary_zh_html`、详情页 `app.js._summaryZhHtml` 均"先全转义再放行 `<p>/<b>/<strong>/<em>/<i>/<br>`"，Signal 用 `_summary_to_plain_text` 剥标签；#708 之前的旧条目是纯文本，两处渲染都按空行补 `<p>`；**是增量不是必需**——成功判定只看 `summary_de`，模型漏掉中文总结不能让整集失败）+ **德语摘要就是纯德语**（#979，撤销 #631 的 `pinyin/汉字` 标注和中文公司名）；已泛化为知识库存储层，见 `knowledge/` 包
 ├── annotate/              # 知识库生词标注分派（#804）：__init__.py 按 languages 的 annotator 字段分派，zh 走 zh_annotate（原样不动），romance.py 是法语/西语实现（entry_forms 精确匹配，零词干还原）+ stopwords_fr/es.txt 功能词表
 ├── knowledge/             # [已删除 #1748；书阅读器要的 render_html 搬到了 books/html_render.py] 知识库摄取（#650–#655，播客功能泛化，见「知识库」节）：rendition.py（按语言渲染摘要，#804）、youtube.py（字幕摄取）、article.py（正文抽取）、instagram.py（Reel/Post 摄取，yt-dlp 元数据+音频下载，#750）、files.py（上传的 txt/md/pdf/docx 抽文本，#835）、ingest.py（唯一入库管线）、mailbox.py（IMAP 邮件收件）、newsletter.py（已知邮件通讯的发件人注册表+样板清洗，#925）、signal_inbox.py（Signal Note to Self 分享收件，含 text 前缀粘贴正文，#749/#834）
-├── books/                 # 书籍阅读器（#836）：epub.py（纯标准库 zipfile+ElementTree）、
-│                          #   pdf.py（pypdf，按页抽文字层+记真实页码，不做 OCR）、paginate.py（定长切页）、
-│                          #   __init__.py 的 ingest_file() 是唯一入库入口
+├── （books/ 书籍阅读器已于 #1748 D13 删除，表和数据留在库里）
 ├── verb_grammar/          # 每种语言的动词语法（#1717）：es/fr + *_patterns + labels；引擎在 verb_slots/conj_patterns
 ├── verb_slots.py          # 动词时态×人称轮换（#1295，es/fr）：为动词卡挑最少用过的槽位，故事句子必须用该变位形
 ├── lexicon.py             # 按语言的词形→原形词汇表（#1293）：读 resources/{lang}-lexicon.json.gz（目前只有 es），由 scripts/build_es_lexicon.py 离线生成；缺文件 = 没有词汇表，从不抛异常

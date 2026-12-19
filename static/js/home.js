@@ -368,7 +368,6 @@ const _SIDE_MENU_ITEMS = `
       <button class="nav-btn" onclick="openBrowse()" title="Shortcut: B">Browse Cards</button>
       <button class="nav-btn" onclick="openStats()">Stats</button>
       <button class="nav-btn" onclick="openArchive()" title="Every generated story and every study session">📜 Archive</button>
-      <button class="nav-btn" onclick="openBooks()" title="Read an uploaded book">📚 Books</button>
       <button class="nav-btn" onclick="openSettings()" title="Customize shortcuts">⚙ Settings</button>
       <button class="nav-btn" onclick="openCostModal()">API Costs</button>
       <button class="nav-btn" onclick="openImportModal()" title="Shortcut: Command+I">Import</button>

@@ -55,7 +55,7 @@ _AGAIN_ACTION_LABELS = {
 # the older retired identifiers. New generation with any of them is rejected
 # (HTTP 400 on the routes); stories already stored with such a mode still
 # display, and "Again" for a single word falls back to a plain sentence.
-_RETIRED_MODES = frozenset({"news", "briefing", "podcast", "knowledge", "contextsummary"})
+_RETIRED_MODES = frozenset({"news", "briefing", "podcast", "knowledge", "contextsummary", "book"})
 
 
 def _reject_retired_mode(mode: str) -> None:
@@ -65,57 +65,6 @@ def _reject_retired_mode(mode: str) -> None:
         raise HTTPException(
             status_code=400,
             detail=f"Story mode '{mode}' has been removed")
-
-
-# 书籍章节素材正文截断长度（issue #661）——上下文窗口的长度护栏，
-# 不是省钱考量。
-_KNOWLEDGE_MATERIAL_MAX_CHARS = 15000
-
-
-def _book_source(chapter_id: int | None) -> dict:
-    """Build a `source` dict for ai.generate_podcast_sentences from one book
-    chapter (#865).
-
-    Only single-chapter selection is supported — Daniel's ask was "pick a
-    book, pick a chapter", not a reading list. material = the chapter's
-    Chinese summary (so the model grasps the point first) followed by the
-    chapter's original text (for detail), truncated to
-    _KNOWLEDGE_MATERIAL_MAX_CHARS.
-    Missing original text (e.g. pages were pruned) is not an error — the
-    summary alone is still usable material.
-
-    Never silently falls back to a plain story: missing chapter id, unknown
-    chapter, or a chapter that hasn't been summarized yet all raise
-    ValueError with a message the setup modal can show as-is."""
-    if not chapter_id:
-        raise ValueError("Book mode requires selecting a chapter.")
-    chapter = database.get_chapter_by_id(chapter_id)
-    if not chapter:
-        raise ValueError(f"Book chapter {chapter_id} not found.")
-    if chapter.get("status") != "summarized" or not chapter.get("summary_zh"):
-        raise ValueError("这一章还没有生成摘要，请先在书籍页点「✨ 生成摘要」。")
-    book = database.get_book(chapter["book_id"])
-    book_title = book["title"] if book else ""
-    chapter_label = chapter.get("title_zh") or chapter.get("ref_label") or ""
-    title = f"《{book_title}》第{chapter['number']}章 · {chapter_label}" if book_title else f"第{chapter['number']}章 · {chapter_label}"
-
-    raw_text = database.chapter_source_text(chapter["book_id"], chapter["number"]) or ""
-    plain_text = ai._HTML_TAG_RE.sub(" ", raw_text).strip()
-    material = f"【本章中文摘要】\n{chapter['summary_zh']}"
-    if plain_text:
-        material += f"\n\n【本章原文】\n{plain_text[:_KNOWLEDGE_MATERIAL_MAX_CHARS]}"
-
-    return {
-        "title": title,
-        "kind": "book",
-        "url": f"/#book-{chapter['book_id']}-chapter-{chapter['number']}",
-        "material": material,
-        # Not part of the ai.generate_podcast_sentences contract (it only
-        # reads title/kind/url/material) — kept here so the concept_zh
-        # step and Again single-sentence regen can build the chapter label
-        # without a second database round trip.
-        "chapter": chapter,
-    }
 
 
 # 《思考，快与慢》原书的 5 个部分（Part）—— 按章节号区间划分。
@@ -371,8 +320,7 @@ def _generate_and_store(deck_id: int, category: str, today: str, cards: list, *,
                         topic, max_hsk, model, grammar_focus, grammar_pct, mode,
                         chapter_ids, articles=None, progress_key, lang: str | None = None,
                         origin: str | None = None,
-                        batch_size: int | None = None,
-                        book_chapter_id: int | None = None) -> dict | None:
+                        batch_size: int | None = None) -> dict | None:
     """Generate a story for `cards`, persist it, and return the stored story
     (with sentences) — or an error dict on failure, or None if there is nothing
     to generate. Shared by the synchronous GET, the background thread, and regenerate.
@@ -415,7 +363,6 @@ def _generate_and_store(deck_id: int, category: str, today: str, cards: list, *,
             grammar_pct=grammar_pct, mode=mode, chapter_ids=chapter_ids,
             articles=articles, progress_key=progress_key, lang=lang,
             origin=origin, batch_size=batch_size,
-            book_chapter_id=book_chapter_id,
         )
     # A new story means the word→position mapping changed — invalidate every
     # in-memory session queue so the review order picks up the narrative order on
@@ -438,8 +385,6 @@ def _action_label_for_story(mode: str, deck_id: int) -> str:
         return "Generate Kahneman Story"
     if mode == "paste":
         return "Generate Paste Story"
-    if mode == "book":
-        return "Generate Book Review"
     deck = database.get_deck(deck_id)
     deck_name = deck["name"] if deck else str(deck_id)
     return f"Generate Story: {deck_name}"
@@ -449,13 +394,11 @@ def _generate_and_store_body(deck_id: int, category: str, today: str, cards: lis
                              topic, max_hsk, model, grammar_focus, grammar_pct, mode,
                              chapter_ids, articles, progress_key, lang: str,
                              origin: str | None,
-                             batch_size: int | None = None,
-                             book_chapter_id: int | None = None) -> dict | None:
-    kind = None  # book mode's source kind ("book")
+                             batch_size: int | None = None) -> dict | None:
     try:
         if mode in _RETIRED_MODES:
-            # news (#512), briefing (#1011), podcast (#654), knowledge and
-            # contextsummary (removed #1748): old stories with these modes
+            # news (#512), briefing (#1011), podcast (#654), knowledge,
+            # contextsummary and book (removed #1748): old stories with these modes
             # still display and support per-word Again regeneration (see
             # generate_sentence_for_word below); only *new* full-story
             # generation is rejected.
@@ -467,14 +410,9 @@ def _generate_and_store_body(deck_id: int, category: str, today: str, cards: lis
                 raise ValueError(
                     f"mode '{mode}' is not available for the multi-language deck")
         elif lang != "zh":
-            # Issue #806: book mode is language-agnostic (the AI writes
-            # in the deck's target language regardless of the source
-            # material's language) and gets its own feature flag so it isn't
-            # bundled with the still-Chinese-only kahneman/paste
-            # modes, which stay gated by extended_story_modes.
+            # kahneman/paste stay Chinese-only, gated by extended_story_modes.
             feats = languages.get_lang_config(lang)["features"]
-            gate = "knowledge_story_mode" if mode == "book" else "extended_story_modes"
-            if mode in ("kahneman", "paste", "book") and not feats.get(gate):
+            if mode in ("kahneman", "paste") and not feats.get("extended_story_modes"):
                 raise ValueError(f"mode '{mode}' is only available for Chinese decks")
         if mode == "kahneman":
             parsed_chapter_ids = [int(x) for x in chapter_ids.split(",") if x.strip()] if chapter_ids else []
@@ -496,123 +434,6 @@ def _generate_and_store_body(deck_id: int, category: str, today: str, cards: lis
             sentences, prompt_text = _generate_briefing_story_sentences(
                 cards, articles, model=model, progress_key=progress_key,
                 max_hsk=max_hsk, include_context=True, batch_size=batch_size)
-        elif mode == "book":
-            # Book mode (issue #865): builds its single source from a chosen
-            # chapter's summary + original text (_book_source) and runs the
-            # lean per-source pipeline (ai.generate_podcast_sentences, no
-            # fact-check / whole-batch validation retry — see its docstring):
-            # one call per batch of words plus missing-word top-ups. The model
-            # is the user's dropdown pick. Default is ai.DEFAULT_MODEL
-            # (DeepSeek) since #640.
-            #
-            # `sources` is a list so the per-source machinery below (split the
-            # words, one call per source, concatenate in order) stays as it
-            # was when several sources could be selected (#776).
-            sources: list[dict] = [_book_source(book_chapter_id)]
-            kind = "book"
-            model = _validated_model(model, default=ai.DEFAULT_MODEL)
-            logger.info("story  book model in use: %s chapter_id=%s batch_size=%s",
-                        model, book_chapter_id, batch_size)
-
-            # Split the due-word list evenly across sources (issue #776):
-            # remainder words go to the earlier sources (16 words / 3 sources
-            # → 6/5/5). Sentences are generated and appended source by source,
-            # so the finished story reads "source 1 in full, then source 2"
-            # instead of the words being interleaved.
-            n_sources = len(sources)
-            word_groups: list[list] = []
-            start = 0
-            for i in range(n_sources):
-                size = len(cards) // n_sources + (1 if i < len(cards) % n_sources else 0)
-                word_groups.append(cards[start:start + size])
-                start += size
-
-            # batch_size (issue #563): user-controlled words-per-call from the
-            # setup modal; empty/0 = one call per source, capped at
-            # MAX_PODCAST_BATCH (#634). Spreading a source's words over its
-            # own material's topics only works if one call sees them all, so
-            # one call per source stays the default — but past ~20 words the
-            # model starts dropping rules, hence the ceiling.
-            per_source_chunks: list[list[list]] = []
-            for group in word_groups:
-                if not group:
-                    per_source_chunks.append([])
-                    continue
-                chunk_size = (batch_size if batch_size and batch_size > 0
-                              else min(len(group), ai.MAX_PODCAST_BATCH))
-                per_source_chunks.append(
-                    [group[i:i + chunk_size] for i in range(0, len(group), chunk_size)])
-            total_calls = sum(len(c) for c in per_source_chunks)
-
-            # #1038: when a source needs several calls, divide its material
-            # between them instead of sending the whole transcript every time —
-            # the same mismatch #1029 fixed in the briefing pipeline. The prompt
-            # tells every call to cover the beginning, middle and end of the
-            # material it is given, so N calls on the full transcript produce N
-            # passes over the same opening topics while the later half is paid
-            # for in input tokens and never used.
-            # Material that cannot be cut into as many pieces as there are calls
-            # (a short summary, one unbroken paragraph) keeps the old shape:
-            # repeating the source is worse coverage, but merging chunks to fit
-            # would risk one call overrunning the reply budget.
-            per_source_slices: list[list[dict]] = []
-            for source, chunks in zip(sources, per_source_chunks):
-                parts = (_split_text_into_parts(source.get("material") or "", len(chunks))
-                         if len(chunks) > 1 else [])
-                if len(parts) != len(chunks):
-                    if len(chunks) > 1:
-                        logger.info("story  knowledge: material (%d chars) not divisible into "
-                                    "%d parts — every call gets the full source",
-                                    len(source.get("material") or ""),
-                                    len(chunks))
-                    per_source_slices.append([source] * len(chunks))
-                    continue
-                per_source_slices.append([
-                    {**source, "material": part,
-                     "section_label": f"·第{i + 1}/{len(parts)}段"}
-                    for i, part in enumerate(parts)])
-
-            sentences = []
-            chunk_prompts = []
-            for s_idx, (source, chunks, slices) in enumerate(
-                    zip(sources, per_source_chunks, per_source_slices)):
-                for c_idx, chunk in enumerate(chunks):
-                    if n_sources > 1:
-                        label = f" (素材 {s_idx + 1}/{n_sources}"
-                        if len(chunks) > 1:
-                            label += f" · {c_idx + 1}/{len(chunks)}"
-                        label += ")"
-                    elif len(chunks) > 1:
-                        label = f" ({c_idx + 1}/{len(chunks)})"
-                    else:
-                        label = ""
-                    chunk_sentences, chunk_prompt = ai.generate_podcast_sentences(
-                        chunk, slices[c_idx],
-                        model=model, max_hsk=max_hsk, progress_key=progress_key,
-                        attempt_label=label, lang=lang)
-                    sentences.extend(chunk_sentences)
-                    if chunk_prompt and total_calls > 1:
-                        heading = f"══ 素材 {s_idx + 1}/{n_sources}《{source.get('title') or '（无标题）'}》"
-                        if len(chunks) > 1:
-                            heading += f" · {c_idx + 1}/{len(chunks)}"
-                        heading += " ══"
-                        chunk_prompts.append(f"{heading}\n{chunk_prompt}")
-                    elif chunk_prompt:
-                        chunk_prompts.append(chunk_prompt)
-            # #697: this used to store a placeholder string, so knowledge stories —
-            # the mode being actively tuned — were the one mode whose prompt you
-            # couldn't go back and read.
-            prompt_text = "\n\n".join(chunk_prompts)
-            if mode == "book":
-                # Concept box (#865, Daniel's explicit ask): every sentence gets
-                # the chapter label so the review card can show "Chapter N: …"
-                # the same way kahneman shows its concept — only set when the
-                # model didn't already produce one, never overwritten.
-                chapter = sources[0]["chapter"]
-                chapter_label = f"第{chapter['number']}章：{chapter.get('title_zh') or chapter.get('ref_label') or ''}"
-                for s in sentences:
-                    if not s.get("concept_zh"):
-                        s["concept_zh"] = chapter_label
         else:
             sentences, prompt_text = _generate_story_sentences(
                 cards, topic=topic, max_hsk=max_hsk, model=model,
@@ -625,8 +446,7 @@ def _generate_and_store_body(deck_id: int, category: str, today: str, cards: lis
             topic=topic, max_hsk=max_hsk, model=model,
             grammar_focus=grammar_focus, grammar_pct=grammar_pct,
             mode=mode, chapter_ids=chapter_ids, articles=articles, lang=lang,
-            origin=origin, batch_size=batch_size, kind=kind,
-            book_chapter_id=book_chapter_id)
+            origin=origin, batch_size=batch_size)
         # Last checkpoint before the write (#828): everything above is throwaway
         # work, a stored story is not — cancelling and then finding a story you
         # did not want waiting for you is worse than no cancel button at all.
@@ -656,8 +476,7 @@ def _start_background_generation(deck_id: int, category: str, today: str, cards:
                                  topic, max_hsk, model, grammar_focus, grammar_pct,
                                  mode, chapter_ids, articles=None, progress_key,
                                  lang: str | None = None,
-                                 batch_size: int | None = None,
-                                 book_chapter_id: int | None = None) -> None:
+                                 batch_size: int | None = None) -> None:
     """Spawn a daemon thread that generates+stores a story, recording a terminal
     progress state (done/error) the frontend can poll. De-duped by progress_key."""
     def _run() -> None:
@@ -668,8 +487,7 @@ def _start_background_generation(deck_id: int, category: str, today: str, cards:
                 topic=topic, max_hsk=max_hsk, model=model,
                 grammar_focus=grammar_focus, grammar_pct=grammar_pct,
                 mode=mode, chapter_ids=chapter_ids, articles=articles, progress_key=progress_key,
-                lang=lang, batch_size=batch_size,
-                book_chapter_id=book_chapter_id)
+                lang=lang, batch_size=batch_size)
             if isinstance(result, dict) and result.get("cancelled"):
                 # Leave no terminal state behind: the user is already gone, and
                 # a sticky done/error entry would keep the #821 task indicator
@@ -702,7 +520,7 @@ def _start_background_generation(deck_id: int, category: str, today: str, cards:
 def _gen_params_dict(*, topic, max_hsk, model, grammar_focus, grammar_pct,
                      mode, chapter_ids, articles=None, lang="zh",
                      origin=None, batch_size=None,
-                     kind=None, book_chapter_id=None) -> dict:
+                     kind=None) -> dict:
     """Bundle the story generation settings persisted on each story row, so the
     Again regeneration can reproduce the same style (see generate_sentence_for_word).
 
@@ -712,19 +530,16 @@ def _gen_params_dict(*, topic, max_hsk, model, grammar_focus, grammar_pct,
     origin: "pregen" when the story was created by the morning pregen —
     get_recent_story_keys skips those rows so pregen only ever reproduces
     user-initiated generations instead of feeding on its own output (issue #468).
-    kind: the source kind at generation time ("book" for book mode) —
-    purely informational. Old stories may carry other values (podcast/video/
-    article/mixed) and episode_id/episode_ids keys from the removed knowledge
-    base; they are only read as plain data, never resolved (#1748).
+    kind: the source kind at generation time — purely informational and no
+    longer set by any live mode. Old stories may carry values (book/podcast/
+    video/article/mixed) and episode_id/episode_ids/book_chapter_id keys from
+    the removed knowledge base and book reader; they are only read as plain
+    data, never resolved (#1748).
     batch_size: user-chosen words-per-AI-call (#574 all
     modes); None/0 = each mode's default chunking (story
     family: CHUNK_SIZE; kahneman: per-chapter split capped at MAX_KAHNEMAN_BATCH;
     paste: MAX_NEWS_BATCH). Stored for handoff/reproducibility only —
     Again-regen is single-card.
-    book_chapter_id: book mode's selected chapter (issue #865, book_chapters.id)
-    — Again-regen re-fetches the chapter (and re-derives its summary+text
-    material) by this id.
-    Always written (even None) so the key's shape is stable across modes.
     """
     return {
         "mode": mode,
@@ -739,7 +554,6 @@ def _gen_params_dict(*, topic, max_hsk, model, grammar_focus, grammar_pct,
         "origin": origin,
         "batch_size": batch_size,
         "kind": kind,
-        "book_chapter_id": book_chapter_id,
     }
 
 
@@ -798,33 +612,10 @@ def generate_sentence_for_word(card: dict, gen_params: dict | None) -> dict | No
                     sentences = ai.generate_kahneman_sentences([card], chapter, model=model)
                 else:  # book data missing → fall back to a plain sentence
                     sentences, _ = ai.generate_story([card], model=model, lang=lang)
-            elif mode == "book":
-                # Book Again-regen (issue #865): same _book_source() the main
-                # generation uses, so a single regenerated sentence stays
-                # anchored to the same chapter's material. A chapter that's
-                # since been deleted or un-summarized falls back to a plain
-                # sentence rather than failing the whole Again click — the
-                # user just wanted one word regenerated, not a chapter status
-                # report.
-                try:
-                    source = _book_source(gp.get("book_chapter_id"))
-                except ValueError:
-                    source = None
-                if source:
-                    sentences, _ = ai.generate_podcast_sentences(
-                        [card], source,
-                        model=_validated_model(gp.get("model"), default=ai.DEFAULT_MODEL),
-                        max_hsk=gp.get("max_hsk", 3), lang=lang)
-                    if sentences and not sentences[0].get("concept_zh"):
-                        chapter = source["chapter"]
-                        sentences[0]["concept_zh"] = (
-                            f"第{chapter['number']}章：{chapter.get('title_zh') or chapter.get('ref_label') or ''}")
-                else:
-                    sentences, _ = ai.generate_story([card], model=model, lang=lang)
-            elif mode in ("knowledge", "podcast", "contextsummary"):
-                # Modes of the removed knowledge base (#1748): the source
-                # items are gone, so a single regenerated word gets a plain
-                # sentence. The stored story itself still displays.
+            elif mode in ("knowledge", "podcast", "contextsummary", "book"):
+                # Modes of the removed knowledge base and book reader (#1748):
+                # the source items are gone, so a single regenerated word gets
+                # a plain sentence. The stored story itself still displays.
                 sentences, _ = ai.generate_story([card], model=model, lang=lang)
             elif mode in ("news", "paste", "briefing"):
                 # Again-regen for every mode built on the briefing pipeline:
@@ -878,7 +669,6 @@ def get_story(deck_id: int, category: str,
               mode: str = "story",
               chapter_ids: str | None = None,
               batch_size: int | None = None,
-              book_chapter_id: int | None = None,
               no_generate: bool = False,
               background: bool = False,
               lang: str | None = None):
@@ -956,8 +746,7 @@ def get_story(deck_id: int, category: str,
             topic=topic, max_hsk=max_hsk, model=chosen_model,
             grammar_focus=grammar_focus, grammar_pct=grammar_pct,
             mode=mode, chapter_ids=chapter_ids, progress_key=progress_key, lang=lang,
-            batch_size=batch_size,
-            book_chapter_id=book_chapter_id)
+            batch_size=batch_size)
         return {"generating": True}
 
     # ── Synchronous mode (default): generate now and return the story ─────────
@@ -971,8 +760,7 @@ def get_story(deck_id: int, category: str,
         topic=topic, max_hsk=max_hsk, model=chosen_model,
         grammar_focus=grammar_focus, grammar_pct=grammar_pct,
         mode=mode, chapter_ids=chapter_ids, progress_key=progress_key, lang=lang,
-        batch_size=batch_size,
-        book_chapter_id=book_chapter_id)
+        batch_size=batch_size)
     ai._story_progress.pop(progress_key, None)
     return result
 
@@ -985,14 +773,13 @@ def regenerate_story(deck_id: int, category: str,
                      mode: str = "story",
                      chapter_ids: str | None = None,
                      batch_size: int | None = None,
-                     book_chapter_id: int | None = None,
                      body: dict | None = None,
                      lang: str | None = None):
     """Regenerate today's story. body (optional JSON): {"articles": [{"url", "title", "text"}]}
     — pasted texts for mode="paste" (too long to fit in a query string).
     mode="paste" with no articles is an error (issue #396).
     mode="news" (#512), "podcast" (#654), "briefing" (#1011) and "knowledge" /
-    "contextsummary" (#1748) have all been retired — they are rejected with
+    "contextsummary" / "book" (#1748) have all been retired — they are rejected with
     HTTP 400 for *new* generation, but stories already stored with any of those
     identifiers still display and still support per-word Again regeneration."""
     _reject_retired_mode(mode)
@@ -1024,8 +811,7 @@ def regenerate_story(deck_id: int, category: str,
             topic=topic, max_hsk=max_hsk, model=chosen_model,
             grammar_focus=grammar_focus, grammar_pct=grammar_pct,
             mode=mode, chapter_ids=chapter_ids, articles=articles, progress_key=progress_key, lang=lang,
-            batch_size=batch_size,
-            book_chapter_id=book_chapter_id)
+            batch_size=batch_size)
     finally:
         # finally: a leaked key makes every later cancel for this deck a silent
         # no-op ("nothing running") and blocks background generation outright.

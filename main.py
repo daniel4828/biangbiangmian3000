@@ -206,7 +206,7 @@ try:
     import uvicorn
 
     from offline import LOCAL_MODE, OFFLINE_MODE
-    from routes import decks, review, story, browse, imports, dictionary as dictionary_routes, tasks as tasks_routes, books as books_routes, ai_settings as ai_settings_routes, words as words_routes
+    from routes import decks, review, story, browse, imports, dictionary as dictionary_routes, tasks as tasks_routes, ai_settings as ai_settings_routes, words as words_routes
     from routes import account as account_routes
     import web_auth
 
@@ -570,7 +570,6 @@ try:
     app.include_router(words_routes.router)
     app.include_router(dictionary_routes.router)
     app.include_router(tasks_routes.router)
-    app.include_router(books_routes.router)
     app.include_router(ai_settings_routes.router)
     # Sync only makes sense on a laptop copy — on the server these routes must
     # not exist at all, or a stray call would overwrite production (#625).

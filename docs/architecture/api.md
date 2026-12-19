@@ -102,16 +102,7 @@ GET  /api/costs/call/{id}                            → {prompt, response}（�
 POST /api/import                                     → 触发 YAML 导入（Access class: owner）
 GET  /add[?word=生态&day=today|tomorrow|list&lang=zh|fr] → 独立加词页（#668，可收藏/存主屏；不加载 app.js）；带 word 参数时打开即自动提交（#686，供 iOS 快捷指令用），提交后从地址栏抹掉该参数以免刷新重复扣费；lang（#726）每种语言一个快捷指令
 
-# 书籍阅读器（#836，详见「书籍阅读器」节）
-GET    /api/books                                    → 书列表（每本带 progress = {语言: 页码}）
-POST   /api/books                                    → 上传 EPUB/PDF（multipart：file + 可选 title/source_lang/char_budget）
-                                                       → {job_id}；解析+切页在后台线程，抽不出正文时任务失败且不入库
-GET    /api/books/upload-progress/{job_id}           → 轮询上传解析结果；未知 job → 404
-                                                       上传原件放 `account_context.files_dir("books")`（单用户 `data/books`，多用户 `<账号 files_root>/books`，调用时解析）
-DELETE /api/books/{id}                               → 删书（级联删页/rendition/进度 + 磁盘原件，多用户下仅当原件在该账号 files_root 内）；不存在 → 404
-GET    /api/books/{id}/page/{page_no}[?lang=zh]      → 该页译文+生词 {text, new_words, ref_label, page_count, cached}
-                                                       未缓存时同步翻译+标注（几秒）；翻译失败 → 502 且**不写库**；越界 → 404
-POST   /api/books/{id}/progress                      → body {lang, page_no}；进度按 (书, 语言) 各存一份
+# 书籍阅读器（#836）：已于 #1748（D13）移除（/api/books/* 全部删除 → 404；book* 表和数据留在库里不动）
 
 # 信箱（#960）：已于 #1748 移除（/api/mailbox/* 全部删除）
 

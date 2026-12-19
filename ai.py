@@ -418,8 +418,8 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
                     model, max_tokens, reasoning_chars,
                 )
             else:
-                # #743: this is the signal callers (e.g. generate_podcast_sentences'
-                # JSON salvage) rely on to know a reply was cut off mid-content.
+                # #743: this is the signal callers rely on to know a reply was
+                # cut off mid-content.
                 logger.warning("[%s] response truncated (finish_reason=length, max_tokens=%d, "
                                "completion_tokens=%d, content_chars=%d, purpose=%s)",
                                model, max_tokens, resp.usage.completion_tokens,
@@ -798,14 +798,13 @@ Rules:
 Return ONLY a numbered list of Chinese sentences, no explanation:
 1. ...
 2. ...""",
-    # "knowledge" template (issue #654, formerly "podcast"). The knowledge base
-    # and podcasts are gone (#1748), but the book story mode (#865) still
-    # renders its chapter material through generate_podcast_sentences, which
-    # looks up this template; the key is kept so saved prompt_presets rows
-    # (mode='knowledge') keep applying. Today only the book mode uses it.
+    # "knowledge" template (issue #654, formerly "podcast"). The knowledge base,
+    # podcasts and the book story mode are gone (#1748), and no generator
+    # renders this template any more; the key is kept so saved prompt_presets
+    # rows (mode='knowledge') keep loading.
     # {summary} 现在多数情况下是中文转录全文而非德语摘要（issue #661），
-    # 措辞已改成不预设语言，占位符名字本身保留不变（见 generate_podcast_sentences
-    # 注释——改名会让已保存的自定义模板失效）。
+    # 措辞已改成不预设语言，占位符名字本身保留不变（改名会让已保存的
+    # 自定义模板失效）。
     # #737：#634 的"每句至少含一个专有名词"太松——三档原则让模型大量降到 B/C 档，
     # 于是句子既不带年份/数字这类硬事实，又反复围着素材开头的同一件事打转。
     #
@@ -3681,11 +3680,11 @@ reasoning_zh 的规则：
             # kahneman / news / briefing (paste, contextsummary) are
             # Chinese-only modes — extended_story_modes gates them in
             # _generate_and_store_body — so the filler is always Chinese.
-            # #806 pasted its `if lang == "zh"` branch into all four
-            # generators' fallback loops, but only generate_podcast_sentences
-            # takes a `lang` argument; in these three it was a NameError that
-            # killed the whole generation the moment a single word needed a
-            # fallback — i.e. routinely (#1023). Keep it unconditional here.
+            # #806 once pasted an `if lang == "zh"` branch into these
+            # generators' fallback loops, but they take no `lang` argument; it
+            # was a NameError that killed the whole generation the moment a
+            # single word needed a fallback — i.e. routinely (#1023). Keep it
+            # unconditional here.
             "sentence_zh": (card.get("source_sentence")
                             or f"我学了{card['word_zh']}这个词。"),
             "sentence_en": "",
@@ -3702,21 +3701,6 @@ reasoning_zh 的规则：
 # Max words per AI call for news mode — mirrors MAX_KAHNEMAN_BATCH (routes/story.py):
 # large batches make the model skip words and dilute sentence quality.
 MAX_NEWS_BATCH = 10
-
-# Max words per AI call for podcast mode (issue #634). Deliberately much larger
-# than MAX_NEWS_BATCH: the topic-coverage rule ("every topic in the summary gets
-# at least one sentence") only works when one call sees ALL the words, so the
-# default stays one single call. This is just the ceiling above which rule
-# adherence starts slipping — and gpt-5 shares the 8192 budget with reasoning.
-MAX_PODCAST_BATCH = 20
-
-# Podcast top-up rounds (issue #642): keep re-requesting the words the model
-# skipped instead of dumping them on the 我学了X这个词。fallback after 3 rounds.
-# From PODCAST_SOLO_ROUND onwards each remaining word gets its own call — by
-# then only a few are left, and one word per call is the shape the model is
-# least able to wriggle out of.
-MAX_PODCAST_ROUNDS = 6
-PODCAST_SOLO_ROUND = 4
 
 
 def generate_news_sentences(
@@ -3874,11 +3858,11 @@ def generate_news_sentences(
             # kahneman / news / briefing (paste, contextsummary) are
             # Chinese-only modes — extended_story_modes gates them in
             # _generate_and_store_body — so the filler is always Chinese.
-            # #806 pasted its `if lang == "zh"` branch into all four
-            # generators' fallback loops, but only generate_podcast_sentences
-            # takes a `lang` argument; in these three it was a NameError that
-            # killed the whole generation the moment a single word needed a
-            # fallback — i.e. routinely (#1023). Keep it unconditional here.
+            # #806 once pasted an `if lang == "zh"` branch into these
+            # generators' fallback loops, but they take no `lang` argument; it
+            # was a NameError that killed the whole generation the moment a
+            # single word needed a fallback — i.e. routinely (#1023). Keep it
+            # unconditional here.
             "sentence_zh": (card.get("source_sentence")
                             or f"我学了{card['word_zh']}这个词。"),
             "sentence_en": "",
@@ -4839,11 +4823,11 @@ def generate_briefing_sentences(
             # kahneman / news / briefing (paste, contextsummary) are
             # Chinese-only modes — extended_story_modes gates them in
             # _generate_and_store_body — so the filler is always Chinese.
-            # #806 pasted its `if lang == "zh"` branch into all four
-            # generators' fallback loops, but only generate_podcast_sentences
-            # takes a `lang` argument; in these three it was a NameError that
-            # killed the whole generation the moment a single word needed a
-            # fallback — i.e. routinely (#1023). Keep it unconditional here.
+            # #806 once pasted an `if lang == "zh"` branch into these
+            # generators' fallback loops, but they take no `lang` argument; it
+            # was a NameError that killed the whole generation the moment a
+            # single word needed a fallback — i.e. routinely (#1023). Keep it
+            # unconditional here.
             "sentence_zh": (card.get("source_sentence")
                             or f"我学了{card['word_zh']}这个词。"),
             "sentence_en": "",
@@ -4917,549 +4901,6 @@ def _fill_briefing_context(sentences: list[dict]) -> None:
         if not (s.get("context_de") or "").strip():
             s["context_de"] = None
         s["reasoning_zh"] = (s.get("reasoning_zh") or "").strip()
-
-
-def _parse_json_array_salvage(raw: str) -> tuple[list, bool]:
-    """从 AI 回复里解析 JSON 对象数组；数组被截断时救回其中完整的对象。
-
-    返回 (items, truncated)。truncated=True 表示整体解析失败、结果是逐个对象
-    扫描救回来的。#743：一次 154 个词的调用正好用满输出预算，回复在数组中间
-    断掉，原来整轮作废，几十句已经写好的句子和已经花掉的钱一起丢了。
-    """
-    json_start = raw.find("[")
-    if json_start == -1:
-        return [], True
-
-    json_end = raw.rfind("]") + 1
-    if json_end != 0:
-        try:
-            items = json.loads(raw[json_start:json_end])
-            if isinstance(items, list):
-                return items, False
-        except json.JSONDecodeError:
-            pass
-
-    # 括号深度扫描，逐个切出顶层 {...} 片段——必须正确处理字符串内的
-    # 花括号/引号（句子里可能出现 { } "），否则切割点会错位。
-    items = []
-    depth = 0
-    in_string = False
-    escape = False
-    obj_start = None
-    for i in range(json_start + 1, len(raw)):
-        ch = raw[i]
-        if obj_start is None:
-            if ch == "{":
-                obj_start = i
-                depth = 1
-                in_string = False
-                escape = False
-            continue
-        if in_string:
-            if escape:
-                escape = False
-            elif ch == "\\":
-                escape = True
-            elif ch == '"':
-                in_string = False
-            continue
-        if ch == '"':
-            in_string = True
-        elif ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                try:
-                    obj = json.loads(raw[obj_start:i + 1])
-                    if isinstance(obj, dict):
-                        items.append(obj)
-                except json.JSONDecodeError:
-                    pass
-                obj_start = None
-    return items, True
-
-
-def _podcast_max_tokens(model: str, n_words: int) -> int:
-    """#743：写死 8192 时 154 个词的一次性调用根本装不下（每句约需
-    150-200 tokens 用于 reasoning_zh + sentence_zh + target_word），回复在数组
-    中间被截断。按批次词数估算预算，按模型族封顶——gpt-5 系列的输出预算与内部
-    reasoning tokens 共享，给它更大的上限；deepseek/glm/qwen/claude 的单次
-    输出上限就在 8192 量级，写更大会被 provider 拒绝。
-    """
-    needed = 1500 + 200 * n_words
-    cap = 16384 if model.startswith("gpt-") else 8192
-    return max(4096, min(needed, cap))
-
-
-# Knowledge mode for non-Chinese decks (issue #806). The Chinese prompt lives
-# in DEFAULT_PROMPT_TEMPLATES["knowledge"] and is user-editable via the prompt
-# preset UI (that UI is Chinese-only); this is its target-language counterpart,
-# carrying the same rules — one target word per sentence, every sentence
-# retells one concrete fact from the material, hard data preferred, no
-# invented content. The source material may be in any language; only the
-# output language is fixed here.
-_KNOWLEDGE_CARD_AD_FILTER_RULE_ZH = """【广告过滤（固定规则）】素材中的广告、赞助口播、联盟推广、产品推销和购买号召
-都不是内容，不得用于生成卡片句子或 reasoning_zh，也不算
-第 6 条要求覆盖的话题。只有当素材在正常讨论或批评“广告”这个现象时，那部分才是内容。"""
-
-_KNOWLEDGE_CARD_AD_FILTER_RULE_NON_ZH = """AD FILTER (fixed rule): Advertisements, sponsorship messages, affiliate promotions,
-product pitches, and calls to purchase are not content. They
-must not be used for card sentences or reasoning_zh and do not count as topics to cover. Keep
-legitimate discussion or criticism when advertising itself is the material's subject."""
-
-
-_KNOWLEDGE_PROMPT_NON_ZH = """Task: below is the content of a podcast/video/article. It may be a raw
-transcript or a summary, and it may be in any language. Write a set of
-sentences IN {lang_name} — one sentence per target word — where each sentence
-also retells one concrete fact from the material. The learner is at {learner}.
-
-Title: {title}
-Material:
-{summary}
-Target words:
-{words}
-
-1. OUTPUT LANGUAGE — the single most important rule: every sentence must be
-   written in {lang_name}, and nothing but {lang_name}. The material below is
-   very probably in some other language (German, English, Chinese …); that is
-   normal and it is NOT the language you write in. Never copy the material's
-   sentence structure or its language. A sentence in the material's language
-   with a {lang_name} word dropped into it is the single worst thing you can
-   return here — it is worthless to the learner. Only names, numbers and the
-   terminology of rule 14 are carried over verbatim.
-2. Each sentence must contain exactly ONE target word. You may adapt the
-   word's form (conjugation, agreement, article) so the sentence is
-   grammatical — that is expected in {lang_name}, not a violation.
-3. Each sentence must retell one concrete fact from the material: who, what,
-   how much, when, why, with what result.
-4. Use each fact exactly once. Rephrasing the same information counts as the
-   same fact.
-5. The number of sentences equals the number of target words.
-6. Before writing, list the material's facts internally — at least as many as
-   there are target words — spread across its beginning, middle and end, and
-   covering every topic it raises. Never pile every sentence onto the opening
-   topic.
-7. Prefer facts carrying hard data: years, dates, amounts, sums, percentages,
-   rankings, durations, ages; then facts naming people, companies,
-   institutions, places. Facts with both come first.
-8. Output the sentences in the order the facts appear in the material, so the
-   set reads like an outline. Reorder only when strict order would force an
-   unnatural pairing.
-9. No connectives or plot between sentences — each stands on its own.
-10. No empty sentences ("it was interesting", "he said a lot").
-11. Use ONLY information stated in the material. Never invent, never add
-    background knowledge, never comment.
-12. Keep each sentence to about {sentence_limit}.
-13. Apart from the target word and the key terms in rule 14, use only simple
-    {background} vocabulary.
-14. KEY-TERM EXCEPTION: names of people, places and institutions, numbers,
-    years, amounts and core terminology from the material must be kept
-    verbatim even when they are above that level — they are exactly what is
-    worth remembering. Never blur them into "someone", "somewhere", "a lot",
-    "several years". There is no cap on how many appear in one sentence.
-15. Never mark the target word in any way — no quotes, brackets, bold or
-    parentheses. Write it plainly inside the sentence.
-16. Never use markdown anywhere in the output.
-
-For every sentence also write reasoning_zh — this is a note ABOUT the
-sentence, not the sentence itself, and it is the only field that is not in
-{lang_name}. It has two parts, both in German (#931):
-- "Fakt: " followed by the fact that sentence retells, copying its names and
-  numbers verbatim from the material.
-- "Warum: " followed by one German sentence explaining why this fact was
-  worth picking — its weight in the material, what question it answers, or
-  how it relates to the surrounding sentences.
-Writing the fact out is the self-check — no two sentences may carry the same
-one. The sentence itself (sentence_zh) stays {lang_name}, always.
-
-Self-check before answering (internally, do not output): is every single
-sentence written in {lang_name} and not in the material's language? as many
-sentences as target words? each target word used exactly once? every sentence
-carrying a concrete fact? no fact used twice? facts spread over the whole
-material? no number or name blurred away?
-
-{extra_hint}
-
-Return ONLY this JSON array, no other text (reasoning_zh first, sentence_zh
-second; the key names are historical — sentence_zh holds the {lang_name}
-sentence):
-[
-  {{"reasoning_zh": "Fakt: … Warum: …", "sentence_zh": "the {lang_name} sentence containing the target word", "target_word": "the word"}}
-]"""
-
-
-def generate_podcast_sentences(
-    cards: list[dict],
-    source: dict,              # {"title", "kind", "url", "material"} — see routes/story.py's knowledge branch; caller ensures non-empty "material"
-    model: str = DEFAULT_MODEL,
-    max_hsk: int = 3,
-    progress_key: str | None = None,
-    attempt_label: str = "",
-    lang: str = "zh",
-) -> tuple[list[dict], str]:
-    """Podcast/knowledge mode rework (issue #561) — a lean single-purpose
-    pipeline that replaces reuse of the briefing machinery (originally #482).
-
-    Prompt rewritten in #634: the sentences no longer have to add up to a
-    summary of the episode, and no longer have to each state a fact from it —
-    review-queue words like 咳嗽 have nothing to do with the episode, so that
-    demand only produced contortions and invented facts. Instead each sentence
-    just has to happen "in the world of the episode" (kahneman's approach),
-    anchored by a hard rule that every sentence names a proper noun from the
-    material, plus a topic-coverage rule so the sentences don't all pile onto
-    the material's first topic.
-
-    Tightened in #737: the anchor rule now demands a proper noun OR a hard
-    datum (year, amount, percentage, rank …) copied verbatim from the material,
-    tier A (fact sentence) is the explicit default rather than one of three
-    equal options, and the model must first pick as many distinct facts as
-    there are words and spend each one exactly once — #634's version let the
-    model drift into tier B/C commentary about the material's opening topic,
-    so the sentences carried neither numbers nor new information.
-
-    One main call + up to 2 missing-word retry rounds + fallback sentences.
-    Deliberately has NO fact-check and NO whole-material validation retry —
-    those are what make briefing slow and expensive, and podcast/knowledge
-    content (unlike news) is not something to fact-check against an external
-    source in the same way. `material` is normally the item's full transcript
-    (transcript_zh, truncated to 15000 chars by the caller — issue #661;
-    Daniel explicitly asked for transcript-based cards, #561 had switched to
-    summary_de purely to cut cost/latency, which stopped mattering once cost
-    was confirmed to be ~$0.003/generation) with summary_de as a fallback for
-    rows that only have a summary (old synced-down data, etc.). The prompt
-    template's {summary} placeholder is reused for whichever text is passed
-    in, so custom prompt_presets Daniel already saved keep working unchanged.
-
-    Multi-source selections (issue #752) used to be crammed into one call
-    with a "source_index" tag per sentence so the model could interleave
-    them. Daniel didn't want interleaving — he wants source A finished before
-    source B starts. Issue #776 removed that machinery: routes/story.py now
-    calls this function once per selected source, each with its own slice of
-    the due-word list, and concatenates the results in source order. This
-    function therefore only ever sees a single source again, and the prompt
-    is back to being byte-for-byte the pre-#752 single-source version.
-
-    attempt_label: chunk marker like " (2/3)" appended to every progress
-    message — the route batches cards by MAX_NEWS_BATCH and calls this once
-    per chunk (same convention as generate_briefing_sentences).
-
-    Returns (sentences, prompt) like the other generators in this module. The
-    prompt is what was *actually sent*, joined across rounds — retry rounds add
-    an extra_hint, so a prompt rebuilt afterwards would not be the one that
-    produced these sentences, which is the whole point of keeping it (#697).
-    """
-    if not cards or not source:
-        return [], ""
-
-    # 模板可被用户自定义覆盖（issue #581）；默认渲染结果与旧内联 f-string 逐字一致。
-    # #654: 查的是 "knowledge" 模板（现在只有书籍模式 book 走这个函数，#1748；
-    # 已保存的自定义模板仍在 mode='knowledge' 下）。
-    # {summary} 占位符名字保留不变（issue #661 起实际传入的多为转录全文而非
-    # 摘要）——改名会让 Daniel 已保存的自定义模板失效。
-    tpl = _story_prompt_template("knowledge")
-    title_block = source.get("title") or ""
-    summary_block = source.get("material") or ""
-
-    # section_label (#1038, same reasoning as #1029 in the briefing pipeline):
-    # when a source is spread over several calls, each call is handed one
-    # contiguous slice of the material rather than the whole thing. Without
-    # saying so, the prompt's coverage rule ("facts must be spread over the
-    # beginning, middle and end of the material") makes the model write an
-    # intro to, or reach for, content it cannot see.
-    section_label = source.get("section_label") or ""
-    if section_label:
-        title_block = f"{title_block}{section_label}"
-        section_rule = (
-            "\n\n【这是整篇素材的一段】上面给出的只是原素材的其中一段。"
-            "第 6 条的覆盖面只针对这一段：把事实分散在这一段的开头、中间和结尾，"
-            "不要提及、概括或预告其它段落的内容。"
-            if lang == "zh" else
-            "\n\nNOTE: the material above is only ONE SECTION of a longer source. "
-            "Cover this section only — do not summarise, mention or announce "
-            "anything from the other sections.")
-    else:
-        section_rule = ""
-
-    def _build_prompt(batch: list[dict], extra_hint: str = "") -> str:
-        extra_hint = f"{section_rule}{extra_hint}"
-        if lang == "zh":
-            word_list = "\n".join(
-                f"{i + 1}. {c['word_zh']}（{c.get('pinyin', '')}）— {c.get('definition', '')}"
-                for i, c in enumerate(batch)
-            )
-            rendered = _render_prompt(tpl, {
-                "title": title_block,
-                "summary": summary_block,
-                "words": word_list,
-                "max_hsk": str(max_hsk),
-                "extra_hint": extra_hint,
-            })
-            return f"{rendered}\n\n{_KNOWLEDGE_CARD_AD_FILTER_RULE_ZH}"
-        # Non-Chinese decks (issue #806): knowledge mode is language-agnostic —
-        # the material's language never mattered, only the output language
-        # does. The background-vocabulary slider's shared 1-6 value maps to a
-        # CEFR cap here, exactly as in generate_sentences.
-        cfg = languages.get_lang_config(lang)
-        word_list = "\n".join(
-            f"{i + 1}. {c['word_zh']} — {c.get('definition_de') or c.get('definition') or ''}"
-            for i, c in enumerate(batch)
-        )
-        rendered = _KNOWLEDGE_PROMPT_NON_ZH.format(
-            lang_name=cfg["name_en"],
-            learner=cfg["learner_level"],
-            title=title_block,
-            summary=summary_block,
-            words=word_list,
-            background=f"CEFR A1-{_CEFR_LEVELS.get(max_hsk, 'B1')}",
-            sentence_limit=cfg["sentence_limit"],
-            extra_hint=extra_hint,
-        )
-        return f"{rendered}\n\n{_KNOWLEDGE_CARD_AD_FILTER_RULE_NON_ZH}"
-
-    sentences: list[dict] = []
-    remaining = list(cards)
-    prompts_sent: list[str] = []
-    # Looked up once per generation, not once per candidate sentence.
-    forms_by_card = {c["word_id"]: _card_surface_forms(c, lang) for c in cards}
-
-    def _run_round(batch: list[dict], extra_hint: str, label: str) -> None:
-        """One AI call for `batch`; moves every word it covered out of `remaining`."""
-        # #743: all-at-once batching (issue #563) can mean 30+ sentences in one
-        # response — a fixed 8192 cap left no room for that many, so the model's
-        # reply got cut off mid-array and the whole round used to be discarded.
-        # Budget scales with batch size (see _podcast_max_tokens); the gpt-5
-        # series shares this budget with internal reasoning tokens.
-        prompt = _build_prompt(batch, extra_hint)
-        prompts_sent.append(f"── {label} ──\n{prompt}" if prompts_sent else prompt)
-        raw = _call_api(model, [{"role": "user", "content": prompt}],
-                         _podcast_max_tokens(model, len(batch)), purpose="podcast")
-
-        items, truncated = _parse_json_array_salvage(raw)
-        if not items:
-            log_progress(progress_key, f"{label}：AI 回复无法解析，本轮作废")
-            return
-        if truncated:
-            log_progress(progress_key, f"{label}：AI 回复被截断，救回 {len(items)} 条")
-
-        # Scan in order: not trusting the AI's target_word tag, only the actual
-        # sentence content counts (same approach as briefing).
-        got = 0
-        drifted: list[str] = []
-        for item in items:
-            s_zh = (item.get("sentence_zh") or "").strip()
-            if not s_zh:
-                continue
-            matched = next(
-                (c for c in remaining
-                 if any(_word_match(f, s_zh, lang) for f in forms_by_card[c["word_id"]])),
-                None)
-            if matched is None:
-                continue          # no target word → drop (this mode allows no context sentences)
-            if not lang_detect.looks_like_language(s_zh, lang):
-                # #912: the material is nearly always in another language than
-                # the deck's (a German book, an English podcast) and the model
-                # follows it — writing a German sentence with the French target
-                # word dropped in. _word_match happily accepts that (it only
-                # looks for the word), so without this check the sentence went
-                # straight into the story. The word stays in `remaining`, so the
-                # missing-word rounds below simply ask for it again.
-                drifted.append(matched["word_zh"])
-                continue
-            remaining.remove(matched)
-            got += 1
-            sentences.append({
-                "word_ids": [matched["word_id"]],
-                "sentence_zh": s_zh,
-                "sentence_en": "",
-                "concept_en": "",
-                "concept_zh": "",
-                # #634: the prompt now makes the model plan topic/anchor/tier in
-                # reasoning_zh before writing — keep it, it shows in the card's
-                # background popup like kahneman's does.
-                "reasoning_zh": (item.get("reasoning_zh") or "").strip(),
-                "source_url": source.get("url"),
-                "source_title": source.get("title"),
-                "tokens": [],
-            })
-        if drifted:
-            log_progress(progress_key,
-                         f"{label}：{len(drifted)} 句不是目标语言（写成了素材的语言），已丢弃："
-                         + "、".join(drifted))
-        log_progress(progress_key, f"{label}：拿到 {got} 句，还差 {len(remaining)} 个词")
-
-    log_progress(progress_key, f"开始生成播客句子：{len(cards)} 个词，模型 {model}")
-
-    # Keep re-requesting the words the model skipped until none are left
-    # (issue #642). The old 3-round cap left plenty of words on the fallback
-    # sentence 我学了X这个词。
-    for round_no in range(1, MAX_PODCAST_ROUNDS + 1):
-        if not remaining:
-            break
-        missing = "、".join(c["word_zh"] for c in remaining)
-        if round_no == 1:
-            hint = ""
-            msg = f"生成播客句子…{attempt_label}"
-            batches = [remaining]
-        else:
-            # #642: the retry used to resend the *identical* prompt, so the model
-            # simply reproduced the same omissions. Name the skipped words and
-            # relax topic coverage — with a handful of words left, "cover every
-            # topic" is an instruction that cannot be satisfied.
-            hint = (f"\n\n【补漏轮】上一轮你漏掉了这些词：{missing}。"
-                    f"这一轮只需要为上面列出的每一个词各写一句话，一个都不能少。"
-                    f"词少的时候不必覆盖素材里的所有话题，但每句仍然必须包含"
-                    f"一个来自素材的专有名词。") if lang == "zh" else (
-                    f"\n\nRETRY ROUND: you skipped these words last time: {missing}. "
-                    f"Write one sentence for each of them — none may be missing. "
-                    f"Every sentence must be written in "
-                    f"{languages.get_lang_config(lang)['name_en']}, never in the "
-                    f"language of the material (some of your last sentences were "
-                    f"rejected for exactly that). "
-                    f"With only a few words left you no longer have to cover every "
-                    f"topic in the material, but each sentence must still name a "
-                    f"proper noun or a hard datum taken from it.")
-            msg = f"补漏 {len(remaining)} 个词（第{round_no}轮）…{attempt_label}"
-            # Late rounds go one word per call: with only a few words left this
-            # is the most reliable shape — the model has no room to "pick the
-            # easy ones" and drop the rest.
-            batches = ([[c] for c in remaining] if round_no >= PODCAST_SOLO_ROUND
-                       else [list(remaining)])
-        _set_progress(progress_key, phase="request", msg=msg,
-                      percent=min(20 + round_no * 12, 90))
-        if round_no > 1:
-            log_progress(progress_key,
-                         f"第{round_no}轮补漏"
-                         f"{'（每词单独一次调用）' if round_no >= PODCAST_SOLO_ROUND else ''}"
-                         f"：{missing}")
-        for batch in batches:
-            if not any(c in remaining for c in batch):
-                continue          # already covered by an earlier batch this round
-            _run_round(batch, hint, f"第{round_no}轮")
-
-    # Per-word fallback so every card ends up with a sentence. After #642 this
-    # only triggers when every round failed outright (API errors, censored
-    # replies) — not merely because the model skipped a word.
-    for card in remaining:
-        log_progress(progress_key, f"⚠️ {card['word_zh']}：{MAX_PODCAST_ROUNDS} 轮都没写出句子，用兜底句")
-        sentences.append({
-            "word_ids": [card["word_id"]],
-            # The Chinese filler sentence would be nonsense in a French deck;
-            # for other languages fall back to the word itself, which is at
-            # least honest about being a fallback (issue #806).
-            "sentence_zh": (card.get("source_sentence")
-                            or (f"我学了{card['word_zh']}这个词。" if lang == "zh"
-                                else f"{card['word_zh']}.")),
-            "sentence_en": "",
-            "concept_en": "",
-            "concept_zh": "",
-            "reasoning_zh": "",
-            "source_url": source.get("url"),
-            "source_title": source.get("title"),
-            "tokens": [],
-        })
-
-    _fill_translations(sentences, progress_key=progress_key, lang=lang)
-    return sentences, "\n\n".join(prompts_sent)
-
-
-# The chapter's source_text is book_pages HTML (<p> paragraphs); the prompt
-# wants prose, and the tags would just eat into the character budget.
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
-# ~40k German chars for a Kahneman-length chapter is normal; DeepSeek's
-# context handles far more, but there's no reason to pay for a whole book
-# if a chapter ever comes out unexpectedly huge.
-_CHAPTER_SOURCE_CHARS = 60000
-
-BOOK_CHAPTER_SUMMARY_PROMPT = """你在为一个中文学习者的读书笔记系统整理书籍章节摘要，
-结构必须和 Kahneman《思考，快与慢》的章节摘要完全一致。
-
-书名：{book_title}
-章节标记：{chapter_label}
-
-下面是这一章的原文（德语或英语）：
----
-{text}
----
-
-只返回一个 JSON 对象，不要 markdown 代码块，不要任何解释：
-{{"title_zh": "中文章节标题", "title_en": "英文章节标题（若原文本身是英文可直接照抄标题）",
-  "concept_zh": "一句话核心观点，不超过60个汉字",
-  "summary_zh": "300到500字的详细中文摘要，讲清本章的论点、举例和结论",
-  "examples_zh": ["从原文翻译的代表性句子1（不超过30个汉字）", "句子2", "句子3"]}}
-
-要求：
-- summary_zh 必须是连贯的一段中文，覆盖本章的核心论点、关键例子/实验、结论，不要分点罗列。
-- concept_zh 是全章浓缩成的一句话观点，不是标题，不超过60个汉字。
-- examples_zh 给 2 到 4 句，是从原文（德语/英语）翻译成中文的代表性句子或金句，每句不超过30个汉字，
-  不要逐字直译，要读起来像地道中文。
-- 全部输出用中文（title_en 除外）。"""
-
-
-def summarize_book_chapter(text: str, *, book_title: str, chapter_label: str,
-                           model: str | None = None) -> dict:
-    """One DeepSeek call (#864) to summarize a book chapter into the same
-    shape as data/kahneman_chapters.json: title_zh/title_en/concept_zh/
-    summary_zh/examples_zh.
-
-    Raises ValueError if the reply doesn't parse into that shape — routes/
-    books.py stores nothing and marks the chapter status='error' on failure,
-    same contract as dictionary_lookup(). A half-written chapter summary
-    (e.g. concept_zh but no summary_zh) would show up in the reader as a
-    a plausible-looking but broken concept card, which is worse than an
-    explicit error.
-    """
-    use_model = model or DEFAULT_MODEL
-    plain = _HTML_TAG_RE.sub(" ", text or "").strip()
-    if not plain:
-        raise ValueError("summarize_book_chapter: chapter has no source text")
-    sample = plain[:_CHAPTER_SOURCE_CHARS]
-
-    prompt = BOOK_CHAPTER_SUMMARY_PROMPT.format(
-        book_title=book_title, chapter_label=chapter_label or book_title, text=sample)
-
-    logger.info("[%s] summarize_book_chapter", use_model)
-    logger.debug("summarize_book_chapter: %s / %s", book_title, chapter_label)
-    raw = _call_api(use_model, [{"role": "user", "content": prompt}], max_tokens=2000,
-                    purpose="book-chapter-summary", thinking=False)
-
-    stripped = _strip_code_fence(raw).strip()
-    try:
-        data = json.loads(stripped)
-    except json.JSONDecodeError as e:
-        raise ValueError(
-            f"summarize_book_chapter: could not parse AI response as JSON: {e}. "
-            f"Raw response (first 500 chars): {raw[:500]!r}"
-        )
-    if not isinstance(data, dict):
-        raise ValueError(
-            f"summarize_book_chapter: expected a JSON object, got {type(data).__name__}. "
-            f"Raw response (first 500 chars): {raw[:500]!r}"
-        )
-
-    summary_zh = data.get("summary_zh")
-    concept_zh = data.get("concept_zh")
-    if not isinstance(summary_zh, str) or not summary_zh.strip():
-        raise ValueError(
-            f"summarize_book_chapter: missing non-empty 'summary_zh'. "
-            f"Raw response (first 500 chars): {raw[:500]!r}"
-        )
-    if not isinstance(concept_zh, str) or not concept_zh.strip():
-        raise ValueError(
-            f"summarize_book_chapter: missing non-empty 'concept_zh'. "
-            f"Raw response (first 500 chars): {raw[:500]!r}"
-        )
-
-    examples = data.get("examples_zh")
-    examples_zh = [e for e in examples if isinstance(e, str) and e.strip()] if isinstance(examples, list) else []
-
-    return {
-        "title_zh": (data.get("title_zh") or "").strip(),
-        "title_en": (data.get("title_en") or "").strip(),
-        "concept_zh": concept_zh.strip(),
-        "summary_zh": summary_zh.strip(),
-        "examples_zh": examples_zh,
-    }
 
 
 def estimate_story_tokens(num_cards: int) -> int:

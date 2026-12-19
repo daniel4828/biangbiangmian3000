@@ -228,7 +228,7 @@ decks → stories → story_sentences → entries（外键）
 
 - 所有数据库访问通过 `database/` 包——其他文件不写原始 SQL（`import database` 仍然有效）
 - 保持 `ai.py` 简洁——每种提示词类型对应一个函数；AI 返回的格式错误 JSON 始终用 try/except + 回退处理
-- 允许的外部依赖：`fastapi`、`uvicorn`、`anthropic`、`openai`、`edge-tts`、`pyyaml`、`python-multipart`、`jieba`、`pypinyin`、`pypdf`（书籍阅读器读 PDF，#836）、`argon2-cffi`（账号密码哈希）。播客/知识库/转录相关依赖（`alibabacloud_tingwu20230930`、`zhconv`、`notebooklm-py`、`youtube-transcript-api`、`trafilatura`、`python-docx`）已于 #1748 随功能移除。**EPUB 走标准库解析，不加 `ebooklib`/`beautifulsoup4`**（#836）。新增依赖必须同步更新 `requirements.txt`
+- 允许的外部依赖：`fastapi`、`uvicorn`、`anthropic`、`openai`、`edge-tts`、`pyyaml`、`python-multipart`、`jieba`、`pypinyin`、`argon2-cffi`（账号密码哈希）。播客/知识库/转录相关依赖（`alibabacloud_tingwu20230930`、`zhconv`、`notebooklm-py`、`youtube-transcript-api`、`trafilatura`、`python-docx`）和书籍阅读器依赖（`pypdf`）已于 #1748 随功能移除。新增依赖必须同步更新 `requirements.txt`
 - 前端无构建步骤——直接编辑 `static/` 下的文件
 - API 密钥只从环境变量读取，绝不写入代码或仓库
 - **不要在 8000 端口跑测试服务器**——Daniel 的浏览器连着它

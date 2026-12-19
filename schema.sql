@@ -1017,6 +1017,7 @@ CREATE TABLE IF NOT EXISTS sentence_translations (
 -- would silently shift every stored rendition and reading position by an
 -- unknown amount, so there is deliberately no "re-paginate" path.
 -- ---------------------------------------------------------------------------
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS books (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     title       TEXT NOT NULL,
@@ -1029,6 +1030,7 @@ CREATE TABLE IF NOT EXISTS books (
     created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS book_pages (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     book_id     INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -1040,6 +1042,7 @@ CREATE TABLE IF NOT EXISTS book_pages (
 
 -- Same shape as knowledge_renditions on purpose: both are the output of the
 -- one translate-then-annotate pipeline in knowledge/rendition.py.
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS book_renditions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     book_id    INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -1051,6 +1054,7 @@ CREATE TABLE IF NOT EXISTS book_renditions (
     UNIQUE(book_id, page_no, lang)
 );
 
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS book_progress (
     book_id    INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
     lang       TEXT NOT NULL,
@@ -1070,6 +1074,7 @@ CREATE INDEX IF NOT EXISTS idx_book_renditions_lookup ON book_renditions(book_id
 -- table of contents. EPUB only: PDF's ref_label is the real page number (a
 -- different string on every page), not a chapter marker, so grouping it
 -- would produce one "chapter" per page. See database/books.py.derive_chapters.
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS book_chapters (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     book_id       INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -1102,6 +1107,7 @@ CREATE INDEX IF NOT EXISTS idx_book_chapters_book ON book_chapters(book_id, numb
 -- the actual annotated reading material is the book page itself).
 -- Structure deliberately mirrors knowledge_renditions column-for-column.
 -- ---------------------------------------------------------------------------
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS book_chapter_renditions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     chapter_id INTEGER NOT NULL REFERENCES book_chapters(id) ON DELETE CASCADE,

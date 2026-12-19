@@ -1,4 +1,66 @@
 
+// The model dropdown's options, used by the header-search composer (review.js).
+// static/index.html already carries two copies of this list for the story
+// modals; this is deliberately a third *place* but the only one in JS — do not
+// add a fourth by copying it into a template string somewhere else.
+const KNOWLEDGE_CHAT_MODELS = [
+  ['gpt-6-luna', 'GPT-6 Luna — OpenAI, default'],
+  ['gpt-6-sol', 'GPT-6 Sol — OpenAI, balanced'],
+  ['gpt-6.2-sol', 'GPT-6.2 Sol — OpenAI, balanced + newest'],
+  ['gpt-6.1-sol', 'GPT-6.1 Sol — OpenAI, balanced'],
+  ['gpt-6-astra', 'GPT-6 Astra — OpenAI flagship'],
+  ['deepseek-v4-flash', 'DeepSeek V4 Flash — cheap, reliable'],
+  ['deepseek-v4-pro', 'DeepSeek V4 Pro — higher quality'],
+  ['glm-4.7', 'GLM-4.7 — Zhipu, best Chinese value'],
+  ['glm-5', 'GLM-5 — Zhipu flagship'],
+  ['glm-4.7-flash', 'GLM-4.7-Flash — Zhipu, free'],
+  ['qwen-turbo', 'Qwen Turbo — Alibaba, cheap'],
+  ['claude-haiku-4-5-20251001', 'Haiku — Anthropic fast'],
+  ['claude-sonnet-4-6', 'Sonnet — Anthropic balanced'],
+  ['claude-opus-4-6', 'Opus — Anthropic flagship'],
+  ['gpt-5-mini', 'GPT-5 Mini — OpenAI, cheap'],
+  ['gpt-5.6-luna', 'GPT-5.6 Luna — OpenAI, cheap + newest'],
+  ['gpt-5.6-terra', 'GPT-5.6 Terra — OpenAI, balanced'],
+  ['gpt-5.6-sol', 'GPT-5.6 Sol — OpenAI flagship'],
+];
+
+// Antwortfeld beim Tippen direkt über der Tastatur halten: iOS scrollt das
+// fokussierte Feld sonst weit nach oben, sodass der deutsche Satz und das
+// Zeit-/Personen-Etikett darüber verschwinden. Wir richten die Unterkante des
+// Feldes an der Unterkante des sichtbaren Bereichs (visualViewport) aus.
+// (Lag bis #1748 in books.js, das mit dem Buchleser entfernt wurde.)
+(function _keepAnswerInputAboveKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const IDS = new Set(['creating-input', 'word-bank-input']);
+  let active = null;
+  let timers = [];
+  function align() {
+    if (!active || document.activeElement !== active) return;
+    // Tastatur noch nicht offen → nichts tun (Desktop / Hardware-Tastatur).
+    if (vv.height >= window.innerHeight - 60) return;
+    // Unterkante = „Check Answer“ (liegt unter dem Feld), sonst das Feld selbst.
+    const btn = document.getElementById('reveal-btn');
+    const anchor = (btn && btn.offsetParent) ? btn : active;
+    const r = anchor.getBoundingClientRect();
+    const delta = r.bottom - vv.offsetTop - vv.height + 8;
+    if (Math.abs(delta) > 2) window.scrollBy(0, delta);
+  }
+  function schedule() {
+    timers.forEach(clearTimeout);
+    timers = [50, 200, 400, 700].map(ms => setTimeout(align, ms));
+  }
+  document.addEventListener('focusin', e => {
+    if (!e.target || !IDS.has(e.target.id)) return;
+    active = e.target;
+    schedule();
+  });
+  document.addEventListener('focusout', e => {
+    if (e.target === active) { active = null; timers.forEach(clearTimeout); }
+  });
+  vv.addEventListener('resize', () => { if (active) schedule(); });
+})();
+
 // ── Busy indicator while a deck opens (#1690) ───────────────────────────────
 // Clicking a deck first asks the server for today's due cards (which also tops
 // up the daily target and builds the queue) before the story-setup modal can
@@ -256,7 +318,7 @@ function _resumeBackgroundReview(ctx) {
     deckName   = ctx.deckName;
     rootDeckId = ctx.rootDeckId;
     quickMode  = false;
-    _doStartReviewMixed(ctx.topic, ctx.maxHsk, ctx.model, ctx.grammarFocus, ctx.grammarPct, ctx.mode, false, ctx.chapterIds, null, ctx.episodeIds, ctx.bookChapterId);
+    _doStartReviewMixed(ctx.topic, ctx.maxHsk, ctx.model, ctx.grammarFocus, ctx.grammarPct, ctx.mode, false, ctx.chapterIds, null, ctx.episodeIds);
     return;
   }
   deckId     = ctx.deckId;
@@ -264,10 +326,10 @@ function _resumeBackgroundReview(ctx) {
   deckName   = ctx.deckName;
   rootDeckId = ctx.rootDeckId;
   quickMode  = false;
-  _doStartReview(ctx.topic, ctx.maxHsk, ctx.model, ctx.grammarFocus, ctx.grammarPct, ctx.mode, ctx.chapterIds, null, ctx.episodeIds, ctx.bookChapterId);
+  _doStartReview(ctx.topic, ctx.maxHsk, ctx.model, ctx.grammarFocus, ctx.grammarPct, ctx.mode, ctx.chapterIds, null, ctx.episodeIds);
 }
 
-async function _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null, bookChapterId = null) {
+async function _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null) {
   if (quickMode) {
     setLoading('Loading audio…', true);
     try {
@@ -297,20 +359,20 @@ async function _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mo
     const resumeCtx = {
       key: `${storyDeckId}/${storyCategory}`,
       deckId, category, deckName, rootDeckId, storyDeckId, storyCategory,
-      topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId,
+      topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds,
       sources: _storyLoadingSources,   // #929: re-shown when this run is re-opened
     };
     _bgLeaveRequested = false;
     _bgActiveResume = resumeCtx;
     _showLoadingBgButton();
 
-    const storyUrl = `/api/story/${storyDeckId}/${storyCategory}` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId);
+    const storyUrl = `/api/story/${storyDeckId}/${storyCategory}` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds);
     const bgUrl = storyUrl + (storyUrl.includes('?') ? '&' : '?') + 'background=true';
     let todayData, storyData;
     try {
       todayData = await api('GET', `/api/today/${deckId}/${category}${_langQP('?')}`);
       storyData = await _fetchStoryOrNewsRegen(storyDeckId, storyCategory, topic, maxHsk, model,
-        grammarFocus, grammarPct, mode, chapterIds, articles, bgUrl, episodeIds, bookChapterId);
+        grammarFocus, grammarPct, mode, chapterIds, articles, bgUrl, episodeIds);
     } catch (e) {
       await _startQuickFallback(e.message);
       return;
@@ -388,10 +450,10 @@ async function _startQuickFallback(reason) {
 // a session).
 async function _fetchStoryOrNewsRegen(storyDeckId, storyCategory, topic, maxHsk, model,
                                       grammarFocus, grammarPct, mode, chapterIds, articles, bgUrl,
-                                      episodeIds, bookChapterId) {
+                                      episodeIds) {
   if (mode === 'paste' && articles && articles.length) {
     const url = `/api/story/${storyDeckId}/${storyCategory}/regenerate`
-      + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId);
+      + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds);
     return api('POST', url, { articles });
   }
   return _pollBackgroundStory(bgUrl);
@@ -401,7 +463,7 @@ async function _fetchStoryOrNewsRegen(storyDeckId, storyCategory, topic, maxHsk,
 // previously a single episodeId / `episode_id` param). Backend accepts the new
 // comma-joined `episode_ids` and still accepts the old singular `episode_id`,
 // but the frontend only ever sends the former now.
-function _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId) {
+function _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds) {
   const p = new URLSearchParams();
   if (topic)                              p.set('topic', topic);
   if (maxHsk !== 3)                       p.set('max_hsk', maxHsk);
@@ -411,7 +473,6 @@ function _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chap
   if (mode && mode !== 'story')           p.set('mode', mode);
   if (chapterIds && chapterIds.length)    p.set('chapter_ids', chapterIds.join(','));
   if (episodeIds && episodeIds.length)    p.set('episode_ids', episodeIds.join(','));
-  if (bookChapterId)                      p.set('book_chapter_id', bookChapterId);
   // Words per AI call (issue #563 podcast-only, #574 all modes) — persisted
   // per mode in localStorage (like setupModel) rather than yet another
   // positional parameter through every call chain. Unset = mode default.
@@ -593,7 +654,7 @@ function confirmAllStart(existing) {
   return startReviewMixed(_homeAllId, _LANG_TAB_LABELS[a.lang] || a.lang, false, false, existing);
 }
 
-async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', noStory = false, chapterIds = null, articles = null, episodeIds = null, bookChapterId = null) {
+async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', noStory = false, chapterIds = null, articles = null, episodeIds = null) {
   setLoading(noStory ? 'Loading…' : 'Generating stories…', !noStory);
   if (!noStory) {
     setLoadingStep(10, null, 'Sending request to AI…');
@@ -614,7 +675,7 @@ async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPc
       // Load a single unified story covering all categories (1 AI call instead of 3).
       // Same background mechanism as a single category: the loading screen gets
       // "Continue in background" / Cancel, so the user can browse, chat or leave.
-      const storyUrl = `/api/story/${rootDeckId}/unified` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId);
+      const storyUrl = `/api/story/${rootDeckId}/unified` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds);
       const bgUrl = storyUrl + (storyUrl.includes('?') ? '&' : '?') + 'background=true';
       _bgLeaveRequested = false;
       _bgActiveResume = {
@@ -622,14 +683,14 @@ async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPc
         langQ: _langQ(), multi: _multiLangSession, lang: activeLang(),
         deckId, category, deckName, rootDeckId,
         storyDeckId: rootDeckId, storyCategory: 'unified',
-        topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId,
+        topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds,
         sources: _storyLoadingSources,
       };
       _showLoadingBgButton();
       let storyData;
       try {
         storyData = await _fetchStoryOrNewsRegen(rootDeckId, 'unified', topic, maxHsk, model,
-          grammarFocus, grammarPct, mode, chapterIds, articles, bgUrl, episodeIds, bookChapterId);
+          grammarFocus, grammarPct, mode, chapterIds, articles, bgUrl, episodeIds);
       } catch (e) {
         await _startQuickFallback(e.message);
         return;
@@ -716,7 +777,7 @@ async function startReviewUnfinished() {
   }
 }
 
-async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null, bookChapterId = null) {
+async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null) {
   unfinishedMode = true;
   setLoading('Loading cards…');
   // In "existing" story mode, never trigger generation — fetch cached stories only.
@@ -737,9 +798,9 @@ async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, gram
     try {
       if (!noGen && mode === 'paste' && articles && articles.length) {
         story = await api('POST', `/api/story/${firstDeckId}/unified/regenerate`
-          + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId), { articles });
+          + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds), { articles });
       } else {
-        let url = `/api/story/${firstDeckId}/unified` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId);
+        let url = `/api/story/${firstDeckId}/unified` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds);
         if (noGen) url += (url.includes('?') ? '&' : '?') + 'no_generate=true';
         story = await api('GET', url);
       }
@@ -2982,8 +3043,7 @@ function initHeaderSearch() {
   });
   _renderHeaderSearchLang();
   _updateHeaderSearchClear();
-  // #1403: composer tool row. Deferred: KNOWLEDGE_CHAT_MODELS is declared
-  // further down in this file, after initHeaderSearch() runs.
+  // #1403: composer tool row.
   setTimeout(_renderHsModel, 0);
   const modelSel = document.getElementById('hs-model');
   if (modelSel) modelSel.addEventListener('change', () => {

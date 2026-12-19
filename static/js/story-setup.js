@@ -200,9 +200,7 @@ function updateSetupMode() {
   const btn = document.getElementById('setup-generate-btn');
   const kahnemanSection = document.getElementById('setup-kahneman-section');
   const pasteSection = document.getElementById('setup-paste-section');
-  const bookSection = document.getElementById('setup-book-section');
   pasteSection.style.display = 'none';
-  if (bookSection) bookSection.style.display = 'none';
   _autoSwitchModelForMode(mode);
 
   // Words-only mode (issue #547): no story is generated, so the story-only
@@ -259,12 +257,6 @@ function updateSetupMode() {
     pasteSection.style.display = 'block';
     btn.textContent = 'Generate summary';
     if (!document.getElementById('setup-paste-blocks').children.length) addPasteBlock();
-  } else if (mode === 'book') {
-    topicLabel.style.display = 'none';
-    kahnemanSection.style.display = 'none';
-    if (bookSection) bookSection.style.display = 'block';
-    btn.textContent = 'Generate from chapter';
-    _loadBooksForSetup();
   } else if (mode === 'vocab') {
     topicLabel.style.display = 'none';
     kahnemanSection.style.display = 'none';
@@ -295,13 +287,12 @@ const SERVER_MODEL_VALUE = 'briefing-server';
 const MODE_MODEL_DEFAULTS = {
   story: 'gpt-6-luna',
   kahneman: 'gpt-6-luna',
-  book: 'gpt-6-luna',
   paste: SERVER_MODEL_VALUE,
 };
 // The previous default was also saved as a per-mode choice. Migrate it once
 // so existing browsers receive the new default, while later manual picks stay.
 if (!localStorage.getItem('gpt6LunaDefaultApplied')) {
-  for (const mode of ['story', 'book', 'kahneman']) {
+  for (const mode of ['story', 'kahneman']) {
     if (localStorage.getItem('setupModel:' + mode) === 'deepseek-v4-flash')
       localStorage.setItem('setupModel:' + mode, 'gpt-6-luna');
   }
@@ -459,17 +450,23 @@ let _currentReasoningIsKnowledge = false;
 // link as source_url ("/#podcast-12" or "/#knowledge-12"). Those targets no
 // longer exist: the link is only used to recognise such sentences and must
 // never be rendered as a click target (see _externalSourceUrl). Returns null
-// for kahneman, book mode and any external URL.
+// for kahneman, old book-mode stories and any external URL.
 function _episodeIdFromSourceUrl(url) {
   const m = /^\/#(?:podcast|knowledge)-(\d+)$/.exec(url || '');
   return m ? parseInt(m[1], 10) : null;
+}
+
+// In-app link of an old book-mode story ("/#book-3-chapter-2"). The e-book
+// reader is gone (#1748, D13), so the link is never a click target.
+function _isRemovedBookLink(url) {
+  return /^\/#book-\d+-chapter-\d+$/.test(url || '');
 }
 
 // source_url without links into removed screens: '' for the in-app hash links
 // above, the URL itself otherwise. Everything that makes a sentence's source a
 // click target goes through this, so old stories degrade to plain text.
 function _externalSourceUrl(url) {
-  return _episodeIdFromSourceUrl(url) !== null ? '' : (url || '');
+  return (_episodeIdFromSourceUrl(url) !== null || _isRemovedBookLink(url)) ? '' : (url || '');
 }
 
 // Whether this sentence's explanation belongs in the 💡 popup (old knowledge
@@ -535,9 +532,8 @@ function _newsSourceHtml(s) {
   const label = [title, s.source_name || ''].filter(Boolean).join(' · ');
   if (!label) return '';
   const inner = `${_escHtml(label)} ↗`;
-  // Links into removed screens (old knowledge/podcast stories) stay plain
-  // text; book chapter links (/#book-N-chapter-M) are wired by the caller.
-  if (s.source_url && _episodeIdFromSourceUrl(s.source_url) === null) {
+  // Links into removed screens (old knowledge/podcast/book stories) stay plain text.
+  if (s.source_url && _externalSourceUrl(s.source_url)) {
     const href = _escHtml(s.source_url).replace(/"/g, '&quot;');
     return `<a class="news-source-line" href="${href}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${inner}</a>`;
   }
@@ -666,22 +662,6 @@ function _renderNewsBackSource(s) {
   if (ctx && url && !hidesCtx) {
     const c = el.querySelector('.news-back-context');
     if (c) c.onclick = () => window.open(url, '_blank', 'noopener');
-  }
-  // Book mode's clickable source title (issue #865): the news-back-source
-  // slot, but a book chapter isn't an external page to open
-  // in a new tab — clicking it pops the chapter's own summary modal (#864's
-  // kahneman-style concept + summary), which is what Daniel actually asked for
-  // ("quick summary of this chapter while reviewing").
-  const bookLink = el.querySelector('a.news-source-line');
-  if (bookLink) {
-    const m = /^\/#book-(\d+)-chapter-(\d+)$/.exec(bookLink.getAttribute('href') || '');
-    if (m) {
-      bookLink.onclick = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        openBookChapterSummary(parseInt(m[1], 10), parseInt(m[2], 10));
-      };
-    }
   }
 }
 
@@ -830,96 +810,6 @@ function _getSelectedChapterIds() {
     .map(cb => parseInt(cb.value));
 }
 
-// ── Book chapter picker (issue #865): two dropdowns, book then chapter — a
-// reading list makes no sense here (unlike knowledge mode's multi-select),
-// Daniel's ask was "pick a book, pick a chapter". Only EPUBs are listed
-// (PDFs have no chapter structure, #864) and only chapters with
-// status==='summarized' are selectable (an unsummarized chapter has no
-// material to build sentences from).
-let _setupBooks = null;          // null = not loaded yet; [] once loaded (possibly empty)
-let _setupBookChaptersCache = {}; // book id -> chapters response ({chapters, available, reason})
-
-async function _loadBooksForSetup() {
-  const bookSel = document.getElementById('setup-book-select');
-  const loading = document.getElementById('setup-book-loading');
-  if (!bookSel) return;
-  if (_setupBooks === null) {
-    if (loading) loading.style.display = 'block';
-    try {
-      const books = await api('GET', '/api/books');
-      _setupBooks = (books || []).filter(b => b.format === 'epub');
-    } catch (e) {
-      _setupBooks = [];
-    }
-    if (loading) loading.style.display = 'none';
-  }
-  const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  if (!_setupBooks.length) {
-    bookSel.innerHTML = '<option value="">No books uploaded yet</option>';
-    bookSel.disabled = true;
-    _renderSetupBookChapters([], null);
-    return;
-  }
-  bookSel.disabled = false;
-  bookSel.innerHTML = _setupBooks.map(b => `<option value="${b.id}">${esc(b.title)}</option>`).join('');
-  await _onSetupBookChange();
-}
-
-async function _onSetupBookChange() {
-  const bookSel = document.getElementById('setup-book-select');
-  const loading = document.getElementById('setup-book-loading');
-  if (!bookSel || !bookSel.value) { _renderSetupBookChapters([], null); return; }
-  const bookId = parseInt(bookSel.value, 10);
-  if (!_setupBookChaptersCache[bookId]) {
-    if (loading) loading.style.display = 'block';
-    try {
-      _setupBookChaptersCache[bookId] = await api('GET', `/api/books/${bookId}/chapters`);
-    } catch (e) {
-      _setupBookChaptersCache[bookId] = { chapters: [], available: false, reason: 'Failed to load chapters.' };
-    }
-    if (loading) loading.style.display = 'none';
-  }
-  _renderSetupBookChapters(_setupBookChaptersCache[bookId].chapters, _setupBookChaptersCache[bookId]);
-}
-
-function _renderSetupBookChapters(chapters, data) {
-  const chapterSel = document.getElementById('setup-book-chapter-select');
-  const hint = document.getElementById('setup-book-hint');
-  if (!chapterSel) return;
-  const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  // Only chapters that already have a summary can seed a story (issue #865) —
-  // an unsummarized chapter has no material for the AI to work from.
-  const summarized = (chapters || []).filter(ch => ch.status === 'summarized');
-  if (!chapters || !chapters.length) {
-    chapterSel.innerHTML = '<option value="">—</option>';
-    chapterSel.disabled = true;
-    if (hint) {
-      hint.style.display = 'block';
-      hint.textContent = (data && data.reason) || 'Select a book first.';
-    }
-    return;
-  }
-  if (!summarized.length) {
-    chapterSel.innerHTML = '<option value="">—</option>';
-    chapterSel.disabled = true;
-    if (hint) {
-      hint.style.display = 'block';
-      hint.textContent = '这本书还没有生成过章节摘要';
-    }
-    return;
-  }
-  if (hint) hint.style.display = 'none';
-  chapterSel.disabled = false;
-  chapterSel.innerHTML = summarized.map(ch =>
-    `<option value="${ch.id}">第${ch.number}章 · ${esc(ch.title_zh || ch.ref_label || '')}</option>`).join('');
-}
-
-function _getSelectedBookChapterId() {
-  const chapterSel = document.getElementById('setup-book-chapter-select');
-  const v = chapterSel && chapterSel.value;
-  return v ? parseInt(v, 10) : null;
-}
-
 function confirmStorySetup() {
   const topic       = document.getElementById('setup-topic').value.trim() || null;
   const maxHsk      = parseInt(document.getElementById('setup-hsk-slider').value, 10);
@@ -950,15 +840,9 @@ function confirmStorySetup() {
         return { id: n, kind: 'kahneman', title: `第${n}章 ${ch?.title_zh || ''}`.trim() };
       })
     : [];
-  const bookChapterId = mode === 'book' ? _getSelectedBookChapterId() : null;
   // Paste needs at least one non-empty text (#396).
   if (mode === 'paste' && !articles.length) {
     showError('Paste mode needs at least one text — paste some content first.');
-    return;
-  }
-  // Book mode requires picking a chapter (issue #865).
-  if (mode === 'book' && !bookChapterId) {
-    showError('Book mode needs a chapter — select one first.');
     return;
   }
   // Words per AI call (issue #563 podcast-only, #574 all modes): empty input
@@ -999,20 +883,20 @@ function confirmStorySetup() {
     return;
   }
   if (_setupIsDeckListRegen) {
-    _doRegenStoryForDeckList(_deckListRegenId, topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, articles, episodeIds, bookChapterId);
+    _doRegenStoryForDeckList(_deckListRegenId, topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, articles, episodeIds);
   } else if (_setupIsRegen) {
-    _doRegenerateStory(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, articles, episodeIds, bookChapterId);
+    _doRegenerateStory(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, articles, episodeIds);
   } else if (_setupIsUnfinished) {
-    _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, articles, episodeIds, bookChapterId);
+    _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, articles, episodeIds);
   } else if (_setupIsMixed) {
     // noStory=false: confirmStorySetup always wants a fresh generation, unlike
     // the `?scope=` quick paths above that call this with noStory=true directly.
     // (Pre-#482 this call under-supplied args, so chapterIds silently landed in
     // the noStory slot — harmless for story/paste/news since chapterIds was null
     // there, but it would have broken kahneman+podcast in mixed review.)
-    _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPct, mode, false, chapterIds, articles, episodeIds, bookChapterId);
+    _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPct, mode, false, chapterIds, articles, episodeIds);
   } else {
-    _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, articles, episodeIds, bookChapterId);
+    _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, articles, episodeIds);
   }
 }
 
@@ -1843,7 +1727,7 @@ async function regenerateStory() {
   }
 }
 
-async function _doRegenerateStory(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null, bookChapterId = null) {
+async function _doRegenerateStory(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null) {
   setLoading('Regenerating story…', true);
   setLoadingStep(10, null, 'Sending request to AI…');
   _startFakeProgress(10, 55, 45000);
@@ -1863,7 +1747,7 @@ async function _doRegenerateStory(topic, maxHsk, model, grammarFocus, grammarPct
     _startStoryProgressPoll(storyDeckId, storyCategory);
     let storyData;
     try {
-      storyData = await api('POST', `/api/story/${storyDeckId}/${storyCategory}/regenerate` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId), { articles });
+      storyData = await api('POST', `/api/story/${storyDeckId}/${storyCategory}/regenerate` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds), { articles });
     } catch (e) {
       _stopFakeProgress(); _stopStoryProgressPoll();
       _clearRegenBgState();
@@ -1993,7 +1877,7 @@ async function regenerateStoryFromList(deckId, category = 'unified') {
 // Regenerate a deck's story in the BACKGROUND: instead of a blocking full-screen
 // loader, show a small persistent banner and let the user keep reviewing. When
 // the new story is ready the banner turns into a clickable "open for review".
-async function _doRegenStoryForDeckList(deckId, topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null, bookChapterId = null) {
+async function _doRegenStoryForDeckList(deckId, topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null) {
   // Read (not a parameter): confirmStorySetup calls this positionally the same
   // way it's called for every other setup-modal path, and regenerateStoryFromList
   // already stashed the category here when the modal was opened (#857).
@@ -2012,7 +1896,7 @@ async function _doRegenStoryForDeckList(deckId, topic, maxHsk, model, grammarFoc
   }
 
   try {
-    await api('POST', `/api/story/${deckId}/${category}/regenerate` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId), { articles });
+    await api('POST', `/api/story/${deckId}/${category}/regenerate` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds), { articles });
     // Warm the audio cache in the background so review starts fast; don't block
     // the "ready" banner on it.
     _preloadWithProgress(deckId, category, () => {}).catch(() => {});

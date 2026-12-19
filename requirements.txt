@@ -12,5 +12,4 @@ PyYAML>=6.0,<7.0
 python-multipart>=0.0.22,<0.1
 jieba>=0.42,<1.0
 pypinyin>=0.55,<1.0
-pypdf>=6.0,<7.0
 argon2-cffi>=23.1,<26

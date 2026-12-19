@@ -1,6 +1,6 @@
 
-// Archive screen (stories and sessions). Moved verbatim out of books.js (#1748, T07)
-// so the e-book reader file can be deleted without it.
+// Archive screen (stories and sessions). Moved verbatim out of the former e-book
+// reader file (#1748, T07), which has since been deleted (D13).
 // ── Archive (#1023) ──────────────────────────────────────────────────────────
 // The app produced two things it never let him read back: every story it wrote,
 // and every session he sat through. Both are already in the database (stories /

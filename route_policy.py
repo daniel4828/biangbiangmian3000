@@ -78,17 +78,6 @@ POLICY: dict[str, str] = {
     # --- routes/ai_settings.py -------------------------------------------------
     "/api/ai-backend": MEMBER,     # partial: Codex part owner-only (see docstring)
 
-    # --- routes/books.py ---------------------------------------------------------
-    "/api/books": MEMBER,
-    "/api/books/upload-progress/{job_id}": MEMBER,
-    "/api/books/{book_id}": MEMBER,
-    "/api/books/{book_id}/page/{page_no}": MEMBER,
-    "/api/books/{book_id}/chapters": MEMBER,
-    "/api/books/{book_id}/rescan-chapters": MEMBER,
-    "/api/books/{book_id}/chapters/{number}": MEMBER,
-    "/api/books/{book_id}/chapters/{number}/summarize": MEMBER,
-    "/api/books/{book_id}/progress": MEMBER,
-
     # --- routes/browse.py --------------------------------------------------------
     "/api/import": OWNER,          # reads the server's imports/ directory
     "/api/word/{word_id}": MEMBER,

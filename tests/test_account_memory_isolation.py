@@ -2,7 +2,7 @@
 
 Scenario C: two accounts with identical vocabulary (same deck/card ids in
 separate databases) must not share session queues.
-Scenario I: background jobs (upload, import, story generation) of two accounts
+Scenario I: background jobs (import, story generation) of two accounts
 run side by side; job ids, progress, cancel flags and dedup sets never cross.
 """
 import asyncio
@@ -19,7 +19,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 import account_context
 import account_state
 import ai
-import books
 import database
 import database.core
 import database.decks
@@ -29,7 +28,6 @@ from account_context import Account, NoAccountError
 from fastapi import HTTPException
 from starlette.datastructures import UploadFile
 
-from routes import books as books_routes
 from routes import imports as import_routes
 from routes import story as story_routes
 from routes import tasks as task_routes
@@ -95,7 +93,6 @@ def _reset_registries() -> None:
                 ai._story_log, ai._comma_checked, tts._preload_progress,
                 story_routes._generating, story_routes._topup_last,
                 story_routes._topup_running, import_routes._import_jobs,
-                books_routes._upload_jobs, books_routes._summarize_running,
                 task_routes._ad_hoc):
         reg.clear_all()
 
@@ -270,63 +267,6 @@ def test_spawn_without_account_raises_in_multi_user_mode(accts):
 # ---------------------------------------------------------------------------
 # Scenario I: background jobs
 # ---------------------------------------------------------------------------
-
-def _upload(title: str) -> str:
-    upload = UploadFile(file=io.BytesIO(b"epub-bytes"), filename=f"{title}.epub")
-    result = asyncio.run(books_routes.upload_book(
-        upload, title=title, source_lang=None, char_budget=1000))
-    return result["job_id"]
-
-
-def test_book_upload_jobs_are_account_private(accts, tmp_path, monkeypatch):
-    alice, ben = accts
-    gates = {"Alice-Book": threading.Event(), "Ben-Book": threading.Event()}
-
-    def fake_ingest(path, filename, title=None, **kwargs):
-        gates[title].wait(10)
-        return {"title": title, "page_count": 3}
-
-    monkeypatch.setattr(books, "ingest_file", fake_ingest)
-
-    with account_context.use(alice):
-        alice_job = _upload("Alice-Book")
-    with account_context.use(ben):
-        ben_job = _upload("Ben-Book")
-        # Alice's job id is unknown to Ben: 404, no status leaked.
-        with pytest.raises(HTTPException) as err:
-            books_routes.upload_progress(alice_job)
-        assert err.value.status_code == 404
-        assert books_routes.upload_progress(ben_job)["title"] == "Ben-Book"
-        assert [t["id"] for t in task_routes._book_tasks()] == [f"book:{ben_job}"]
-    with account_context.use(alice):
-        with pytest.raises(HTTPException) as err:
-            books_routes.upload_progress(ben_job)
-        assert err.value.status_code == 404
-        assert books_routes.upload_progress(alice_job)["status"] == "running"
-
-    gates["Alice-Book"].set()
-    with account_context.use(alice):
-        assert _wait_until(
-            lambda: books_routes.upload_progress(alice_job)["status"] == "done")
-        assert books_routes.upload_progress(alice_job)["summary"]["title"] == "Alice-Book"
-    # Ben's job is untouched by Alice finishing.
-    with account_context.use(ben):
-        assert books_routes.upload_progress(ben_job)["status"] == "running"
-    gates["Ben-Book"].set()
-    with account_context.use(ben):
-        assert _wait_until(
-            lambda: books_routes.upload_progress(ben_job)["status"] == "done")
-
-
-def test_chapter_summarize_dedup_is_per_account(accts):
-    alice, ben = accts
-    with account_context.use(alice):
-        books_routes._summarize_running.add((1, 1))
-    with account_context.use(ben):
-        assert (1, 1) not in books_routes._summarize_running
-    with account_context.use(alice):
-        assert (1, 1) in books_routes._summarize_running
-
 
 def test_import_jobs_are_account_private(accts, monkeypatch):
     alice, ben = accts

@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.webmanifest">
   <meta name="theme-color" content="#f1f5f9">
   <script src="/static/theme.js?v=3"></script>
-  <link rel="stylesheet" href="/static/style.css?v=28">
+  <link rel="stylesheet" href="/static/style.css?v=29">
   <!-- Dictionary-result styling, shared with the standalone /dict page
        (#1055): the header search box renders lookups with shared.js's
        renderDictResult(), so both pages must load the same sheet. -->
@@ -673,15 +673,10 @@
     <div id="view-settings-content"></div>
   </div>
 
-  <!-- Book reader: uploaded EPUB/PDF read page by page in the target language (#836) -->
   <!-- Archive (#1023): the two things the app produced but never let him read
        back — every generated story, and every study session. -->
   <div id="view-archive" style="display:none">
     <div id="view-archive-content" style="max-width:860px;margin:0 auto;padding:16px"></div>
-  </div>
-
-  <div id="view-books" style="display:none">
-    <div id="view-books-content" style="max-width:720px;margin:0 auto;padding:16px"></div>
   </div>
 
 </main>
@@ -992,19 +987,18 @@
 <!-- app.js is split into classic scripts (#1668). Order matters: each file may only
      use, at load time, names defined in itself or an earlier file; boot.js must stay last.
      tests/frontend_source.py reads this order. -->
-<script src="/static/app.js?v=39"></script>
+<script src="/static/app.js?v=40"></script>
 <script src="/static/js/word-tools.js?v=1"></script>
-<script src="/static/js/home.js?v=3"></script>
+<script src="/static/js/home.js?v=4"></script>
 <script src="/static/js/browse.js?v=1"></script>
 <script src="/static/js/settings.js?v=2"></script>
 <script src="/static/js/key-capture.js?v=1"></script>
 <script src="/static/js/tools.js?v=1"></script>
-<script src="/static/js/review.js?v=5"></script>
-<script src="/static/js/story-setup.js?v=2"></script>
-<script src="/static/js/misc.js?v=2"></script>
+<script src="/static/js/review.js?v=6"></script>
+<script src="/static/js/story-setup.js?v=3"></script>
+<script src="/static/js/misc.js?v=3"></script>
 <script src="/static/js/stats.js?v=1"></script>
-<script src="/static/js/books.js?v=3"></script>
-<script src="/static/js/archive.js?v=1"></script>
+<script src="/static/js/archive.js?v=2"></script>
 <script src="/static/js/shell.js?v=1"></script>
 <script src="/static/js/boot.js?v=3"></script>
 
@@ -1066,7 +1060,6 @@
         <option value="expository">📚 Expository — informative text</option>
         <option value="kahneman" class="setup-mode-zh-only">🧠 Kahneman — cognitive bias style</option>
         <option value="paste" class="setup-mode-zh-only">📋 Paste content — summarize anything</option>
-        <option value="book">📖 Book — chapter review</option>
         <option value="vocab">🔤 Words only — no story, single vocab</option>
       </select>
     </label>
@@ -1091,15 +1084,6 @@
       </div>
       <div id="setup-paste-blocks"></div>
       <button class="edit-cancel-btn" style="padding:4px 10px;font-size:12px;margin-top:6px" onclick="addPasteBlock()">+ Add text</button>
-    </div>
-    <!-- Book chapter selector (shown only in book mode, issue #865): pick a book, then a chapter -->
-    <div id="setup-book-section" style="display:none">
-      <label class="edit-label" style="margin:0">Book</label>
-      <select class="edit-input" id="setup-book-select" style="margin-bottom:6px" onchange="_onSetupBookChange()"></select>
-      <label class="edit-label" style="margin:0">Chapter</label>
-      <select class="edit-input" id="setup-book-chapter-select" style="margin-bottom:6px"></select>
-      <div id="setup-book-hint" style="display:none;font-size:12px;color:var(--muted,#888);margin:2px 0 6px"></div>
-      <div id="setup-book-loading" style="display:none;padding:12px;text-align:center;color:var(--muted,#888);font-size:13px">Loading…</div>
     </div>
     <div id="setup-voice-section"></div>
     <label class="edit-label" id="setup-topic-label">Topic <span style="font-weight:400;text-transform:none">(optional)</span>

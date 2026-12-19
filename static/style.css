@@ -7548,64 +7548,6 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
   .browse-search-row select { flex: 1 1 0; min-width: 0; max-width: none; text-overflow: ellipsis; }
 }
 
-/* ── Book reader (#836) ─────────────────────────────────────────────────── */
-.book-upload-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  margin-top: 8px;
-}
-.book-upload-row input[type="text"] { flex: 1 1 160px; min-width: 120px; }
-
-.book-reader-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-.book-reader-title {
-  flex: 1;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Reading text, not UI text: bigger and looser than the panels around it. */
-.book-page {
-  font-size: 1.15rem;
-  line-height: 1.9;
-}
-.book-page p { margin: 0 0 1em; }
-.book-page p:last-child { margin-bottom: 0; }
-
-.book-reader-nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 12px 0;
-}
-.book-reader-nav input[type="number"] { width: 4.5em; text-align: center; }
-
-/* Chapter table of contents (#864) */
-.book-chapter-row {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border);
-}
-.book-chapter-row:last-child { border-bottom: none; }
-.book-chapter-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.book-chapter-number { font-weight: 600; opacity: 0.7; }
-.book-chapter-title { font-weight: 600; flex: 1 1 auto; }
-.book-chapter-concept { margin-top: 4px; }
-.book-chapter-error { margin-top: 4px; color: #dc2626; }
-
 /* ── Category switches in deck settings (#879) ───────────────────────────────
    These three decide whether a category's cards reach the queue, the due
    badges and the generated story at all — the widest-reaching switches in the
