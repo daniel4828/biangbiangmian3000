@@ -2068,10 +2068,9 @@ document.addEventListener('click', function(e) {
   const fnMatch = onclickAttr.match(/^(?:event\.stopPropagation\(\);)?(\w+)/);
   const fnName = fnMatch ? fnMatch[1] : '';
 
-  const label = _UI_ACTION_MAP[fnName]
-    || (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 30)
-    || fnName
-    || el.tagName;
+  // Never the element text (#1748, T71): on a word list or a card it is the
+  // learner's own content. Function name, element id or tag only.
+  const label = _UI_ACTION_MAP[fnName] || fnName || (el.id ? `#${el.id}` : '') || el.tagName;
 
   const extra = fnName && !_UI_ACTION_MAP[fnName] ? '' : fnName ? ` [${fnName}]` : '';
   const action = `${label}${extra}`;

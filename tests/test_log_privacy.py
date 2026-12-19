@@ -369,3 +369,13 @@ def test_ring_buffer_entries_carry_the_account_id(world):  # noqa: F811
         logging.getLogger("test_log_privacy").warning(marker)
     lines = [ln for ln in main._log_buffer_handler.buffer if marker in ln]
     assert lines and f"[{world['id']}]" in lines[-1]
+
+
+def test_click_logger_never_sends_element_text():
+    """The UI click logger posted the clicked element's text (a word, a sentence)
+    to /api/log. It may only send the function name, id or tag (#1748, T71)."""
+    src = open("static/js/misc.js", encoding="utf-8").read()
+    start = src.index("document.addEventListener('click', function(e) {")
+    block = src[start:src.index("}, true);", start)]
+    assert "/api/log" in block
+    assert "textContent" not in block and "innerText" not in block
