@@ -27,6 +27,9 @@ EXCLUDED_FILES = {"account_context.py"}
 
 # (relative path, text that must appear on the offending source line) -> reason
 ALLOWED = {
+    ("scripts/bench_journeys.py", "threading.Thread(target=run_thread"):
+        "benchmark: each thread binds its own account with account_context.use() "
+        "inside run_thread; it is the point of the concurrency measurement",
     ("ai.py", "ex.submit(get_deepseek_balance)"):
         "provider balance fetch: env key + HTTP only, no account data (result is "
         "app-wide, to be exposed through admin routes only)",
