@@ -23,6 +23,7 @@ import logging
 import threading
 import time
 
+import account_state
 import ai
 import database
 import tts
@@ -32,7 +33,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # ── Minimal registry for jobs that publish no progress of their own ─────────
-_ad_hoc: dict[str, dict] = {}
+_ad_hoc = account_state.ScopedDict()  # per account (#1748, T40): the header indicator shows only own tasks
 _ad_hoc_lock = threading.Lock()
 
 

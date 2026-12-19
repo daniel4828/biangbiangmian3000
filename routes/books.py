@@ -15,6 +15,8 @@ import threading
 import time
 import uuid
 
+import account_context
+import account_state
 import ai
 import database
 from fastapi import APIRouter, Form, HTTPException, UploadFile
@@ -50,18 +52,22 @@ def _render_source_lang(source_lang: str) -> str:
 # Upload/pagination jobs. Deliberately separate from routes/imports.py's
 # _import_jobs: that dict is what the header task indicator reads to label
 # vocabulary imports, and a book landing in it would be announced as one.
-_upload_jobs: dict[str, dict] = {}
+#
+# Account-scoped (#1748, T40): each account has its own job dict, so a job id
+# from another account is simply "not found" (404) and never leaks status.
+_upload_jobs = account_state.ScopedDict()
 _upload_jobs_lock = threading.Lock()
 _MAX_UPLOAD_JOBS = 10
 
 
 def _prune_upload_jobs() -> None:
+    jobs = _upload_jobs
     with _upload_jobs_lock:
-        for job_id in list(_upload_jobs):
-            if len(_upload_jobs) <= _MAX_UPLOAD_JOBS:
+        for job_id in list(jobs):
+            if len(jobs) <= _MAX_UPLOAD_JOBS:
                 return
-            if _upload_jobs[job_id]["status"] != "running":
-                del _upload_jobs[job_id]
+            if jobs[job_id]["status"] != "running":
+                del jobs[job_id]
 
 
 def _safe_filename(name: str) -> str:
@@ -127,9 +133,10 @@ async def upload_book(
 
     job_id = uuid.uuid4().hex[:8]
     label = title or os.path.basename(file.filename or "book")
+    jobs = _upload_jobs  # scoped view; the spawned thread carries the account
     with _upload_jobs_lock:
-        _upload_jobs[job_id] = {"status": "running", "message": f"Reading {label}…",
-                                "title": label, "started_at": time.time()}
+        jobs[job_id] = {"status": "running", "message": f"Reading {label}…",
+                        "title": label, "started_at": time.time()}
     _prune_upload_jobs()
 
     def _run():
@@ -138,8 +145,8 @@ async def upload_book(
                                        source_lang=source_lang,
                                        char_budget=char_budget)
             with _upload_jobs_lock:
-                started = _upload_jobs.get(job_id, {}).get("started_at", time.time())
-                _upload_jobs[job_id] = {
+                started = jobs.get(job_id, {}).get("started_at", time.time())
+                jobs[job_id] = {
                     "status": "done",
                     "message": f"{result['title']} — {result['page_count']} pages",
                     "title": result["title"], "summary": result, "started_at": started,
@@ -152,12 +159,12 @@ async def upload_book(
                 pass
             logger.warning("books: upload %s (%s) failed — %s", label, fmt, e)
             with _upload_jobs_lock:
-                started = _upload_jobs.get(job_id, {}).get("started_at", time.time())
-                _upload_jobs[job_id] = {"status": "error", "message": "Upload failed",
-                                        "title": label, "error": str(e),
-                                        "started_at": started}
+                started = jobs.get(job_id, {}).get("started_at", time.time())
+                jobs[job_id] = {"status": "error", "message": "Upload failed",
+                                "title": label, "error": str(e),
+                                "started_at": started}
 
-    threading.Thread(target=_run, daemon=True).start()
+    account_context.spawn(_run)
     return {"job_id": job_id}
 
 
@@ -283,7 +290,7 @@ def get_book_page(book_id: int, page_no: int, lang: str | None = None):
 # nothing here runs automatically). Same "background thread + poll" shape as
 # upload, but there's no need for a job dict of its own: the chapter row
 # already carries status/error, so the poll just re-fetches the chapter list.
-_summarize_running: set[tuple[int, int]] = set()
+_summarize_running = account_state.ScopedSet()  # per account: book/chapter ids collide across DBs
 _summarize_lock = threading.Lock()
 
 
@@ -439,10 +446,11 @@ def summarize_book_chapter(book_id: int, number: int):
         raise HTTPException(status_code=404, detail="Chapter not found")
 
     key = (book_id, number)
+    running = _summarize_running  # scoped view; the spawned thread carries the account
     with _summarize_lock:
-        if key in _summarize_running:
+        if key in running:
             raise HTTPException(status_code=409, detail="This chapter is already being summarized")
-        _summarize_running.add(key)
+        running.add(key)
 
     def _run():
         try:
@@ -465,9 +473,9 @@ def summarize_book_chapter(book_id: int, number: int):
             # A leaked entry here means this chapter can never be
             # (re)generated again for the rest of the process's life.
             with _summarize_lock:
-                _summarize_running.discard(key)
+                running.discard(key)
 
-    threading.Thread(target=_run, daemon=True).start()
+    account_context.spawn(_run)
     return {"status": "started"}
 
 

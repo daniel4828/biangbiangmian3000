@@ -27,6 +27,7 @@ import weakref
 
 import edge_tts
 
+import account_state
 import languages
 from offline import is_offline
 
@@ -40,11 +41,14 @@ logger = logging.getLogger(__name__)
 VOICE = "zh-CN-XiaoxiaoNeural"
 TTS_CACHE_DIR = "data/tts"
 
-# In-process set of paths confirmed to exist — avoids repeated stat() calls
+# In-process set of paths confirmed to exist — avoids repeated stat() calls.
+# Deliberately SHARED between accounts (#1748, T40): the cache path is a hash of
+# text+voice, i.e. a pure language resource without any account data.
 _hot: set[str] = set()
 
-# Per-session TTS progress: key → {"done": int, "total": int}
-_preload_progress: dict[str, dict] = {}
+# Per-session TTS progress: key → {"done": int, "total": int}. Keys embed deck
+# ids, which collide between accounts, so this is account-scoped (#1748, T40).
+_preload_progress = account_state.ScopedDict()
 
 
 # Wählbare Stimmen pro Lernsprache (Einstellungen → Voices). Die gewählte
@@ -283,6 +287,8 @@ def preload(text: str, lang: str = "zh") -> None:
     if is_offline():
         return
     voice = voice_for(lang)
+    # Raw thread on purpose (allow-listed in tests/test_no_raw_threads.py): the
+    # worker only synthesises a text-hash cache file and never touches account data.
     threading.Thread(target=lambda: asyncio.run(_ensure_cached(text, voice)),
                      daemon=True).start()
 

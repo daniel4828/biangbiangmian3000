@@ -10,6 +10,8 @@ import sqlite3
 import threading
 
 import jieba
+import account_context
+import account_state
 import database
 import ai
 import languages
@@ -167,7 +169,7 @@ router = APIRouter()
 # In-flight background story generations, keyed by f"{deck_id}/{category}".
 # Guards against starting a second generation for the same deck+category while
 # one is already running (e.g. the frontend polling repeatedly in background mode).
-_generating: set[str] = set()
+_generating = account_state.ScopedSet()  # per account (#1748, T40): keys embed deck ids, which collide across accounts
 _gen_lock = threading.Lock()
 
 
@@ -252,7 +254,8 @@ def _generate_story_sentences(cards: list, *, topic, max_hsk, model, progress_ke
     results: list = [None] * len(chunks)
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=3)
     try:
-        index_of = {executor.submit(_run_chunk, ch): i for i, ch in enumerate(chunks)}
+        index_of = {account_context.submit(executor, _run_chunk, ch): i
+                    for i, ch in enumerate(chunks)}
         done_count = 0
         for fut in concurrent.futures.as_completed(index_of):
             results[index_of[fut]] = fut.result()  # first failure propagates
@@ -393,7 +396,7 @@ def _generate_and_store(deck_id: int, category: str, today: str, cards: list, *,
                         ai.fix_definition_commas(zh_cards)
                 except Exception as e:
                     logger.warning("fix_commas background run failed: %s", e)
-            threading.Thread(target=_fix_commas_bg, daemon=True).start()
+            account_context.spawn(_fix_commas_bg)
         result = _generate_and_store_body(
             deck_id, category, today, cards,
             topic=topic, max_hsk=max_hsk, model=model, grammar_focus=grammar_focus,
@@ -680,7 +683,7 @@ def _start_background_generation(deck_id: int, category: str, today: str, cards:
             # instant it starts, so it is cleared with the same guarantee.
             ai.clear_cancel(progress_key)
 
-    threading.Thread(target=_run, daemon=True).start()
+    account_context.spawn(_run)
 
 
 def _gen_params_dict(*, topic, max_hsk, model, grammar_focus, grammar_pct,
@@ -1209,8 +1212,8 @@ _TOPUP_MIN_INTERVAL = 60      # seconds between top-up runs per story
 _TOPUP_MAX_CARDS = 40         # per run; the rest follows on the next run
 _TOPUP_PER_CARD_MAX = 10      # modes without a batch path: one call per card
 _TOPUP_BATCH_MODES = ("story", "qa", "expository")
-_topup_last: dict[str, float] = {}
-_topup_running: set[str] = set()
+_topup_last = account_state.ScopedDict()   # per account (#1748, T40)
+_topup_running = account_state.ScopedSet()  # per account (#1748, T40)
 _topup_lock = threading.Lock()
 
 
@@ -1316,8 +1319,7 @@ def _maybe_start_topup(story: dict, deck_id: int, category: str,
             return
         _topup_running.add(key)
         _topup_last[key] = now
-    threading.Thread(target=_run_topup, args=(key, story, deck_id, category, lang, today),
-                     daemon=True).start()
+    account_context.spawn(_run_topup, args=(key, story, deck_id, category, lang, today))
 
 
 @router.get("/api/sentence-for-word/{word_id}")

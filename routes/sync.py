@@ -18,6 +18,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
 
+import account_context
 import database
 from offline import invalidate_network_cache
 
@@ -33,6 +34,9 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _MAX_LINES = 2000
 
 _lock = threading.Lock()
+# Laptop-only, single-process state (routes exist only with LOCAL_MODE /
+# OFFLINE_MODE and are owner-only in multi-user mode, T51), so deliberately
+# not account-scoped (#1748, T40).
 _state: dict = {
     "running": False,
     "lines": [],
@@ -100,7 +104,9 @@ def start_sync(mode: str = "sync"):
         _state.update(running=True, lines=[], ok=None, error=None,
                       started_at=datetime.now().isoformat(timespec="seconds"),
                       finished_at=None)
-    threading.Thread(target=_run_sync, args=(mode,), daemon=True).start()
+    # The worker invalidates queues and refreshes the day cutoff, both
+    # account-scoped, so the account travels along (#1748, T11).
+    account_context.spawn(_run_sync, args=(mode,))
     return {"started": True, "mode": mode}
 
 

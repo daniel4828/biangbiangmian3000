@@ -7,6 +7,8 @@ import time
 import uuid
 from datetime import timedelta
 
+import account_context
+import account_state
 import ai
 import database
 import importer
@@ -26,7 +28,7 @@ router = APIRouter()
 # Now the request just kicks off a daemon thread and returns a job id; the
 # frontend polls /api/import/progress/{job_id} for status.
 # ---------------------------------------------------------------------------
-_import_jobs: dict[str, dict] = {}
+_import_jobs = account_state.ScopedDict()  # per account (#1748, T40): foreign job id -> 404
 _import_jobs_lock = threading.Lock()
 _MAX_IMPORT_JOBS = 10
 
@@ -145,7 +147,7 @@ async def upload_import(
                     "started_at": started_at,
                 }
 
-    threading.Thread(target=_run_import, daemon=True).start()
+    account_context.spawn(_run_import)
     return {"job_id": job_id}
 
 
@@ -524,7 +526,7 @@ def add_word_ai(body: dict):
                     "started_at": started_at,
                 }
 
-    threading.Thread(target=_run, daemon=True).start()
+    account_context.spawn(_run)
     return {"job_id": job_id, "deck_path": deck_path}
 
 

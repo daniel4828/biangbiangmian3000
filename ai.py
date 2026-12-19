@@ -22,6 +22,8 @@ import time
 import anthropic
 import openai
 
+import account_context
+import account_state
 import codex_sub
 import database
 import gapped
@@ -60,7 +62,12 @@ _QUOTA_FALLBACK_MODEL = "claude-sonnet-5"
 _QUOTA_FALLBACK_PURPOSES = {"briefing", "briefing_fact_check"}
 
 # Per-session story generation progress: key → {phase, msg, percent, translate_warn?}
-_story_progress: dict[str, dict] = {}
+#
+# All five per-run registries below (progress, cancel flags, sources, log,
+# comma-checked word ids) are account-scoped (#1748, T40): the keys embed deck
+# ids and the word ids are per-database, so they collide between accounts and
+# must never be readable or cancellable across accounts.
+_story_progress = account_state.ScopedDict()
 
 
 class StoryCancelled(Exception):
@@ -73,7 +80,7 @@ class StoryCancelled(Exception):
 # per-sentence translation progress) through _set_progress, so hanging the
 # check there interrupts all of them at every step for free — and a mode added
 # later inherits it without anyone remembering to wire a checkpoint in.
-_cancelled_keys: set[str] = set()
+_cancelled_keys = account_state.ScopedSet()
 
 
 def request_cancel(key: str | None) -> None:
@@ -107,7 +114,7 @@ def _set_progress(key: str | None, **kwargs) -> None:
 # you wait" buttons. Kept outside _story_progress because _set_progress
 # overwrites that dict wholesale on every update — a list stored there would
 # survive exactly one progress tick.
-_story_sources: dict[str, list[dict]] = {}
+_story_sources = account_state.ScopedDict()
 
 
 def set_story_sources(key: str | None, sources: list[dict]) -> None:
@@ -124,7 +131,7 @@ def reset_story_sources(key: str | None) -> None:
 # the whole dict on every update, so its single `msg` can only ever show the
 # current step — never what already happened or where a run got stuck. The
 # loading screen renders these lines under the progress bar.
-_story_log: dict[str, list[str]] = {}
+_story_log = account_state.ScopedDict()
 _STORY_LOG_MAX = 200
 
 
@@ -1421,7 +1428,8 @@ def _compute_tense_translations(sentences: list[dict], progress_key: str | None 
     results: list[dict | None] = []
     with concurrent.futures.ThreadPoolExecutor(
             max_workers=min(_TENSE_MAX_WORKERS, len(batches))) as pool:
-        futures = [pool.submit(translate_tense_sentences, b) for b in batches]
+        futures = [account_context.submit(pool, translate_tense_sentences, b)
+                   for b in batches]
         for f in futures:  # submission order = item order
             results.extend(f.result())
     return todo, results
@@ -1458,7 +1466,8 @@ def _translate_story_sentences(parsed: list[dict], progress_key: str | None = No
     """Google translation and the tense LLM translation run concurrently; the
     tense German is applied afterwards so it still overwrites Google's."""
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        fut = pool.submit(_compute_tense_translations, parsed, progress_key, lang)
+        fut = account_context.submit(pool, _compute_tense_translations,
+                                     parsed, progress_key, lang)
         try:
             _fill_translations(parsed, progress_key=progress_key, lang=lang)
         except BaseException:
@@ -3357,8 +3366,9 @@ def _fill_translations(sentences: list[dict], progress_key: str | None = None,
             # the cancel flag every 0.5 s; an abandoned worker finishes alone.
             ex = concurrent.futures.ThreadPoolExecutor(max_workers=1)
             try:
-                fut = ex.submit(_t.translate_batch, texts, target="de",
-                                source=source, on_progress=_on)
+                # on_progress writes account-scoped progress, so the account travels along.
+                fut = account_context.submit(ex, _t.translate_batch, texts, target="de",
+                                             source=source, on_progress=_on)
                 while True:
                     try:
                         de_results = fut.result(timeout=0.5)
@@ -3414,7 +3424,9 @@ def _fallback_sentences(cards: list[dict], lang: str = "zh") -> list[dict]:
 
 
 _FIX_BATCH = 25  # words per DeepSeek call
-_comma_checked: set[int] = set()  # word_ids already sent to fix_definition_commas
+# word_ids already sent to fix_definition_commas. Word ids are per database, so
+# this is account-scoped (#1748, T40): Ben's word 5 is not Alice's word 5.
+_comma_checked = account_state.ScopedSet()
 _comma_lock = threading.Lock()
 
 
@@ -5504,6 +5516,11 @@ def _get_alibaba_balance() -> dict | None:
 # Provider-balance cache (issue #580): the fetches block the cost modal, so a
 # 5-minute cache keeps repeat opens instant. Balances only change when Daniel
 # tops up or generates something — staleness is harmless.
+#
+# Deliberately app-wide, NOT account-scoped (#1748, T40): these are the
+# operator's provider balances, not learner data. They must only be exposed
+# through admin routes. The two fetch workers below are raw executor jobs on
+# purpose (allow-listed in tests/test_no_raw_threads.py): env key + HTTP only.
 _balance_cache: dict = {"at": 0.0, "data": None}
 _BALANCE_CACHE_TTL_SECONDS = 300
 
