@@ -227,6 +227,10 @@ try:
             # Schema migrations + trash purge for every account database that
             # exists (T41); single-user startup does this in __main__.
             web_auth.migrate_account_databases()
+            # Owner's Postbote chat: quota answers (T66); no-op unless configured
+            import matrix_bridge
+            if matrix_bridge.start_loop():
+                logger.info("matrix_bridge: poll loop started")
         yield  # startup done; below runs at shutdown
         if os.environ.get("DEV_CLEAR_DB"):
             import shutil

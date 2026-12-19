@@ -56,6 +56,21 @@ def _tense_focus_off_by_default(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_codex_cli(monkeypatch):
+    """Never let a test reach a Codex CLI installed on the developer's machine.
+
+    Since T66 a member's AI calls go through the owner's Codex subscription
+    whenever codex_sub.codex_bin() finds a binary. Without this stub the member
+    tests would quietly behave differently (and call the real subscription) on
+    a machine with `codex` on PATH. Tests that exercise the subscription path
+    patch codex_bin themselves, after this fixture has run.
+    """
+    import codex_sub
+
+    monkeypatch.setattr(codex_sub, "codex_bin", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_tts(monkeypatch, tmp_path_factory):
     """Never let a test open an edge-tts connection.
 

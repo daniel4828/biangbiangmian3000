@@ -22,6 +22,8 @@ from pydantic import BaseModel
 
 import account_context
 import auth
+import codex_quota
+import limits
 import web_auth
 from auth import AuthError
 from database import accounts as accounts_db
@@ -370,6 +372,19 @@ def revoke_one_session(session_id: str, request: Request):
     return {"ok": True}
 
 
+@router.post("/api/account/quota-request")
+def quota_request(request: Request):
+    """'Ask Daniel for more' (T66): today's pending request of the caller (a
+    second click returns the existing one) and a message to the owner."""
+    me = _me(request)
+    if not limits.is_limited():
+        raise HTTPException(400, "This account has no AI share limit.")
+    req, created = codex_quota.create_request(me["id"])
+    if created:
+        codex_quota.notify_owner(req, _public_account(me))
+    return {"request": req}
+
+
 # ---------------------------------------------------------------------------
 # Admin (never touches learning content)
 # ---------------------------------------------------------------------------
@@ -475,6 +490,65 @@ def admin_recovery(account_id: str, request: Request):
         raise HTTPException(404, "Account not found")
     return {"link": _link(request, "/recover", token),
             "expires_in": auth.RECOVERY_TTL}
+
+
+class MembersSubscriptionBody(BaseModel):
+    enabled: bool
+
+
+def _quota_view(day: str) -> dict:
+    """Members with today's Codex share, allowed share and latest request."""
+    members = []
+    for a in accounts_db.list_accounts():
+        if a["is_owner"] or a["disabled_at"] is not None:
+            continue
+        members.append({
+            "id": a["id"], "username": a["username"], "display_name": a["display_name"],
+            "share_pct": round(codex_quota.share_pct(a["id"], day), 1),
+            "allowed_pct": codex_quota.allowed_pct(a["id"], day),
+            "request": accounts_db.latest_quota_request(a["id"], day),
+        })
+    return {
+        "members_use_subscription": codex_quota.members_use_subscription(),
+        "daily_pct": codex_quota.daily_pct(),
+        "grant_pct": codex_quota.grant_pct(),
+        "tokens_per_percent": round(codex_quota.tokens_per_percent()),
+        "members": members,
+        "requests": codex_quota.pending_requests_today(),
+    }
+
+
+@admin_router.get("/quota")
+def admin_quota():
+    return _quota_view(limits.today_key())
+
+
+def _decide_quota(request_id: str, status: str, request: Request):
+    me = _me(request)
+    req = codex_quota.decide_request(request_id, status, me["id"])
+    if req is None:
+        raise HTTPException(404, "Request not found or expired")
+    return {"request": req}
+
+
+@admin_router.post("/quota-requests/{request_id}/approve")
+def admin_quota_approve(request_id: str, request: Request):
+    return _decide_quota(request_id, "approved", request)
+
+
+@admin_router.post("/quota-requests/{request_id}/deny")
+def admin_quota_deny(request_id: str, request: Request):
+    return _decide_quota(request_id, "denied", request)
+
+
+@admin_router.put("/settings/members-use-subscription",
+                  dependencies=[Depends(web_auth.require_owner)])
+def admin_set_members_use_subscription(body: MembersSubscriptionBody, request: Request):
+    me = _me(request)
+    codex_quota.set_members_use_subscription(body.enabled)
+    accounts_db.add_audit(actor_id=me["id"], action="members_use_subscription_changed",
+                          detail="on" if body.enabled else "off")
+    return {"members_use_subscription": body.enabled}
 
 
 @admin_router.get("/audit")

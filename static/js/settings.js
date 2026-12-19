@@ -1241,7 +1241,37 @@ function _acctLimitsHtml() {
   const ttsText = tts.unlimited
     ? `Speech: ${Number(tts.used_chars)} characters used · Unlimited`
     : `Speech: ${Number(tts.used_chars)} of ${Number(tts.limit_chars)} characters`;
-  return `<div class="keymap-label">${_escHtml(aiText)}</div><div class="keymap-label">${_escHtml(ttsText)}</div>`;
+  return `<div class="keymap-label">${_escHtml(aiText)}</div><div class="keymap-label">${_escHtml(ttsText)}</div>`
+    + _acctCodexHtml(_acctLimits.codex);
+}
+
+// T66: daily share of the owner's Codex subscription (members only; codex.enabled).
+function _acctCodexHtml(codex) {
+  if (!codex || !codex.enabled) return '';
+  const share = Number(codex.share_pct) || 0;
+  const allowed = Number(codex.allowed_pct) || 0;
+  const fill = allowed > 0 ? Math.min(100, Math.round(share / allowed * 100)) : 100;
+  const req = codex.request;
+  const st = req && req.status;
+  const line = st === 'pending' ? 'Request sent. You can continue when Daniel says yes.'
+    : st === 'approved' ? 'Daniel said yes: more AI for today.'
+    : st === 'denied' ? 'Daniel said no for today.' : '';
+  const canAsk = share >= allowed && (!req || st === 'expired');
+  return `<div class="keymap-label">AI share: ${_escHtml(share.toFixed(1))} % of ${_escHtml(allowed.toFixed(1))} %</div>
+    <div class="quota-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${fill}"><div class="quota-bar-fill" style="width:${fill}%"></div></div>
+    ${line ? `<div class="keymap-hint" role="status">${_escHtml(line)}</div>` : ''}
+    ${canAsk ? '<button type="button" class="acct-btn" onclick="askAccountQuota()">Ask Daniel for more</button>' : ''}`;
+}
+
+async function askAccountQuota() {
+  try {
+    await api('POST', '/api/account/quota-request');
+  } catch (e) {
+    showError('Could not send the request: ' + e.message);
+    return;
+  }
+  if (typeof startQuotaPolling === 'function') startQuotaPolling();
+  _loadAccountPage();
 }
 
 function _accountPage() {
@@ -1298,6 +1328,8 @@ async function _loadAccountPage() {
   }
   const el = document.getElementById('acct-limits-body');
   if (el) el.innerHTML = _acctLimitsHtml();
+  const rq = _acctLimits && _acctLimits.codex && _acctLimits.codex.request;
+  if (rq && rq.status === 'pending' && typeof startQuotaPolling === 'function') startQuotaPolling();
 }
 
 async function changeAccountPassword(ev) {
@@ -1345,8 +1377,8 @@ async function revokeOtherAccountSessions() {
 // Endpoints: /api/admin/accounts, /api/admin/invitations, and per account
 // /disable, /enable, /recovery. No promote/demote UI on purpose.
 const _people = {
-  invitations: null, accounts: null,
-  err: { invite: '', invitations: '', accounts: '' },
+  invitations: null, accounts: null, quota: null,   // quota = GET /api/admin/quota (T66)
+  err: { invite: '', invitations: '', accounts: '', quota: '' },
   inviteLink: '', inviteExpires: 0,
   recovery: null,   // { id, link }
 };
@@ -1364,7 +1396,73 @@ function _peoplePage() {
     <div class="keymap-panel">
       <h2 class="keymap-heading">Accounts ${_scopeTag('account')}</h2>
       <div id="people-acct-body">${_peopleAccountsHtml()}</div>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">AI share today ${_scopeTag('account')}</h2>
+      <div id="people-quota-body">${_peopleQuotaHtml()}</div>
     </div>` };
+}
+
+// T66: members' daily share of the owner's Codex subscription, switch, requests.
+function _peopleQuotaHtml() {
+  if (_people.err.quota) return _peopleErr(_people.err.quota);
+  const q = _people.quota;
+  if (!q) return '<div class="keymap-label">Loading…</div>';
+  const isOwner = !!(window.BBM_ACCOUNT && window.BBM_ACCOUNT.is_owner);
+  const sw = `<label class="quota-switch"><input type="checkbox" ${q.members_use_subscription ? 'checked' : ''}
+    ${isOwner ? '' : 'disabled'} onchange="setMembersUseSubscription(this.checked)"> Members use my Codex subscription</label>`;
+  const members = q.members || [];
+  const rows = members.length ? members.map(m => {
+    const req = m.request;
+    const pending = req && req.status === 'pending';
+    const acts = pending ? `<div class="people-actions">
+        <button type="button" class="acct-btn" data-id="${_escAttr(req.id)}" onclick="decidePeopleQuota(this.dataset.id, 'approve')">Approve</button>
+        <button type="button" class="acct-btn" data-id="${_escAttr(req.id)}" onclick="decidePeopleQuota(this.dataset.id, 'deny')">Deny</button>
+      </div>` : '';
+    const st = req && !pending ? ` · ${_escHtml(req.status)}` : '';
+    return `<div class="people-row">
+      <div class="people-text">
+        <div>${_escHtml(m.display_name || m.username)}${pending ? '<span class="people-badge">Asking</span>' : ''}</div>
+        <div class="keymap-hint" style="margin:0">${_escHtml((Number(m.share_pct) || 0).toFixed(1))} % of ${_escHtml((Number(m.allowed_pct) || 0).toFixed(1))} %${st}</div>
+      </div>${acts}
+    </div>`;
+  }).join('') : '<div class="keymap-label">No members yet.</div>';
+  return sw + rows;
+}
+
+async function _loadPeopleQuota() {
+  try {
+    _people.quota = await api('GET', '/api/admin/quota');
+    _people.err.quota = '';
+  } catch (e) {
+    _people.quota = null;
+    _people.err.quota = 'Could not load: ' + e.message;
+  }
+  _renderPeople('quota');
+}
+
+async function setMembersUseSubscription(enabled) {
+  try {
+    await api('PUT', '/api/admin/settings/members-use-subscription', { enabled: !!enabled });
+    _people.err.quota = '';
+  } catch (e) {
+    _people.err.quota = e.message;
+    _renderPeople('quota');
+    return;
+  }
+  _loadPeopleQuota();
+}
+
+async function decidePeopleQuota(id, action) {
+  try {
+    await api('POST', `/api/admin/quota-requests/${encodeURIComponent(id)}/${action === 'approve' ? 'approve' : 'deny'}`);
+    _people.err.quota = '';
+  } catch (e) {
+    _people.err.quota = e.message;
+    _renderPeople('quota');
+    return;
+  }
+  _loadPeopleQuota();
 }
 
 function _peopleLinkHtml(inputId, link) {
@@ -1439,7 +1537,8 @@ function _peopleAccountsHtml() {
 function _renderPeople(which) {
   const map = { invite: ['people-invite-body', _peopleInviteHtml],
     invitations: ['people-inv-body', _peopleInvitationsHtml],
-    accounts: ['people-acct-body', _peopleAccountsHtml] };
+    accounts: ['people-acct-body', _peopleAccountsHtml],
+    quota: ['people-quota-body', _peopleQuotaHtml] };
   for (const k of (which ? [which] : Object.keys(map))) {
     const el = document.getElementById(map[k][0]);
     if (el) el.innerHTML = map[k][1]();
@@ -1469,7 +1568,7 @@ async function _loadPeopleAccounts() {
 }
 
 async function _loadPeoplePage() {
-  await Promise.all([_loadPeopleInvitations(), _loadPeopleAccounts()]);
+  await Promise.all([_loadPeopleInvitations(), _loadPeopleAccounts(), _loadPeopleQuota()]);
 }
 
 async function createPeopleInvitation() {

@@ -447,3 +447,14 @@ header .hs-model-pill[hidden] { display: none !important; }
 @media (pointer: coarse) {
   .people-row .acct-btn, .people-link .acct-btn { min-height: 44px; min-width: 44px; }
 }
+
+
+/* T66 codex share */
+.quota-bar { height: 8px; margin: 6px 0; border-radius: 4px; background: var(--border, #ccc); overflow: hidden; }
+.quota-bar-fill { height: 100%; background: var(--primary, #4a7); }
+.quota-switch { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 4px; overflow-wrap: anywhere; }
+.quota-switch input { width: 22px; height: 22px; flex: none; }
+.quota-ask { width: 100%; margin-bottom: var(--sp-3, 12px); }
+.quota-ask[disabled] { opacity: .6; cursor: default; }
+.quota-error { color: var(--danger, #e06c5a); }
+.quota-toast { position: fixed; left: 50%; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 10000; max-width: min(92vw, 420px); padding: 12px 16px; border-radius: 10px; background: var(--card, #222); color: var(--text, #fff); border: 1px solid var(--border, #ccc); box-shadow: 0 6px 24px rgba(0,0,0,.3); overflow-wrap: anywhere; }

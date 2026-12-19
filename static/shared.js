@@ -197,13 +197,17 @@ async function addWordViaAi(wordZh, day, onUpdate, lang) {
   const noteLimit = (e) => {
     if (e && e.code === 'ai_budget_exceeded' && typeof showLimitReached === 'function') {
       showLimitReached();
+    } else if (e && e.code === 'codex_quota' && typeof showCodexQuotaSheet === 'function') {
+      showCodexQuotaSheet();   // T66: daily share of the Codex subscription used up
     }
   };
 
   // T63: the queue row says so in one short line instead of the server sentence.
   const failText = (e) => (e && e.status === 429 && e.code === 'ai_budget_exceeded')
     ? 'Daily limit reached. You can still study.'
-    : ((e && e.message) || 'Failed to add word');
+    : (e && e.status === 429 && e.code === 'codex_quota')
+      ? 'Daily AI share used up. You can still study.'
+      : ((e && e.message) || 'Failed to add word');
 
   let result;
   try {

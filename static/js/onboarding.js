@@ -327,3 +327,107 @@ function showLimitReached() {
   document.body.appendChild(scrim);
   document.getElementById('limit-reached-title').focus();
 }
+
+// ── Codex share used up (T66, HTTP 429 code codex_quota) ─────────────────────
+// limits = GET /api/account/limits. -> 'none' | 'can_ask' | 'pending' | 'approved' | 'denied'
+function quotaSheetState(limits) {
+  const codex = limits && limits.codex;
+  if (!codex || !codex.enabled) return 'none';
+  const st = codex.request && codex.request.status;
+  if (st === 'pending' || st === 'approved' || st === 'denied') return st;
+  return 'can_ask';   // no request yet, or an expired one
+}
+
+const QUOTA_TEXT = {
+  sent: 'Request sent. You can continue when Daniel says yes.',
+  yes: 'Daniel said yes: more AI for today.',
+  no: 'Daniel said no for today.',
+};
+
+// Sheet content for one state (static strings only, nothing from the server).
+function quotaSheetHtml(state, error) {
+  const askBtn = (disabled) => '<button type="button" class="empty-btn empty-btn-primary quota-ask"' +
+    (disabled ? ' disabled' : '') + '>Ask Daniel for more</button>';
+  let extra = '';
+  if (state === 'pending') extra = '<p class="limit-text quota-status" role="status">' + QUOTA_TEXT.sent + '</p>';
+  else if (state === 'approved') extra = '<p class="limit-text quota-status" role="status">' + QUOTA_TEXT.yes + '</p>';
+  else if (state === 'denied') extra = '<p class="limit-text quota-status" role="status">' + QUOTA_TEXT.no + '</p>';
+  const err = error ? '<p class="limit-text quota-error" role="alert">' + String(error)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</p>' : '';
+  const ask = (state === 'can_ask' || state === 'none' || state === 'pending') ? askBtn(state === 'pending') : '';
+  return '<div class="sheet-head"><h2 id="limit-reached-title" tabindex="-1">Daily AI share used up</h2></div>' +
+    '<div class="sheet-body"><p class="limit-text">You can still study.</p>' + extra + err +
+    ask + '<button type="button" class="empty-btn limit-ok">OK</button></div>';
+}
+
+let _quotaPollTimer = null;
+
+function quotaToast(text) {
+  const el = document.createElement('div');
+  el.className = 'quota-toast';
+  el.setAttribute('role', 'status');
+  el.textContent = text;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
+// Poll the limits every 60 s while a request is pending (only while the page is visible).
+function startQuotaPolling() {
+  if (_quotaPollTimer) return;
+  _quotaPollTimer = setInterval(async () => {
+    if (document.visibilityState !== 'visible') return;
+    let limits;
+    try { limits = await api('GET', '/api/account/limits'); } catch (e) { console.warn('quota poll failed', e); return; }
+    const st = quotaSheetState(limits);
+    if (st === 'pending') return;
+    clearInterval(_quotaPollTimer);
+    _quotaPollTimer = null;
+    if (st === 'approved') quotaToast(QUOTA_TEXT.yes);
+    else if (st === 'denied') quotaToast(QUOTA_TEXT.no);
+    const scrim = document.getElementById('limit-reached');
+    if (scrim) {
+      if (st === 'approved') scrim.querySelector('.limit-ok').click();
+      else scrim.querySelector('.sheet').innerHTML = quotaSheetHtml(st);
+    }
+    if (typeof _loadAccountPage === 'function' && document.getElementById('acct-limits-body')) _loadAccountPage();
+  }, 60000);
+}
+
+function showCodexQuotaSheet() {
+  if (document.getElementById('limit-reached')) return;
+  const scrim = document.createElement('div');
+  scrim.id = 'limit-reached';
+  scrim.className = 'sheet-scrim';
+  const draw = (state, error) => {
+    scrim.innerHTML = '<section class="sheet" role="dialog" aria-modal="true" aria-labelledby="limit-reached-title">' +
+      quotaSheetHtml(state, error) + '</section>';
+  };
+  draw('can_ask');
+  const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+  scrim.addEventListener('click', async e => {
+    if (e.target === scrim || e.target.closest('.limit-ok')) { close(); return; }
+    const btn = e.target.closest('.quota-ask');
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await api('POST', '/api/account/quota-request');
+      draw(quotaSheetState({ codex: { enabled: true, request: r.request } }));
+      startQuotaPolling();
+    } catch (err) {
+      draw('can_ask', err.message);
+    }
+  });
+  document.addEventListener('keydown', onKey, true);
+  document.body.appendChild(scrim);
+  const title = document.getElementById('limit-reached-title');
+  if (title) title.focus();
+  // A request may already exist today: show its state right away.
+  api('GET', '/api/account/limits').then(limits => {
+    const st = quotaSheetState(limits);
+    if (st !== 'can_ask' && st !== 'none' && scrim.isConnected) {
+      draw(st);
+      if (st === 'pending') startQuotaPolling();
+    }
+  }).catch(err => { if (scrim.isConnected) draw('can_ask', err.message); });
+}

@@ -34,6 +34,13 @@ python main.py status [--deck X]     # 显示每个牌组/类别的到期数量
 | `AI_MAX_CONCURRENT` | `4` | 多用户（#1748，审查 S2）：每个**非 owner** 账号同时进行的 AI 调用数上限（`limits.ai_slot()`，`_call_api` 持有到返回，`_stream_api` 持有到生成器结束或被关闭）。超出的请求最多等 180 秒（默认 4：故事分块并行 3 个、时态批次并行 4 个，低于这个会让成员自己的生成失败），仍拿不到名额就抛 `AIBusy`，HTTP 返回 429 `{code: "ai_busy", detail: "Too many AI requests at once. Try again in a moment."}`。owner 与单用户模式不限。同一次修改：多用户模式下没有账号时 `limits.is_limited()` 视为受限（失败即关闭）；被中断的流式调用按估算值（约 3 字符 = 1 token）记入 `api_call_log`；词典请求有输入上限（查询 500 字、聊天单条 8000 字、最多 100 条）；多用户模式下 `/docs`、`/redoc`、`/openapi.json` 关闭 |
 | `MEMBER_AI_MODELS` | `gpt-6-luna` | 多用户（#1748，审查发现 5）：**非 owner** 账号可用的模型，逗号分隔。请求其他模型时 `limits.effective_model` 换成列表第一个（`_call_api`/`_stream_api` 都经过它），因为预算是调用前检查的，一次贵模型调用就能大幅超支。前端对成员隐藏搜索框的模型选择。owner 与单用户模式不受限 |
 | `TTS_DAILY_NEW_CHARS` | `20000` | 同上：每个非 owner 账号每天**新合成**（未缓存）语音的字符数；超出后 `/api/tts-file` 对未缓存文本返回 429 `tts_limit_exceeded`，已缓存音频照常提供。用量查询 `GET /api/account/limits`（`limits.py`） |
+| `MEMBER_CODEX_DAILY_PCT` | `10` | 多用户（T66，D14）：每个**非 owner** 账号每天可用的 owner Codex 订阅 5 小时窗口的百分比。成员的 GPT 调用走订阅（`ai.gpt_backend()`：owner 开关 `members_use_subscription` 开且 Codex CLI 存在），每次调用前 `codex_quota.check_quota()`，用完抛 `CodexQuotaExceeded`（429 `{code: "codex_quota", detail: "Today's AI share is used up."}`），**不回退到付费 API**；订阅调用本身失败（`CodexError`）才回退付费 API 并受美元预算约束。owner 与单用户不限 |
+| `MEMBER_CODEX_GRANT_PCT` | `10` | 同上：owner 批准一次「再要一点」请求后，该成员当天额外获得的百分比（每个已批准请求叠加一次） |
+| `CODEX_TOKENS_PER_PERCENT` | `50000` | 同上：加权 token → 订阅窗口 1 % 的初始换算系数（加权 token = 输入−缓存 + 0.1×缓存 + 输出）。运行中由速率限制快照校准（`codex_quota.note_rate_limits`：同一窗口 `usedPercent` 上升 ≥2 点时 `新 = 0.7×旧 + 0.3×(期间所有账号 token / 上升点数)`，限制在 5000–5000000），学到的值存在控制库 `control_settings.codex_tokens_per_percent`，优先于本环境变量 |
+| `BBM_MATRIX_TOKEN` | （空） | 多用户（T66）：Postbote 的 Matrix 机器人 `@bbm` 的访问令牌。为空时 `matrix_bridge` 完全关闭（成员仍可请求，owner 只能在 设置 → People 里批准）。由 `deploy/bbm-chat-einrichten.sh` 写入 `.env`，**不入库** |
+| `BBM_MATRIX_ROOM` | （空） | 同上：房间「🀄 BBM」的 room id。请求发到这里；Daniel 在该房间回复 `ok`/`nein`（回复原消息，或房间里只有一个待定请求时直接写）即批准/拒绝。轮询约每 60 秒一次，进度存于控制库 `control_settings.matrix_since_ts` |
+| `BBM_MATRIX_URL` | `http://127.0.0.1:8008` | 同上：Synapse 地址（同一台服务器） |
+| `BBM_MATRIX_DANIEL` | `@daniel:danielschreiber.eu` | 同上：唯一能批准/拒绝的 Matrix 用户；其他人的消息一律忽略 |
 | `ACCOUNTS_DB` | `data/accounts.db` | 多用户控制数据库（账号、邀请、会话、审计） |
 | `USERS_ROOT` | `data/users` | 新账号的数据目录：`<USERS_ROOT>/<账号 id>/srs.db` 与 `files/` |
 | `TRUST_PROXY` | 空 | 设为 `1` 时登录限流的客户端键取 `X-Forwarded-For` 最后一项（Caddy 追加的真实地址）；否则用连接地址 |

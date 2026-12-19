@@ -24,6 +24,7 @@ import openai
 
 import account_context
 import account_state
+import codex_quota
 import codex_sub
 import database
 import gapped
@@ -45,12 +46,18 @@ GPT_BACKENDS = ("api", "subscription")
 def gpt_backend() -> str:
     """'api' (Standard) oder 'subscription'; alles andere/Fehler -> 'api'.
 
-    Mehrbenutzerbetrieb (#1748, T41): Das Codex-Abo gehört dem Owner; jedes
-    andere Konto bekommt immer 'api', egal was in seiner Datenbank steht."""
+    Mehrbenutzerbetrieb (#1748, T41, T66): Das Codex-Abo gehört dem Owner. Jedes
+    andere Konto hat keine eigene Einstellung (egal was in seiner Datenbank
+    steht): es bekommt 'subscription', wenn der Owner-Schalter
+    members_use_subscription an ist (Standard) und die Codex-CLI da ist, sonst
+    'api'. Der Tagesanteil des Mitglieds wird in _call_codex/_stream_api_inner
+    geprüft (codex_quota.check_quota)."""
     if account_context.multi_user_enabled():
         account = account_context.current()
-        if account is None or not account.is_owner:
+        if account is None:
             return "api"
+        if not account.is_owner:
+            return "subscription" if codex_quota.members_can_use_subscription() else "api"
     try:
         value = database.get_app_setting("gpt_backend", "api")
     except Exception:
@@ -271,6 +278,9 @@ def _call_codex(model: str, messages: list, max_tokens: int, purpose: str,
     -> der Aufrufer nimmt den normalen API-Weg."""
     if not (model.startswith("gpt-") and gpt_backend() == "subscription"):
         return None
+    # T66: a member's daily share of the subscription; CodexQuotaExceeded is
+    # raised here and is NOT caught below (no fallback to the paid API).
+    codex_quota.check_quota()
     t0 = time.time()
     try:
         text, usage = codex_sub.complete(model, messages, thinking, timeout=150)
@@ -296,6 +306,8 @@ def _log_codex_call(model: str, messages: list, purpose: str, usage: dict,
         prompt=_extract_prompt(messages),
         response=text,
     )
+    # T66: weighted tokens for the member's share and the calibration (never raises)
+    codex_quota.record_call(usage)
 
 
 def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
@@ -484,6 +496,9 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
             except Exception:  # noqa: BLE001 — never mask the original exit; the failure is logged
                 logger.exception("[%s] could not log the aborted stream (purpose=%s)",
                                  acct["model"], log_privacy.safe_purpose(purpose))
+            if acct.get("codex"):
+                # T66: an aborted Codex stream still used the subscription
+                codex_quota.record_call({"input_tokens": in_tok, "output_tokens": out_tok})
 
 
 def _stream_api_inner(acct: dict, model: str, messages: list, max_tokens: int, purpose: str,
@@ -493,12 +508,18 @@ def _stream_api_inner(acct: dict, model: str, messages: list, max_tokens: int, p
     provider call was made) and the token counts once the provider reported them."""
     model = acct["model"]
     if model.startswith("gpt-") and gpt_backend() == "subscription":
+        codex_quota.check_quota()  # T66: CodexQuotaExceeded, no fallback to the paid API
         t_codex = time.time()
         usage: dict = {}
         codex_parts: list[str] = acct["parts"]
+        # The rate-limit callback is only passed in multi-user mode (calibration, T66).
+        stream_kwargs = ({"on_rate_limits": codex_quota.note_rate_limits}
+                         if account_context.multi_user_enabled() else {})
         try:
-            for delta in codex_sub.stream(model, messages, thinking, usage_out=usage):
+            for delta in codex_sub.stream(model, messages, thinking, usage_out=usage,
+                                          **stream_kwargs):
                 acct["started"] = True
+                acct["codex"] = True
                 codex_parts.append(delta)
                 yield delta
         except (codex_sub.CodexError, ValueError) as e:

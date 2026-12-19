@@ -37,6 +37,8 @@ ALLOWED = {
         "provider balance fetch: env key + HTTP only, no account data",
     ("codex_sub.py", "threading.Thread(target=_reader"):
         "pipe reader of a subprocess's stdout feeding a queue; touches no account data",
+    ("matrix_bridge.py", "threading.Thread(target=_loop"):
+        "control DB only, no learning account (Matrix poll loop for quota answers)",
     ("main.py", "threading.Thread(target=_do_restart"):
         "process restart (os.execv) after 0.3 s; touches no account data",
 }

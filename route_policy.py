@@ -59,6 +59,7 @@ POLICY: dict[str, str] = {
     "/api/account": MEMBER,
     "/api/account/password": MEMBER,
     "/api/account/limits": MEMBER,   # limits.py (T43): own daily AI/TTS usage
+    "/api/account/quota-request": MEMBER,   # T66: "ask Daniel for more" (members only in effect)
     "/api/account/sessions": MEMBER,
     "/api/account/sessions/revoke-others": MEMBER,
     "/api/account/sessions/{session_id}": MEMBER,
@@ -70,6 +71,10 @@ POLICY: dict[str, str] = {
     "/api/admin/accounts/{account_id}/admin": ADMIN,
     "/api/admin/accounts/{account_id}/recovery": ADMIN,
     "/api/admin/audit": ADMIN,
+    "/api/admin/quota": ADMIN,                                      # T66
+    "/api/admin/quota-requests/{request_id}/approve": ADMIN,
+    "/api/admin/quota-requests/{request_id}/deny": ADMIN,
+    "/api/admin/settings/members-use-subscription": OWNER,          # the owner's subscription
 
     # --- routes/onboarding.py (T62): non-owner accounts only get "needed": true ------
     "/api/onboarding": MEMBER,

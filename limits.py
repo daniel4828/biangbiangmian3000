@@ -65,6 +65,21 @@ class AIBusy(BudgetExceeded):
         super().__init__(message)
 
 
+CODEX_QUOTA_MESSAGE = "Today's AI share is used up."
+
+
+class CodexQuotaExceeded(BudgetExceeded):
+    """A member used up today's share of the owner's Codex subscription (T66,
+    codex_quota.py). A BudgetExceeded subclass on purpose: every existing
+    `except BudgetExceeded: raise` keeps working. There is NO fallback to the
+    paid API for this error."""
+
+    code = "codex_quota"
+
+    def __init__(self, message: str = CODEX_QUOTA_MESSAGE):
+        super().__init__(message)
+
+
 class TTSLimitExceeded(Exception):
     """The account's daily new-speech characters are used up. str(e) is user-facing."""
 
@@ -252,7 +267,9 @@ router = APIRouter()
 @router.get("/api/account/limits")
 def account_limits():
     limited = is_limited()
+    import codex_quota  # lazy: codex_quota imports this module
     return {
+        "codex": codex_quota.account_status(),
         "ai": {
             "budget_usd": ai_budget_usd() if limited else None,
             "spent_usd": round(ai_spent_usd(), 4),
@@ -273,5 +290,6 @@ def install(app: FastAPI) -> None:
 
     app.add_exception_handler(BudgetExceeded, _handler)
     app.add_exception_handler(AIBusy, _handler)
+    app.add_exception_handler(CodexQuotaExceeded, _handler)
     app.add_exception_handler(TTSLimitExceeded, _handler)
     app.include_router(router)

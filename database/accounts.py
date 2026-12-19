@@ -20,7 +20,10 @@ from contextlib import contextmanager
 
 ACCOUNTS_DB_PATH = os.environ.get("ACCOUNTS_DB", "data/accounts.db")
 
-SCHEMA_VERSION = 1
+# 2 (T66): control_settings, codex_usage, quota_requests. The schema script is
+# idempotent (CREATE ... IF NOT EXISTS), so an existing version-1 file is simply
+# run through it again and bumped.
+SCHEMA_VERSION = 2
 
 _MESSAGES = {
     "invalid_credentials": "Wrong username or password.",
@@ -116,6 +119,32 @@ CREATE TABLE IF NOT EXISTS login_attempts (
     at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_login_attempts_key ON login_attempts(key, at);
+
+CREATE TABLE IF NOT EXISTS control_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+
+CREATE TABLE IF NOT EXISTS codex_usage (
+    account_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    tokens REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS quota_requests (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at INTEGER NOT NULL,
+    decided_at INTEGER,
+    decided_by TEXT,
+    grant_pct REAL NOT NULL DEFAULT 0,
+    share_at_request REAL NOT NULL DEFAULT 0,
+    matrix_event_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_quota_requests_day ON quota_requests(day, status);
 """
 
 _PUBLIC_COLS = (
@@ -758,3 +787,214 @@ def set_account_paths(account_id: str, *, db_path: str, files_root: str) -> None
         )
         if cur.rowcount != 1:
             raise KeyError(account_id)
+
+
+# ---------------------------------------------------------------------------
+# Control settings (key/value, T66)
+# ---------------------------------------------------------------------------
+
+def get_control_setting(key: str, default=None):
+    with reader() as conn:
+        row = conn.execute(
+            "SELECT value FROM control_settings WHERE key=?", (key,)
+        ).fetchone()
+    if row is None or row["value"] is None:
+        return default
+    return row["value"]
+
+
+def set_control_setting(key: str, value: str) -> None:
+    with transaction() as conn:
+        _set_setting(conn, key, value)
+
+
+def _set_setting(conn, key: str, value: str) -> None:
+    conn.execute(
+        "INSERT INTO control_settings (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        (key, str(value)),
+    )
+
+
+def _add_number(conn, key: str, delta: float) -> float:
+    row = conn.execute(
+        "SELECT value FROM control_settings WHERE key=?", (key,)
+    ).fetchone()
+    try:
+        current = float(row["value"]) if row is not None and row["value"] is not None else 0.0
+    except ValueError:
+        current = 0.0  # a corrupt counter restarts at zero
+    new = current + float(delta)
+    _set_setting(conn, key, repr(new))
+    return new
+
+
+def add_control_number(key: str, delta: float) -> float:
+    """Atomically add `delta` to a numeric setting (missing = 0); returns the new value."""
+    with transaction() as conn:
+        return _add_number(conn, key, delta)
+
+
+# ---------------------------------------------------------------------------
+# Codex usage per account and day (T66)
+# ---------------------------------------------------------------------------
+
+def add_codex_tokens(*, account_id: str, day: str, tokens: float,
+                     counter_key: str) -> None:
+    """One transaction: add weighted tokens to the account's row of `day` and
+    to the global calibration counter `counter_key`."""
+    with transaction() as conn:
+        conn.execute(
+            "INSERT INTO codex_usage (account_id, day, tokens) VALUES (?, ?, ?) "
+            "ON CONFLICT(account_id, day) DO UPDATE SET tokens = tokens + excluded.tokens",
+            (account_id, day, float(tokens)),
+        )
+        _add_number(conn, counter_key, tokens)
+
+
+def get_codex_tokens(account_id: str, day: str) -> float:
+    with reader() as conn:
+        row = conn.execute(
+            "SELECT tokens FROM codex_usage WHERE account_id=? AND day=?",
+            (account_id, day),
+        ).fetchone()
+    return float(row["tokens"]) if row else 0.0
+
+
+def list_codex_tokens(day: str) -> dict[str, float]:
+    with reader() as conn:
+        rows = conn.execute(
+            "SELECT account_id, tokens FROM codex_usage WHERE day=?", (day,)
+        ).fetchall()
+    return {r["account_id"]: float(r["tokens"]) for r in rows}
+
+
+# ---------------------------------------------------------------------------
+# Quota requests (T66)
+# ---------------------------------------------------------------------------
+
+_QR_SELECT = (
+    "SELECT q.id, q.account_id, a.username, a.display_name, q.day, q.status, "
+    "q.share_at_request, q.grant_pct, q.matrix_event_id, q.created_at, "
+    "q.decided_at, q.decided_by "
+    "FROM quota_requests q LEFT JOIN accounts a ON a.id = q.account_id "
+)
+
+
+def _qr_row(conn, request_id: str) -> dict | None:
+    row = conn.execute(_QR_SELECT + "WHERE q.id=?", (request_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def _expire_before(conn, today: str) -> None:
+    conn.execute(
+        "UPDATE quota_requests SET status='expired' "
+        "WHERE status='pending' AND day<?",
+        (today,),
+    )
+
+
+def expire_quota_requests(today: str) -> None:
+    """Pending requests of earlier days become 'expired' (lazy cleanup)."""
+    with transaction() as conn:
+        _expire_before(conn, today)
+
+
+def create_quota_request(*, request_id: str, account_id: str, day: str,
+                         share_at_request: float, now=None) -> tuple[dict, bool]:
+    """Create today's request, or return the account's existing pending one of
+    `day`. Returns (request, created)."""
+    now = _now(now)
+    with transaction() as conn:
+        _expire_before(conn, day)
+        existing = conn.execute(
+            _QR_SELECT + "WHERE q.account_id=? AND q.day=? AND q.status='pending' "
+            "ORDER BY q.created_at DESC LIMIT 1",
+            (account_id, day),
+        ).fetchone()
+        if existing is not None:
+            return dict(existing), False
+        conn.execute(
+            "INSERT INTO quota_requests (id, account_id, day, status, created_at, "
+            "share_at_request) VALUES (?, ?, ?, 'pending', ?, ?)",
+            (request_id, account_id, day, now, float(share_at_request)),
+        )
+        _audit(conn, now, account_id, "quota_requested", account_id, request_id)
+        return _qr_row(conn, request_id), True
+
+
+def get_quota_request(request_id: str) -> dict | None:
+    with reader() as conn:
+        return _qr_row(conn, request_id)
+
+
+def list_pending_quota_requests(day: str) -> list[dict]:
+    with reader() as conn:
+        rows = conn.execute(
+            _QR_SELECT + "WHERE q.day=? AND q.status='pending' "
+            "ORDER BY q.created_at, q.id",
+            (day,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def latest_quota_request(account_id: str, day: str) -> dict | None:
+    """The account's newest non-expired request of `day`."""
+    with reader() as conn:
+        row = conn.execute(
+            _QR_SELECT + "WHERE q.account_id=? AND q.day=? AND q.status<>'expired' "
+            "ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1",
+            (account_id, day),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def sum_quota_grants(account_id: str, day: str) -> float:
+    with reader() as conn:
+        row = conn.execute(
+            "SELECT COALESCE(SUM(grant_pct), 0) FROM quota_requests "
+            "WHERE account_id=? AND day=? AND status='approved'",
+            (account_id, day),
+        ).fetchone()
+    return float(row[0])
+
+
+def decide_quota_request(*, request_id: str, status: str, decided_by: str,
+                         grant_pct: float, today: str, now=None) -> dict | None:
+    """Decide a pending request ('approved' | 'denied'). Idempotent: a request
+    that is already decided is returned unchanged. None for an unknown request
+    and for one that expired (a pending request of an earlier day expires here)."""
+    if status not in ("approved", "denied"):
+        raise ValueError(f"invalid decision: {status!r}")
+    now = _now(now)
+    with transaction() as conn:
+        row = _qr_row(conn, request_id)
+        if row is None:
+            return None
+        if row["status"] == "pending" and row["day"] < today:
+            conn.execute(
+                "UPDATE quota_requests SET status='expired' WHERE id=?", (request_id,)
+            )
+            return None
+        if row["status"] == "expired":
+            return None
+        if row["status"] != "pending":
+            return row
+        grant = float(grant_pct) if status == "approved" else 0.0
+        conn.execute(
+            "UPDATE quota_requests SET status=?, decided_at=?, decided_by=?, grant_pct=? "
+            "WHERE id=?",
+            (status, now, decided_by, grant, request_id),
+        )
+        _audit(conn, now, decided_by,
+               "quota_approved" if status == "approved" else "quota_denied",
+               row["account_id"], f"request {request_id}, +{grant:g}%")
+        return _qr_row(conn, request_id)
+
+
+def set_quota_request_event(request_id: str, event_id: str) -> None:
+    with transaction() as conn:
+        conn.execute(
+            "UPDATE quota_requests SET matrix_event_id=? WHERE id=?",
+            (event_id, request_id),
+        )

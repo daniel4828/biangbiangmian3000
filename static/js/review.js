@@ -813,6 +813,7 @@ async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, gram
       // Without a story the session still runs; a used-up AI budget is said
       // once by the "Daily limit reached" sheet (T62/T43).
       if (e && e.code === 'ai_budget_exceeded' && typeof showLimitReached === 'function') showLimitReached();
+      else if (e && e.code === 'codex_quota' && typeof showCodexQuotaSheet === 'function') showCodexQuotaSheet();
     }
     if (!noGen) fetch(`/api/preload-session/${firstDeckId}/unified${_langQP('?')}`, { method: 'POST' }).catch(() => {});
     showView('review');
