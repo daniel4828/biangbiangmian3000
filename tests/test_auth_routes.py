@@ -322,6 +322,35 @@ def test_csrf_same_origin_check(world, alice):
     assert r.status_code == 403
 
 
+def test_origin_null_uses_sec_fetch_site(world, alice):
+    """Found in the browser walk-through (#1748): the invitation page's strict
+    referrer policy made Chrome send "Origin: null" on the form POST, and the
+    sign-up was refused. Sec-Fetch-Site from the browser decides then."""
+    url = "/api/admin/invitations"
+    same = {"Origin": "null", "Sec-Fetch-Site": "same-origin"}
+    assert alice.post(url, json={}, headers=same).status_code == 200
+    for site in ("cross-site", "same-site"):
+        r = alice.post(url, json={}, headers={"Origin": "null", "Sec-Fetch-Site": site})
+        assert r.status_code == 403 and r.json()["code"] == "csrf"
+    r = alice.post(url, json={}, headers={"Origin": "null"})   # opaque origin, no hint
+    assert r.status_code == 403
+    # without Origin/Referer, Sec-Fetch-Site same-origin is accepted as well
+    assert alice.post(url, json={}, headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200
+    # an invitation form submitted the way Chrome does it is accepted
+    token = alice.post(url, json={}, headers=ORIGIN).json()
+    token = token["link"].rsplit("/", 1)[-1]
+    r = new_client().post(f"/invite/{token}", headers=same, follow_redirects=False, data={
+        "username": "clara", "display_name": "Clara",
+        "password": "clara-pass-12345", "password2": "clara-pass-12345"})
+    assert r.status_code == 303, r.text
+
+
+def test_invite_and_recover_pages_keep_referrer_same_origin(world):
+    for page in ("static/invite.html", "static/recover.html"):
+        html = open(page, encoding="utf-8").read()
+        assert 'name="referrer" content="same-origin"' in html
+
+
 def test_public_paths_reachable_without_login(world):
     c = new_client()
     assert c.get("/login").status_code == 200

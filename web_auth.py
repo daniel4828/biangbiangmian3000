@@ -105,8 +105,16 @@ def origin_state(headers: dict) -> bool | None:
     """True: Origin/Referer host equals our host. False: it differs.
     None: neither header is present."""
     source = headers.get("origin") or headers.get("referer")
-    if not source:
-        return None
+    if source == "null" or not source:
+        # A page with a strict referrer policy makes browsers send
+        # "Origin: null" on a form POST (found on the invitation page, #1748).
+        # Then the browser's own Sec-Fetch-Site header decides.
+        site = headers.get("sec-fetch-site", "").casefold()
+        if site == "same-origin":
+            return True
+        if site in ("same-site", "cross-site"):
+            return False
+        return False if source == "null" else None
     ours = {headers.get("host", "").casefold()}
     fwd = headers.get("x-forwarded-host", "").split(",")[0].strip().casefold()
     if fwd:
