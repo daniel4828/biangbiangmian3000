@@ -208,6 +208,7 @@ try:
     from offline import LOCAL_MODE, OFFLINE_MODE
     from routes import decks, review, story, browse, imports, dictionary as dictionary_routes, tasks as tasks_routes, ai_settings as ai_settings_routes, words as words_routes
     from routes import account as account_routes
+    from routes import onboarding as onboarding_routes
     import web_auth
 
     @asynccontextmanager
@@ -567,6 +568,7 @@ try:
     app.include_router(account_routes.router)
     app.include_router(account_routes.info_router)
     app.include_router(account_routes.admin_router)
+    app.include_router(onboarding_routes.router)
     app.include_router(decks.router)
     app.include_router(review.router)
     app.include_router(story.router)

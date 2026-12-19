@@ -2641,16 +2641,46 @@ let _addWordLang = 'zh';
 // Placeholder + hint lead per language — the backend rejects the wrong script
 // outright, so the box has to say which one it wants.
 const _ADD_WORD_PROMPTS = {
-  zh: { placeholder: '新词…',     lead: 'Enter a Chinese word' },
-  fr: { placeholder: 'nouveau mot…', lead: 'Enter a French word' },
+  zh: { placeholder: '新词…' },
+  fr: { placeholder: 'Nouveau mot…' },
+  es: { placeholder: 'Nueva palabra…' },
 };
+
+// Where the next word goes (T63): 'today' (due in today's review) or 'list'
+// (★ List, suspended). Default: ★ List for the owner and in single-user mode
+// (#715, Daniel's workflow); "Study today" for members, who have no Browse
+// habit and must see added words in a review. The last choice is remembered in
+// localStorage 'addWordTarget' (account data, cleared by T42 on account change).
+const _ADD_WORD_HINTS = {
+  today: "AI writes the entry. The word is in today's review.",
+  list:  'AI writes the entry and saves it to your ★ List.',
+};
+function _defaultAddWordTarget(account, stored) {
+  if (stored === 'today' || stored === 'list') return stored;
+  return (account && !account.is_owner) ? 'today' : 'list';
+}
+let _addWordTarget = 'list';
+
+function setAddWordTarget(target, remember = true) {
+  if (target !== 'today' && target !== 'list') return;
+  _addWordTarget = target;
+  if (remember) {
+    try { localStorage.setItem('addWordTarget', target); } catch (_) { /* private mode */ }
+  }
+  document.querySelectorAll('#add-word-target .awt-btn').forEach(b => {
+    const on = b.dataset.target === target;
+    b.classList.toggle('awt-active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const hint = document.getElementById('add-word-hint');
+  if (hint) hint.textContent = _ADD_WORD_HINTS[target];
+}
 
 function setAddWordLang(lang) {
   _addWordLang = lang;
   const p = _ADD_WORD_PROMPTS[lang] || _ADD_WORD_PROMPTS.zh;
   const input = document.getElementById('add-word-input');
   input.placeholder = p.placeholder;
-  document.getElementById('add-word-hint-lead').textContent = p.lead;
   _renderAddWordLangs();
   input.focus();
 }
@@ -3084,6 +3114,9 @@ function openAddWordModal(preferredLang) {
   // Follow the home page's language tab, but only for languages that exist —
   // a stale localStorage value must not send words into an unknown tree.
   const wanted = preferredLang || activeLang();
+  let stored = null;
+  try { stored = localStorage.getItem('addWordTarget'); } catch (_) { /* private mode */ }
+  setAddWordTarget(_defaultAddWordTarget(window.BBM_ACCOUNT, stored), false);
   setAddWordLang(_availableLangs.includes(wanted) ? wanted : 'zh');
   // Jobs that finished while the modal was closed already reported via banner.
   _addWordQueue = _addWordQueue.filter(item => item.state === 'running');
@@ -3149,9 +3182,10 @@ function submitAddWord() {
   _addWordQueue.unshift(item);
   _renderAddWordQueue();
 
-  // Always the ★ List (#715): every add-word entry point parks the word in
-  // Saved, suspended, and activating it is a separate step in Browse.
-  addWordViaAi(wordZh, 'list', (state, text, deckPath) => {
+  // The target follows the Add sheet's choice (T63). Default: ★ List for the
+  // owner / single-user (#715: parked in Saved, suspended, promoted in Browse),
+  // "Study today" for members. See _defaultAddWordTarget.
+  addWordViaAi(wordZh, _addWordTarget, (state, text, deckPath) => {
     // 'idle' (#888): the "already in your collection" confirmation was
     // cancelled — nothing happened, so drop the queued entry entirely rather
     // than leaving it stuck on "Generating…".

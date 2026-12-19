@@ -11,6 +11,8 @@ async function loadDecks({ keepView = false } = {}) {
       api('GET', '/api/langs').catch(() => ['zh']),
       api('GET', '/api/mode').catch(() => ({ offline: false })),
       api('GET', '/api/lang-settings').catch(() => null),
+      // T62: first-use facts (no cards / no reviews) for the empty states.
+      refreshFirstUseState().catch(e => { console.warn('first-use state unavailable', e); }),
     ]);
     _availableLangs = langs && langs.length ? langs : ['zh'];
     _renderHeaderSearchLang();
@@ -515,10 +517,20 @@ function renderDecks(decks) {
     regularSection = `<div class="section-label section-label-row">Decks<button class="deck-sort-btn" onclick="toggleDeckSort()">${sortLabel}</button></div><div class="tree-card">${regularHtml}</div>`;
   }
 
+  // T62: first-use states. An account with no cards gets the empty state instead of
+  // the deck list; without any review the heatmap and the chart are only noise.
+  const firstUse = window.BBM_FIRST_USE || null;
+  if (firstUse && firstUse.has_cards === false) {
+    document.getElementById('view-decks').innerHTML = emptyStateHtml('learnNoWords');
+    _renderHeaderLangTabs();
+    return;
+  }
+  const noReviews = !!firstUse && firstUse.has_reviews === false;
   document.getElementById('view-decks').innerHTML =
+    homeFirstUseHtml(allDeck) +
     filteredSection +
-    '<div id="home-calendar" class="hcal-card"></div>' +
-    '<div id="home-evolution" class="hcal-card"></div>' + regularSection;
+    (noReviews ? '' : '<div id="home-calendar" class="hcal-card"></div>' +
+                      '<div id="home-evolution" class="hcal-card"></div>') + regularSection;
   _renderHeaderLangTabs();
   if (typeof initHomeCalendar === 'function') initHomeCalendar();
   if (typeof initHomeEvolution === 'function') initHomeEvolution();

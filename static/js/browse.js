@@ -657,7 +657,10 @@ async function confirmAddToDeck() {
 function renderBrowseWords(words) {
   const list = document.getElementById('browse-list');
   if (!words.length) {
-    list.innerHTML = '<div class="browse-empty">No words found</div>';
+    // T62: the account owns no word at all (not just an empty filter) -> empty state.
+    list.innerHTML = browseWords.length === 0
+      ? emptyStateHtml('wordsEmpty')
+      : '<div class="browse-empty">No words found</div>';
     return;
   }
   list.innerHTML = `<div class="bw-list">${_sortWords(words).map(_wordRow).join('')}</div>`;
@@ -827,7 +830,7 @@ async function _removeFromSentenceView(kind, sentenceId, btn) {
 function renderBrowseSearchResults(primary, secondary, q) {
   const list = document.getElementById('browse-list');
   if (!primary.length && !secondary.length) {
-    list.innerHTML = '<div class="browse-empty">No results for "' + q + '"</div>';
+    list.innerHTML = emptyStateHtml('wordsNoMatch', { q });   // escapes q (T62)
     return;
   }
   let html = '';
@@ -1406,9 +1409,14 @@ async function openStats() {
   navPush('stats');
   setLoading('Loading stats…');
   try {
-    const data = await api('GET', '/api/stats');
+    const [data] = await Promise.all([
+      api('GET', '/api/stats'),
+      // T62: fresh "no reviews yet" fact for the empty state.
+      refreshFirstUseState().catch(e => { console.warn('first-use state unavailable', e); }),
+    ]);
     showView('stats');
     renderStats(data);
+    applyProgressEmptyState();
   } catch (e) {
     showError('Stats failed: ' + e.message);
     showView('decks');

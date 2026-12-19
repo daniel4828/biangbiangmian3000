@@ -192,11 +192,25 @@ async function addWordViaAi(wordZh, day, onUpdate, lang) {
     return api('POST', '/api/add-word-ai', body);
   };
 
+  // T62/T43: the daily AI budget is used up -> the "Daily limit reached" sheet
+  // (onboarding.js, full app only; /add has no such sheet and keeps the message).
+  const noteLimit = (e) => {
+    if (e && e.code === 'ai_budget_exceeded' && typeof showLimitReached === 'function') {
+      showLimitReached();
+    }
+  };
+
+  // T63: the queue row says so in one short line instead of the server sentence.
+  const failText = (e) => (e && e.status === 429 && e.code === 'ai_budget_exceeded')
+    ? 'Daily limit reached. You can still study.'
+    : ((e && e.message) || 'Failed to add word');
+
   let result;
   try {
     result = await post(false);
   } catch (e) {
-    onUpdate('error', e.message || 'Failed to add word');
+    noteLimit(e);
+    onUpdate('error', failText(e));
     return;
   }
 
@@ -213,7 +227,8 @@ async function addWordViaAi(wordZh, day, onUpdate, lang) {
     try {
       result = await post(true);
     } catch (e) {
-      onUpdate('error', e.message || 'Failed to add word');
+      noteLimit(e);
+      onUpdate('error', failText(e));
       return;
     }
   }

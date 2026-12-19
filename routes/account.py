@@ -72,36 +72,66 @@ def _login_page(error: str = "", notice: str = "", status: int = 200) -> HTMLRes
                         headers=_NO_STORE)
 
 
-def _page(name: str, form: str = "", error: str = "", status: int = 200) -> HTMLResponse:
+def _page(name: str, form: str = "", error: str = "", status: int = 200,
+          title: str = "", intro: str = "") -> HTMLResponse:
     page = (_STATIC / name).read_text(encoding="utf-8")
     banner = f'<p class="error">{html.escape(error)}</p>' if error else ""
-    # The form (with escaped user values) is inserted last, so nothing the user
-    # typed can be mistaken for a placeholder.
-    page = page.replace("{{ERROR}}", banner).replace("{{FORM}}", form)
+    # {{TITLE}}/{{INTRO}} (invite page only, T62) are escaped here. The form (with
+    # escaped user values) is inserted last, so nothing the user typed can be
+    # mistaken for a placeholder.
+    page = (page.replace("{{TITLE}}", html.escape(title))
+                .replace("{{INTRO}}", html.escape(intro))
+                .replace("{{ERROR}}", banner).replace("{{FORM}}", form))
     return HTMLResponse(page, status_code=status, headers=_NO_STORE)
+
+
+# Texts of the invitation screens (MOBILE-UX 5.1, rows 1-2).
+_INVITE_TITLE = "Join BiangBiangMian"
+_INVITE_BODY = "Learn Chinese, Spanish or French with a few minutes a day."
+_INVITE_BAD_TITLE = "This invitation can't be used"
+_INVITE_BAD_BODY = ("It may have expired or already been used. "
+                    "Ask the person who invited you for a new link.")
+
+
+def _inviter_name(invitation: dict) -> str:
+    """Display name of the account that created the invitation ('' if unknown)."""
+    created_by = invitation.get("created_by")
+    inviter = accounts_db.get_account(created_by) if created_by else None
+    return (inviter or {}).get("display_name") or ""
+
+
+def _invite_intro(invitation: dict) -> str:
+    name = _inviter_name(invitation)
+    lead = f"{name} invited you." if name else "You were invited."
+    return f"{lead} {_INVITE_BODY}"
+
+
+def _pw_field(label: str, name: str, hint: str = "") -> str:
+    hint_html = f'<span class="hint">{html.escape(hint)}</span>' if hint else ""
+    return f"""<label>{html.escape(label)}
+        <span class="pw-row">
+          <input type="password" name="{name}" autocomplete="new-password"
+                 minlength="{auth.PASSWORD_MIN}" maxlength="{auth.PASSWORD_MAX}" required>
+          <button type="button" class="pw-toggle" data-target="{name}" aria-pressed="false">Show</button>
+        </span>{hint_html}
+      </label>"""
 
 
 def _invite_form(token: str, username: str = "", display_name: str = "") -> str:
     action = html.escape("/invite/" + quote(token, safe=""), quote=True)
     return f"""<form method="post" action="{action}">
-      <label>Username
-        <input type="text" name="username" autocomplete="username" autocapitalize="none"
-               autocorrect="off" spellcheck="false" minlength="2" maxlength="32"
-               value="{html.escape(username, quote=True)}" required autofocus>
-      </label>
-      <label>Display name
+      <label>Name
         <input type="text" name="display_name" autocomplete="name" maxlength="64"
                value="{html.escape(display_name, quote=True)}">
       </label>
-      <label>Password (at least {auth.PASSWORD_MIN} characters)
-        <input type="password" name="password" autocomplete="new-password"
-               minlength="{auth.PASSWORD_MIN}" maxlength="{auth.PASSWORD_MAX}" required>
+      <label>Username
+        <input type="text" name="username" autocomplete="username" autocapitalize="none"
+               autocorrect="off" spellcheck="false" minlength="2" maxlength="32"
+               value="{html.escape(username, quote=True)}" required>
       </label>
-      <label>Repeat password
-        <input type="password" name="password2" autocomplete="new-password"
-               minlength="{auth.PASSWORD_MIN}" maxlength="{auth.PASSWORD_MAX}" required>
-      </label>
-      <button type="submit">Create account</button>
+      {_pw_field("Password", "password", f"At least {auth.PASSWORD_MIN} characters")}
+      {_pw_field("Repeat password", "password2")}
+      <button type="submit">Create my account</button>
     </form>"""
 
 
@@ -178,11 +208,13 @@ def logout(request: Request):
 @router.get("/invite/{token}")
 def invite_page(token: str):
     try:
-        auth.inspect_invitation(token=token)
+        invitation = auth.inspect_invitation(token=token)
     except AuthError as exc:
-        return _page("invite.html", error=exc.message,
+        return _page("invite.html", error=exc.message, title=_INVITE_BAD_TITLE,
+                     intro=_INVITE_BAD_BODY,
                      status=web_auth.ERROR_STATUS.get(exc.code, 400))
-    return _page("invite.html", form=_invite_form(token))
+    return _page("invite.html", form=_invite_form(token), title=_INVITE_TITLE,
+                 intro=_invite_intro(invitation))
 
 
 @router.post("/invite/{token}")
@@ -190,8 +222,11 @@ def invite_accept(token: str, request: Request, username: str = Form(""),
                   display_name: str = Form(""), password: str = Form(""),
                   password2: str = Form("")):
     def again(message: str, status: int):
+        # The invitation is still usable here (it was just inspected or the error
+        # is about the form): keep the same title as the first page.
         return _page("invite.html", form=_invite_form(token, username, display_name),
-                     error=message, status=status)
+                     error=message, status=status, title=_INVITE_TITLE,
+                     intro=_INVITE_BODY)
 
     if password != password2:
         return again("The two passwords do not match.", 400)
@@ -202,7 +237,8 @@ def invite_accept(token: str, request: Request, username: str = Form(""),
     except AuthError as exc:
         status = web_auth.ERROR_STATUS.get(exc.code, 400)
         if exc.code.startswith("invitation_"):
-            return _page("invite.html", error=exc.message, status=status)
+            return _page("invite.html", error=exc.message, status=status,
+                         title=_INVITE_BAD_TITLE, intro=_INVITE_BAD_BODY)
         return again(exc.message, status)
     # Create the learning database now (the middleware would also do it on the
     # first request). A failure propagates: the account exists, creation is retried.

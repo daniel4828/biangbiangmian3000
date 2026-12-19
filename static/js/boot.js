@@ -15,8 +15,17 @@ _updateBackBtn();
 if (/^#(?:podcast|knowledge)-/.test(location.hash)) {
   history.replaceState(history.state, '', location.pathname + location.search);
 }
+// T62: a new member's empty account starts with the 3-step onboarding instead of the
+// home screen (the owner and single-user mode never get it, the server decides).
+let onboarding = false;
+try {
+  onboarding = await maybeStartOnboarding();
+} catch (e) {
+  // Not knowing is not a reason to block the app: show the home screen.
+  console.error('onboarding check failed', e);
+}
 // T61: after a reload or a phone wake-up, go back into the interrupted review session.
-loadDecks().then(() => resumeReviewIfInterrupted());
+if (!onboarding) loadDecks().then(() => resumeReviewIfInterrupted());
 _startTasksPolling();
 _syncShortcutTitles();
 initHeaderSearch();

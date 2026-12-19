@@ -10,13 +10,13 @@
   <link rel="manifest" href="/static/manifest.webmanifest">
   <meta name="theme-color" content="#f1f5f9">
   <script src="/static/theme.js?v=3"></script>
-  <link rel="stylesheet" href="/static/style.css?v=30">
+  <link rel="stylesheet" href="/static/style.css?v=31">
   <!-- Dictionary-result styling, shared with the standalone /dict page
        (#1055): the header search box renders lookups with shared.js's
        renderDictResult(), so both pages must load the same sheet. -->
   <link rel="stylesheet" href="/static/dict-result.css?v=1">
   <!-- Mobile shell: tokens, tab bar, More sheet (T60). After the other sheets so it wins. -->
-  <link rel="stylesheet" href="/static/mobile.css?v=4">
+  <link rel="stylesheet" href="/static/mobile.css?v=5">
 </head>
 <body>
 
@@ -539,7 +539,7 @@
   <!-- Browse (full-width, sidebar layout) -->
   <div id="view-browse" class="browse-layout">
     <div class="browse-main">
-      <!-- The treasure chest (#1015): "Wortschatz" is what this screen actually
+      <!-- The treasure chest (#1015): "Vocabulary" is what this screen actually
            is — everything he owns — and the status chips below are how he digs
            through it. -->
       <div class="wortschatz-head">
@@ -550,7 +550,7 @@
           <circle class="wc-lock" cx="16" cy="14.5" r="2.2"/>
         </svg>
         <div class="wortschatz-title">
-          <h2>Wortschatz</h2>
+          <h2>Vocabulary</h2>
           <span id="wortschatz-sub" class="wortschatz-sub"></span>
         </div>
       </div>
@@ -983,25 +983,26 @@
 </nav>
 <div id="shell-live" class="shell-sr" role="status" aria-live="polite"></div>
 
-<script src="/static/shared.js?v=9"></script>
+<script src="/static/shared.js?v=11"></script>
 <!-- app.js is split into classic scripts (#1668). Order matters: each file may only
      use, at load time, names defined in itself or an earlier file; boot.js must stay last.
      tests/frontend_source.py reads this order. -->
 <script src="/static/app.js?v=41"></script>
 <script src="/static/js/word-tools.js?v=1"></script>
-<script src="/static/js/home.js?v=5"></script>
-<script src="/static/js/browse.js?v=1"></script>
+<script src="/static/js/home.js?v=6"></script>
+<script src="/static/js/browse.js?v=2"></script>
 <script src="/static/js/settings.js?v=4"></script>
 <script src="/static/js/key-capture.js?v=1"></script>
 <script src="/static/js/tools.js?v=2"></script>
-<script src="/static/js/review.js?v=6"></script>
+<script src="/static/js/review.js?v=7"></script>
 <script src="/static/js/story-setup.js?v=3"></script>
-<script src="/static/js/misc.js?v=4"></script>
+<script src="/static/js/misc.js?v=5"></script>
 <script src="/static/js/stats.js?v=1"></script>
 <script src="/static/js/archive.js?v=2"></script>
 <script src="/static/js/shell.js?v=2"></script>
 <script src="/static/js/account.js?v=1"></script>
-<script src="/static/js/boot.js?v=4"></script>
+<script src="/static/js/onboarding.js?v=1"></script>
+<script src="/static/js/boot.js?v=5"></script>
 
 <!-- Edit card modal -->
 <div id="edit-modal-overlay" onclick="closeEditCard()" style="display:none"></div>
@@ -1292,15 +1293,14 @@
     <div id="add-word-row">
       <input id="add-word-input" type="text" placeholder="新词…" autocomplete="off"
              onkeydown="if (event.key === 'Enter') submitAddWord()">
-      <button id="add-word-submit" type="button" onclick="submitAddWord()">加</button>
+      <button id="add-word-submit" type="button" aria-label="Add word" onclick="submitAddWord()">Add</button>
     </div>
-    <div id="add-word-hint">
-      <span id="add-word-hint-lead">Enter a Chinese word</span> — DeepSeek writes
-      the full entry (definitions, examples, character breakdown) into your
-      <b id="add-word-deck">★ List</b>
-      (Saved, not reviewed until promoted from Browse).
-      Generation runs in the background, so you can keep typing the next word.
+    <!-- Target (T63): study today or park on the ★ List. Default per role. -->
+    <div id="add-word-target" class="add-word-target" role="group" aria-label="Add to">
+      <button type="button" class="awt-btn" data-target="today" onclick="setAddWordTarget('today')">Study today</button>
+      <button type="button" class="awt-btn" data-target="list" onclick="setAddWordTarget('list')">★ List</button>
     </div>
+    <div id="add-word-hint"></div>
     <div id="add-word-status"></div>
     <div id="add-word-queue"></div>
   </div>

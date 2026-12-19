@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="same-origin">
-<title>biangbiangmian3000 — Create account</title>
+<title>{{TITLE}}</title>
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <style>
   :root { color-scheme: light dark; }
@@ -21,22 +21,31 @@
     padding: 1.5rem; border-radius: 14px;
     background: #fff; box-shadow: 0 4px 24px rgba(0,0,0,.08);
   }
-  h1 { margin: 0 0 1.25rem; font-size: 1.15rem; text-align: center; }
+  h1 { margin: 0 0 .5rem; font-size: 1.25rem; text-align: center; }
+  .intro { margin: 0 0 1.25rem; text-align: center; color: #555; overflow-wrap: anywhere; }
   .logo { display: block; width: 56px; height: 56px; margin: 0 auto 1rem; }
   label { display: block; margin-bottom: 1rem; font-size: .9rem; color: #666; }
   input {
-    display: block; width: 100%; box-sizing: border-box;
-    margin-top: .35rem; padding: .8rem;
+    display: block; width: 100%; box-sizing: border-box; min-width: 0;
+    margin-top: .35rem; padding: .8rem; min-height: 52px;
     font-size: 1rem; color: inherit;
     border: 1px solid #ccc; border-radius: 8px; background: #fff;
   }
   input:focus { outline: 2px solid #4a90d9; outline-offset: -1px; border-color: #4a90d9; }
-  button {
+  .pw-row { display: flex; align-items: stretch; gap: .5rem; }
+  .pw-row input { flex: 1 1 auto; }
+  .pw-toggle {
+    flex: 0 0 auto; width: auto; min-width: 64px; min-height: 52px; margin: .35rem 0 0; padding: 0 .75rem;
+    font-size: .9rem; font-weight: 600; color: #3b76b3;
+    background: transparent; border: 1px solid #ccc; border-radius: 8px; cursor: pointer;
+  }
+  .hint { display: block; margin-top: .25rem; font-size: .8rem; color: #666; }
+  button[type="submit"] {
     width: 100%; min-height: 48px; padding: .75rem; margin-top: .5rem;
     font-size: 1rem; font-weight: 600; color: #fff;
     background: #4a90d9; border: 0; border-radius: 8px; cursor: pointer;
   }
-  button:active { background: #3b76b3; }
+  button[type="submit"]:active { background: #3b76b3; }
   .error {
     margin: 0 0 1rem; padding: .6rem .8rem; border-radius: 8px;
     font-size: .9rem; color: #a3232b; background: #fdecee;
@@ -44,8 +53,10 @@
   @media (prefers-color-scheme: dark) {
     body { background: #16181c; color: #e6e6e6; }
     .card { background: #232629; box-shadow: none; }
-    label { color: #9aa0a6; }
+    .intro { color: #b5b9be; }
+    label, .hint { color: #9aa0a6; }
     input { background: #1a1c1f; border-color: #3a3d42; }
+    .pw-toggle { color: #8ab8e8; border-color: #3a3d42; }
     .error { color: #ff9ba1; background: #3a2326; }
   }
 </style>
@@ -53,9 +64,23 @@
 <body>
   <main class="card">
     <img class="logo" src="/static/logo.svg" alt="" width="56" height="56">
-    <h1>Create your account</h1>
+    <h1>{{TITLE}}</h1>
+    <p class="intro">{{INTRO}}</p>
     {{ERROR}}
     {{FORM}}
   </main>
+  <script>
+    // "Show" toggle for the password fields: flips the field type, keeps the value.
+    document.querySelectorAll('.pw-toggle').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var input = document.querySelector('input[name="' + btn.dataset.target + '"]');
+        if (!input) return;
+        var show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        btn.textContent = show ? 'Hide' : 'Show';
+        btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+      });
+    });
+  </script>
 </body>
 </html>

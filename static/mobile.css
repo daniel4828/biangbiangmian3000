@@ -314,3 +314,98 @@ body.tabbar-on.hs-hidden:not(.ra-fullscreen-open) #gloss-toggle-btn { bottom: ca
   body.review-open .r-btn:hover { opacity: 1; }
   body.review-open .r-btn:disabled:hover { opacity: .4; }
 }
+
+/* Onboarding (T62) ─────────────────────────────────────
+   Three full-screen steps for a new member (js/onboarding.js). The screen covers
+   the app; header, content and tab bar are out of the way while it is shown.
+   No scrolling at 320 x 568, buttons >= 48px, primary button at the bottom. */
+body.onboarding > header, body.onboarding > main { display: none !important; }
+.ob-screen {
+  position: fixed; inset: 0; z-index: var(--z-modal);
+  box-sizing: border-box; min-height: 100svh;
+  display: flex; flex-direction: column;
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: calc(var(--sp-4) + var(--safe-top)) calc(var(--sp-4) + var(--safe-right))
+           calc(var(--sp-4) + var(--safe-bottom)) calc(var(--sp-4) + var(--safe-left));
+  background: var(--bg); color: var(--text);
+}
+.ob-inner {
+  flex: 1; display: flex; flex-direction: column;
+  width: 100%; max-width: 480px; min-width: 0; margin: 0 auto;
+}
+.ob-top { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
+.ob-dots { display: inline-flex; gap: var(--sp-2); }
+.ob-dot { width: 24px; height: 6px; border-radius: var(--r-pill); background: var(--border); }
+.ob-dot-on { background: var(--primary); }
+.ob-step { font-size: var(--fs-sm); color: var(--muted); }
+.ob-body { padding-top: var(--sp-4); }
+.ob-body h1 { margin: 0 0 var(--sp-4); font-size: 22px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; }
+.ob-body h1:focus { outline: none; }
+.ob-choices { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ob-choice {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  width: 100%; min-height: 56px; box-sizing: border-box; padding: 0 var(--sp-4);
+  font: inherit; font-size: var(--fs-base); font-weight: 600; text-align: left;
+  color: var(--text); background: var(--card);
+  border: 2px solid var(--border); border-radius: var(--r-md); cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ob-choice span { min-width: 0; overflow-wrap: anywhere; }
+.ob-choice::after {
+  content: ""; flex: none; display: grid; place-items: center;
+  width: 24px; height: 24px; box-sizing: border-box;
+  border: 2px solid var(--border); border-radius: 50%;
+  font-size: 14px; line-height: 1; color: var(--on-primary);
+}
+.ob-choice[aria-pressed="true"], .ob-choice[aria-checked="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+}
+.ob-choice[aria-pressed="true"]::after, .ob-choice[aria-checked="true"]::after {
+  content: "\2713"; background: var(--primary); border-color: var(--primary);
+}
+.ob-note { margin: var(--sp-3) 0 0; color: var(--muted); font-size: var(--fs-md); overflow-wrap: anywhere; }
+.ob-foot { margin-top: auto; padding-top: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
+.ob-error { margin: 0; color: var(--again, #b91c1c); font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
+.ob-error:empty { display: none; }
+.ob-primary {
+  width: 100%; min-height: 48px; padding: 0 var(--sp-4);
+  font: inherit; font-size: var(--fs-base); font-weight: 700;
+  color: var(--on-primary); background: var(--primary);
+  border: 0; border-radius: var(--r-md); cursor: pointer;
+}
+.ob-primary:disabled { opacity: .45; cursor: not-allowed; }
+.ob-back {
+  align-self: flex-start; min-width: var(--tap-min); min-height: var(--tap-min); padding: 0 var(--sp-3);
+  font: inherit; font-size: var(--fs-base); font-weight: 600;
+  color: var(--primary); background: none; border: 0; border-radius: var(--r-md); cursor: pointer;
+}
+.ob-choice:focus-visible, .ob-primary:focus-visible, .ob-back:focus-visible,
+.empty-btn:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+/* Empty states and the first-session coach card (T62) */
+.empty-state, .coach-card {
+  box-sizing: border-box; max-width: 100%;
+  margin: var(--sp-4) 0; padding: var(--sp-5) var(--sp-4);
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--r-lg);
+}
+.empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-2); }
+.empty-state h2 { margin: 0; font-size: var(--fs-lg); font-weight: 700; overflow-wrap: anywhere; }
+.empty-state p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); width: 100%; margin-top: var(--sp-3); }
+.empty-btn {
+  min-height: 48px; min-width: var(--tap-min); max-width: 100%; padding: 0 var(--sp-5);
+  font: inherit; font-size: var(--fs-base); font-weight: 600; overflow-wrap: anywhere;
+  color: var(--text); background: var(--card);
+  border: 1px solid var(--border); border-radius: var(--r-md); cursor: pointer;
+}
+.empty-btn-primary { color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
+.coach-card { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-4); }
+.coach-card p { margin: 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.coach-card .empty-btn { flex: none; padding: 0 var(--sp-4); }
+.limit-text { margin: var(--sp-3) 0 var(--sp-4); overflow-wrap: anywhere; }
+.sheet-body .limit-ok { width: 100%; }
+@media (max-width: 359px) {
+  .coach-card { flex-direction: column; align-items: stretch; text-align: center; }
+  .coach-card .empty-btn { width: 100%; }
+}

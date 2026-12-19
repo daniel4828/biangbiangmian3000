@@ -6426,9 +6426,9 @@ body.gloss-on [data-gloss-tr]::after {
 }
 #add-word-submit {
   flex: 0 0 auto;
-  padding: 0 24px;
+  padding: 0 18px;
   min-height: 52px;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
   background: var(--primary);
   color: var(--on-primary, #fff);
@@ -6445,6 +6445,31 @@ body.gloss-on [data-gloss-tr]::after {
   transform: none;
 }
 
+/* Target choice (T63): segmented control, 44px tall */
+.add-word-target {
+  display: flex;
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.awt-btn {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 16px;
+  background: var(--bg);
+  color: var(--text);
+  border: none;
+  cursor: pointer;
+}
+.awt-btn + .awt-btn { border-left: 1px solid var(--border); }
+.awt-btn.awt-active {
+  background: var(--primary);
+  color: var(--on-primary, #fff);
+  font-weight: 600;
+}
 #add-word-hint {
   margin-top: 10px;
   color: var(--muted);

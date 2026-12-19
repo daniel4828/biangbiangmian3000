@@ -12,6 +12,8 @@ GET/POST /recover/{token}                            → 找回：设新密码�
 GET    /api/account                                  → {multi_user:true, id, username, display_name, is_admin, is_owner}；单用户模式 200 {multi_user:false}（T42）。所有 /api/* 响应默认带 Cache-Control: no-store；POST /logout 带 Clear-Site-Data
 POST   /api/account/password {current,new}           → 改密码（每账号 15 分钟 5 次；保留当前会话）
 GET    /api/account/limits                           → {ai:{budget_usd,spent_usd,unlimited}, tts:{limit_chars,used_chars,unlimited}}（T43；用完时相关接口返回 429 {code,detail}）
+GET    /api/onboarding                               → {needed, has_cards, has_reviews[, langs, new_per_day:{lang:n}]}（T62）；needed 仅在多用户模式、非所有者、库里没有词条和复习记录且 app 设置 onboarding_done≠"1" 时为 true；所有者/单用户模式永远 needed:false
+POST   /api/onboarding {langs:[...], new_per_day:5|10|20} → 启用所选语言（zh 不能关）、写默认预设和各语言预设的 new_per_day、建各语言牌组树、设 onboarding_done=1，同一个 transaction；幂等；所有者 403、单用户 404、已有词条/复习记录 409、参数错 400
 GET    /api/account/sessions ；DELETE /api/account/sessions/{id} ；POST /api/account/sessions/revoke-others
 # 管理员（require_admin；从不读学习内容）
 GET    /api/admin/accounts ；GET /api/admin/audit[?limit=]
