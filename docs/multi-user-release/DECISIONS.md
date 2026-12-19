@@ -53,3 +53,6 @@ Full text: `PROJECT.md`, part 4. Comfortable one-handed use at 320 to 430 px is 
 - **Q5 Zoom:** pinch zoom is allowed again (accessibility); accidental double-tap zoom stays prevented through `touch-action`.
 - **Q6 Tablet below 1000 px:** uses the Add and Words tabs instead of the floating search field.
 - **Q7 Audio:** plays automatically by default, with a setting per device.
+
+## D13. Remove the e-book reader too (ACCEPTED, product owner, 2026-12-19)
+Answer to the open D11 question ("quitarlo por favor", meaning the e-reader). Remove the e-book reader with its upload, pages, chapters, chapter summaries and the `book` story mode, like D9: code goes, data stays (tables `books`, `book_pages`, chapters and stored files untouched; old book stories stay readable with plain-text sources). `pypdf` is dropped if nothing else uses it. Still kept as candidates: `paste` and `kahneman` modes.
