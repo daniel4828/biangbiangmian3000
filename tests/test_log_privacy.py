@@ -198,6 +198,58 @@ def test_add_word_failure_does_not_log_the_word(tmp_db, caplog):
     assert SECRET_ADD not in text and SECRET_DEF not in text
 
 
+def test_import_validation_skip_does_not_log_the_word(tmp_db, caplog):
+    import importer
+    root = database.get_or_create_deck("Root")
+    content = (f"- type: word\n  simplified: \"{SECRET_WORD}/{SECRET_ADD}\"\n"
+               "  pinyin: x\n  english: y\n")
+    caplog.set_level(logging.INFO)
+    result = importer.import_yaml_content(content, root)
+    assert result["skipped_invalid"] == 1
+    text = _info_text(caplog)
+    assert SECRET_WORD not in text and SECRET_ADD not in text
+    assert "SKIP" in text  # still reported, by reason and count
+
+
+def test_form_card_failure_logs_the_entry_id_not_the_word(tmp_db, caplog, monkeypatch):
+    import irregular_cards
+    monkeypatch.setattr(database, "get_word", lambda wid: {"word_zh": SECRET_WORD, "lang": "es"})
+    monkeypatch.setattr(irregular_cards.verb_grammar, "has", lambda lang: True)
+    monkeypatch.setattr(irregular_cards.verb_slots, "split_form_card_word", lambda w, lang: None)
+    monkeypatch.setattr(irregular_cards.verb_slots, "irregular_card_plan",
+                        lambda w, lang: [{"word_zh": SECRET_ADD, "tense": "pres"}])
+    monkeypatch.setattr(database, "live_creating_card",
+                        lambda wid: {"deck_id": 1, "due": "2026-01-01"})
+    monkeypatch.setattr(database, "get_word_by_zh", lambda w, lang: None)
+    monkeypatch.setattr(irregular_cards, "_is_parked", lambda card, marker: False)
+
+    def boom(*a, **k):
+        raise RuntimeError(f"cannot create {SECRET_ADD}")
+
+    monkeypatch.setattr(irregular_cards, "_create_form_card", boom)
+    caplog.set_level(logging.INFO)
+    assert irregular_cards.create_cards_for_verb(4711) == []
+    text = _info_text(caplog)
+    assert SECRET_ADD not in text and SECRET_WORD not in text
+    assert "4711" in text
+
+
+# --- API docs off in multi-user mode ------------------------------------------
+
+def test_api_docs_are_disabled_in_multi_user_mode(monkeypatch):
+    from fastapi import FastAPI
+    monkeypatch.delenv("MULTI_USER", raising=False)
+    assert main._api_docs_kwargs() == {}
+    assert TestClient(FastAPI(**main._api_docs_kwargs())).get("/docs").status_code == 200
+
+    monkeypatch.setenv("MULTI_USER", "1")
+    kwargs = main._api_docs_kwargs()
+    assert kwargs == {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    c = TestClient(FastAPI(**kwargs))
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert c.get(path).status_code == 404
+
+
 # --- request log: query redaction, path templates, tokens -------------------
 
 def test_redact_query_allow_list():

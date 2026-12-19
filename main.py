@@ -189,6 +189,16 @@ def main():
 # FastAPI app
 # ---------------------------------------------------------------------------
 
+def _api_docs_kwargs() -> dict:
+    """FastAPI kwargs that switch off Swagger UI / ReDoc / openapi.json in
+    multi-user mode (#1748, review S7): the UI loads its scripts from a CDN
+    (a third-party request, forbidden by the privacy rules) and the schema
+    lists every route to anyone. Single-user mode keeps the docs."""
+    if account_context.multi_user_enabled():
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {}
+
+
 try:
     import base64
     import binascii
@@ -231,7 +241,7 @@ try:
                 pass
             logger.info("[dev] DB and TTS cache cleared on exit.")
 
-    app = FastAPI(title="biangbiangmian3000", lifespan=lifespan)
+    app = FastAPI(title="biangbiangmian3000", lifespan=lifespan, **_api_docs_kwargs())
     import limits
     limits.install(app)  # per-account AI/TTS limits (#1748, T43)
 

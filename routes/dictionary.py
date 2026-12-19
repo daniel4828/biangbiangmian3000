@@ -10,7 +10,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import ai
 import database
@@ -20,8 +20,17 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+# Input caps (#1748, review S2): every request costs the owner money, so one
+# request must not be able to carry an arbitrarily large prompt. Over the cap
+# FastAPI answers 422. The chat keeps only the last 20 messages anyway; 100
+# leaves long /quick conversations working.
+MAX_QUERY_CHARS = 500
+MAX_CHAT_MESSAGE_CHARS = 8000
+MAX_CHAT_MESSAGES = 100
+
+
 class DictLookupRequest(BaseModel):
-    query: str
+    query: str = Field(max_length=MAX_QUERY_CHARS)
     lang: str = "zh"
     model: str | None = None
     # Repeat button (#777): ask the same question again and overwrite this
@@ -64,11 +73,11 @@ def lookup(body: DictLookupRequest):
 
 class ChatMessage(BaseModel):
     role: str
-    content: str = ""
+    content: str = Field(default="", max_length=MAX_CHAT_MESSAGE_CHARS)
 
 
 class DictChatRequest(BaseModel):
-    messages: list[ChatMessage]
+    messages: list[ChatMessage] = Field(max_length=MAX_CHAT_MESSAGES)
     lang: str = "zh"
     model: str | None = None
 

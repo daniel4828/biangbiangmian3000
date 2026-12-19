@@ -107,7 +107,7 @@ single-user app has no login at all). Add:
 | `TRUST_PROXY` | `1` | Caddy on localhost appends the real client address to `X-Forwarded-For`; the login throttle then counts per real address instead of per `127.0.0.1` |
 | `AI_DAILY_BUDGET_USD` | `0.50` (default) | per member and day |
 | `MEMBER_AI_MODELS` | `gpt-6-luna` (default) | models members may use |
-| `AI_MAX_CONCURRENT` | `2` (default) | parallel AI calls per member |
+| `AI_MAX_CONCURRENT` | `4` (default) | parallel AI calls per member (the app itself uses up to 4) |
 | `TTS_DAILY_NEW_CHARS` | `20000` (default) | new speech per member and day |
 
 **D. Adoption window** (a few minutes of downtime; operator with sudo):

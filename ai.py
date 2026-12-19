@@ -300,6 +300,16 @@ def _log_codex_call(model: str, messages: list, purpose: str, usage: dict,
 
 def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
               thinking: bool = False) -> str:
+    """Budget check + per-account concurrency slot around _call_api_inner."""
+    # Daily budget of non-owner accounts (#1748, T43): the one place every
+    # model call passes. Raises BudgetExceeded before any provider is contacted.
+    limits.check_ai_budget()
+    with limits.ai_slot():  # AIBusy (429) when the account has too many calls in flight
+        return _call_api_inner(model, messages, max_tokens, purpose, thinking)
+
+
+def _call_api_inner(model: str, messages: list, max_tokens: int, purpose: str,
+                    thinking: bool = False) -> str:
     """Call the appropriate provider, log usage, and return the raw text response.
 
     thinking: enable the provider's thinking/reasoning mode (default False — disabled).
@@ -308,9 +318,6 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
               GLM-4.5+ 同理。GPT 模型自 #724 起也尊重这个参数：False 时发该
               模型支持的最低 reasoning_effort（见 _gpt_reasoning_effort）。
     """
-    # Daily budget of non-owner accounts (#1748, T43): the one place every
-    # model call passes. Raises BudgetExceeded before any provider is contacted.
-    limits.check_ai_budget()
     model = limits.effective_model(model)
     t0 = time.time()
     prompt_text = _extract_prompt(messages)
@@ -377,7 +384,8 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
                     and model != _QUOTA_FALLBACK_MODEL):
                 logger.warning("[%s] insufficient_quota on purpose=%s — falling back to %s",
                                model, purpose, _QUOTA_FALLBACK_MODEL)
-                return _call_api(_QUOTA_FALLBACK_MODEL, messages, max_tokens, purpose, thinking)
+                # inner: the slot of this call is still held (no second acquire)
+                return _call_api_inner(_QUOTA_FALLBACK_MODEL, messages, max_tokens, purpose, thinking)
             raise
         elapsed = time.time() - t0
         choice = resp.choices[0]
@@ -433,22 +441,64 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
         return (content or "").strip()
 
 
+def _estimate_tokens(chars: int) -> int:
+    """Rough token count for text we have no provider numbers for (≈ 3 chars/token)."""
+    return max(1, chars // 3) if chars > 0 else 0
+
+
 def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
                 thinking: bool = False):
     """Streaming sibling of _call_api (#1381): yields text deltas as they arrive.
 
     Usage/cost is logged exactly like _call_api once the stream is exhausted.
-    If the consumer stops early (or the provider raises) nothing is logged —
-    only complete answers are accounted. Caller concatenates the deltas.
+    If the consumer stops early or the provider raises after the stream began,
+    an ESTIMATE is logged instead (review S2a: an aborted stream was paid for
+    by the owner and must still count against the member's budget). Never
+    logged twice. Caller concatenates the deltas.
+
+    Checks the budget on the first next() and holds one of the account's AI
+    slots (limits.ai_slot) until the generator finishes or is closed.
     """
     limits.check_ai_budget()  # #1748, T43: raised on first next(), before any provider call
-    model = limits.effective_model(model)
+    acct: dict = {"parts": [], "logged": False, "model": limits.effective_model(model)}
+    try:
+        with limits.ai_slot():
+            yield from _stream_api_inner(acct, model, messages, max_tokens, purpose, thinking)
+    finally:
+        if acct.get("started") and not acct["logged"]:
+            acct["logged"] = True
+            in_tok = acct.get("input_tokens") or 0
+            out_tok = acct.get("output_tokens") or 0
+            text = "".join(acct["parts"]).strip()
+            if not (in_tok or out_tok):
+                in_tok = _estimate_tokens(sum(len(str(m.get("content", ""))) for m in messages))
+                out_tok = _estimate_tokens(len(text))
+            logger.warning("[%s] stream aborted — logging an estimate in=%d out=%d purpose=%s",
+                           acct["model"], in_tok, out_tok, log_privacy.safe_purpose(purpose))
+            try:
+                database.log_api_call(
+                    model=acct["model"], input_tokens=in_tok, output_tokens=out_tok,
+                    purpose=purpose, cached_input_tokens=acct.get("cached_tokens") or 0,
+                    prompt=_extract_prompt(messages), response=text,
+                )
+            except Exception:  # noqa: BLE001 — never mask the original exit; the failure is logged
+                logger.exception("[%s] could not log the aborted stream (purpose=%s)",
+                                 acct["model"], log_privacy.safe_purpose(purpose))
+
+
+def _stream_api_inner(acct: dict, model: str, messages: list, max_tokens: int, purpose: str,
+                      thinking: bool = False):
+    """The provider part of _stream_api. `acct` is shared with the wrapper:
+    "parts" (deltas so far), "logged" (usage already written), "started" (a
+    provider call was made) and the token counts once the provider reported them."""
+    model = acct["model"]
     if model.startswith("gpt-") and gpt_backend() == "subscription":
         t_codex = time.time()
         usage: dict = {}
-        codex_parts: list[str] = []
+        codex_parts: list[str] = acct["parts"]
         try:
             for delta in codex_sub.stream(model, messages, thinking, usage_out=usage):
+                acct["started"] = True
                 codex_parts.append(delta)
                 yield delta
         except (codex_sub.CodexError, ValueError) as e:
@@ -457,11 +507,12 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
             logger.warning("[codex:%s] subscription stream failed (%s) — falling back to API (purpose=%s)",
                            model, e, log_privacy.safe_purpose(purpose))
         else:
+            acct["logged"] = True
             _log_codex_call(model, messages, purpose, usage, "".join(codex_parts), t_codex)
             return
     t0 = time.time()
     prompt_text = _extract_prompt(messages)
-    parts: list[str] = []
+    parts: list[str] = acct["parts"]  # shared: the wrapper estimates from it on abort
     first_token_logged = False
 
     def _note_first():
@@ -477,6 +528,7 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
         client = _anthropic_client()
         with client.messages.stream(model=model, max_tokens=max_tokens,
                                     messages=messages) as stream:
+            acct["started"] = True
             for delta in stream.text_stream:
                 if delta:
                     _note_first()
@@ -505,11 +557,14 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
             model=model, messages=messages, stream=True,
             stream_options={"include_usage": True}, **kwargs,
         )
+        acct["started"] = True
         finish_reason = None
         usage = None
         for chunk in stream:
             if getattr(chunk, "usage", None):
                 usage = chunk.usage
+                acct["input_tokens"] = usage.prompt_tokens or 0
+                acct["output_tokens"] = usage.completion_tokens or 0
             if chunk.choices:
                 choice = chunk.choices[0]
                 if getattr(choice, "finish_reason", None):
@@ -540,6 +595,7 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
     logger.info("[%s] API call done in %.1fs — in=%d out=%d cached=%d purpose=%s (stream)",
                 model, time.time() - t0, input_tokens, output_tokens, cached_tokens,
                 log_privacy.safe_purpose(purpose))
+    acct["logged"] = True  # before the write: a failing write must not trigger a second (estimate) row
     database.log_api_call(
         model=model,
         input_tokens=input_tokens,

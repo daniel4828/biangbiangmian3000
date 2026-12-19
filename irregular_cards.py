@@ -204,8 +204,8 @@ def create_cards_for_verb(word_id: int) -> list[str]:
             return created
         card = database.live_creating_card(word_id)
         if not card:
-            logger.warning("no creating card for verb %r — form cards not created",
-                           entry["word_zh"])
+            logger.warning("no creating card for verb entry #%s — form cards not created",
+                           word_id)
             return created
         state = "suspended" if _is_parked(card, _gate_marker()) else "new"
         due = _day(card["due"]) or database.anki_today().isoformat()
@@ -216,9 +216,12 @@ def create_cards_for_verb(word_id: int) -> list[str]:
                 _create_form_card(item, card["deck_id"], due, state, lang)
                 created.append(item["word_zh"])
             except Exception as e:
-                logger.exception("form card %r failed: %s", item["word_zh"], e)
+                # Privacy (T71): the entry id, never the word. The exception text
+                # and the traceback may quote the word, so only the type is logged.
+                logger.error("form card of verb entry #%s (tense %s) failed: %s",
+                             word_id, item.get("tense"), type(e).__name__)
     except Exception as e:
-        logger.exception("create_cards_for_verb(%s) failed: %s", word_id, e)
+        logger.error("create_cards_for_verb(%s) failed: %s", word_id, type(e).__name__)
     return created
 
 

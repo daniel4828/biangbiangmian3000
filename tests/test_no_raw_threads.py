@@ -39,8 +39,6 @@ ALLOWED = {
         "pipe reader of a subprocess's stdout feeding a queue; touches no account data",
     ("main.py", "threading.Thread(target=_do_restart"):
         "process restart (os.execv) after 0.3 s; touches no account data",
-    ("translator.py", "ex.submit(t.translate, text)"):
-        "pure text translation with a deadline; shared language resource",
 }
 
 

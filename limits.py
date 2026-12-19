@@ -6,6 +6,7 @@ multi-user installation gets two daily limits. The owner and single-user mode
 
   AI_DAILY_BUDGET_USD   default 0.50  USD of model calls per account and day
   TTS_DAILY_NEW_CHARS   default 20000 characters of NEW (uncached) speech per day
+  AI_MAX_CONCURRENT     default 4  parallel AI calls per member account (429 ai_busy)
   MEMBER_AI_MODELS      default gpt-6-luna  comma list of models members may use;
                         any other requested model is replaced by the first one
 
@@ -25,6 +26,8 @@ This module imports nothing from ai/tts at module level (they import it).
 
 import logging
 import os
+import threading
+from contextlib import contextmanager
 from datetime import datetime, time as dtime, timezone
 
 from fastapi import APIRouter, FastAPI
@@ -49,6 +52,16 @@ class BudgetExceeded(Exception):
     code = "ai_budget_exceeded"
 
     def __init__(self, message: str = AI_BUDGET_MESSAGE):
+        super().__init__(message)
+
+
+class AIBusy(BudgetExceeded):
+    """Too many parallel AI requests for this account. A BudgetExceeded subclass
+    on purpose: every existing `except BudgetExceeded: raise` keeps working."""
+
+    code = "ai_busy"
+
+    def __init__(self, message: str = "Too many AI requests at once. Try again in a moment."):
         super().__init__(message)
 
 
@@ -89,12 +102,13 @@ def tts_limit_chars() -> int:
 
 
 def is_limited() -> bool:
-    """True for a non-owner account in multi-user mode. No account (CLI, tests,
-    single-user mode) is never limited."""
+    """True for a non-owner account in multi-user mode. Fails closed: in
+    multi-user mode a missing account (a thread that lost its context) counts
+    as limited. Single-user mode and CLIs (MULTI_USER off) are never limited."""
     if not account_context.multi_user_enabled():
         return False
     account = account_context.current()
-    return account is not None and not account.is_owner
+    return account is None or not account.is_owner
 
 
 def _now() -> datetime:
@@ -146,13 +160,60 @@ def check_ai_budget() -> None:
     """Raise BudgetExceeded if the current account has used up today's budget."""
     if not is_limited():
         return
+    account = account_context.require()  # multi-user without account: fail closed, no DB access
     budget = ai_budget_usd()
     spent = ai_spent_usd()
     if spent >= budget:
-        account = account_context.current()
         logger.info("ai budget exhausted: account=%s spent=%.4f budget=%.2f",
-                    account.id if account else "?", spent, budget)
+                    account.id, spent, budget)
         raise BudgetExceeded()
+
+
+# ---------------------------------------------------------------------------
+# AI concurrency per account (review S2c)
+# ---------------------------------------------------------------------------
+
+# 4: the app itself runs up to 4 AI calls at once for one request (tense
+# batches, ai._TENSE_MAX_WORKERS; story chunks 3). A lower default would make a
+# member's own story generation fail with ai_busy.
+DEFAULT_AI_MAX_CONCURRENT = 4
+AI_SLOT_WAIT_SECONDS = 180.0  # a hook for tests
+
+_slots: dict[str, tuple[int, threading.BoundedSemaphore]] = {}
+_slots_lock = threading.Lock()
+
+
+def ai_max_concurrent() -> int:
+    return max(1, _env_number("AI_MAX_CONCURRENT", DEFAULT_AI_MAX_CONCURRENT, int))
+
+
+def _slot_for(account_id: str) -> threading.BoundedSemaphore:
+    limit = ai_max_concurrent()
+    with _slots_lock:
+        entry = _slots.get(account_id)
+        if entry is None or entry[0] != limit:
+            entry = (limit, threading.BoundedSemaphore(limit))
+            _slots[account_id] = entry
+        return entry[1]
+
+
+@contextmanager
+def ai_slot():
+    """Hold one of the account's AI slots for the block. Limited accounts only
+    (owner / single-user: no-op). Waits up to AI_SLOT_WAIT_SECONDS, then raises
+    AIBusy (429, code ai_busy)."""
+    if not is_limited():
+        yield
+        return
+    account = account_context.require()
+    sem = _slot_for(account.id)
+    if not sem.acquire(timeout=AI_SLOT_WAIT_SECONDS):
+        logger.info("ai busy: account=%s has %d requests in flight", account.id, ai_max_concurrent())
+        raise AIBusy()
+    try:
+        yield
+    finally:
+        sem.release()
 
 
 # ---------------------------------------------------------------------------
@@ -211,5 +272,6 @@ def install(app: FastAPI) -> None:
         return error_response(exc)
 
     app.add_exception_handler(BudgetExceeded, _handler)
+    app.add_exception_handler(AIBusy, _handler)
     app.add_exception_handler(TTSLimitExceeded, _handler)
     app.include_router(router)

@@ -4,6 +4,7 @@ level BELOW the checks, so the checks themselves run for real.
 """
 import asyncio
 import json
+import threading
 import time
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -47,6 +48,8 @@ def _clean(monkeypatch):
     monkeypatch.delenv("AI_DAILY_BUDGET_USD", raising=False)
     monkeypatch.delenv("TTS_DAILY_NEW_CHARS", raising=False)
     monkeypatch.delenv("MEMBER_AI_MODELS", raising=False)
+    monkeypatch.delenv("AI_MAX_CONCURRENT", raising=False)
+    limits._slots.clear()
     database.core._day_cutoff_by_account.clear()
     yield
     database.core._day_cutoff_by_account.clear()

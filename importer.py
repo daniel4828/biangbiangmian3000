@@ -756,8 +756,12 @@ def _import_entries(entries: list, deck_ids: dict, source: str, label: str,
 
         warning = _validate_entry(word_zh, note_type)
         if warning:
-            logger.warning("SKIP %s: %s", label, warning)
+            # Privacy (T71): the warning text quotes word_zh. Log only the reason
+            # (the text before the first ":") and the running count; the full
+            # message still goes into skipped_entries for the UI.
             skipped_invalid += 1
+            logger.warning("SKIP %s: invalid entry #%d (%s)", label, skipped_invalid,
+                           warning.split(":", 1)[0])
             skipped_entries.append({
                 "word": word_zh, "reason": warning,
                 "raw_yaml": yaml.dump(entry, allow_unicode=True, default_flow_style=False, sort_keys=False).strip(),
