@@ -96,7 +96,7 @@ def ingest_file(path: str, filename: str, *, title: str | None = None,
     book_id = database.create_book(
         resolved_title, extracted.get("author"), resolved_lang, fmt, path, char_budget)
     database.add_pages(book_id, pages)
-    logger.info("books: ingested %r (%s, %s) → book %s, %d page(s)",
-                resolved_title, fmt, resolved_lang, book_id, len(pages))
+    logger.info("books: ingested (%s, %s) → book %s, %d page(s)",
+                fmt, resolved_lang, book_id, len(pages))
     return {"book_id": book_id, "title": resolved_title,
             "page_count": len(pages), "source_lang": resolved_lang}

@@ -306,7 +306,8 @@ def _mark_irregular(lemma: str, rows: list[dict], lang: str) -> None:
                                             row.get("person"), row.get("form"), lang):
                 row["irregular"] = True
     except Exception as e:
-        logger.warning("irregular marking failed for %s — %s", lemma, e)
+        logger.warning("irregular marking failed — %s", type(e).__name__)
+        logger.debug("irregular marking failure detail for %s: %s", lemma, e)
 
 
 def get_word_inflections(word_id: int) -> list[dict]:
@@ -496,7 +497,7 @@ def form_card_view(entry: dict | None) -> dict | None:
                 gloss = (lexicon.lemma_info(verb_slots.base_verb(lemma, lang), lang) or {}).get("gloss_de") or ""
             entry["definition_de"] = gloss
     except Exception as e:
-        logger.warning("form_card_view failed for %s — %s", entry.get("word_zh"), e)
+        logger.warning("form_card_view failed for word #%s — %s", entry.get("id"), type(e).__name__)
     return entry
 
 
@@ -528,7 +529,7 @@ def form_card_detail(word: dict | None) -> dict | None:
             word["conjugations"] = _completed_conjugations(parsed[0], head["id"], lang)
         word["lemma_word_id"] = head["id"]
     except Exception as e:
-        logger.warning("form_card_detail failed for %s — %s", word.get("word_zh"), e)
+        logger.warning("form_card_detail failed for word #%s — %s", word.get("id"), type(e).__name__)
     return word
 
 

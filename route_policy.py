@@ -42,6 +42,7 @@ POLICY: dict[str, str] = {
     "/dict": MEMBER,
     "/quick": MEMBER,
     "/api/version": MEMBER,
+    "/api/health": PUBLIC,         # readiness check, no personal data (T71)
     "/api/log": MEMBER,
     "/api/logs": ADMIN,            # shared ring buffer: lines of every account
     "/api/restart": ADMIN,         # kills the process for everybody
@@ -57,6 +58,7 @@ POLICY: dict[str, str] = {
     "/recover/{token}": PUBLIC,
     "/api/account": MEMBER,
     "/api/account/password": MEMBER,
+    "/api/account/limits": MEMBER,   # limits.py (T43): own daily AI/TTS usage
     "/api/account/sessions": MEMBER,
     "/api/account/sessions/revoke-others": MEMBER,
     "/api/account/sessions/{session_id}": MEMBER,

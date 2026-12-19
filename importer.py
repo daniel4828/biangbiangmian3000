@@ -96,7 +96,9 @@ def import_yaml_file(filepath: str, deck_path: list[str]) -> dict:
             raw = f.read()
         data = yaml.safe_load(fix_yaml_content(raw))
     except yaml.YAMLError as e:
-        logger.error("YAML parse error in %s: %s", filepath, e)
+        # A YAML error message quotes the offending text: DEBUG only (T71).
+        logger.error("YAML parse error in %s", os.path.basename(filepath))
+        logger.debug("YAML parse error detail: %s", e)
         err = _format_yaml_error(e, filename=os.path.basename(filepath))
         return {"imported": 0, "skipped_duplicate": 0, "skipped_invalid": 0, "yaml_error": err}
 
@@ -135,7 +137,8 @@ def import_yaml_content(content: str, parent_deck_id: int,
     try:
         data = yaml.safe_load(fix_yaml_content(content))
     except yaml.YAMLError as e:
-        logger.error("YAML parse error in upload: %s", e)
+        logger.error("YAML parse error in upload")
+        logger.debug("YAML parse error detail: %s", e)
         return {"imported": 0, "skipped_duplicate": 0, "skipped_invalid": 0,
                 "yaml_error": _format_yaml_error(e)}
 
@@ -235,7 +238,7 @@ def preview_yaml_content(content: str) -> dict:
         if not preview_lang or preview_lang == "zh":
             stripped = _strip_ellipsis(word_zh)
             if stripped != word_zh:
-                logger.warning("STRIP preview: ellipsis stripped from %r → %r", word_zh, stripped)
+                logger.debug("STRIP preview: ellipsis stripped from %r → %r", word_zh, stripped)
                 word_zh = stripped
 
         english = entry.get("english", "")
@@ -405,7 +408,8 @@ def _build_word_dict(entry: dict, source: str, note_type: str = "vocabulary",
     register = entry.get("register")
     if register not in _VALID_REGISTERS:
         if register is not None:
-            logger.warning("_build_word_dict: invalid register %r — set to None", register)
+            logger.warning("_build_word_dict: invalid register (%d chars) — set to None",
+                           len(str(register)))
         register = None
     simplified = entry.get("simplified", "").strip()
     word_zh = _strip_ellipsis(simplified) if lang == "zh" else simplified
@@ -747,7 +751,7 @@ def _import_entries(entries: list, deck_ids: dict, source: str, label: str,
         if lang == "zh":
             stripped = _strip_ellipsis(word_zh)
             if stripped != word_zh:
-                logger.warning("STRIP %s: ellipsis stripped from %r → %r", label, word_zh, stripped)
+                logger.debug("STRIP %s: ellipsis stripped from %r → %r", label, word_zh, stripped)
                 word_zh = stripped
 
         warning = _validate_entry(word_zh, note_type)
@@ -782,7 +786,7 @@ def _import_entries(entries: list, deck_ids: dict, source: str, label: str,
                     leaf_name = parent["name"] if parent else card_deck_path.split("::")[-1]
                     _deck_path_cache[card_deck_path] = _make_leaf_decks(leaf_name, pid)
                 except Exception as e:
-                    logger.warning("deck_path %r failed (%s), using default", card_deck_path, e)
+                    logger.warning("deck_path failed (%s), using default", type(e).__name__)
                     _deck_path_cache[card_deck_path] = deck_ids
             target_deck_ids = _deck_path_cache[card_deck_path]
         else:
@@ -795,7 +799,7 @@ def _import_entries(entries: list, deck_ids: dict, source: str, label: str,
             dup_action = card_cfg.get("duplicate_action", "skip")
             if dup_action == "reset":
                 n = database.reset_card_progress(word_id)
-                logger.info("RESET %s: %r — reset %d card(s)", label, word_zh, n)
+                logger.info("RESET %s: word #%s — reset %d card(s)", label, word_id, n)
                 imported += 1
                 imported_words.append(word_zh)
             elif dup_action == "move":
@@ -808,18 +812,18 @@ def _import_entries(entries: list, deck_ids: dict, source: str, label: str,
                         leaf_name = parent["name"] if parent else move_target.split("::")[-1]
                         move_deck_ids = _make_leaf_decks(leaf_name, pid)
                     except Exception as e:
-                        logger.warning("MOVE %s: %r — deck_path %r failed (%s), skipping",
-                                       label, word_zh, move_target, e)
+                        logger.warning("MOVE %s: word #%s — deck_path failed (%s), skipping",
+                                       label, word_id, type(e).__name__)
                         skipped_duplicate += 1
                         skipped_entries.append({"word": word_zh, "reason": f"move target failed: {e}"})
                         continue
                     n = database.move_cards_to_deck(word_id, move_deck_ids, move_cats)
-                    logger.info("MOVE %s: %r → %r (cats=%r) — moved %d card(s)",
-                                label, word_zh, move_target, move_cats, n)
+                    logger.info("MOVE %s: word #%s (cats=%r) — moved %d card(s)",
+                                label, word_id, move_cats, n)
                     imported += 1
                     imported_words.append(word_zh)
                 else:
-                    logger.warning("MOVE %s: %r — no move_target specified, skipping", label, word_zh)
+                    logger.warning("MOVE %s: word #%s — no move_target specified, skipping", label, word_id)
                     skipped_duplicate += 1
                     skipped_entries.append({"word": word_zh, "reason": "move_target missing"})
             else:
@@ -899,7 +903,7 @@ def _import_entries(entries: list, deck_ids: dict, source: str, label: str,
             all_cats = ("reading", "listening", "creating")
             active = set(yaml_categories)
             suspended_states = {cat: cat not in active for cat in all_cats}
-            logger.info("CATEGORIES %s: %r active=%r", label, word_zh, list(active))
+            logger.info("CATEGORIES %s: word #%s active=%r", label, word_id, list(active))
         else:
             suspended_states = card_cfg.get("suspended") or None
         _create_cards(word_id, target_deck_ids, suspended_states, word_zh=word_zh,
@@ -909,7 +913,8 @@ def _import_entries(entries: list, deck_ids: dict, source: str, label: str,
 
       except Exception as _entry_exc:
         _entry_word = entry.get("simplified") or entry.get("word_zh") or repr(entry)[:60]
-        logger.exception("ENTRY_ERROR %s: %r — %s", label, _entry_word, _entry_exc)
+        logger.exception("ENTRY_ERROR %s — %s", label, type(_entry_exc).__name__)
+        logger.debug("ENTRY_ERROR detail %s: %r — %s", label, _entry_word, _entry_exc)
         skipped_invalid += 1
         skipped_entries.append({"word": str(_entry_word), "reason": str(_entry_exc)})
 

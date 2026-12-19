@@ -19,9 +19,19 @@ async function api(method, path, body) {
     // Carry the server's own explanation through (#937): "PATCH … → 400" tells
     // Daniel nothing, "published_at must be YYYY-MM-DD" tells him exactly what
     // to fix. Best-effort — an error body that isn't JSON just doesn't add one.
-    let detail = '';
-    try { detail = (await r.json())?.detail || ''; } catch (e) { /* not JSON */ }
-    throw new Error(detail || `${method} ${path} → ${r.status}`);
+    // 429 from the cost limits (#1748, T43) is {code: "ai_budget_exceeded" |
+    // "tts_limit_exceeded", detail}: the detail is the user-facing sentence and
+    // the code stays on the error for callers that want to react to it.
+    let detail = '', code = '';
+    try {
+      const body = await r.json();
+      detail = body?.detail || '';
+      code = body?.code || '';
+    } catch (e) { /* not JSON */ }
+    const err = new Error(detail || `${method} ${path} → ${r.status}`);
+    err.status = r.status;
+    if (code) err.code = code;
+    throw err;
   }
   return r.json();
 }

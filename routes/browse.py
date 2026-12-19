@@ -85,7 +85,8 @@ def _add_conjugation_patterns(word: dict) -> None:
                 "prod": conj_patterns.pattern_status(lang, pat["key"], "prod", states, stats, today),
             }
     except Exception as e:
-        logger.warning("conjugation patterns failed for %r — %s", word.get("word_zh"), e)
+        logger.warning("conjugation patterns failed for word #%s — %s",
+                       word.get("id"), type(e).__name__)
 
 
 @router.delete("/api/word/{word_id}")

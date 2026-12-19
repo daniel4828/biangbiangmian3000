@@ -95,13 +95,13 @@ def _spawn_again_regen(card: dict) -> None:
     word_id = card["word_id"]
     with _again_inflight_lock:
         if word_id in _again_inflight:
-            logger.info("again-regen  SKIP word=%s — regeneration already in flight",
-                        card.get("word_zh"))
+            logger.info("again-regen  SKIP word_id=%s — regeneration already in flight",
+                        word_id)
             return
         _again_inflight.add(word_id)
 
-    logger.info("again-regen  TRIGGER word=%s cat=%s — scheduling background regen",
-                card.get("word_zh"), card.get("category"))
+    logger.info("again-regen  TRIGGER word_id=%s cat=%s — scheduling background regen",
+                word_id, card.get("category"))
 
     # Visible in the header task indicator (#821) — this is the one background
     # job in the app that publishes no progress state of its own.
@@ -125,22 +125,24 @@ def _spawn_again_regen(card: dict) -> None:
                 # standalone regenerated sentence would break that context, and
                 # the queue-ordering feature (issue #454) means the card still
                 # reappears at its original position in the summary anyway.
-                logger.info("again-regen  word=%s mode=briefing — skipping regen "
+                logger.info("again-regen  word_id=%s mode=briefing — skipping regen "
                             "(briefing cards keep their original summary sentence)",
-                            card.get("word_zh"))
+                            word_id)
                 return
             sentence = generate_sentence_for_word(card, gen_params)
             if not sentence:
                 return
             database.store_again_sentence(card["deck_id"], card["word_id"], sentence, today)
-            logger.info("again-regen  word=%s mode=%s → new sentence stored",
-                        card.get("word_zh"), (gen_params or {}).get("mode", "story"))
+            logger.info("again-regen  word_id=%s mode=%s → new sentence stored",
+                        word_id, (gen_params or {}).get("mode", "story"))
             try:
                 tts.preload(sentence.get("sentence_zh", ""), lang=database.get_deck_lang(card["deck_id"]))
             except Exception:
                 pass
         except Exception as e:
-            logger.warning("again-regen failed for word=%s: %s", card.get("word_zh"), e)
+            # str(e) can quote generated content: only the type goes to INFO+.
+            logger.warning("again-regen failed for word_id=%s: %s", word_id, type(e).__name__)
+            logger.debug("again-regen failure detail: %s", e)
         finally:
             tasks.finish(task_id)
             with _again_inflight_lock:
@@ -566,8 +568,7 @@ def submit_review(card_id: int, rating: int, user_response: str | None = None,
             q.get("category") or (card_now or {}).get("category"),
             root_deck_id=root_deck_id, parent_deck_id=parent_deck_id,
             unfinished_mode=unfinished_mode, unfinished_scope=unfinished_scope, lang=lang)
-        logger.info("review replay: op=%s card=#%d answered from the stored result",
-                    replay["op_id"], card_id)
+        logger.info("review replay: card=#%d answered from the stored result", card_id)
         return {"next_card": next_card, "counts": counts,
                 **json.loads(replay["response_json"]), "replayed": True}
 
@@ -600,11 +601,10 @@ def submit_review(card_id: int, rating: int, user_response: str | None = None,
     rating_label = {1: "Again", 2: "Hard", 3: "Good", 4: "Easy"}.get(rating, str(rating))
     ivl = updated["interval"]
     ivl_str = f"{ivl}d" if ivl >= 1 else f"{round(ivl * 1440)}m"
-    pinyin = card_before.get("pinyin", "")
-    pinyin_part = f" ({pinyin})" if pinyin else ""
+    # Privacy (T71): card id and scheduling only, never the word or its pinyin.
     logger.info(
-        "Card #%d %s%s  %s → %s  %s  due=%s  ivl=%s  ease=%.2f  lapses=%d",
-        card_before["id"], card_before["word_zh"], pinyin_part,
+        "Card #%d  %s → %s  %s  due=%s  ivl=%s  ease=%.2f  lapses=%d",
+        card_before["id"],
         card_before["state"], updated["state"],
         rating_label, updated["due"], ivl_str,
         updated["ease"], updated["lapses"],
@@ -629,8 +629,8 @@ def submit_review(card_id: int, rating: int, user_response: str | None = None,
         )
     if updated.get("state") == "suspended":
         logger.warning(
-            "Card #%d %s SUSPENDED (lapses=%d)",
-            card_before["id"], card_before["word_zh"], updated["lapses"],
+            "Card #%d SUSPENDED (lapses=%d)",
+            card_before["id"], updated["lapses"],
         )
     _elapsed_ms = (time.perf_counter() - _t0) * 1000
     if _elapsed_ms > 300:
@@ -664,7 +664,8 @@ def _record_conjugation(card_before: dict, ok: bool, sentence_id: int) -> dict |
     lemma = verb_slots._slot_lemma(word, lang)
     pat = conj_patterns.slot_pattern(word, slot, lang)
     if not lemma or not pat:
-        logger.info("conj rating skipped: no pattern for %r / %s", word, slot)
+        logger.info("conj rating skipped: no pattern for card #%s / %s",
+                    card_before.get("id"), slot)
         return None
     tense, _, person = slot.partition(":")
     return conj_patterns.record(
@@ -739,8 +740,8 @@ def requeue_card(card_id: int, root_deck_id: int | None = None,
         parent_id = database.get_parent_deck_id(deck_id)
         counts["by_cat"] = database.count_due_by_category(parent_id or deck_id, lang=lang)
 
-    logger.info("requeue  card=#%d word=%s cat=%s → re-show at %s (no scheduling change)",
-                card_id, card.get("word_zh"), cat, due)
+    logger.info("requeue  card=#%d cat=%s → re-show at %s (no scheduling change)",
+                card_id, cat, due)
     return {"next_card": next_card, "counts": counts}
 
 
@@ -817,8 +818,8 @@ def undo_review(client_session: str | None = None):
     else:
         counts = database.count_due(deck_id, cat)
 
-    logger.info("undo review for %s, restored state=%s (stack_size=%d)",
-                restored["word_zh"], restored["state"], remaining)
+    logger.info("undo review for card #%s, restored state=%s (stack_size=%d)",
+                restored.get("id"), restored["state"], remaining)
     return {"card": restored, "counts": counts, "stack_size": remaining}
 
 
@@ -902,7 +903,9 @@ def sentence_question(body: dict):
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:
-        logger.error("sentence_question failed for %r: %s", sentence_zh, e)
+        logger.error("sentence_question failed (%d chars): %s", len(sentence_zh or ""),
+                     type(e).__name__)
+        logger.debug("sentence_question failure detail: %s", e)
         raise HTTPException(500, str(e))
 
     return {"answer": answer}

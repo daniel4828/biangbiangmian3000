@@ -182,7 +182,9 @@ async def upload_book(
                 os.remove(path)
             except OSError:
                 pass
-            logger.warning("books: upload %s (%s) failed — %s", label, fmt, e)
+            # The book title is the user's own content: not in the log (T71).
+            logger.warning("books: upload job %s (%s) failed — %s", job_id, fmt, type(e).__name__)
+            logger.debug("books: upload %s failure detail: %s", label, e)
             with _upload_jobs_lock:
                 started = jobs.get(job_id, {}).get("started_at", time.time())
                 jobs[job_id] = {"status": "error", "message": "Upload failed",
@@ -492,7 +494,9 @@ def summarize_book_chapter(book_id: int, number: int):
                 examples_zh=result["examples_zh"],
             )
         except Exception as e:
-            logger.warning("books: chapter summary failed (book=%s, ch=%s) — %s", book_id, number, e)
+            logger.warning("books: chapter summary failed (book=%s, ch=%s) — %s",
+                           book_id, number, type(e).__name__)
+            logger.debug("books: chapter summary failure detail: %s", e)
             database.set_chapter_error(book_id, number, str(e))
         finally:
             # A leaked entry here means this chapter can never be

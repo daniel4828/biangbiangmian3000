@@ -167,6 +167,24 @@ def get_db() -> sqlite3.Connection:
     return _open_connection(path)
 
 
+def check_readable(path: str) -> bool:
+    """Health check (#1748, T71): can the database file be opened read-only and
+    its header read? Never creates a file, never returns data, short timeout."""
+    if not path or not os.path.exists(path):
+        return False
+    try:
+        from urllib.parse import quote
+        conn = sqlite3.connect(f"file:{quote(os.path.abspath(path))}?mode=ro",
+                               uri=True, timeout=0.5)
+        try:
+            conn.execute("PRAGMA schema_version").fetchone()
+        finally:
+            conn.close()
+        return True
+    except sqlite3.Error:
+        return False
+
+
 # ---------------------------------------------------------------------------
 # Transactions (#1748, T20): one unit of work over many database functions
 # ---------------------------------------------------------------------------

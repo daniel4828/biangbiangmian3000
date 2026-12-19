@@ -11,6 +11,7 @@ GET/POST /invite/{token}                             → 接受邀请（用户�
 GET/POST /recover/{token}                            → 找回：设新密码，撤销全部会话
 GET    /api/account                                  → {id, username, display_name, is_admin, is_owner}
 POST   /api/account/password {current,new}           → 改密码（每账号 15 分钟 5 次；保留当前会话）
+GET    /api/account/limits                           → {ai:{budget_usd,spent_usd,unlimited}, tts:{limit_chars,used_chars,unlimited}}（T43；用完时相关接口返回 429 {code,detail}）
 GET    /api/account/sessions ；DELETE /api/account/sessions/{id} ；POST /api/account/sessions/revoke-others
 # 管理员（require_admin；从不读学习内容）
 GET    /api/admin/accounts ；GET /api/admin/audit[?limit=]

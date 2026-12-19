@@ -141,7 +141,8 @@ def focus_groups(lemma: str, tense: str, lang: str = LANG) -> list[list[str]]:
                 irregular.setdefault(pat["key"], []).append(person)
         return [g for g in list(irregular.values()) + [regular] if g]
     except Exception as e:
-        logger.warning("focus_groups(%r, %r) failed — %s", lemma, tense, e)
+        logger.warning("focus_groups failed — %s", type(e).__name__)
+        logger.debug("focus_groups(%r, %r) failure detail: %s", lemma, tense, e)
         return []
 
 

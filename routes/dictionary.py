@@ -52,7 +52,10 @@ def lookup(body: DictLookupRequest):
         # Nothing is written on a parse failure — for a repeat that also means
         # the previous (good) answer stays untouched: a bad retry must never
         # destroy what it was meant to improve.
-        logger.error("dict lookup failed for %r: %s", query, e)
+        # Privacy (T71): no query text and no AI text in INFO+ logs.
+        logger.error("dict lookup failed (%d chars, lang=%s): %s",
+                     len(query), body.lang, type(e).__name__)
+        logger.debug("dict lookup failure detail for %r: %s", query, e)
         raise HTTPException(500, str(e))
 
     result = ai.ensure_components(result, body.lang, body.model)
@@ -91,7 +94,8 @@ def chat(body: DictChatRequest):
     try:
         data, model_used = ai.dictionary_chat(msgs, lang=body.lang, model=body.model)
     except ValueError as e:
-        logger.error("dict chat failed: %s", e)
+        logger.error("dict chat failed: %s", type(e).__name__)
+        logger.debug("dict chat failure detail: %s", e)
         raise HTTPException(500, str(e))
     return _finish_chat(msgs, body.lang, data, model_used)
 
@@ -115,7 +119,8 @@ def chat_stream(body: DictChatRequest):
             data = ai.parse_dictionary_chat_response("".join(parts))
             result = _finish_chat(msgs, body.lang, data, model_used)
         except Exception as e:  # noqa: BLE001 — every failure must reach the client as an error event
-            logger.error("dict chat (stream) failed: %s", e)
+            logger.error("dict chat (stream) failed: %s", type(e).__name__)
+            logger.debug("dict chat (stream) failure detail: %s", e)
             yield _sse({"type": "error", "detail": str(e)})
             return
         yield _sse({"type": "done", "data": result})
@@ -188,7 +193,9 @@ def lookup_stream(body: DictLookupRequest):
             result = ai.ensure_components(result, body.lang, body.model)
             record = _store(query, body.lang, body.replace_id, result, model_used)
         except Exception as e:  # noqa: BLE001 — every failure must reach the client as an error event
-            logger.error("dict lookup (stream) failed for %r: %s", query, e)
+            logger.error("dict lookup (stream) failed (%d chars, lang=%s): %s",
+                         len(query), body.lang, type(e).__name__)
+            logger.debug("dict lookup (stream) failure detail for %r: %s", query, e)
             yield _sse({"type": "error", "detail": str(e)})
             return
         yield _sse({"type": "done", "record": record})

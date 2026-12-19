@@ -126,7 +126,7 @@ def pinyin_of(text: str) -> str:
         from pypinyin import pinyin as _pinyin, Style
         return "".join(s[0] for s in _pinyin(text, style=Style.TONE))
     except Exception as e:
-        logger.warning("zh_annotate: pinyin failed for %r — %s", text, e)
+        logger.warning("zh_annotate: pinyin failed (%d chars) — %s", len(text), type(e).__name__)
         return ""
 
 

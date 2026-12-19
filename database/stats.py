@@ -258,6 +258,59 @@ def log_api_call(model: str, input_tokens: int, output_tokens: int,
     conn.close()
 
 
+# Calls of a model missing from _MODEL_PRICING cannot be priced. For the daily
+# budget (#1748, T43) they must not count as free, or an unpriced new model
+# would bypass the limit: charge this flat amount per call instead.
+_UNKNOWN_MODEL_CALL_COST_USD = 0.01
+
+
+def get_api_cost_since(since_utc: str) -> float:
+    """USD cost of this account's api_call_log rows with called_at >= since_utc
+    (UTC "YYYY-MM-DD HH:MM:SS", the format of SQLite's datetime('now')).
+    Unpriced models count _UNKNOWN_MODEL_CALL_COST_USD per call."""
+    conn = get_db()
+    rows = [dict(r) for r in conn.execute(
+        """SELECT model, input_tokens, output_tokens, cached_input_tokens
+           FROM api_call_log WHERE called_at >= ?""", (since_utc,)).fetchall()]
+    conn.close()
+    total = 0.0
+    for r in rows:
+        cost = _row_cost(r)
+        total += _UNKNOWN_MODEL_CALL_COST_USD if cost is None else cost
+    return total
+
+
+_TTS_USAGE_PREFIX = "tts_new_chars_"
+
+
+def get_tts_chars_used(day: str) -> int:
+    """New (uncached) TTS characters synthesized for this account on `day`
+    (YYYY-MM-DD), kept in the account's own app_settings (#1748, T43)."""
+    conn = get_db()
+    row = conn.execute("SELECT value FROM app_settings WHERE key = ?",
+                       (_TTS_USAGE_PREFIX + day,)).fetchone()
+    conn.close()
+    try:
+        return int(row["value"]) if row else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def add_tts_chars_used(day: str, chars: int) -> None:
+    """Atomically add `chars` to the day's counter and drop counters of
+    earlier days so the table does not grow."""
+    key = _TTS_USAGE_PREFIX + day
+    conn = get_db()
+    conn.execute(
+        "INSERT INTO app_settings (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + CAST(excluded.value AS INTEGER)",
+        (key, str(int(chars))))
+    conn.execute("DELETE FROM app_settings WHERE key LIKE ? AND key < ?",
+                 (_TTS_USAGE_PREFIX + "%", key))
+    conn.commit()
+    conn.close()
+
+
 def get_api_call_details(call_id: int) -> dict | None:
     """Prompt + response of one logged call (fetched on demand, issue #579) —
     or None if the call id doesn't exist."""

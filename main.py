@@ -25,6 +25,7 @@ _load_env()
 import account_context
 import database
 import importer
+import log_privacy
 
 # ---------------------------------------------------------------------------
 # Logging — set LOG_LEVEL=DEBUG in .env for verbose output
@@ -90,7 +91,10 @@ def _make_formatter() -> logging.Formatter:
 
 _handler = logging.StreamHandler(sys.stderr)
 _handler.setFormatter(_make_formatter())
-logging.root.setLevel(os.environ.get("LOG_LEVEL", "INFO").upper())
+# Default INFO; DEBUG (may contain learning content) is refused in multi-user
+# mode unless LOG_ALLOW_DEBUG_CONTENT=1 (log_privacy.py, T71).
+logging.root.setLevel(log_privacy.effective_level())
+_handler.addFilter(log_privacy.AccountFilter())
 logging.root.addHandler(_handler)
 logger = logging.getLogger("main")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -121,8 +125,10 @@ class _RingBufferHandler(logging.Handler):
 _log_buffer_handler = _RingBufferHandler(maxlen=4000)
 # Always use the plain (non-colored) formatter, regardless of whether stderr
 # is a tty, so the buffer never contains ANSI escape codes.
+# Every entry carries the account id (T71); the buffer stays admin-only.
+_log_buffer_handler.addFilter(log_privacy.AccountFilter())
 _log_buffer_handler.setFormatter(logging.Formatter(
-    "%(asctime)s [%(levelname)-5s] %(name)s: %(message)s",
+    "%(asctime)s [%(levelname)-5s] [%(account)s] %(name)s: %(message)s",
     datefmt="%H:%M:%S",
 ))
 logging.root.addHandler(_log_buffer_handler)
@@ -225,6 +231,8 @@ try:
             logger.info("[dev] DB and TTS cache cleared on exit.")
 
     app = FastAPI(title="biangbiangmian3000", lifespan=lifespan)
+    import limits
+    limits.install(app)  # per-account AI/TTS limits (#1748, T43)
 
     # gzip JSON/JS/CSS responses over ~500 bytes (issue #513: app.js is ~9000
     # lines uncompressed, and /api/decks etc. can also be sizeable JSON).
@@ -350,6 +358,7 @@ try:
     # kein Präfix – alles andere unter /static/ bleibt geschützt.
     _PUBLIC_PATHS = frozenset({
         "/login",
+        "/api/health",
         "/static/manifest.webmanifest",
         "/static/icons/app-icon-192.png",
         "/static/icons/app-icon-512.png",
@@ -373,12 +382,8 @@ try:
     # request). Pure ASGI, so the account context reaches every endpoint.
     app.add_middleware(web_auth.WebAuthMiddleware)
 
-    def _loggable_path(path: str) -> str:
-        # Invitation and recovery tokens live in the URL path: never log them.
-        for prefix in web_auth.PUBLIC_PREFIXES:
-            if path.startswith(prefix):
-                return prefix + "…"
-        return path
+    # Invitation and recovery tokens live in the URL path: log_privacy.request_path
+    # never logs them (T31, kept in T71).
 
     # The "last_user_activity" middleware (#1053) only served the idle gate of
     # scripts/audio_worker.py; it was removed with the audio queue (#1748).
@@ -391,12 +396,13 @@ try:
         if request.url.path == "/api/log":
             return response
         if request.method != "GET" or response.status_code >= 400:
-            params = dict(request.query_params)
-            readable = {k: (v[:30] + "…" if len(v) > 30 else v) for k, v in params.items()}
-            param_str = f"  {readable}" if readable else ""
-            logger.info("%s %s%s → %d  (%dms)",
-                        request.method, _loggable_path(request.url.path), param_str,
-                        response.status_code, ms)
+            # Privacy (T71): route template or path, query KEYS only (values
+            # only for the allow-list in log_privacy), account id, no content.
+            logger.info("%s %s%s → %d  (%dms) acct=%s",
+                        request.method, log_privacy.request_path(request),
+                        log_privacy.redact_query(request.query_params),
+                        response.status_code, ms,
+                        log_privacy.request_account_id(request))
         return response
 
     # Request-timing middleware (issue #458 measurement) — logs how long every
@@ -421,6 +427,7 @@ try:
         ms = round((time.time() - start) * 1000)
 
         quiet = any(path.startswith(p) for p in _TIMING_QUIET_PREFIXES)
+        path = log_privacy.request_path(request)  # template, no ids/content
         if quiet:
             if ms > 500:
                 logger.warning("SLOW %s %s: %d ms", request.method, path, ms)
@@ -525,6 +532,32 @@ try:
     def get_version():
         return _version_info
 
+    # Health check (T71): public, fast, no personal data, no AI/network calls.
+    @app.get("/api/health")
+    def get_health():
+        import health
+        return health.run_checks(version=_version_info.get("commit", "unknown"))
+
+    # Unhandled exceptions (T71): a stable JSON answer plus a short error_id
+    # that is also in the ERROR log (with traceback, which has source lines but
+    # no local variables), so a user can report it. Intentional HTTPException
+    # responses are not touched (Starlette routes them to its own handler).
+    async def unhandled_error_handler(request: Request, exc: Exception):
+        error_id = log_privacy.new_error_id()
+        logger.error("unhandled exception error_id=%s %s %s", error_id,
+                     request.method, log_privacy.request_path(request),
+                     exc_info=(type(exc), exc, exc.__traceback__))
+        if request.url.path.startswith("/api/"):
+            return JSONResponse(status_code=500, content={
+                "code": "internal_error",
+                "detail": "Something went wrong. Please try again.",
+                "error_id": error_id})
+        return PlainTextResponse(
+            f"Something went wrong. Please try again. (error id {error_id})",
+            status_code=500)
+
+    app.add_exception_handler(Exception, unhandled_error_handler)
+
     # Accounts (T31): every route answers 404 unless MULTI_USER is on.
     app.add_exception_handler(account_routes.AuthError, account_routes.auth_error_handler)
     app.include_router(account_routes.router)
@@ -548,14 +581,16 @@ try:
     import threading
     import time
 
-    from pydantic import BaseModel
+    from pydantic import BaseModel, Field
 
     class LogBody(BaseModel):
-        action: str
+        action: str = Field(max_length=500)
 
     @app.post("/api/log")
     def log_ui_action(body: LogBody):
-        ui_logger.info("点击 → %s", body.action)
+        # Privacy (T71): the click text may be an element label (= content);
+        # only the function name / identifier is logged.
+        ui_logger.info("点击 → %s", log_privacy.clip_action(body.action))
         return {"ok": True}
 
     # Access class admin (T41): the shared ring buffer holds the log lines of

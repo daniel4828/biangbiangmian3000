@@ -138,7 +138,8 @@ async def upload_import(
                     "started_at": started_at,
                 }
         except Exception as e:
-            logger.exception("Unhandled error during import (deck_id=%s): %s", deck_id, e)
+            logger.exception("Unhandled error during import (deck_id=%s): %s",
+                             deck_id, type(e).__name__)
             with _import_jobs_lock:
                 started_at = _import_jobs.get(job_id, {}).get("started_at", time.time())
                 _import_jobs[job_id] = {
@@ -519,7 +520,8 @@ def add_word_ai(body: dict):
                     "started_at": started_at,
                 }
         except Exception as e:
-            logger.exception("add_word_ai failed for %r: %s", word_zh, e)
+            logger.exception("add_word_ai failed (%d chars): %s",
+                             len(word_zh or ""), type(e).__name__)
             with _import_jobs_lock:
                 started_at = _import_jobs.get(job_id, {}).get("started_at", time.time())
                 _import_jobs[job_id] = {
@@ -635,7 +637,8 @@ def seed_irregular_form_cards(activate: bool = False, lang: str = "es") -> dict:
                         r["id"], {"creating": leaf_decks["creating"]}, saved_deck_id, target_day):
                     activated.append(r["word_zh"])
             except Exception as e:
-                logger.exception("activating form card %r failed: %s", r["word_zh"], e)
+                logger.exception("activating form card (entry #%s) failed: %s",
+                                 r["id"], type(e).__name__)
                 errors.append(f"{r['word_zh']}: {e}")
     return {"created": created, "skipped": skipped, "errors": errors, "activated": activated}
 

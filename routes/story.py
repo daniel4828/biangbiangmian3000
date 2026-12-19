@@ -15,6 +15,7 @@ import account_state
 import database
 import ai
 import languages
+import limits
 import tts
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
@@ -560,9 +561,10 @@ def _generate_and_store_body(deck_id: int, category: str, today: str, cards: lis
                          if len(chunks) > 1 else [])
                 if len(parts) != len(chunks):
                     if len(chunks) > 1:
-                        logger.info("story  knowledge: material of %r not divisible into "
+                        logger.info("story  knowledge: material (%d chars) not divisible into "
                                     "%d parts — every call gets the full source",
-                                    source.get("title"), len(chunks))
+                                    len(source.get("material") or ""),
+                                    len(chunks))
                     per_source_slices.append([source] * len(chunks))
                     continue
                 per_source_slices.append([
@@ -856,7 +858,9 @@ def generate_sentence_for_word(card: dict, gen_params: dict | None) -> dict | No
                     model=model, grammar_focus=gp.get("grammar_focus"),
                     grammar_pct=gp.get("grammar_pct", 75), mode=mode, lang=lang)
     except Exception as e:
-        logger.warning("again-regen  generation error for word=%s: %s", card.get("word_zh"), e)
+        logger.warning("again-regen  generation error for word_id=%s: %s",
+                       card.get("word_id"), type(e).__name__)
+        logger.debug("again-regen  generation error detail for word=%s: %s", card.get("word_zh"), e)
         return None
     if not sentences:
         return None
@@ -958,8 +962,8 @@ def get_story(deck_id: int, category: str,
 
     # ── Synchronous mode (default): generate now and return the story ─────────
     cards = _get_cards_for_story(deck_id, category, lang=lang)
-    logger.info("story  GENERATE deck=%d cat=%s lang=%s due_cards=%d topic=%r max_hsk=%d model=%s mode=%s",
-                deck_id, category, lang, len(cards), topic, max_hsk, chosen_model, mode)
+    logger.info("story  GENERATE deck=%d cat=%s lang=%s due_cards=%d topic_chars=%d max_hsk=%d model=%s mode=%s",
+                deck_id, category, lang, len(cards), len(topic or ""), max_hsk, chosen_model, mode)
     if not cards:
         return None
     result = _generate_and_store(
@@ -1000,8 +1004,8 @@ def regenerate_story(deck_id: int, category: str,
     progress_key = f"{deck_id}/{category}/{lang}"
     articles = (body or {}).get("articles") or []
     cards = _get_cards_for_story(deck_id, category, lang=lang)
-    logger.info("regen  deck=%d cat=%s lang=%s due_cards=%d topic=%r max_hsk=%d model=%s mode=%s articles=%d",
-                deck_id, category, lang, len(cards), topic, max_hsk, chosen_model, mode, len(articles))
+    logger.info("regen  deck=%d cat=%s lang=%s due_cards=%d topic_chars=%d max_hsk=%d model=%s mode=%s articles=%d",
+                deck_id, category, lang, len(cards), len(topic or ""), max_hsk, chosen_model, mode, len(articles))
     if not cards:
         return None
     # Register in _generating so POST .../cancel can reach this run (#868). The
@@ -1729,6 +1733,10 @@ async def tts_file(text: str, lang: str = "zh"):
         # Offline with no cached audio — a plain 404 lets the frontend skip
         # this sentence silently instead of showing an error (issue #612).
         raise HTTPException(404, "No cached audio for this text (offline mode)")
+    except limits.TTSLimitExceeded as e:
+        # Daily new-speech limit of this account (#1748, T43): only uncached
+        # text gets here; cached audio is always served.
+        return limits.error_response(e)
     except Exception:
         # Speech provider unreachable or failing (#1748, scenario N): a clear
         # 503 the player can skip, not a 500 traceback. The text itself is

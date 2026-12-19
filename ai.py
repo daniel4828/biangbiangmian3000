@@ -29,7 +29,10 @@ import database
 import gapped
 import lang_detect
 import languages
+import limits
+import log_privacy
 import zh_annotate
+from limits import BudgetExceeded  # noqa: F401 — daily AI budget (#1748, T43); ai.BudgetExceeded
 
 logger = logging.getLogger(__name__)
 
@@ -150,7 +153,8 @@ def reset_story_log(key: str | None) -> None:
 def log_progress(key: str | None, line: str) -> None:
     """Append one Chinese log line for the loading screen, and mirror it to the
     server log so the same trace is available in journalctl after the fact."""
-    logger.info("story-log  %s", line)
+    # Privacy (T71): these lines can name words — DEBUG only.
+    logger.debug("story-log  %s", line)
     if not key:
         return
     lines = _story_log.setdefault(key, [])
@@ -272,7 +276,7 @@ def _call_codex(model: str, messages: list, max_tokens: int, purpose: str,
         text, usage = codex_sub.complete(model, messages, thinking, timeout=150)
     except (codex_sub.CodexError, ValueError) as e:
         logger.warning("[codex:%s] subscription call failed (%s) — falling back to API (purpose=%s)",
-                       model, e, purpose)
+                       model, e, log_privacy.safe_purpose(purpose))
         return None
     _log_codex_call(model, messages, purpose, usage, text, t0)
     return text
@@ -282,7 +286,7 @@ def _log_codex_call(model: str, messages: list, purpose: str, usage: dict,
                     text: str, t0: float) -> None:
     logger.info("[codex:%s] subscription call done in %.1fs — in=%d out=%d purpose=%s",
                 model, time.time() - t0, usage.get("input_tokens", 0),
-                usage.get("output_tokens", 0), purpose)
+                usage.get("output_tokens", 0), log_privacy.safe_purpose(purpose))
     database.log_api_call(
         model=f"codex:{model}",
         input_tokens=usage.get("input_tokens", 0),
@@ -304,6 +308,9 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
               GLM-4.5+ 同理。GPT 模型自 #724 起也尊重这个参数：False 时发该
               模型支持的最低 reasoning_effort（见 _gpt_reasoning_effort）。
     """
+    # Daily budget of non-owner accounts (#1748, T43): the one place every
+    # model call passes. Raises BudgetExceeded before any provider is contacted.
+    limits.check_ai_budget()
     t0 = time.time()
     prompt_text = _extract_prompt(messages)
     codex_text = _call_codex(model, messages, max_tokens, purpose, thinking)
@@ -315,13 +322,14 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
         elapsed = time.time() - t0
         cached_tokens = getattr(msg.usage, "cache_read_input_tokens", 0) or 0
         logger.info("[%s] API call done in %.1fs — in=%d out=%d cached=%d purpose=%s",
-                    model, elapsed, msg.usage.input_tokens, msg.usage.output_tokens, cached_tokens, purpose)
+                    model, elapsed, msg.usage.input_tokens, msg.usage.output_tokens, cached_tokens,
+                    log_privacy.safe_purpose(purpose))
         if getattr(msg, "stop_reason", None) == "max_tokens":
             # #743: caller-side JSON salvage relies on knowing when a reply was
             # cut off — this is the signal, not an exception.
             logger.warning("[%s] response truncated (stop_reason=max_tokens, max_tokens=%d, "
                            "output_tokens=%d, purpose=%s)", model, max_tokens,
-                           msg.usage.output_tokens, purpose)
+                           msg.usage.output_tokens, log_privacy.safe_purpose(purpose))
         text = msg.content[0].text.strip()
         database.log_api_call(
             # Log the requested model id, not msg.model (the API returns a dated
@@ -388,7 +396,7 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
         logger.info("[%s] API call done in %.1fs — in=%d out=%d cached=%d reasoning_chars=%d purpose=%s",
                     model, elapsed,
                     resp.usage.prompt_tokens, resp.usage.completion_tokens,
-                    cached_tokens, reasoning_chars, purpose)
+                    cached_tokens, reasoning_chars, log_privacy.safe_purpose(purpose))
         database.log_api_call(
             # Log the requested model id, not resp.model (the API returns a
             # dated snapshot name that the pricing table can't match exactly —
@@ -415,11 +423,11 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
                 logger.warning("[%s] response truncated (finish_reason=length, max_tokens=%d, "
                                "completion_tokens=%d, content_chars=%d, purpose=%s)",
                                model, max_tokens, resp.usage.completion_tokens,
-                               len(content or ""), purpose)
+                               len(content or ""), log_privacy.safe_purpose(purpose))
 
         if not content and not reasoning:
             logger.warning("[%s] empty response — no content and no reasoning (purpose=%s)",
-                           model, purpose)
+                           model, log_privacy.safe_purpose(purpose))
 
         return (content or "").strip()
 
@@ -432,6 +440,7 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
     If the consumer stops early (or the provider raises) nothing is logged —
     only complete answers are accounted. Caller concatenates the deltas.
     """
+    limits.check_ai_budget()  # #1748, T43: raised on first next(), before any provider call
     if model.startswith("gpt-") and gpt_backend() == "subscription":
         t_codex = time.time()
         usage: dict = {}
@@ -444,7 +453,7 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
             if codex_parts:
                 raise  # Antwort schon halb ausgeliefert: nicht mit der API zusammenflicken
             logger.warning("[codex:%s] subscription stream failed (%s) — falling back to API (purpose=%s)",
-                           model, e, purpose)
+                           model, e, log_privacy.safe_purpose(purpose))
         else:
             _log_codex_call(model, messages, purpose, usage, "".join(codex_parts), t_codex)
             return
@@ -458,7 +467,7 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
         if not first_token_logged:
             first_token_logged = True
             logger.info("[%s] first token after %.1fs (purpose=%s)",
-                        model, time.time() - t0, purpose)
+                        model, time.time() - t0, log_privacy.safe_purpose(purpose))
 
     input_tokens = output_tokens = cached_tokens = 0
 
@@ -479,7 +488,7 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
         if getattr(final, "stop_reason", None) == "max_tokens":
             logger.warning("[%s] response truncated (stop_reason=max_tokens, max_tokens=%d, "
                            "output_tokens=%d, purpose=%s)", model, max_tokens,
-                           output_tokens, purpose)
+                           output_tokens, log_privacy.safe_purpose(purpose))
     else:
         client = _openai_client(model)
         kwargs: dict = {}
@@ -517,15 +526,18 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
             ) or 0
             cached_tokens = deepseek_cached or openai_cached
         else:
-            logger.warning("[%s] stream ended without usage info (purpose=%s)", model, purpose)
+            logger.warning("[%s] stream ended without usage info (purpose=%s)",
+                           model, log_privacy.safe_purpose(purpose))
         if finish_reason == "length":
             logger.warning("[%s] response truncated (finish_reason=length, max_tokens=%d, "
                            "completion_tokens=%d, content_chars=%d, purpose=%s)",
-                           model, max_tokens, output_tokens, sum(len(p) for p in parts), purpose)
+                           model, max_tokens, output_tokens, sum(len(p) for p in parts),
+                           log_privacy.safe_purpose(purpose))
 
     text = "".join(parts).strip()
     logger.info("[%s] API call done in %.1fs — in=%d out=%d cached=%d purpose=%s (stream)",
-                model, time.time() - t0, input_tokens, output_tokens, cached_tokens, purpose)
+                model, time.time() - t0, input_tokens, output_tokens, cached_tokens,
+                log_privacy.safe_purpose(purpose))
     database.log_api_call(
         model=model,
         input_tokens=input_tokens,
@@ -1154,8 +1166,9 @@ Return ONLY a numbered list of {lang_name} sentences, no explanation:
                              attempt + 1, model, max_tokens)
             else:
                 logger.error("generate_story: attempt %d — no numbered sentences found "
-                             "(response was %d chars):\n%.500s…",
-                             attempt + 1, len(raw), raw)
+                             "(response was %d chars)",
+                             attempt + 1, len(raw))
+                logger.debug("generate_story: unparsed response:\n%.500s…", raw)
             continue
 
         # Match target words to sentences by string search
@@ -1206,7 +1219,8 @@ Return ONLY a numbered list of {lang_name} sentences, no explanation:
         missing_ids = [wid for wid in word_id_set if wid not in seen_ids]
         if missing_ids:
             missing_words = [card_by_id[wid]["word_zh"] for wid in missing_ids if wid in card_by_id]
-            logger.warning("generate_story: attempt %d — words missing: %s", attempt + 1, missing_words)
+            logger.warning("generate_story: attempt %d — %d word(s) missing", attempt + 1, len(missing_words))
+            logger.debug("generate_story: missing words: %s", missing_words)
             # Slotted verbs: the retry hint names the required conjugated form (#1295).
             hint_words = [
                 f"{card_by_id[wid]['word_zh']} (as \"{slots[wid]['form']}\")" if wid in slots
@@ -1262,7 +1276,7 @@ Return ONLY a numbered list of {lang_name} sentences, no explanation:
                 grammar_pct=grammar_pct, mode=mode, lang=lang, _allow_topup=False)
             covered = {w for s in topup_sentences for w in s["word_ids"]}
             still_missing = [w for w in missing_ids if w not in covered]
-        except StoryCancelled:
+        except (StoryCancelled, BudgetExceeded):
             raise
         except Exception as e:
             logger.warning("generate_story: top-up call failed — %s", e)
@@ -1381,7 +1395,8 @@ def translate_tense_sentences(items: list[dict], model: str = DEFAULT_MODEL) -> 
         start, end = raw.find("["), raw.rfind("]") + 1
         data = json.loads(raw[start:end]) if start != -1 and end != 0 else None
         if not isinstance(data, list):
-            logger.warning("translate_tense_sentences: reply is no JSON array: %.200s", raw)
+            logger.warning("translate_tense_sentences: reply is no JSON array (%d chars)", len(raw))
+            logger.debug("translate_tense_sentences: reply: %.200s", raw)
             return out
         for row in data:
             if not isinstance(row, dict):
@@ -1394,7 +1409,7 @@ def translate_tense_sentences(items: list[dict], model: str = DEFAULT_MODEL) -> 
             out[idx - 1] = {"de": de.strip(),
                             "why": why.strip() if isinstance(why, str) else ""}
         return out
-    except StoryCancelled:
+    except (StoryCancelled, BudgetExceeded):
         raise
     except Exception as e:
         logger.warning("translate_tense_sentences failed — %s", e)
@@ -1462,7 +1477,7 @@ def _retranslate_tense_sentences(sentences: list[dict], progress_key: str | None
     try:
         todo, results = _compute_tense_translations(sentences, progress_key, lang)
         _apply_tense_translations(todo, results)
-    except StoryCancelled:
+    except (StoryCancelled, BudgetExceeded):
         raise
     except Exception as e:
         logger.warning("_retranslate_tense_sentences skipped — %s", e)
@@ -1482,7 +1497,7 @@ def _translate_story_sentences(parsed: list[dict], progress_key: str | None = No
             raise
         try:
             todo, results = fut.result()
-        except StoryCancelled:
+        except (StoryCancelled, BudgetExceeded):
             raise
         except Exception as e:
             logger.warning("_retranslate_tense_sentences skipped — %s", e)
@@ -1649,7 +1664,7 @@ def regenerate_entry_fields(
         + f"\n\nReturn ONLY valid JSON with exactly these top-level keys:\n{json_template}"
     )
 
-    logger.info("[%s] regenerate_entry_fields: %s fields=%s", model, word_zh, fields)
+    logger.info("[%s] regenerate_entry_fields: fields=%s", model, fields)
     raw = _call_api(model, [{"role": "user", "content": prompt}], max_tokens=2400,
                     purpose=f"regen:{word_zh}")
 
@@ -1660,7 +1675,8 @@ def regenerate_entry_fields(
     try:
         return json.loads(raw)
     except (json.JSONDecodeError, TypeError) as e:
-        logger.error("regenerate_entry_fields: JSON parse error for %s: %s", word_zh, e)
+        logger.error("regenerate_entry_fields: JSON parse error: %s", type(e).__name__)
+        logger.debug("regenerate_entry_fields: parse error for %s: %s", word_zh, e)
         return {}
 
 
@@ -1705,7 +1721,8 @@ def generate_entry_etymology(word: dict, model: str = DEFAULT_MODEL) -> str:
         "Return ONLY the prose."
     )
 
-    logger.info("[%s] generate_entry_etymology: %s (%s)", model, headword, lang)
+    logger.info("[%s] generate_entry_etymology (%s)", model, lang)
+    logger.debug("generate_entry_etymology: %s", headword)
     raw = _call_api(model, [{"role": "user", "content": prompt}], max_tokens=600,
                     purpose=f"etymology:{headword}")
     text = (raw or "").strip()
@@ -2372,7 +2389,8 @@ def generate_word_entry_yaml(word_zh: str, model: str = DEFAULT_MODEL,
         example=example,
     )
 
-    logger.info("[%s] generate_word_entry_yaml (%s): %s", model, lang, word_zh)
+    logger.info("[%s] generate_word_entry_yaml (%s)", model, lang)
+    logger.debug("generate_word_entry_yaml: %s", word_zh)
     raw = _call_api(model, [{"role": "user", "content": prompt}], max_tokens=4000,
                     purpose=f"add_word:{word_zh}")
 
@@ -2384,8 +2402,8 @@ def generate_word_entry_yaml(word_zh: str, model: str = DEFAULT_MODEL,
     # Drop any prose before the list item (some models add a lead-in line)
     start = raw.find("- type:")
     if start == -1:
-        logger.error("generate_word_entry_yaml: no list item in response for %r: %s",
-                     word_zh, raw[:300])
+        logger.error("generate_word_entry_yaml: no list item in response (%d chars)", len(raw))
+        logger.debug("generate_word_entry_yaml: response for %r: %s", word_zh, raw[:300])
         raise ValueError("AI did not return a YAML entry")
 
     entry = raw[start:].rstrip() + "\n"
@@ -2832,7 +2850,8 @@ def dictionary_lookup(query: str, lang: str = "zh", model: str | None = None) ->
     use_model = dictionary_model(model)
     prompt = _dictionary_prompt(query, lang)
 
-    logger.info("[%s] dictionary_lookup: %s", use_model, query)
+    logger.info("[%s] dictionary_lookup (%d chars)", use_model, len(query))
+    logger.debug("dictionary_lookup: %s", query)
     raw = _call_api(use_model, [{"role": "user", "content": prompt}], max_tokens=4000,
                     purpose="dictionary", thinking=False)
 
@@ -2863,7 +2882,8 @@ def dictionary_lookup_stream(query: str, lang: str = "zh", model: str | None = N
     """
     use_model = dictionary_model(model)
     prompt = _dictionary_prompt(query, lang)
-    logger.info("[%s] dictionary_lookup (stream): %s", use_model, query)
+    logger.info("[%s] dictionary_lookup (stream, %d chars)", use_model, len(query))
+    logger.debug("dictionary_lookup (stream): %s", query)
     yield from _stream_api(use_model, [{"role": "user", "content": prompt}], max_tokens=4000,
                            purpose="dictionary", thinking=False)
 
@@ -3059,8 +3079,11 @@ def ensure_components(entry: dict | None, lang: str, model: str | None = None) -
         merged = dict(entry)
         merged["groups"] = list(entry["groups"]) + new_groups
         return _merge_duplicate_options(merged)
+    except BudgetExceeded:
+        raise
     except Exception as e:
-        logger.warning("ensure_components failed for %r: %s", phrase, e)
+        logger.warning("ensure_components failed: %s", type(e).__name__)
+        logger.debug("ensure_components failure detail for %r: %s", phrase, e)
         return entry
 
 
@@ -3122,7 +3145,8 @@ def dictionary_chat(messages: list[dict], lang: str = "zh",
     ValueError on an unusable answer so nothing is stored."""
     use_model = dictionary_model(model)
     prompt = _dictionary_chat_prompt(messages, lang)
-    logger.info("[%s] dictionary_chat (%s): %s", use_model, lang, messages[-1]["content"][:80])
+    logger.info("[%s] dictionary_chat (%s, %d chars)", use_model, lang, len(messages[-1]["content"]))
+    logger.debug("dictionary_chat: %s", messages[-1]["content"][:80])
     raw = _call_api(use_model, [{"role": "user", "content": prompt}], max_tokens=4000,
                     purpose="dictionary_chat", thinking=False)
     return parse_dictionary_chat_response(raw), use_model
@@ -3134,7 +3158,8 @@ def dictionary_chat_stream(messages: list[dict], lang: str = "zh", model: str | 
     parse_dictionary_chat_response() — nothing is validated or stored here."""
     use_model = dictionary_model(model)
     prompt = _dictionary_chat_prompt(messages, lang)
-    logger.info("[%s] dictionary_chat (stream, %s): %s", use_model, lang, messages[-1]["content"][:80])
+    logger.info("[%s] dictionary_chat (stream, %s, %d chars)", use_model, lang, len(messages[-1]["content"]))
+    logger.debug("dictionary_chat (stream): %s", messages[-1]["content"][:80])
     yield from _stream_api(use_model, [{"role": "user", "content": prompt}], max_tokens=4000,
                            purpose="dictionary_chat", thinking=False)
 
@@ -3229,7 +3254,8 @@ def ask_about_sentence(sentence_zh: str, messages: list | None = None, question:
                      .replace("{word}", word_zh or ""))
     msgs[0]["content"] = intro + "\n\n" + msgs[0]["content"]
 
-    logger.info("[%s] ask_about_sentence: %s", model, sentence_zh)
+    logger.info("[%s] ask_about_sentence (%d chars)", model, len(sentence_zh or ""))
+    logger.debug("ask_about_sentence: %s", sentence_zh)
     raw = _call_api(model, msgs, max_tokens=1500,
                     purpose="sentence_question", thinking=False)
     return raw.strip()
@@ -3397,8 +3423,8 @@ def _fill_translations(sentences: list[dict], progress_key: str | None = None,
             s["sentence_de"] = de
             s.setdefault("sentence_en", "")
             s.setdefault("sentence_fr", "")
-    except StoryCancelled:
-        raise  # a cancel is not a translation failure — let it out (#828)
+    except (StoryCancelled, BudgetExceeded):
+        raise  # a cancel is not a translation failure — let it out (#828); neither is a used-up budget
     except Exception as e:
         err = str(e)
         vpn_hint = " (VPN issue?)" if any(k in err.lower() for k in ("eof", "connect", "timeout", "proxy", "ssl")) else ""
@@ -3513,6 +3539,8 @@ def fix_definition_commas(cards: list[dict]) -> int:
                         if c.get("word_id") == wid:
                             c.update(fields)
                     total_fixed += 1
+        except BudgetExceeded:
+            raise
         except Exception as e:
             logger.warning("fix_commas  batch error: %s", e)
 
@@ -3641,13 +3669,13 @@ reasoning_zh 的规则：
 
         if remaining:
             logger.warning(
-                "kahneman attempt %d: missing words (will re-request): %s",
-                attempt + 1, [c["word_zh"] for c in remaining],
+                "kahneman attempt %d: %d word(s) missing (will re-request)",
+                attempt + 1, len(remaining),
             )
 
     # Per-word fallback so every card ends up with a sentence.
     for card in remaining:
-        logger.warning("kahneman: using fallback sentence for %s", card["word_zh"])
+        logger.warning("kahneman: using fallback sentence for word #%s", card["word_id"])
         sentences.append({
             "word_ids": [card["word_id"]],
             # kahneman / news / briefing (paste, contextsummary) are
@@ -3834,13 +3862,13 @@ def generate_news_sentences(
 
         if remaining:
             logger.warning(
-                "news attempt %d: missing words (will re-request): %s",
-                attempt + 1, [c["word_zh"] for c in remaining],
+                "news attempt %d: %d word(s) missing (will re-request)",
+                attempt + 1, len(remaining),
             )
 
     # Per-word fallback so every card ends up with a sentence.
     for card in remaining:
-        logger.warning("news: using fallback sentence for %s", card["word_zh"])
+        logger.warning("news: using fallback sentence for word #%s", card["word_id"])
         sentences.append({
             "word_ids": [card["word_id"]],
             # kahneman / news / briefing (paste, contextsummary) are
@@ -4152,6 +4180,8 @@ def fact_check_briefing(articles: list[dict], items: list[dict], model: str,
             return []
         issues = result.get("issues") or []
         return [str(i) for i in issues]
+    except BudgetExceeded:
+        raise
     except Exception as e:
         logger.warning("briefing fact-check: call failed (%s) — skipping", e)
         return []
@@ -4224,6 +4254,8 @@ def check_briefing_naturalness(items: list[dict], cards: list[dict], model: str)
         if result.get("ok"):
             return []
         return [str(i) for i in (result.get("issues") or [])]
+    except BudgetExceeded:
+        raise
     except Exception as e:
         logger.warning("briefing naturalness: call failed (%s) — skipping", e)
         return []
@@ -4323,6 +4355,8 @@ def _repair_briefing_sentences(articles: list[dict], items: list[dict], issues: 
             logger.warning("briefing repair: no JSON array in response — keeping original")
             return items
         repaired = json.loads(raw[r_start:r_end])
+    except BudgetExceeded:
+        raise
     except Exception as e:
         logger.warning("briefing repair: call/parse failed (%s) — keeping original", e)
         return items
@@ -4656,8 +4690,9 @@ def generate_briefing_sentences(
         # so the added calls are small ones.
         issues = validate_briefing_items(items, expected_cards, include_context=include_context)
         if issues:
-            logger.warning("briefing attempt %d: validation issues, retrying once: %s",
-                           attempt + 1, issues)
+            logger.warning("briefing attempt %d: %d validation issue(s), retrying once",
+                           attempt + 1, len(issues))
+            logger.debug("briefing validation issues: %s", issues)
             hint = "\n【上一次的结果有以下问题，请修正后重新生成整篇摘要】\n" + \
                    "\n".join(f"- {i}" for i in issues)
             retry_raw = _call_api(
@@ -4673,7 +4708,7 @@ def generate_briefing_sentences(
                     if remaining_issues:
                         logger.warning(
                             "briefing: validation issues persist after retry (accepting with "
-                            "fallback repair): %s", remaining_issues)
+                            "fallback repair): %d issue(s)", len(remaining_issues))
                 except json.JSONDecodeError as e:
                     logger.warning("briefing: validation retry JSON parse error (%s) — "
                                    "keeping original attempt", e)
@@ -4693,8 +4728,9 @@ def generate_briefing_sentences(
         _progress(f"核对事实…{attempt_label}")
         fc_issues = fact_check_briefing(articles, items, model, generic=generic)
         if fc_issues:
-            logger.warning("briefing attempt %d: fact-check issues, retrying once: %s",
-                           attempt + 1, fc_issues)
+            logger.warning("briefing attempt %d: %d fact-check issue(s), retrying once",
+                           attempt + 1, len(fc_issues))
+            logger.debug("briefing fact-check issues: %s", fc_issues)
             fc_hint = "\n【事实核查发现以下问题，请修正后重新生成整篇摘要，确保严格符合原文事实】\n" + \
                       "\n".join(f"- {i}" for i in fc_issues)
             fc_retry_raw = _call_api(
@@ -4710,7 +4746,7 @@ def generate_briefing_sentences(
                     if second_fc_issues:
                         logger.warning(
                             "briefing: fact-check issues persist after retry, attempting "
-                            "targeted repair: %s", second_fc_issues)
+                            "targeted repair: %d issue(s)", len(second_fc_issues))
                         items = _repair_briefing_sentences(
                             articles, items, second_fc_issues, model, generic=generic)
                 except json.JSONDecodeError as e:
@@ -4728,8 +4764,8 @@ def generate_briefing_sentences(
         _progress(f"检查中文是否地道…{attempt_label}")
         nat_issues = check_briefing_naturalness(items, expected_cards, model)
         if nat_issues:
-            logger.warning("briefing attempt %d: unnatural sentences, repairing: %s",
-                           attempt + 1, nat_issues)
+            logger.warning("briefing attempt %d: %d unnatural sentence(s), repairing",
+                           attempt + 1, len(nat_issues))
             items = _repair_briefing_sentences(
                 articles, items, nat_issues, model, generic=generic, naturalness=True)
 
@@ -4791,13 +4827,13 @@ def generate_briefing_sentences(
         _progress(f"生成新闻总结…{attempt_label}")
         if remaining:
             logger.warning(
-                "briefing attempt %d: missing words (will re-request): %s",
-                attempt + 1, [c["word_zh"] for c in remaining],
+                "briefing attempt %d: %d word(s) missing (will re-request)",
+                attempt + 1, len(remaining),
             )
 
     # Per-word fallback so every card ends up with a sentence.
     for card in remaining:
-        logger.warning("briefing: using fallback sentence for %s", card["word_zh"])
+        logger.warning("briefing: using fallback sentence for word #%s", card["word_id"])
         sentences.append({
             "word_ids": [card["word_id"]],
             # kahneman / news / briefing (paste, contextsummary) are
@@ -5382,7 +5418,8 @@ def summarize_book_chapter(text: str, *, book_title: str, chapter_label: str,
     prompt = BOOK_CHAPTER_SUMMARY_PROMPT.format(
         book_title=book_title, chapter_label=chapter_label or book_title, text=sample)
 
-    logger.info("[%s] summarize_book_chapter: %s / %s", use_model, book_title, chapter_label)
+    logger.info("[%s] summarize_book_chapter", use_model)
+    logger.debug("summarize_book_chapter: %s / %s", book_title, chapter_label)
     raw = _call_api(use_model, [{"role": "user", "content": prompt}], max_tokens=2000,
                     purpose="book-chapter-summary", thinking=False)
 
