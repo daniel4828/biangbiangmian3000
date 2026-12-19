@@ -92,7 +92,7 @@ Operator script template (R13 style; delete it after use):
     echo "== 步骤 3/4：正式迁移（会询问密码，约 2 分钟）=="
     python3 scripts/adopt_owner.py --username "$OWNER" --apply
     echo "== 步骤 4/4：确认备份集有效（约 1 分钟）=="
-    python3 scripts/backup_db.sh
+    bash scripts/backup_db.sh
     echo "把以上全部输出发给 Claude。"
 
 (Stopping/starting the service and setting `MULTI_USER=1` are separate operator steps.)
