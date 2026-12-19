@@ -1,0 +1,181 @@
+/* Mobile-first shell (T60, #1748; design: docs/multi-user-release/MOBILE-UX.md).
+   Loaded after style.css. Holds the design tokens, the bottom tab bar, the
+   "More" sheet and the narrow-screen safeguards. Desktop (>= 1000px) keeps the
+   header and the docked side menu; nothing here changes it except the tokens. */
+
+/* ── Tokens (additions to style.css :root) ───────────── */
+:root {
+  --tap-lg: 56px;
+  --tap-gap: 8px;
+  --nav-h: 56px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --nav-total: calc(var(--nav-h) + var(--safe-bottom));
+  --app-h: 100dvh;
+  /* 5.4:1 on --bg (was #64748b); dark theme keeps its own --muted. */
+  --muted: #586579;
+  --scrim: rgba(15, 23, 42, .45);
+  --dur-fast: 120ms;
+  --dur-sheet: 200ms;
+}
+
+/* Pinch zoom is allowed (accessibility); `manipulation` only switches off
+   double-tap zoom, which is what made fast repeated taps misfire. */
+html, button, a, input, select, textarea, summary, label,
+[role="button"], [onclick] { touch-action: manipulation; }
+
+/* ── Motion ──────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* The loading spinner is status feedback, not decoration. */
+  .spinner { animation-duration: 1.5s !important; animation-iteration-count: infinite !important; }
+}
+
+/* ── Screen-reader helper and live region ────────────── */
+.shell-sr {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ── Bottom tab bar (< 1000px) ───────────────────────── */
+.tabbar { display: none; }
+body.tabbar-on .tabbar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  position: fixed; left: 0; right: 0; bottom: 0;
+  z-index: var(--z-sticky);
+  height: var(--nav-total);
+  padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background: var(--card);
+  border-top: 1px solid var(--border);
+}
+.tab {
+  appearance: none; -webkit-appearance: none;
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px;
+  min-width: 0; min-height: var(--nav-h);
+  padding: 4px 2px;
+  background: none; border: 0; border-top: 3px solid transparent; border-radius: 0;
+  color: var(--muted);
+  font: inherit; font-size: var(--fs-xs); font-weight: 600; line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tab:focus-visible { outline: 2px solid var(--primary); outline-offset: -4px; }
+.tab[aria-current="page"] { color: var(--primary); border-top-color: var(--primary); }
+.tab-icon { position: relative; display: grid; place-items: center; width: 40px; height: 28px; border-radius: var(--r-pill); }
+.tab-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tab[aria-current="page"] .tab-icon svg { fill: color-mix(in srgb, var(--primary) 16%, transparent); }
+.tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Add sits in the centre and is the one action tab: filled pill. */
+.tab-add .tab-icon { background: var(--primary); color: var(--on-primary); }
+.tab-add { color: var(--text); }
+.tab-badge {
+  position: absolute; top: -4px; right: -2px;
+  min-width: 18px; height: 18px; padding: 0 5px;
+  display: grid; place-items: center;
+  border-radius: var(--r-pill);
+  background: var(--primary); color: var(--on-primary);
+  font-size: 11px; font-weight: 700; line-height: 1;
+}
+.tab-badge[hidden] { display: none; }
+
+/* Content and the floating composer clear the bar. The composer's measured
+   height (--search-bar-h, published by _hsLayout) already includes the gap
+   below it, which now contains the bar. */
+body.tabbar-on { --composer-gap: calc(var(--nav-total) + var(--sp-3)); }
+body.tabbar-on.hs-hidden main { padding-bottom: calc(var(--sp-5) + var(--nav-total)); }
+body.tabbar-on.hs-hidden main.browse-open { padding-bottom: var(--nav-total); }
+body.tabbar-on.hs-hidden:not(.ra-fullscreen-open) #gloss-toggle-btn { bottom: calc(var(--nav-total) + var(--sp-2)); }
+
+/* Phone landscape: the bar would eat a third of the height. */
+@media (max-height: 500px) and (orientation: landscape) {
+  :root { --nav-h: 44px; }
+  .tab { flex-direction: row; gap: 6px; }
+  .tab-icon { width: 28px; }
+  .tab-label { display: none; }
+}
+
+/* ── Narrow screens (< 1000px): no drawer; ☰ opens the More sheet ── */
+@media (max-width: 999.98px) {
+  #side-menu, #side-menu-backdrop { display: none !important; }
+  #side-menu-btn { min-height: var(--tap-min); min-width: 40px; }
+  #back-btn { min-height: var(--tap-min); min-width: var(--tap-min); }
+}
+@media (pointer: coarse) {
+  #header-regen-btn, #sync-btn, #tasks-btn { min-height: var(--tap-min); min-width: var(--tap-min); }
+}
+
+/* ── No horizontal scrolling at 320-430px ────────────── */
+@media (max-width: 600px) {
+  /* clip, not hidden: hidden would make body a scroll container and break the sticky header. */
+  html, body { max-width: 100%; overflow-x: clip; }
+  main { min-width: 0; overflow-wrap: anywhere; word-break: normal; }
+  main img, main video, main canvas { max-width: 100%; height: auto; }
+  main svg:not([width]) { max-width: 100%; }
+  /* Long code or wide tables scroll inside their own box, not the page. */
+  main pre { max-width: 100%; overflow-x: auto; }
+  main table { display: block; max-width: 100%; overflow-x: auto; }
+  main input, main select, main textarea { max-width: 100%; }
+  /* iOS zooms the page when a field under 16px gets focus. */
+  main input:not([type="checkbox"]):not([type="radio"]), main select, main textarea { font-size: max(16px, 1em); }
+}
+/* Tablet column (600-999px): the 500px phone column is too narrow. */
+@media (min-width: 600px) and (max-width: 999.98px) {
+  main:not(.browse-open) { max-width: 640px; }
+}
+
+/* ── Bottom sheet ────────────────────────────────────── */
+.sheet-scrim {
+  position: fixed; inset: 0; z-index: var(--z-modal);
+  display: flex; align-items: flex-end; justify-content: center;
+  background: var(--scrim);
+  animation: sheet-fade var(--dur-sheet) ease-out;
+}
+.sheet {
+  width: 100%; max-width: 560px;
+  max-height: calc(var(--app-h) - 24px);
+  display: flex; flex-direction: column;
+  background: var(--card); color: var(--text);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: var(--shadow-lg);
+  animation: sheet-up var(--dur-sheet) ease-out;
+}
+.sheet-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-5);
+  border-bottom: 1px solid var(--border);
+}
+.sheet-head h2 { font-size: var(--fs-lg); font-weight: 700; margin: 0; }
+.sheet-head h2:focus { outline: none; }
+.sheet-close {
+  min-height: var(--tap-min); min-width: var(--tap-min); padding: 0 var(--sp-3);
+  background: none; border: 0; border-radius: var(--r-md);
+  color: var(--primary); font: inherit; font-size: var(--fs-md); font-weight: 600; cursor: pointer;
+}
+.sheet-body {
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--sp-2) var(--sp-4) calc(var(--sp-4) + var(--safe-bottom));
+}
+.sheet-list { display: flex; flex-direction: column; gap: var(--sp-1); }
+.sheet-list .nav-btn {
+  display: flex; align-items: center; flex: none;
+  min-height: 52px; width: 100%; padding: 0 var(--sp-4);
+  border: 0; border-radius: var(--r-md); background: none; box-shadow: none; transform: none;
+  font-size: var(--fs-base); font-weight: 500; text-align: left; text-decoration: none;
+}
+.sheet-list .nav-btn:hover, .sheet-list .nav-btn:active { background: var(--hover-bg); box-shadow: none; transform: none; }
+@keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes sheet-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .sheet { animation: none; }
+}
+/* Dark theme: --muted and --primary pairs come from style.css. */

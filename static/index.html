@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no">
-<script src="/static/nozoom.js?v=1"></script>
+  <!-- Pinch zoom is allowed (T60); double-tap zoom is off via touch-action in mobile.css. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>biangbiangmian3000</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
@@ -15,6 +15,8 @@
        (#1055): the header search box renders lookups with shared.js's
        renderDictResult(), so both pages must load the same sheet. -->
   <link rel="stylesheet" href="/static/dict-result.css?v=1">
+  <!-- Mobile shell: tokens, tab bar, More sheet (T60). After the other sheets so it wins. -->
+  <link rel="stylesheet" href="/static/mobile.css?v=1">
 </head>
 <body>
 
@@ -953,23 +955,51 @@
 </div>
 
 <div id="word-tip" style="display:none"></div>
+
+<!-- Bottom tab bar (T60, #1748), shown below 1000px by shell.js/mobile.css.
+     Hidden in the review shell and while the keyboard is open. -->
+<nav class="tabbar" id="tabbar" aria-label="Main">
+  <button type="button" class="tab" id="tab-learn" data-tab="learn" aria-label="Learn">
+    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M9 10l2 2 4-4"/></svg><span class="tab-badge" id="tab-learn-badge" hidden></span></span>
+    <span class="tab-label">Learn</span>
+  </button>
+  <button type="button" class="tab" id="tab-words" data-tab="words">
+    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg></span>
+    <span class="tab-label">Words</span>
+  </button>
+  <button type="button" class="tab tab-add" id="tab-add" data-tab="add">
+    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
+    <span class="tab-label">Add</span>
+  </button>
+  <button type="button" class="tab" id="tab-progress" data-tab="progress">
+    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19V11M12 19V5M18 19v-6"/></svg></span>
+    <span class="tab-label">Progress</span>
+  </button>
+  <button type="button" class="tab" id="tab-me" data-tab="me">
+    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c1-4 4-6 7.500-6s6.500 2 7.500 6"/></svg></span>
+    <span class="tab-label">Me</span>
+  </button>
+</nav>
+<div id="shell-live" class="shell-sr" role="status" aria-live="polite"></div>
+
 <script src="/static/shared.js?v=9"></script>
 <!-- app.js is split into classic scripts (#1668). Order matters: each file may only
      use, at load time, names defined in itself or an earlier file; boot.js must stay last.
      tests/frontend_source.py reads this order. -->
-<script src="/static/app.js?v=37"></script>
+<script src="/static/app.js?v=38"></script>
 <script src="/static/js/word-tools.js?v=1"></script>
-<script src="/static/js/home.js?v=2"></script>
+<script src="/static/js/home.js?v=3"></script>
 <script src="/static/js/browse.js?v=1"></script>
 <script src="/static/js/settings.js?v=2"></script>
 <script src="/static/js/key-capture.js?v=1"></script>
 <script src="/static/js/tools.js?v=1"></script>
-<script src="/static/js/review.js?v=2"></script>
+<script src="/static/js/review.js?v=3"></script>
 <script src="/static/js/story-setup.js?v=2"></script>
 <script src="/static/js/misc.js?v=2"></script>
 <script src="/static/js/stats.js?v=1"></script>
 <script src="/static/js/books.js?v=3"></script>
 <script src="/static/js/archive.js?v=1"></script>
+<script src="/static/js/shell.js?v=1"></script>
 <script src="/static/js/boot.js?v=2"></script>
 
 <!-- Edit card modal -->

@@ -391,25 +391,9 @@ function _ensureSideMenu() {
   try {
     if (localStorage.getItem('sideMenuCollapsed') === '1') document.body.classList.add('side-menu-collapsed');
   } catch {}
-  let sx = null, sy = 0, fromEdge = false, fromRight = false;
-  document.addEventListener('touchstart', e => {
-    const t = e.touches[0];
-    sx = t.clientX; sy = t.clientY;
-    fromEdge = sx < 28;
-    fromRight = _isRightEdgeTouch(t);
-  }, { passive: true });
-  document.addEventListener('touchend', e => {
-    if (sx === null) return;
-    const t = e.changedTouches[0];
-    const dx = t.clientX - sx, dy = Math.abs(t.clientY - sy);
-    const open = document.body.classList.contains('side-menu-open');
-    if (!open && fromEdge && dx > 60 && dx > dy * 1.5) openSideMenu();
-    else if (open && dx < -60 && -dx > dy * 1.5) closeSideMenu();
-    // Phone: a swipe from the right edge to the left shows / hides the AI
-    // search composer (it covers part of the review card).
-    else if (!open && fromRight && dx < -60 && -dx > dy * 1.5) toggleSearchComposer();
-    sx = null;
-  }, { passive: true });
+  // T60: the edge swipes (open the menu, toggle the composer) are gone. They
+  // fought the OS back gesture; the tab bar and the "More" sheet replace the
+  // drawer, and the composer has its › button and edge tab.
   _initSearchComposerToggle();
 }
 
@@ -448,9 +432,16 @@ function setSearchComposerHidden(hidden) {
 function toggleSearchComposer() {
   setSearchComposerHidden(!document.body.classList.contains('hs-hidden'));
 }
-function openSideMenu() { _ensureSideMenu(); document.body.classList.add('side-menu-open'); }
+// Below 1000px there is no drawer any more: the same entries live in the
+// "More" sheet (shell.js).
+function openSideMenu() {
+  _ensureSideMenu();
+  if (_isNarrow()) { openMoreSheet(document.getElementById('side-menu-btn')); return; }
+  document.body.classList.add('side-menu-open');
+}
 function closeSideMenu() { document.body.classList.remove('side-menu-open'); }
 function toggleSideMenu() {
+  if (_isNarrow() && typeof _shellSheet !== 'undefined' && _shellSheet) { closeMoreSheet(); return; }
   document.body.classList.contains('side-menu-open') ? closeSideMenu() : openSideMenu();
 }
 // ⌘B: on wide screens the menu is docked, so fold it away / bring it back
@@ -473,6 +464,7 @@ function setHomeUnfinishedEnabled(on) {
 
 function renderDecks(decks) {
   _ensureSideMenu();
+  if (typeof shellUpdateDueBadge === 'function') shellUpdateDueBadge(decks);
 
   const virtualDecks = decks.filter(d => d.virtual);
   const allDeck = virtualDecks.find(d => d.name === 'All');

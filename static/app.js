@@ -1169,6 +1169,8 @@ function showView(name) {
     const regenBtn = document.querySelector('.regen-btn');
     if (regenBtn) regenBtn.style.display = (unfinishedMode || quickMode || _offlineMode) ? 'none' : '';
   }
+  // Mobile shell (T60): active tab, tab bar visibility.
+  if (typeof shellOnViewChange === 'function') shellOnViewChange(name);
 }
 
 // Show the loading view. Pass useProgress=true for story/audio generation to show the progress bar.
