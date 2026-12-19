@@ -29,3 +29,9 @@
 - T50 owner adoption tool (preflight, online backup with manifest, semantic fingerprint, idempotent apply, restore check): 18/18 tests on a synthetic "Alice" legacy DB (270 cards in all states, 1,186 reviews).
 - Kept on purpose (D11): e-book reader, `paste`/`kahneman` modes. `mailer` falls back to the stored legacy reminder address (read-only).
 - Started in parallel: T20-T22, T31, T60.
+- T60 mobile shell: rendered at 320/360/375/390/430/768/1280 px, light and dark: no horizontal scroll, no console errors, 5 tabs 56 px tall, composer above the tab bar, desktop without tab bar. Simulated viewports only (no real device).
+- T11/T40: process registries per account (`account_state.ScopedDict/ScopedSet`, queue manager proxy), all background threads through `account_context.spawn/submit`, enforced by `tests/test_no_raw_threads.py`.
+- T31: multi-user login, invitations, recovery, admin API, CSRF same-origin check, CLI `scripts/accounts.py`; 106 auth tests green, legacy single-user mode unchanged.
+- T20-T22: one transaction per review, op_id replay, 409 for stale cards, persistent per-session Undo; the 6 strict xfails now pass. Full suite 1887 passed. Browser check on a simulated iPhone 13: 3 double-tapped ratings produced exactly 3 POSTs with op_ids; Undo 200.
+- Scenario N: `/api/tts-file` answers 503 when the speech provider fails (was a 500 traceback); found while testing in the sandbox without network.
+- Started: T41 (route authorization), T61 (mobile review screen), T80 (backup/restore, rollout/rollback).
