@@ -14,7 +14,8 @@ import database
 import importer
 import irregular_cards
 import verb_grammar
-from fastapi import APIRouter, Form, HTTPException, UploadFile
+import web_auth
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from languages import DEFAULT_LANG, get_lang_config, is_valid_lang
 
 from .utils import ai_disabled, queue_mgr
@@ -160,7 +161,9 @@ def import_progress(job_id: str):
     return job
 
 
-@router.post("/api/import/directory")
+# Access class owner (T41): reads an arbitrary directory of the server's host
+# (imports_dir comes from the client), so it is bound to the owner's setup.
+@router.post("/api/import/directory", dependencies=[Depends(web_auth.require_owner)])
 async def import_from_directory(
     deck_id: int | None = Form(None),
     deck_path: str | None = Form(None),

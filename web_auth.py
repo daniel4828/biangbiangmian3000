@@ -169,6 +169,45 @@ def ensure_account_database(account: account_context.Account) -> bool:
     return True
 
 
+def migrate_account_databases() -> dict:
+    """Startup migration (T41): run init_db() (schema migrations) and
+    purge_old_trash() once inside every enabled account's context, so a deploy
+    reaches all learning databases, not only the first one that is requested.
+
+    Only existing files are migrated. A missing database is never created here
+    (new accounts get theirs on the first request; a missing owner database is
+    logged at ERROR and left alone). A failing account is logged at ERROR with
+    its traceback and does not stop the others; the result lists it under
+    "failed" so callers/tests can see it."""
+    import database  # late: keeps this module importable without the schema
+    from database import accounts as accounts_db
+    result = {"migrated": [], "skipped": [], "failed": []}
+    for acct in accounts_db.list_accounts():
+        ctx = to_context_account(acct)
+        if acct.get("disabled_at"):
+            result["skipped"].append(ctx.id)
+            logger.info("account %s is disabled: database not migrated", ctx.id)
+            continue
+        if not os.path.exists(ctx.db_path):
+            result["skipped"].append(ctx.id)
+            if ctx.is_owner:
+                logger.error("owner database missing, not created: %s", ctx.db_path)
+            else:
+                logger.info("account %s has no database yet (created on first request)", ctx.id)
+            continue
+        try:
+            with account_context.use(ctx):
+                database.init_db()
+                purged = database.purge_old_trash()
+        except Exception:  # noqa: BLE001 - logged at ERROR, other accounts continue
+            logger.exception("migration of account %s database FAILED", ctx.id)
+            result["failed"].append(ctx.id)
+            continue
+        result["migrated"].append(ctx.id)
+        logger.info("account %s database migrated (trash purged: %s)", ctx.id, purged)
+    return result
+
+
 def _json(status: int, code: str, detail: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"code": code, "detail": detail})
 

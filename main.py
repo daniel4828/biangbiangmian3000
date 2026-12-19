@@ -191,7 +191,7 @@ try:
     import secrets
     import time
     from contextlib import asynccontextmanager
-    from fastapi import FastAPI, Form, Request
+    from fastapi import Depends, FastAPI, Form, Request
     from fastapi.staticfiles import StaticFiles
     from fastapi.responses import (
         FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse,
@@ -206,6 +206,10 @@ try:
 
     @asynccontextmanager
     async def lifespan(app):
+        if account_context.multi_user_enabled():
+            # Schema migrations + trash purge for every account database that
+            # exists (T41); single-user startup does this in __main__.
+            web_auth.migrate_account_databases()
         yield  # startup done; below runs at shutdown
         if os.environ.get("DEV_CLEAR_DB"):
             import shutil
@@ -554,13 +558,15 @@ try:
         ui_logger.info("点击 → %s", body.action)
         return {"ok": True}
 
-    @app.get("/api/logs")
+    # Access class admin (T41): the shared ring buffer holds the log lines of
+    # every account, and a restart affects all of them.
+    @app.get("/api/logs", dependencies=[Depends(web_auth.require_admin)])
     def get_logs(lines: int = 500):
         n = max(1, min(lines, 4000))
         recent = list(_log_buffer_handler.buffer)[-n:]
         return PlainTextResponse("\n".join(recent))
 
-    @app.post("/api/restart")
+    @app.post("/api/restart", dependencies=[Depends(web_auth.require_admin)])
     def restart_server():
         def _do_restart():
             time.sleep(0.3)
@@ -580,8 +586,8 @@ if __name__ == "__main__":
     elif app:
         import uvicorn
         if account_context.multi_user_enabled():
-            # No account at startup: each account's database is created and
-            # migrated in its own context (adoption / first login).
+            # No account here: the app's lifespan migrates every existing
+            # account database (T41); new ones are created on first login.
             logger.info("MULTI_USER on: skipping global init_db()/purge_old_trash()")
         else:
             database.init_db()

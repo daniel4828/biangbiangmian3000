@@ -280,7 +280,6 @@ def _upload(title: str) -> str:
 
 def test_book_upload_jobs_are_account_private(accts, tmp_path, monkeypatch):
     alice, ben = accts
-    monkeypatch.setattr(books_routes, "UPLOAD_DIR", str(tmp_path / "uploads"))
     gates = {"Alice-Book": threading.Event(), "Ben-Book": threading.Event()}
 
     def fake_ingest(path, filename, title=None, **kwargs):

@@ -1,14 +1,16 @@
 import json as _json
 import logging
 
+import account_context
 import ai
 import database
 import importer
 import languages
 import verb_slots
+import web_auth
 import yaml
 from yaml_fixer import fix_yaml_content
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pypinyin import pinyin as _pinyin, Style
 from .utils import queue_mgr as _queue_mgr
 
@@ -17,7 +19,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.post("/api/import")
+# Access class owner (T41): reads the server's own imports/ directory.
+@router.post("/api/import", dependencies=[Depends(web_auth.require_owner)])
 def trigger_import():
     return importer.import_all("imports")
 
@@ -724,8 +727,16 @@ def get_card_evolution(days: int = 365, deck_id: int | None = None, lang: str | 
 
 
 @router.get("/api/costs")
-def get_api_costs(limit: int = 100):
-    return {**database.get_api_costs(limit=limit), "balances": ai.get_provider_balances()}
+def get_api_costs(request: Request, limit: int = 100):
+    """The caller's own cost history (own database). The provider balances are
+    the operator's account at the AI vendors: only admins get them (T41)."""
+    costs = database.get_api_costs(limit=limit)
+    if not account_context.multi_user_enabled():
+        return {**costs, "balances": ai.get_provider_balances()}
+    account = web_auth.current_account(request)
+    if account is not None and account["is_admin"]:
+        return {**costs, "balances": ai.get_provider_balances()}
+    return {**costs, "balances": []}
 
 
 @router.get("/api/costs/call/{call_id}")

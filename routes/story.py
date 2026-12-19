@@ -24,6 +24,17 @@ from . import tasks
 
 KAHNEMAN_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "kahneman_chapters.json")
 
+
+def _kahneman_available() -> bool:
+    """The Kahneman chapters are one shared host file in data/ (the owner's
+    material, not per-account). In multi-user mode only the owner may use it;
+    every other account sees it as "not available" (T41)."""
+    if account_context.multi_user_enabled():
+        account = account_context.current()
+        if account is None or not account.is_owner:
+            return False
+    return os.path.exists(KAHNEMAN_PATH)
+
 # 每次 Kahneman AI 调用最多处理的词数（词太多会漏词、句子质量下降）
 MAX_KAHNEMAN_BATCH = 10
 
@@ -736,7 +747,7 @@ def _pick_kahneman_chapter(chapter_ids) -> dict | None:
     chapter_ids: the chapters the story was generated from (list/comma-string).
     Picks one at random among them; falls back to a random chapter from the book.
     """
-    if not os.path.exists(KAHNEMAN_PATH):
+    if not _kahneman_available():
         return None
     with open(KAHNEMAN_PATH, encoding="utf-8") as f:
         all_chapters = json.load(f).get("chapters", [])
@@ -1350,7 +1361,7 @@ def sentence_for_word(word_id: int, card_id: int | None = None):
 @router.get("/api/kahneman/chapters")
 def kahneman_chapters():
     """Return all chapters from kahneman_chapters.json (without examples to reduce payload)."""
-    if not os.path.exists(KAHNEMAN_PATH):
+    if not _kahneman_available():
         return {"chapters": [], "available": False}
     with open(KAHNEMAN_PATH, encoding="utf-8") as f:
         data = json.load(f)
@@ -1371,7 +1382,7 @@ def kahneman_chapter(number: int):
 
 
 def _load_kahneman_chapter(chapter_id: int) -> dict | None:
-    if not os.path.exists(KAHNEMAN_PATH):
+    if not _kahneman_available():
         return None
     with open(KAHNEMAN_PATH, encoding="utf-8") as f:
         data = json.load(f)
@@ -1387,8 +1398,9 @@ def _generate_kahneman_story_sentences(
     batch_size: int | None = None,
 ) -> tuple[list, str]:
     """Distribute cards across selected chapters, call AI once per chapter, merge results."""
-    if not os.path.exists(KAHNEMAN_PATH):
-        raise RuntimeError("data/kahneman_chapters.json not found. Run python extract_kahneman.py first.")
+    if not _kahneman_available():
+        raise RuntimeError("The Kahneman chapters are not available for this account "
+                           "(data/kahneman_chapters.json missing or owner-only).")
 
     with open(KAHNEMAN_PATH, encoding="utf-8") as f:
         all_chapters = json.load(f).get("chapters", [])
@@ -1717,6 +1729,13 @@ async def tts_file(text: str, lang: str = "zh"):
         # Offline with no cached audio — a plain 404 lets the frontend skip
         # this sentence silently instead of showing an error (issue #612).
         raise HTTPException(404, "No cached audio for this text (offline mode)")
+    except Exception:
+        # Speech provider unreachable or failing (#1748, scenario N): a clear
+        # 503 the player can skip, not a 500 traceback. The text itself is
+        # learning content and stays out of the log.
+        logger.warning("tts-file: provider failed (lang=%s, %d chars)", lang, len(text),
+                       exc_info=True)
+        raise HTTPException(503, "Speech is unavailable right now. Try again later.")
     # Content-addressed by (text, lang) — the file at this path never changes,
     # so it's safe to cache aggressively (issue #513).
     return FileResponse(path, media_type="audio/mpeg",

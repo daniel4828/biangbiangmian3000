@@ -40,7 +40,14 @@ GPT_BACKENDS = ("api", "subscription")
 
 
 def gpt_backend() -> str:
-    """'api' (Standard) oder 'subscription'; alles andere/Fehler -> 'api'."""
+    """'api' (Standard) oder 'subscription'; alles andere/Fehler -> 'api'.
+
+    Mehrbenutzerbetrieb (#1748, T41): Das Codex-Abo gehört dem Owner; jedes
+    andere Konto bekommt immer 'api', egal was in seiner Datenbank steht."""
+    if account_context.multi_user_enabled():
+        account = account_context.current()
+        if account is None or not account.is_owner:
+            return "api"
     try:
         value = database.get_app_setting("gpt_backend", "api")
     except Exception:

@@ -31,7 +31,9 @@ from routes.utils import ai_disabled
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-UPLOAD_DIR = os.path.join("data", "books")
+# Uploaded originals live below the account's files root (T41): "data/books" in
+# single-user mode, <files_root>/books for every account in multi-user mode.
+# Resolved at call time (never at import time), see _upload_dir().
 # Books are big; anything past this is more likely a mistake than a book.
 _MAX_UPLOAD_BYTES = 80 * 1024 * 1024
 _SOURCE_LANGS = ("de", "en", "zh")
@@ -77,6 +79,28 @@ def _safe_filename(name: str) -> str:
     base = os.path.basename(name or "book")
     base = re.sub(r"[^\w.\-]+", "_", base, flags=re.UNICODE).strip("._") or "book"
     return f"{uuid.uuid4().hex[:8]}_{base[:80]}"
+
+
+def _upload_dir() -> str:
+    return account_context.files_dir("books")
+
+
+def _own_file(path: str | None) -> str | None:
+    """`path` if it is an existing file this account may touch, else None.
+
+    book.file_path comes from the account's own database, but the file is
+    still only used when it lies below the account's files root (real paths
+    compared, so symlinks and ".." cannot lead out of it). Single-user mode
+    keeps the old behaviour: any stored path (older books, test fixtures)."""
+    if not path or not os.path.isfile(path):
+        return None
+    if account_context.multi_user_enabled():
+        root = os.path.realpath(account_context.files_dir())
+        real = os.path.realpath(path)
+        if os.path.commonpath([root, real]) != root:
+            logger.error("books: stored file path outside the account root: %s", path)
+            return None
+    return path
 
 
 def _resolve_lang(lang: str | None) -> str:
@@ -126,8 +150,9 @@ async def upload_book(
             detail=f"File is too large ({len(content) // (1024 * 1024)} MB, limit "
                    f"{_MAX_UPLOAD_BYTES // (1024 * 1024)} MB)")
 
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-    path = os.path.join(UPLOAD_DIR, _safe_filename(file.filename))
+    upload_dir = _upload_dir()
+    os.makedirs(upload_dir, exist_ok=True)
+    path = os.path.join(upload_dir, _safe_filename(file.filename))
     with open(path, "wb") as fh:
         fh.write(content)
 
@@ -220,8 +245,8 @@ def delete_book(book_id: int):
     if not book:
         raise HTTPException(status_code=404, detail="Book not found")
     database.delete_book(book_id)
-    path = book.get("file_path")
-    if path and os.path.isfile(path):
+    path = _own_file(book.get("file_path"))
+    if path:
         try:
             os.remove(path)
         except OSError as e:  # the row is gone either way; say so in the log
@@ -369,8 +394,8 @@ def rescan_book_chapters(book_id: int):
         raise HTTPException(status_code=404, detail="Book not found")
     if book["format"] != "epub":
         raise HTTPException(status_code=400, detail="只有 EPUB 支持章节重新识别")
-    path = book.get("file_path")
-    if not path or not os.path.isfile(path):
+    path = _own_file(book.get("file_path"))
+    if not path:
         raise HTTPException(status_code=400, detail="找不到原始文件，请重新上传这本书")
 
     try:

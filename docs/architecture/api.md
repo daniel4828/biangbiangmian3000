@@ -19,6 +19,13 @@ POST   /api/admin/accounts/{id}/disable|enable ；POST /api/admin/accounts/{id}/
 POST   /api/admin/accounts/{id}/recovery → {link, expires_in}（对 owner 只有 owner 自己能做）
 # 公开路径：/login /logout /invite/* /recover/* manifest 与图标 /static/logo.svg /static/nozoom.js /api/health；
 # 其余未登录：/api/* → 401 JSON，页面 → 303 /login。Cookie 登录的 POST/PUT/PATCH/DELETE 必须同源（Origin/Referer），否则 403 csrf
+# 访问类别（T41，MULTI_USER=1）：每条路由在 `route_policy.py` 里有明确类别 public / member / owner / admin；
+# `tests/test_route_authorization.py` 枚举 main.app 的全部路由，没列进表的新路由会让测试失败——加路由必须先分类。
+# 单用户模式下 owner/admin 守卫全部放行。详细表与理由：docs/multi-user-release/tasks/T41.md
+# Access class: admin  GET /api/logs（共享日志缓冲含所有账号的内容）、POST /api/restart
+# Access class: owner  POST /api/sync/start、GET /api/sync/progress（笔记本同步）、POST /api/import、POST /api/import/directory（读服务器主机目录）
+# Access class: member（部分返回仅限）GET /api/costs 的 balances 只给管理员（成员得 []）；/api/ai-backend 的 codex 状态和 "subscription" 选项只给 owner；
+#               /api/kahneman/* 的共享章节文件只给 owner（其他账号 available:false）
 
 # 牌组 & 预设
 GET    /api/decks                                    → 带到期数量的牌组树（?lang= 过滤）
@@ -91,7 +98,7 @@ GET  /api/costs                                      → 成本历史（动作�
 GET  /api/costs/call/{id}                            → {prompt, response}（完整提示词含 [system] 段 + AI 回答，各截断 3 万字符，#579）
 
 # 其他
-POST /api/import                                     → 触发 YAML 导入
+POST /api/import                                     → 触发 YAML 导入（Access class: owner）
 GET  /add[?word=生态&day=today|tomorrow|list&lang=zh|fr] → 独立加词页（#668，可收藏/存主屏；不加载 app.js）；带 word 参数时打开即自动提交（#686，供 iOS 快捷指令用），提交后从地址栏抹掉该参数以免刷新重复扣费；lang（#726）每种语言一个快捷指令
 
 # 书籍阅读器（#836，详见「书籍阅读器」节）
@@ -99,7 +106,8 @@ GET    /api/books                                    → 书列表（每本带 p
 POST   /api/books                                    → 上传 EPUB/PDF（multipart：file + 可选 title/source_lang/char_budget）
                                                        → {job_id}；解析+切页在后台线程，抽不出正文时任务失败且不入库
 GET    /api/books/upload-progress/{job_id}           → 轮询上传解析结果；未知 job → 404
-DELETE /api/books/{id}                               → 删书（级联删页/rendition/进度 + 磁盘原件）；不存在 → 404
+                                                       上传原件放 `account_context.files_dir("books")`（单用户 `data/books`，多用户 `<账号 files_root>/books`，调用时解析）
+DELETE /api/books/{id}                               → 删书（级联删页/rendition/进度 + 磁盘原件，多用户下仅当原件在该账号 files_root 内）；不存在 → 404
 GET    /api/books/{id}/page/{page_no}[?lang=zh]      → 该页译文+生词 {text, new_words, ref_label, page_count, cached}
                                                        未缓存时同步翻译+标注（几秒）；翻译失败 → 502 且**不写库**；越界 → 404
 POST   /api/books/{id}/progress                      → body {lang, page_no}；进度按 (书, 语言) 各存一份

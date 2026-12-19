@@ -16,16 +16,19 @@ import subprocess
 import threading
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 import account_context
 import database
+import web_auth
 from offline import invalidate_network_cache
 
 from .utils import queue_mgr
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+# Access class owner (T41): the laptop sync script touches the owner's host
+# files and ssh keys; no other account may start it.
+router = APIRouter(dependencies=[Depends(web_auth.require_owner)])
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
