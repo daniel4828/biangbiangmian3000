@@ -75,3 +75,48 @@ def _no_real_tts(monkeypatch, tmp_path_factory):
         return str(path)
 
     monkeypatch.setattr(tts, "_ensure_cached", _fake_ensure_cached)
+
+
+# ---------------------------------------------------------------------------
+# Hermetic tests (#1748, T02 follow-up): no test may reach the network.
+# A connect() to anything but loopback raises at once instead of hanging on a
+# timeout or depending on whether the machine has internet. Tests that really
+# need a socket use 127.0.0.1 / localhost / a unix socket.
+# ---------------------------------------------------------------------------
+import socket as _socket
+
+_real_connect = _socket.socket.connect
+_real_connect_ex = _socket.socket.connect_ex
+_LOOPBACK = {"127.0.0.1", "::1", "localhost", "0.0.0.0"}
+
+
+class NetworkBlocked(RuntimeError):
+    pass
+
+
+def _check_addr(sock, address):
+    if sock.family == getattr(_socket, "AF_UNIX", object()):
+        return
+    host = address[0] if isinstance(address, tuple) and address else address
+    if host not in _LOOPBACK:
+        raise NetworkBlocked(f"test tried to open a network connection to {address!r}")
+
+
+def _guarded_connect(self, address):
+    _check_addr(self, address)
+    return _real_connect(self, address)
+
+
+def _guarded_connect_ex(self, address):
+    _check_addr(self, address)
+    return _real_connect_ex(self, address)
+
+
+# Requests through an HTTP(S) proxy would connect to the proxy (often on
+# loopback) and slip past the check, so tests run without one.
+for _var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+    os.environ.pop(_var, None)
+os.environ["NO_PROXY"] = os.environ["no_proxy"] = "*"
+
+_socket.socket.connect = _guarded_connect
+_socket.socket.connect_ex = _guarded_connect_ex
