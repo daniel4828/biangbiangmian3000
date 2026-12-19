@@ -4260,6 +4260,7 @@ async function rate(rating) {
     _pendingOp = null;
     _rateRetryAttempt = 0;
     _setOfflineNote(false);
+    _flashUndoChip();
     _sessionReviewedCount++;
     if (reviewedId != null) _sessionReviewedIds.push(reviewedId);
     if (result.transition?.changed) showStateChangeAnim(result.transition);
@@ -5039,4 +5040,15 @@ function setAlwaysWordDef(on) {
     if (hint) hint.style.display = 'block';
   }
   _syncWordDefEye();
+}
+
+
+// Phones (T61, #1748): the floating Undo chip would cover the card whenever it
+// scrolls, so it shows like a snackbar for a few seconds after each rating.
+// Undo stays reachable any time from the card menu and with the Z key.
+let _undoChipTimer = null;
+function _flashUndoChip() {
+  document.body.classList.add('undo-recent');
+  clearTimeout(_undoChipTimer);
+  _undoChipTimer = setTimeout(() => document.body.classList.remove('undo-recent'), 6000);
 }

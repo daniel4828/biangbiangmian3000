@@ -305,6 +305,8 @@ body.tabbar-on.hs-hidden:not(.ra-fullscreen-open) #gloss-toggle-btn { bottom: ca
     font-size: 15px; box-shadow: var(--shadow);
   }
   body.review-open.kb-open #undo-btn { display: none; }
+  /* Snackbar behaviour: only right after a rating (see _flashUndoChip). */
+  body.review-open:not(.undo-recent) #undo-btn { display: none; }
 }
 @media (max-width: 599.98px) and (hover: none) {
   body.review-open .r-btn:hover { opacity: 1; }
