@@ -6,6 +6,8 @@
 - Auth: optional single user from `AUTH_USERNAME`/`AUTH_PASSWORD`, signed one-year cookie, Basic Auth fallback for scripts.
 
 ### Confirmed single-user assumptions
+Historical (before #1748). books.py, podcast.py, audio.py, knowledge/mailbox.py were removed in T06/T09.
+
 | State | Where | Consequence with two people |
 |---|---|---|
 | Undo stack | `routes/review.py` `_undo_stack` (unbounded, lost on restart) | Undo reverses the latest review of anybody |

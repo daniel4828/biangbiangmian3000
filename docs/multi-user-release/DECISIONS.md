@@ -17,16 +17,16 @@ Set from the server-side session only, never from client input. In multi-user mo
 ## D3. Process memory is keyed by account (ACCEPTED)
 Queues, Undo, job registries, progress, per-user settings caches. Pure language resources (lexicon, HSK) and the text-addressed TTS cache stay shared.
 
-## D4. A review is one transaction with a client operation ID (PROPOSED)
+## D4. A review is one transaction with a client operation ID (ACCEPTED, implemented, see PLAN)
 An ambient `database.transaction()` makes nested `get_db()` calls share one connection, so the existing per-function commits become part of one unit: card, log, siblings, conjugation, note, Undo record. A `review_operations` row with a unique client ID stores the outcome; a retry returns it instead of reviewing again. A stale card version is rejected with 409. Scheduling maths is unchanged.
 
-## D5. Undo is persisted per account and per browser session (PROPOSED)
+## D5. Undo is persisted per account and per browser session (ACCEPTED, implemented, see PLAN)
 Stored with the operation, so it survives a restart. Undo is refused with a clear message if the card has been reviewed again since.
 
-## D6. Accounts and sessions (PROPOSED)
+## D6. Accounts and sessions (ACCEPTED, implemented, see PLAN)
 Argon2id via `argon2-cffi`; random opaque session tokens, only their hash stored, revocable; single-use expiring invitations and recovery links created by an administrator (no e-mail infrastructure needed). Login throttling and same-origin checks for state changes.
 
-## D7. Administrator role (PROPOSED)
+## D7. Administrator role (ACCEPTED, implemented, see PLAN)
 Admins manage accounts, never read learning content. Server-wide functions are admin-only: logs, restart, prompts that affect the server. Personal integrations bound to the owner's credentials (IMAP mailbox, Signal, podcast cron, laptop sync, Codex subscription) are owner-only.
 
 ## D8. Release gate overrides repository rules R1/R3 (ACCEPTED)
@@ -38,7 +38,7 @@ Full text: `PROJECT.md`, part 3. Removal happens before multi-user work on these
 ## D10. The smartphone is the primary design target (ACCEPTED, product owner, 2026-12-18)
 Full text: `PROJECT.md`, part 4. Comfortable one-handed use at 320 to 430 px is a release criterion; desktop keeps keyboard shortcuts and advanced workflows. Built in the web app (PWA), not in the frozen native Apple code. Simulated viewports and real devices are reported separately. Design work: `MOBILE-UX.md`.
 
-## D11. Boundary of the removal in D9 (PROPOSED; interpretation by the orchestrator, reported to the product owner)
+## D11. Boundary of the removal in D9 (ACCEPTED, implemented, see PLAN; interpretation by the orchestrator, reported to the product owner)
 - **Remove:** podcasts, audiobooks, transcription, read-along player, listening shelf, mailbox and newsletters, Instagram, Spotify, YouTube, Signal inbox, and the knowledge base that collects and processes this material (articles, uploads, summaries, feeds, `/save`), plus the story modes that need it (`knowledge`, `contextsummary`) and the home suggestions built from it.
 - **Keep and list as candidates (T08), because the decision does not name them:** e-book reader with its story mode, `paste` and `kahneman` story modes.
 - **Keep, core:** tappable words, glosses and sentence translation on cards, TTS, Archive of stories and sessions, dictionary, quick window.

@@ -13,7 +13,7 @@ Plan: `~/Documents/app-standards/android.md`.
 
 ## 🔴 进行中：多用户发布（#1748）
 
-接手这项工作时，先读 `docs/multi-user-release/HANDOVER.md` 和 `docs/multi-user-release/RESUME-PROMPT.md`。分支：`release/multi-user`。没有 Daniel 的明确授权，不得合并到 `main`、不得部署、不得迁移生产数据（覆盖 CLAUDE.md 的 R1/R3）。
+接手这项工作时，先读 `docs/multi-user-release/HANDOVER.md` 和 `docs/multi-user-release/RESUME-PROMPT.md`。分支：`release/multi-user`；最新的工作在 `claude/gallant-ptolemy-envmog`（`release/multi-user` 的严格后代）。没有 Daniel 的明确授权，不得合并到 `main`、不得部署、不得迁移生产数据（覆盖 CLAUDE.md 的 R1/R3）。
 
 ## 详细文档索引（#1739）
 
@@ -28,9 +28,9 @@ Plan: `~/Documents/app-standards/android.md`.
 | `docs/architecture/scheduling.md` | FSRS-5、学习步骤、leech、队列（含 queue mix、新卡顺序）、同词多卡优先级、每日补充 | 动 `srs.py`/`fsrs.py`/`queue_manager.py`/预设/每日补充。🔴 改调度参数前先查牌组绑的是哪个预设（生产是 preset 2） |
 | `docs/architecture/languages-verbs.md` | 多语言模型、`entry_forms`、西语/法语词汇表、动词槽位轮换、形态卡、变位模式卡、今日时态、带空位结构 | 动任何非中文逻辑、`verb_slots.py`、`verb_grammar/`、`lexicon.py`、`conj_patterns.py` |
 | `docs/architecture/adding-words.md` | YAML 导入、界面内加词（唯一入口 `/api/add-word-ai`）、★ List、已有词重置 | 动加词/导入/`/add` |
-| `docs/architecture/stories.md` | 故事模式（story/qa/knowledge/contextsummary/paste…）、取消生成、🌐 跨语言复习、All 选择、Archive、加星句子 | 动 `ai.py` 的故事生成、`routes/story.py` |
-| `docs/architecture/knowledge.md` | 知识库（摄取、摘要、rendition、标签、搜索、列表、Signal/邮件入口）、首页播客入口、生词标注、全文视图、信箱、书籍阅读器 | 动 `knowledge/`、`podcast.py`、`annotate/`、`zh_annotate.py`、`books/`、信箱 |
-| `docs/architecture/audio.md` | 听读模式：cue 结构、四条时间轴路径、闲时队列、播放器、有声书 | 动 `audio/`、播放器、`audio_worker.py` |
+| `docs/architecture/stories.md` | 故事模式（story/qa/paste…）、取消生成、🌐 跨语言复习、All 选择、Archive、加星句子 | 动 `ai.py` 的故事生成、`routes/story.py` |
+| `docs/architecture/knowledge.md` | 知识库（摄取、摘要、rendition、标签、搜索、列表、Signal/邮件入口）、首页播客入口、生词标注、全文视图、信箱、书籍阅读器 | 动 `annotate/`、`zh_annotate.py`（其余知识库/播客/书籍/信箱代码已于 #1748 删除，本文件仅作历史参考） |
+| `docs/architecture/audio.md` | 听读模式：cue 结构、四条时间轴路径、闲时队列、播放器、有声书 | 听读功能代码已于 #1748 删除，本文件仅作历史参考 |
 | `docs/architecture/review-ui.md` | 听力提示阶段、主题、任务指示器、复习收尾提醒、侧边菜单、语速控件 | 动复习界面这些部件 |
 | `docs/architecture/dictionary.md` | AI 词典 `/dict`（流式、Repeat）、Mac 快捷窗口 `/quick` | 动词典/快捷窗口 |
 | `docs/architecture/api.md` | 全部 API 接口清单 | 加/改接口（改完同步更新它） |
