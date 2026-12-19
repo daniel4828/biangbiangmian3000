@@ -122,6 +122,7 @@ function openSettingsPage(key) {
   _settingsPage = key;
   renderSettings();
   if (key === 'account') _loadAccountPage();  // fills its own containers, no re-render
+  if (key === 'people') _loadPeoplePage();
   window.scrollTo(0, 0);
   const m = document.querySelector('main');
   if (m) m.scrollTop = 0;
@@ -979,6 +980,8 @@ function renderSettings() {
   const pages = {};
   // Account first (T42): sign-in, password and devices are what a member looks for here.
   if (window.BBM_ACCOUNT) pages.account = _accountPage();
+  // Invitations and accounts: admins only (the server enforces it too).
+  if (window.BBM_ACCOUNT && window.BBM_ACCOUNT.is_admin) pages.people = _peoplePage();
   // Shortcuts get their own top-level page (#1395): no detour via Review,
   // no collapsed <details> — every shortcut is visible and editable at once.
   const shortcutsPage = { title: 'Shortcuts', icon: '⌨️', desc: 'All keyboard shortcuts', html: `
@@ -1313,6 +1316,213 @@ async function revokeOtherAccountSessions() {
     showError('Could not sign out the other devices: ' + e.message);
   }
   _loadAccountPage();
+}
+
+// ── People page (T64, admins only): invitations and accounts ────────────────
+// Endpoints: /api/admin/accounts, /api/admin/invitations, and per account
+// /disable, /enable, /recovery. No promote/demote UI on purpose.
+const _people = {
+  invitations: null, accounts: null,
+  err: { invite: '', invitations: '', accounts: '' },
+  inviteLink: '', inviteExpires: 0,
+  recovery: null,   // { id, link }
+};
+
+function _peoplePage() {
+  return { title: 'People', icon: '👥', desc: 'Invitations and accounts', html: `
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Invite someone ${_scopeTag('account')}</h2>
+      <div id="people-invite-body">${_peopleInviteHtml()}</div>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Invitations ${_scopeTag('account')}</h2>
+      <div id="people-inv-body">${_peopleInvitationsHtml()}</div>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Accounts ${_scopeTag('account')}</h2>
+      <div id="people-acct-body">${_peopleAccountsHtml()}</div>
+    </div>` };
+}
+
+function _peopleLinkHtml(inputId, link) {
+  const share = (typeof navigator !== 'undefined' && navigator.share)
+    ? `<button type="button" class="acct-btn" data-input="${_escAttr(inputId)}" onclick="sharePeopleLink(this.dataset.input)">Share</button>` : '';
+  return `<div class="people-link">
+    <input type="text" id="${_escAttr(inputId)}" value="${_escAttr(link)}" readonly onfocus="this.select()">
+    <button type="button" class="acct-btn" data-input="${_escAttr(inputId)}" onclick="copyPeopleLink(this.dataset.input)">Copy</button>${share}
+  </div>`;
+}
+
+function _peopleErr(text) {
+  return text ? `<div class="people-err" role="alert">${_escHtml(text)}</div>` : '';
+}
+
+function _peopleInviteHtml() {
+  let link = '';
+  if (_people.inviteLink) {
+    const days = _people.inviteExpires
+      ? Math.max(1, Math.ceil((_people.inviteExpires - Date.now() / 1000) / 86400)) : 0;
+    link = _peopleLinkHtml('people-invite-link', _people.inviteLink)
+      + `<div class="keymap-hint">The link works once${days ? ` and expires in ${days} day${days === 1 ? '' : 's'}` : ' and expires'}.</div>`;
+  }
+  return `<input type="text" class="people-note" id="people-invite-note" maxlength="200" placeholder="Note (optional)" autocomplete="off">
+    <button type="button" class="acct-btn" onclick="createPeopleInvitation()">Create invitation</button>
+    ${_peopleErr(_people.err.invite)}${link}`;
+}
+
+function _peopleInvitationsHtml() {
+  if (_people.err.invitations) return _peopleErr(_people.err.invitations);
+  if (!_people.invitations) return '<div class="keymap-label">Loading…</div>';
+  if (!_people.invitations.length) return '<div class="keymap-label">No invitations yet.</div>';
+  return _people.invitations.map(i => `
+    <div class="people-row">
+      <div class="people-text">
+        <div>${_escHtml(i.note || '(no note)')}</div>
+        <div class="keymap-hint" style="margin:0">${_escHtml(i.status)} · ${_escHtml(_acctTime(i.created_at))}</div>
+      </div>
+      ${i.status === 'pending' ? `<div class="people-actions"><button type="button" class="acct-btn" data-id="${_escAttr(i.id)}"
+        onclick="revokePeopleInvitation(this.dataset.id)">Revoke</button></div>` : ''}
+    </div>`).join('');
+}
+
+function _peopleAccountsHtml() {
+  if (_people.err.accounts) return _peopleErr(_people.err.accounts);
+  if (!_people.accounts) return '<div class="keymap-label">Loading…</div>';
+  const me = window.BBM_ACCOUNT || {};
+  return _people.accounts.map(a => {
+    const badges = (a.is_owner ? '<span class="people-badge">Owner</span>' : '')
+      + (a.is_admin ? '<span class="people-badge">Admin</span>' : '')
+      + (a.disabled ? '<span class="people-badge">Disabled</span>' : '');
+    const mine = (me.id && a.id === me.id) || (!me.id && a.username === me.username);
+    const acts = (a.is_owner || mine) ? '' : `<div class="people-actions">
+        <button type="button" class="acct-btn" data-id="${_escAttr(a.id)}" data-disabled="${a.disabled ? '1' : '0'}"
+          onclick="togglePeopleAccount(this.dataset.id, this.dataset.disabled !== '1')">${a.disabled ? 'Enable' : 'Disable'}</button>
+        <button type="button" class="acct-btn" data-id="${_escAttr(a.id)}"
+          onclick="recoverPeopleAccount(this.dataset.id)">Recovery link</button>
+      </div>`;
+    const rec = (_people.recovery && _people.recovery.id === a.id)
+      ? `<div style="flex:1 1 100%">${_peopleLinkHtml('people-recovery-link', _people.recovery.link)}
+          <div class="keymap-hint">Anyone with this link can set a new password for this account. Their sessions end.</div></div>` : '';
+    return `<div class="people-row">
+      <div class="people-text">
+        <div>${_escHtml(a.display_name || a.username)}${badges}</div>
+        <div class="keymap-hint" style="margin:0">${a.display_name ? _escHtml(a.username) + ' · ' : ''}Last login ${a.last_login_at ? _escHtml(_acctTime(a.last_login_at)) : 'never'}</div>
+      </div>
+      ${acts}${rec}
+    </div>`;
+  }).join('');
+}
+
+function _renderPeople(which) {
+  const map = { invite: ['people-invite-body', _peopleInviteHtml],
+    invitations: ['people-inv-body', _peopleInvitationsHtml],
+    accounts: ['people-acct-body', _peopleAccountsHtml] };
+  for (const k of (which ? [which] : Object.keys(map))) {
+    const el = document.getElementById(map[k][0]);
+    if (el) el.innerHTML = map[k][1]();
+  }
+}
+
+async function _loadPeopleInvitations() {
+  try {
+    _people.invitations = (await api('GET', '/api/admin/invitations')).invitations;
+    _people.err.invitations = '';
+  } catch (e) {
+    _people.invitations = null;
+    _people.err.invitations = 'Could not load: ' + e.message;
+  }
+  _renderPeople('invitations');
+}
+
+async function _loadPeopleAccounts() {
+  try {
+    _people.accounts = (await api('GET', '/api/admin/accounts')).accounts;
+    _people.err.accounts = '';
+  } catch (e) {
+    _people.accounts = null;
+    _people.err.accounts = 'Could not load: ' + e.message;
+  }
+  _renderPeople('accounts');
+}
+
+async function _loadPeoplePage() {
+  await Promise.all([_loadPeopleInvitations(), _loadPeopleAccounts()]);
+}
+
+async function createPeopleInvitation() {
+  const noteEl = document.getElementById('people-invite-note');
+  const note = noteEl ? noteEl.value.trim() : '';
+  try {
+    const r = await api('POST', '/api/admin/invitations', { note });
+    _people.inviteLink = r.link;
+    _people.inviteExpires = (r.invitation && r.invitation.expires_at) || 0;
+    _people.err.invite = '';
+  } catch (e) {
+    _people.inviteLink = '';
+    _people.err.invite = e.message;
+  }
+  _renderPeople('invite');
+  _loadPeopleInvitations();
+}
+
+async function revokePeopleInvitation(id) {
+  if (!confirm('Revoke this invitation?')) return;
+  try {
+    await api('DELETE', `/api/admin/invitations/${encodeURIComponent(id)}`);
+    _people.err.invitations = '';
+  } catch (e) {
+    _people.err.invitations = e.message;
+    _renderPeople('invitations');
+    return;
+  }
+  _loadPeopleInvitations();
+}
+
+async function togglePeopleAccount(id, disable) {
+  if (!confirm(disable ? 'Disable this account? They are signed out.' : 'Enable this account again?')) return;
+  try {
+    await api('POST', `/api/admin/accounts/${encodeURIComponent(id)}/${disable ? 'disable' : 'enable'}`);
+    _people.err.accounts = '';
+  } catch (e) {
+    _people.err.accounts = e.message;
+    _renderPeople('accounts');
+    return;
+  }
+  _loadPeopleAccounts();
+}
+
+async function recoverPeopleAccount(id) {
+  if (!confirm('Create a recovery link? Their current sessions end.')) return;
+  try {
+    const r = await api('POST', `/api/admin/accounts/${encodeURIComponent(id)}/recovery`);
+    _people.recovery = { id, link: r.link };
+    _people.err.accounts = '';
+  } catch (e) {
+    _people.recovery = null;
+    _people.err.accounts = e.message;
+    _renderPeople('accounts');
+    return;
+  }
+  _loadPeopleAccounts();
+}
+
+async function copyPeopleLink(inputId) {
+  const el = document.getElementById(inputId);
+  if (!el) return;
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('no clipboard');
+    await navigator.clipboard.writeText(el.value);
+  } catch (e) {
+    el.select();  // fallback: the link is selected, copy by hand
+  }
+}
+
+async function sharePeopleLink(inputId) {
+  const el = document.getElementById(inputId);
+  if (!el || !navigator.share) return;
+  try {
+    await navigator.share({ title: 'Invitation', url: el.value });
+  } catch (e) { /* share sheet dismissed */ }
 }
 
 // ── GPT backend: API or Codex subscription (#1582) ──────────────────────────
