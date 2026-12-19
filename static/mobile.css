@@ -409,3 +409,22 @@ body.onboarding > header, body.onboarding > main { display: none !important; }
   .coach-card { flex-direction: column; align-items: stretch; text-align: center; }
   .coach-card .empty-btn { width: 100%; }
 }
+
+/* T64 visual sweep: larger tap areas on touch screens.
+   Deck-tree icons stay small to look the same; an invisible ::after
+   extends where a finger can hit them. Browse chips simply grow. */
+header .hs-model-pill[hidden] { display: none !important; }
+@media (pointer: coarse) {
+  /* .cat-susp-badge is already position:absolute, which anchors ::after too */
+  .deck-sort-btn, .bury-btn, .cat-pill, .cat-pill-quick, .gear-btn,
+  .cat-pill-gear, .cat-pill-regen, .hcal-seg-btn {
+    position: relative;
+  }
+  .deck-sort-btn::after, .bury-btn::after, .cat-pill::after,
+  .cat-pill-quick::after, .gear-btn::after, .cat-susp-badge::after { content: ""; position: absolute; inset: -6px; }
+  .cat-pill-gear::after, .cat-pill-regen::after, .hcal-seg-btn::after {
+    content: ""; position: absolute; inset: -8px -2px;
+  }
+  .browse-chip { min-height: 36px; }
+  .browse-filters select, #browse-view select { min-height: 36px; }
+}

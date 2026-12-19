@@ -46,6 +46,7 @@ def _clean(monkeypatch):
     monkeypatch.delenv("MULTI_USER", raising=False)
     monkeypatch.delenv("AI_DAILY_BUDGET_USD", raising=False)
     monkeypatch.delenv("TTS_DAILY_NEW_CHARS", raising=False)
+    monkeypatch.delenv("MEMBER_AI_MODELS", raising=False)
     database.core._day_cutoff_by_account.clear()
     yield
     database.core._day_cutoff_by_account.clear()
@@ -117,6 +118,40 @@ def test_owner_is_unlimited(accts, provider):
         _spend(50)
         assert ai._call_api("gpt-6-luna", MSGS, 50, "test") == "ok"
     assert len(provider) == 1
+
+
+# Review finding 5: members cannot pick expensive models.
+
+def test_member_expensive_model_replaced_by_allowed(accts, provider):
+    with account_context.use(accts.m1):
+        assert ai._call_api("gpt-6-astra", MSGS, 50, "test") == "ok"
+    assert provider[0]["model"] == "gpt-6-luna"
+
+
+def test_owner_keeps_chosen_model(accts, provider):
+    with account_context.use(accts.owner):
+        ai._call_api("gpt-6-astra", MSGS, 50, "test")
+    assert provider[0]["model"] == "gpt-6-astra"
+
+
+def test_member_models_from_env(accts, provider, monkeypatch):
+    monkeypatch.setenv("MEMBER_AI_MODELS", "gpt-6-sol, gpt-6-luna")
+    with account_context.use(accts.m1):
+        ai._call_api("gpt-6-luna", MSGS, 50, "test")
+        ai._call_api("gpt-6-astra", MSGS, 50, "test")
+    assert [c["model"] for c in provider] == ["gpt-6-luna", "gpt-6-sol"]
+
+
+def test_member_stream_model_replaced(accts, provider):
+    with account_context.use(accts.m1):
+        assert limits.effective_model("deepseek-v4-pro") == "gpt-6-luna"
+        assert limits.effective_model("gpt-6-luna") == "gpt-6-luna"
+
+
+def test_single_user_mode_keeps_model(tmp_path, monkeypatch):
+    acct = _account(tmp_path, "solo")
+    with account_context.use(acct):
+        assert limits.effective_model("gpt-6-astra") == "gpt-6-astra"
 
 
 def test_member_under_budget_passes(accts, provider):

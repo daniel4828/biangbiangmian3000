@@ -2783,6 +2783,10 @@ function _renderHsModel() {
   }
   sel.value = cur;
   label.textContent = _hsModelShort(cur);
+  // Members always get the server's allowed model (limits.effective_model):
+  // a picker that changes nothing would only confuse.
+  const pill = sel.closest('.hs-model-pill');
+  if (pill) pill.hidden = typeof _isOwnerAccount === 'function' && !_isOwnerAccount();
 }
 
 // Dictation: browser speech recognition in German (lookups are typed in

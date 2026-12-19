@@ -311,6 +311,7 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
     # Daily budget of non-owner accounts (#1748, T43): the one place every
     # model call passes. Raises BudgetExceeded before any provider is contacted.
     limits.check_ai_budget()
+    model = limits.effective_model(model)
     t0 = time.time()
     prompt_text = _extract_prompt(messages)
     codex_text = _call_codex(model, messages, max_tokens, purpose, thinking)
@@ -441,6 +442,7 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
     only complete answers are accounted. Caller concatenates the deltas.
     """
     limits.check_ai_budget()  # #1748, T43: raised on first next(), before any provider call
+    model = limits.effective_model(model)
     if model.startswith("gpt-") and gpt_backend() == "subscription":
         t_codex = time.time()
         usage: dict = {}

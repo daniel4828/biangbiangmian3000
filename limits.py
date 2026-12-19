@@ -6,6 +6,8 @@ multi-user installation gets two daily limits. The owner and single-user mode
 
   AI_DAILY_BUDGET_USD   default 0.50  USD of model calls per account and day
   TTS_DAILY_NEW_CHARS   default 20000 characters of NEW (uncached) speech per day
+  MEMBER_AI_MODELS      default gpt-6-luna  comma list of models members may use;
+                        any other requested model is replaced by the first one
 
 "Day" is the calendar day of the application time zone (Europe/Berlin, set by
 app_tz): midnight to midnight. Deliberately NOT database.anki_today(): that
@@ -35,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_AI_DAILY_BUDGET_USD = 0.50
 DEFAULT_TTS_DAILY_NEW_CHARS = 20000
+DEFAULT_MEMBER_AI_MODELS = ("gpt-6-luna",)
 
 AI_BUDGET_MESSAGE = "Today's AI limit for your account is used up. It resets tomorrow."
 TTS_LIMIT_MESSAGE = "Today's new-audio limit for your account is used up. It resets tomorrow."
@@ -115,6 +118,28 @@ def _day_start_utc() -> str:
 
 def ai_spent_usd() -> float:
     return database.get_api_cost_since(_day_start_utc())
+
+
+def member_ai_models() -> tuple[str, ...]:
+    raw = os.environ.get("MEMBER_AI_MODELS", "")
+    models = tuple(m.strip() for m in raw.split(",") if m.strip())
+    return models or DEFAULT_MEMBER_AI_MODELS
+
+
+def effective_model(model: str) -> str:
+    """The model actually used for the current account (review finding 5).
+
+    Members may only use the cheap models in MEMBER_AI_MODELS: the owner pays,
+    and the daily budget is checked before a call, so one expensive call could
+    overshoot it by a lot. Anything else is replaced by the first allowed
+    model. The owner and single-user mode keep their choice."""
+    if not is_limited():
+        return model
+    allowed = member_ai_models()
+    if model in allowed:
+        return model
+    logger.info("member model %s replaced by %s", model, allowed[0])
+    return allowed[0]
 
 
 def check_ai_budget() -> None:
