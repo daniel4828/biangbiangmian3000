@@ -673,6 +673,25 @@ CREATE INDEX IF NOT EXISTS idx_review_log_reviewed_at
     ON review_log(reviewed_at);
 
 -- ---------------------------------------------------------------------------
+-- review_operations (#1748, T21/T22): one row per rating. The client-made
+-- op_id makes a retried request idempotent; undo_json is the persisted Undo
+-- record (so Undo survives a restart). Additive: older code ignores the table.
+-- Lives in each account's own database, hence no account column.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS review_operations (
+    op_id          TEXT PRIMARY KEY,
+    card_id        INTEGER NOT NULL,
+    log_id         INTEGER,
+    client_session TEXT,
+    created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+    response_json  TEXT NOT NULL,
+    undo_json      TEXT NOT NULL,
+    undone_at      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_review_operations_session
+    ON review_operations(client_session, created_at);
+
+-- ---------------------------------------------------------------------------
 -- Morning pregen configuration (issue #473): per deck+category story mode the
 -- 06:00 pregen uses — independent of whatever was regenerated during the day
 -- ---------------------------------------------------------------------------

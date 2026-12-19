@@ -150,7 +150,6 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(database.core, "DB_PATH", str(tmp_path / "review.db"))
     database.init_db()
     routes.utils.queue_mgr.invalidate()
-    routes.review._undo_stack.clear()
 
     spawned: list[dict] = []
     monkeypatch.setattr(routes.review, "_spawn_again_regen", lambda card: spawned.append(card))
@@ -162,7 +161,6 @@ def env(tmp_path, monkeypatch):
     yield Env(app, TestClient(app), spawned)
 
     routes.utils.queue_mgr.invalidate()
-    routes.review._undo_stack.clear()
 
 
 def _make_card(env: Env, state: str, word: str = "词", category: str = "reading") -> int:
@@ -772,21 +770,16 @@ def test_requeue_unknown_card_is_404(env):
 # 9. KNOWN DEFECTS (strict xfail: they assert the CORRECT behaviour)
 # ---------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason=(
-    "No retry protection: the identical request submitted twice (a network "
-    "retry, a double click) writes two review_log rows and rates the card twice."))
 def test_identical_request_twice_writes_one_review_log_row(env):
+    # Fixed in T21: a retry carries the client's op_id, the second answer is the
+    # stored one. (Requests without an op_id are separate ratings.)
     cid = env.add_card("重", "reading", "new")
-    params = dict(duration_ms=500, user_response="same")
+    params = dict(duration_ms=500, user_response="same", op_id="op-retry-0001")
     env.review(cid, 3, **params)
     env.review(cid, 3, **params)
     assert len(env.logs(cid)) == 1
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Not atomic: srs.apply_review calls database.update_card and then "
-    "database.insert_review in separate commits; a failure in insert_review "
-    "leaves the card rescheduled without a review_log row."))
 def test_exception_in_insert_review_leaves_card_unchanged(env, monkeypatch):
     cid = env.add_card("断", "reading", "new")
     before = env.sched(cid)
@@ -802,9 +795,6 @@ def test_exception_in_insert_review_leaves_card_unchanged(env, monkeypatch):
     assert env.sched(cid) == before
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Undo does not restore learning_again_count: it is not in the card_before "
-    "fields undo_review writes back, so the Again press stays counted."))
 def test_undo_restores_learning_again_count(env):
     cid = env.add_card("数", "reading", "new")
     env.review(cid, 1)
@@ -813,9 +803,6 @@ def test_undo_restores_learning_again_count(env):
     assert env.sched(cid, ("learning_again_count",))["learning_again_count"] == 0
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Undo of a leech suspension restores state but leaves is_leech, leeched_at "
-    "and pre_suspend_state set, so the card shows up as a leech."))
 def test_undo_of_leech_suspension_clears_leech_markers(env):
     env.set_preset(learning_leech_threshold=2)
     cid = env.add_card("蛭五", "reading", "learning", learning_again_count=1, step_index=0)
@@ -826,9 +813,6 @@ def test_undo_of_leech_suspension_clears_leech_markers(env):
         "is_leech": 0, "leeched_at": None, "pre_suspend_state": None}
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Undo restores a sibling's buried_until but not its due date, which sibling "
-    "repulsion moved during the review."))
 def test_undo_restores_sibling_due_moved_by_repulsion(env):
     env.set_deck_bury("none")
     today = database.anki_today()
@@ -842,9 +826,6 @@ def test_undo_restores_sibling_due_moved_by_repulsion(env):
     assert env.sched(sib, ("due",))["due"] == original
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Undo does not restore the previous next_note: the note is written before "
-    "the rating and is not part of the undo snapshot."))
 def test_undo_restores_previous_next_note(env):
     cid = env.add_card("注二", "reading", "new", next_note="old note")
     env.review(cid, 3, next_note="new note")

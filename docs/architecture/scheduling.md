@@ -43,6 +43,12 @@ FSRS 用毕业评分播种初始 stability/difficulty：默认权重下 **Good �
 - 学习态：Again 次数 ≥ `learning_leech_threshold`（默认 6）→ 同上
 - **Shift+L** 复习时手动标记难词
 
+### 评分事务、操作 ID 与持久撤销（#1748，T20–T22）
+- 一次评分（`POST /api/review`）的所有写入——备注、卡片、`review_log`、难词标记、变位记录、同词兄弟卡的推开/埋藏、操作记录——在一个 `database.transaction()` 里：要么全部保存，要么全部不保存。变位记录放在 SAVEPOINT 里：它失败只回滚它自己，词汇评分照常保存（响应带 `conj_error`）。内存队列更新（`after_review`）和「Again 后台重新生成句子」只在提交之后做。调度算法本身没有改。
+- 事务内 `get_db()` 返回共享连接的代理：`commit()`/`close()` 是空操作，`rollback()`/`executescript()` 会抛错；事务靠 ContextVar，别的线程不受影响。
+- 客户端每次评分带 `op_id`；网络重试同一个 op_id 只评一次（响应里 `replayed: true`）。`card_version`（`state/due/step_index/repetitions/lapses/last_review` 的指纹，每张复习卡的 `version`）不符 → 409 `stale_card` 并返回当前卡（两个标签页同时复习同一张卡）。
+- 撤销记录存在 `review_operations.undo_json`（评分前整张卡的相关列含 `learning_again_count`、难词标记、`next_note`，日志 ID，变位撤销记录，被推开/埋藏的兄弟卡的原 `due`/`buried_until`），重启不丢；`client_session` 限定到浏览器标签页；每个库只留最新 200 条。该卡之后又被评分过则拒绝撤销（409 `card_changed`）。表在各账号自己的库里，不含账号列；表是纯新增，旧代码可直接运行。
+
 ---
 
 ## 队列设计

@@ -4117,6 +4117,67 @@ function setConjChoice(ok) {
   }
 }
 
+// ── Review operation identity (#1748, T21/T22) ──────────────────────────────
+// Every rating carries a client-made op_id so the server can recognise a retry
+// (lost response, double tap) and answer with the stored result instead of
+// reviewing twice. The same rating of the same card keeps its op_id until the
+// server answered it. client_session scopes Undo to this browser tab.
+const _CLIENT_SESSION_KEY = 'bbm.clientSession';
+let _clientSessionFallback = null;   // sessionStorage unavailable (private mode)
+let _pendingOp = null;               // {cardId, rating, opId} of the unanswered rating
+let _rateInFlight = null;            // card id whose rating request is running
+
+function _newOpId() {
+  if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+    return window.crypto.randomUUID();
+  }
+  let s = '';
+  for (let i = 0; i < 32; i++) s += Math.floor(Math.random() * 16).toString(16);
+  return s;
+}
+
+function _clientSession() {
+  try {
+    let s = sessionStorage.getItem(_CLIENT_SESSION_KEY);
+    if (!s) {
+      s = _newOpId();
+      sessionStorage.setItem(_CLIENT_SESSION_KEY, s);
+    }
+    return s;
+  } catch (e) {
+    // Storage blocked: a per-page-load id still scopes Undo to this tab.
+    if (!_clientSessionFallback) _clientSessionFallback = _newOpId();
+    return _clientSessionFallback;
+  }
+}
+
+function _opIdFor(cardId, rating) {
+  if (!_pendingOp || _pendingOp.cardId !== cardId || _pendingOp.rating !== rating) {
+    _pendingOp = { cardId, rating, opId: _newOpId() };
+  }
+  return _pendingOp.opId;
+}
+
+// POST /api/review. api() cannot be used: it drops the body of a 409, and the
+// stale_card answer carries the card to show instead.
+async function _postReview(url) {
+  const r = await fetch(url, { method: 'POST' });
+  if (r.status === 401) {
+    location.href = '/login';
+    throw new Error('POST /api/review → 401 (redirecting to login)');
+  }
+  let body = null;
+  try { body = await r.json(); } catch (e) { /* error without a JSON body */ }
+  if (r.status === 409 && body && body.detail === 'stale_card') {
+    return { stale: true, card: body.card || null };
+  }
+  if (!r.ok) {
+    const detail = body && typeof body.detail === 'string' ? body.detail : '';
+    throw new Error(detail || `POST /api/review → ${r.status}`);
+  }
+  return body;
+}
+
 // ── Submit rating ───────────────────────────────────────────────────────────
 async function rate(rating) {
   // The conjugation must be rated first: otherwise 1-4 rates the card and the
@@ -4129,6 +4190,9 @@ async function rate(rating) {
     _conjRowGate.classList.add('conj-need');
     return;
   }
+  // Double tap / key repeat: ignore a second rating while one is in flight.
+  if (_rateInFlight === card.id) return;
+  _rateInFlight = card.id;
   document.querySelectorAll('.r-btn').forEach(b => b.disabled = true);
   let _cardMs = null;
   if (_timerStart) {
@@ -4156,7 +4220,23 @@ async function rate(rating) {
     const _derived = _derivedConjOk(card, sentence, rating);
     if (_derived !== null) url += `&conj_ok=${_derived}&sentence_id=${sentence.id}`;
     const reviewedId = card.id;
-    const result = await api('POST', url);
+    url += `&op_id=${encodeURIComponent(_opIdFor(reviewedId, rating))}`;
+    url += `&client_session=${encodeURIComponent(_clientSession())}`;
+    if (card.version) url += `&card_version=${encodeURIComponent(card.version)}`;
+    const result = await _postReview(url);
+    if (result.stale) {
+      // The card was changed elsewhere (another tab or device): show its
+      // current state instead of advancing blindly.
+      _pendingOp = null;
+      showNotice('This card was changed elsewhere. Showing its current state.');
+      if (result.card) {
+        if (unfinishedMode || rootDeckId) category = result.card.category;
+        loadCard(result.card, _lastCounts);
+      }
+      document.querySelectorAll('.r-btn').forEach(b => b.disabled = false);
+      return;
+    }
+    _pendingOp = null;
     _sessionReviewedCount++;
     if (reviewedId != null) _sessionReviewedIds.push(reviewedId);
     if (result.transition?.changed) showStateChangeAnim(result.transition);
@@ -4177,8 +4257,12 @@ async function rate(rating) {
     loadCard(result.next_card, result.counts);
     document.getElementById('undo-btn').disabled = false;
   } catch (e) {
+    // _pendingOp stays: tapping the same rating again retries with the same
+    // op_id, so a response that was lost cannot rate the card twice.
     showError('Submit failed: ' + e.message);
     document.querySelectorAll('.r-btn').forEach(b => b.disabled = false);
+  } finally {
+    _rateInFlight = null;
   }
 }
 
@@ -4216,7 +4300,8 @@ async function requeueNewSentence() {
 // ── Undo last rating ─────────────────────────────────────────────────────────
 async function undoReview() {
   try {
-    const result = await api('POST', '/api/review/undo');
+    const result = await api('POST',
+      `/api/review/undo?client_session=${encodeURIComponent(_clientSession())}`);
     showView('review');
     loadCard(result.card, result.counts);
     // Show the back of the card so the user can re-rate
@@ -4224,7 +4309,11 @@ async function undoReview() {
     // Only disable when the stack is empty (allow multiple undos like Anki/Word)
     document.getElementById('undo-btn').disabled = result.stack_size === 0;
   } catch (e) {
-    showError('Nothing to undo');
+    if (e && e.message === 'card_changed') {
+      showError('Cannot undo: this card was reviewed again since.');
+    } else {
+      showError('Nothing to undo');
+    }
   }
 }
 

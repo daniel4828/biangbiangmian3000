@@ -95,15 +95,11 @@ def test_translate_story_sentences_propagates_cancel(monkeypatch):
 def test_again_regen_not_spawned_twice_for_same_word(monkeypatch):
     started = []
 
-    class FakeThread:
-        def __init__(self, target=None, daemon=None):
-            self.target = target
-
-        def start(self):
-            started.append(self.target)
+    def fake_spawn(target, **kwargs):  # #1748: regen threads go through account_context.spawn
+        started.append(target)
 
     monkeypatch.setattr(review_routes, "ai_disabled", lambda: False)
-    monkeypatch.setattr(review_routes.threading, "Thread", FakeThread)
+    monkeypatch.setattr(review_routes.account_context, "spawn", fake_spawn)
     fake_tasks = MagicMock()
     monkeypatch.setattr(review_routes, "tasks", fake_tasks)
     review_routes._again_inflight.clear()

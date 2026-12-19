@@ -5,6 +5,21 @@
 ## API 接口
 
 ```
+# 账号（仅 MULTI_USER=1；否则全部 404）。错误：{code, detail}，AuthError.code → 400/403/404/409/429
+GET/POST /login ；POST /logout                       → 表单登录 / 注销（撤销会话、清 Cookie）
+GET/POST /invite/{token}                             → 接受邀请（用户名、显示名、密码两次）→ 建账号和库 → 登录
+GET/POST /recover/{token}                            → 找回：设新密码，撤销全部会话
+GET    /api/account                                  → {id, username, display_name, is_admin, is_owner}
+POST   /api/account/password {current,new}           → 改密码（每账号 15 分钟 5 次；保留当前会话）
+GET    /api/account/sessions ；DELETE /api/account/sessions/{id} ；POST /api/account/sessions/revoke-others
+# 管理员（require_admin；从不读学习内容）
+GET    /api/admin/accounts ；GET /api/admin/audit[?limit=]
+POST   /api/admin/invitations {note} → {invitation, link}（链接只返回一次）；GET /api/admin/invitations ；DELETE /api/admin/invitations/{id}
+POST   /api/admin/accounts/{id}/disable|enable ；POST /api/admin/accounts/{id}/admin {is_admin}
+POST   /api/admin/accounts/{id}/recovery → {link, expires_in}（对 owner 只有 owner 自己能做）
+# 公开路径：/login /logout /invite/* /recover/* manifest 与图标 /static/logo.svg /static/nozoom.js /api/health；
+# 其余未登录：/api/* → 401 JSON，页面 → 303 /login。Cookie 登录的 POST/PUT/PATCH/DELETE 必须同源（Origin/Referer），否则 403 csrf
+
 # 牌组 & 预设
 GET    /api/decks                                    → 带到期数量的牌组树（?lang= 过滤）
 POST   /api/decks ；PUT/DELETE /api/decks/{id}       → 创建 / 重命名 / 软删除（进垃圾桶）
@@ -26,8 +41,10 @@ DELETE /api/trash/{deck_id} ；DELETE /api/trash      → 永久删除 / 清空
 GET  /api/today/{deck_id}/{category}                 → {card, counts}
 GET  /api/today-mixed/{deck_id}                      → 混合复习模式
 GET  /api/today-unfinished ；/api/today-unfinished-decks
-POST /api/review                                     → {card_id, rating, user_response?} → {next_card, counts}
-POST /api/review/undo ；POST /api/review/requeue
+POST /api/review                                     → {card_id, rating, user_response?, op_id?, card_version?, client_session?} → {next_card, counts, transition, conj, conj_error?, replayed?}
+   一次评分的所有写入是一个事务（#1748）。op_id（8–64 位 `A-Za-z0-9_-`，客户端生成）：同一个 op_id 再次提交不会重复评分，返回保存的结果并带 `"replayed": true`（next_card/counts 按当前状态重新计算）；同一个 op_id 但卡片/评分不同 → 409 `op_id_conflict`。card_version（服务端随每张复习卡返回的 `version`）：与当前卡不符 → 409 `{"detail": "stale_card", "card": <当前卡>}`；不带则不检查（脚本、离线同步）。client_session：浏览器标签页 ID，限定撤销范围。op_id/client_session 格式错 → 400；卡片不存在 → 404。
+POST /api/review/undo[?client_session=]              → {card, counts, stack_size}；撤销该 client_session（不带则整个账号）最新一条未撤销的评分，持久化在 `review_operations`，重启后仍有效，可连续撤销；无可撤销 → 404 `Nothing to undo`；该卡之后又被评分过 → 409 `card_changed`；卡片已被删除 → 409 `card_deleted`（该操作随即关闭）。stack_size = 该范围内剩余可撤销条数
+POST /api/review/requeue
 POST /api/cards/{card_id}/bury | unbury | leech
 POST /api/review/due-notify-check[?force=true]       → 复习收尾提醒检查（#701）；条件不满足时不发信也不算失败，返回判定明细
 

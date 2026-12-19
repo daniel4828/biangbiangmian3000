@@ -1,11 +1,13 @@
 import app_tz  # noqa: F401  (sets the process time zone, #1456)
 import contextvars
+import itertools
 import json
 import logging
 import os
 import re
 import sqlite3
 import threading
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
 import account_context
@@ -135,8 +137,7 @@ def current_db_path() -> str:
     return DB_PATH
 
 
-def get_db() -> sqlite3.Connection:
-    path = current_db_path()
+def _open_connection(path: str) -> sqlite3.Connection:
     if (account_context.current() is not None
             and not _allow_db_create.get()
             and not os.path.exists(path)):
@@ -148,6 +149,153 @@ def get_db() -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout = 10000")
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+def get_db() -> sqlite3.Connection:
+    """A connection to the current database. Inside `transaction()` this is a
+    proxy around the transaction's shared connection (commit/close are no-ops)."""
+    path = current_db_path()
+    tx = _tx_conn.get()
+    if tx is not None:
+        if tx.path != path:
+            # The account changed inside a transaction: never write to the wrong file.
+            raise RuntimeError(
+                f"get_db() inside a transaction on {tx.path!r} but the current "
+                f"database is {path!r}"
+            )
+        return tx
+    return _open_connection(path)
+
+
+# ---------------------------------------------------------------------------
+# Transactions (#1748, T20): one unit of work over many database functions
+# ---------------------------------------------------------------------------
+
+class _TxConnection:
+    """What get_db() returns while transaction() is active. The many existing
+    `conn = get_db() ... conn.commit(); conn.close()` call sites keep working
+    unchanged: commit() and close() do nothing here, the transaction commits
+    once at the end. Calls that would silently destroy the outer unit raise."""
+
+    def __init__(self, conn: sqlite3.Connection, path: str):
+        self._conn = conn
+        self.path = path
+
+    # -- pass-through ---------------------------------------------------------
+    def execute(self, *args, **kwargs):
+        return self._conn.execute(*args, **kwargs)
+
+    def executemany(self, *args, **kwargs):
+        return self._conn.executemany(*args, **kwargs)
+
+    def cursor(self, *args, **kwargs):
+        return self._conn.cursor(*args, **kwargs)
+
+    @property
+    def row_factory(self):
+        return self._conn.row_factory
+
+    @row_factory.setter
+    def row_factory(self, value):
+        self._conn.row_factory = value
+
+    @property
+    def total_changes(self):
+        return self._conn.total_changes
+
+    @property
+    def in_transaction(self):
+        return self._conn.in_transaction
+
+    # -- the transaction owns these -------------------------------------------
+    def commit(self) -> None:
+        """No-op: the enclosing transaction() commits."""
+
+    def close(self) -> None:
+        """No-op: the enclosing transaction() closes the connection."""
+
+    def rollback(self) -> None:
+        raise RuntimeError(
+            "rollback() inside database.transaction(): a nested rollback would "
+            "silently discard the whole unit. Raise an exception instead."
+        )
+
+    def executescript(self, *args, **kwargs):
+        raise RuntimeError(
+            "executescript() inside database.transaction(): it commits implicitly."
+        )
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        # sqlite3's `with conn:` would commit or roll back; here the enclosing
+        # transaction decides. An exception keeps propagating (returns False).
+        return False
+
+
+_tx_conn: contextvars.ContextVar = contextvars.ContextVar("_tx_conn", default=None)
+
+
+@contextmanager
+def transaction():
+    """All database writes inside the block commit together or not at all.
+
+    Joins the active transaction of this context if there is one (no nested real
+    transactions). Otherwise opens one connection on the current database, runs
+    BEGIN IMMEDIATE (writers queue up here instead of failing halfway), commits
+    on success, rolls back on any exception (re-raised) and always closes.
+    The state lives in a ContextVar: other threads are not affected."""
+    existing = _tx_conn.get()
+    if existing is not None:
+        yield existing
+        return
+    path = current_db_path()
+    conn = _open_connection(path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+    except BaseException:
+        conn.close()
+        raise
+    proxy = _TxConnection(conn, path)
+    token = _tx_conn.set(proxy)
+    try:
+        try:
+            yield proxy
+        except BaseException:
+            conn.rollback()
+            raise
+        else:
+            try:
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+    finally:
+        _tx_conn.reset(token)
+        conn.close()
+
+
+@contextmanager
+def savepoint():
+    """A nested unit inside transaction(): an exception rolls back only what was
+    written inside the block, then propagates. Needs an active transaction."""
+    tx = _tx_conn.get()
+    if tx is None:
+        raise RuntimeError("savepoint() needs an active database.transaction()")
+    name = f"sp_{next(_savepoint_ids)}"
+    tx.execute(f"SAVEPOINT {name}")
+    try:
+        yield
+    except BaseException:
+        tx.execute(f"ROLLBACK TO {name}")
+        tx.execute(f"RELEASE {name}")
+        raise
+    else:
+        tx.execute(f"RELEASE {name}")
+
+
+_savepoint_ids = itertools.count(1)
 
 
 def _existing_tables(conn) -> set:
