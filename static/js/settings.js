@@ -998,7 +998,7 @@ function renderSettings() {
   pages.review = { title: 'Review', icon: '🃏', desc: 'Daily target, day start, Again', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Daily card target ${_scopeTag('language')}</h2>
-      <p class="keymap-hint">When fewer cards are due than the target (1–500), cards are added from Leeches and the ★ List, most common words first. Set per language; "Creating %" is the share of added cards that are Creating (empty = no split). Turning it off keeps cards already added.</p>
+      <p class="keymap-hint">When fewer cards are due than the target (1–500), cards are added from Leeches and the ★ List, most common words first. Not part of classic Anki. Set per language; "Creating %" is the share of added cards that are Creating (empty = no split). Turning it off keeps cards already added.</p>
       ${_dailyTargetHtml()}
     </div>
     <div class="keymap-panel">

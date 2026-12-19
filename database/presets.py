@@ -5,12 +5,41 @@ from .core import get_db
 # Deck presets
 # ---------------------------------------------------------------------------
 
+# Custom scheduling rules whose starting value follows the account's default
+# preset (#1750): the owner keeps today's values, a member gets classic ones.
+_RULE_DEFAULT_FIELDS = (
+    "learning_hard_1d", "learning_good_compromise", "enable_probation",
+    "leech_threshold", "learning_leech_threshold",
+)
+
+
+def _rule_defaults() -> dict:
+    """Hard-coded values, overridden by the account's default preset if there is one."""
+    values = {
+        "learning_hard_1d": 1,
+        "learning_good_compromise": 1,
+        "enable_probation": 1,
+        "leech_threshold": 3,
+        "learning_leech_threshold": 6,
+    }
+    current = get_default_preset()
+    if current:
+        for field in _RULE_DEFAULT_FIELDS:
+            if current.get(field) is not None:
+                values[field] = current[field]
+    return values
+
+
 def default_preset() -> dict:
+    return {**_base_default_preset(), **_rule_defaults()}
+
+
+def _base_default_preset() -> dict:
     return {
         "name": "Default",
         "new_per_day": 20,
         "reviews_per_day": 100,
-        "learning_steps": "11m 10m",
+        "learning_steps": "1m 10m",
         "graduating_interval": 1,
         "easy_interval": 4,
         "relearning_steps": "10",
@@ -375,12 +404,11 @@ def insert_preset(preset: dict) -> int:
     preset.setdefault("maximum_interval", 36500)
     preset.setdefault("fsrs_weights", None)
     preset.setdefault("enable_fsrs", 1)
-    preset.setdefault("learning_hard_1d", 1)
+    for field, value in _rule_defaults().items():
+        preset.setdefault(field, value)
     preset.setdefault("learning_hard_days", 1)
-    preset.setdefault("learning_good_compromise", 1)
     preset.setdefault("learning_good_compromise_pct", 35)
     preset.setdefault("learned_interval", 4)
-    preset.setdefault("enable_probation", 1)
     preset.setdefault("reading_enabled", 0)
     preset.setdefault("listening_enabled", 1)
     preset.setdefault("creating_enabled", 1)

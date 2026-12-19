@@ -344,6 +344,9 @@ def _init_db_impl() -> None:
     # ── Phase 1: rename legacy tables BEFORE running schema.sql ────────────────
     # (schema.sql uses CREATE TABLE IF NOT EXISTS, so pre-existing tables survive)
     existing = _existing_tables(conn)
+    # A database without deck_presets is brand new (#1750): only then may the
+    # classic scheduling defaults be applied, never on an existing database.
+    fresh_db = "deck_presets" not in existing
 
     _TABLE_RENAMES = [
         ("words",             "entries"),
@@ -1094,6 +1097,13 @@ def _init_db_impl() -> None:
     # The startup reset of audio_jobs left 'running' (#1053) was removed
     # (#1748): archived data must never be modified by startup.
 
+    # Classic scheduling defaults for a brand-new member database (#1750). Runs
+    # after all migrations and seeding, so nothing can overwrite it afterwards.
+    if fresh_db and account_context.multi_user_enabled():
+        acct = account_context.current()
+        if acct is not None and not acct.is_owner:
+            _apply_classic_defaults(conn)
+
     conn.close()
 
     # One-time cleanup (#1706): Imperativo form cards now only ask the tú form.
@@ -1203,6 +1213,21 @@ def _drop_sentences_decks(conn: sqlite3.Connection) -> None:
     conn.execute(f"DELETE FROM decks WHERE id IN ({placeholders})", deck_ids)
 
 
+def _apply_classic_defaults(conn: sqlite3.Connection) -> None:
+    """Switch the custom scheduling rules off in a fresh member database (#1750).
+    Only called once, right after the first init of a non-owner account."""
+    conn.execute(
+        """UPDATE deck_presets SET learning_hard_1d = 0, learning_good_compromise = 0,
+               enable_probation = 0, leech_threshold = 8, learning_leech_threshold = 8"""
+    )
+    # Chinese key (other languages already default to off)
+    conn.execute(
+        "INSERT INTO app_settings (key, value) VALUES ('daily_target_enabled', '0') "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+    )
+    conn.commit()
+
+
 def _ensure_presets(conn: sqlite3.Connection) -> None:
     """Seed the two built-in presets if they don't exist yet."""
     existing = {r["name"] for r in conn.execute("SELECT name FROM deck_presets").fetchall()}
@@ -1220,7 +1245,7 @@ def _ensure_presets(conn: sqlite3.Connection) -> None:
                 relearning_steps, minimum_interval, insertion_order,
                 bury_siblings, randomize_story_order, leech_threshold, leech_action, is_default)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
-            ("Anki Default", 9999, 9999, "11m 10m", 4, 9, "10", 1, "sequential", 1, 0, 8, "suspend"),
+            ("Anki Default", 9999, 9999, "1m 10m", 4, 9, "10", 1, "sequential", 1, 0, 8, "suspend"),
         )
 
     # Guarantee exactly one default

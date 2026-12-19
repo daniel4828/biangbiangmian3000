@@ -2,6 +2,24 @@
 
 > 从 `CLAUDE.md` 原文搬来（#1739）。改这一块之前先读完本文件；改完的架构决策写回这里。
 
+## 与经典 Anki/FSRS 的差异（#1750）
+
+BBM 在 FSRS-5 之上有几条 Daniel 多年调出来的自定义规则。每条都能关掉，牌组选项里有 ⓘ 说明（写明"不是经典 Anki 的一部分"）。
+
+| 规则 | 作用 | 开关 | 站长默认 | 新账号默认 |
+|------|------|------|----------|------------|
+| Hard = 固定天数 | 学习/重学中按 Hard 回来的时间是 N 天而不是几分钟 | 预设 `learning_hard_1d`（天数 `learning_hard_days`） | 开 | 关 |
+| Good 折中 | Hard 与 Good 都显示 1 天时，Good 提前毕业到 Hard 与 Easy 之间 | 预设 `learning_good_compromise`（百分比 `learning_good_compromise_pct`） | 开 | 关 |
+| 毕业观察期 | 走完学习步骤后不直接变复习卡，要先熬过 `learned_interval` 天的间隔 | 预设 `enable_probation` + `learned_interval` | 开 | 关 |
+| 吸血鬼卡（leech）阈值 | 复习卡遗忘 3 次、学习中 Again 6 次即标记并暂停（经典 Anki 是 8） | 预设 `leech_threshold` / `learning_leech_threshold`（`enable_learning_leech`） | 3 / 6 | 8 / 8 |
+| 同词卡片间隔 | 同一个词的不同卡（读/听/写）至少隔 `sibling_separation` 天或新间隔的 `sibling_factor` 倍（经典 Anki 只是当天 bury） | 预设 `sibling_separation` / `sibling_factor` | 3 天 / 0.2 | 不变（3 / 0.2），可在选项里调 |
+| 每日目标补充 | 到期卡不够时从 Leech 和 ★ List 补卡 | 应用设置 `daily_target_enabled`（中文是原键，其他语言带语言后缀，默认本来就关） | 开 | 关 |
+| 学习步骤里的短期记忆 | FSRS-5 标准做法，没有开关 | — | — | — |
+
+- **新账号默认只在"新建的非站长账号数据库第一次初始化"时写入**（`database/core.py` 的 `_apply_classic_defaults`，判断依据是初始化前没有 `deck_presets` 表）。已有数据库一律不改写，站长数据库和单用户模式也不变。
+- 之后新建的预设（`database/presets.py` 的 `default_preset()` / `insert_preset()`）和语言预设（`_ensure_lang_preset`，克隆默认预设）会沿用该账号默认预设里的这几个值，所以成员账号继承经典值、站长继续得到现有值。
+- 内置 "Anki Default" 预设的学习步骤笔误 `"11m 10m"` 已改成 `"1m 10m"`，只影响新建的预设；已有数据库不动。
+
 ## 调度算法 —— FSRS-5（默认）+ SM-2 回退
 
 复习阶段的调度自 2026-06（PR #343）起使用 **FSRS-5**（`fsrs.py`，DSR 记忆模型：Difficulty/Stability/Retrievability）。`enable_fsrs=0` 时回退到旧 SM-2（`srs.py` 的 `calc_review`）。FSRS 的难度向均值回归，消除了 SM-2 的"ease 地狱"。

@@ -192,8 +192,9 @@ def _short(stability: float, rating: int) -> float:
 
 
 # init_db() seeds "Anki Default" as the default preset: learning steps
-# "11m 10m" and leech_threshold 8 (not the column defaults "1 10" and 3).
-FIRST_STEP_MIN = 11
+# "1m 10m" (was the typo "11m 10m" until #1750) and leech_threshold 8 (not the
+# column defaults "1 10" and 3).
+FIRST_STEP_MIN = 1
 SEEDED_LEECH_THRESHOLD = 8
 
 
