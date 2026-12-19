@@ -62,20 +62,14 @@ def test_known_words_unions_collection_and_marked_list(monkeypatch):
     assert zh_annotate._known_words(["就业", "供应链", "衰退"]) == {"就业", "供应链"}
 
 
-def test_marked_word_is_no_longer_annotated(tmp_db, monkeypatch):
-    """End to end: mark a word, and the inline annotation stops appearing."""
-    monkeypatch.setattr(zh_annotate, "_gloss_de", lambda w: f"DE:{w}")
-    text = "经济衰退的风险"
-    assert "经济衰退（" in zh_annotate.annotate_zh_summary(text)
-
-    database.add_known_word("经济衰退")
-    assert "经济衰退（" not in zh_annotate.annotate_zh_summary(text)
-
-
 def test_marked_word_drops_out_of_the_word_table(tmp_db, monkeypatch):
-    """extract_new_words feeds the HSK table under an episode — it reuses the
-    same test, so the table and the annotations can't disagree."""
+    """End to end: extract_new_words skips a word once it is marked known."""
     monkeypatch.setattr(zh_annotate, "_gloss_de", lambda w: f"DE:{w}")
+    monkeypatch.setattr(zh_annotate, "_gloss_de_many",
+                        lambda words: {w: f"DE:{w}" for w in words})
+    text = "经济衰退的风险"
+    assert "经济衰退" in [w["word"] for w in zh_annotate.extract_new_words(text)]
+
     database.add_known_word("经济衰退")
     words = [w["word"] for w in zh_annotate.extract_new_words("经济衰退的风险")]
     assert "经济衰退" not in words

@@ -19,9 +19,19 @@ async function api(method, path, body) {
     // Carry the server's own explanation through (#937): "PATCH … → 400" tells
     // Daniel nothing, "published_at must be YYYY-MM-DD" tells him exactly what
     // to fix. Best-effort — an error body that isn't JSON just doesn't add one.
-    let detail = '';
-    try { detail = (await r.json())?.detail || ''; } catch (e) { /* not JSON */ }
-    throw new Error(detail || `${method} ${path} → ${r.status}`);
+    // 429 from the cost limits (#1748, T43) is {code: "ai_budget_exceeded" |
+    // "tts_limit_exceeded", detail}: the detail is the user-facing sentence and
+    // the code stays on the error for callers that want to react to it.
+    let detail = '', code = '';
+    try {
+      const body = await r.json();
+      detail = body?.detail || '';
+      code = body?.code || '';
+    } catch (e) { /* not JSON */ }
+    const err = new Error(detail || `${method} ${path} → ${r.status}`);
+    err.status = r.status;
+    if (code) err.code = code;
+    throw err;
   }
   return r.json();
 }
@@ -182,11 +192,29 @@ async function addWordViaAi(wordZh, day, onUpdate, lang) {
     return api('POST', '/api/add-word-ai', body);
   };
 
+  // T62/T43: the daily AI budget is used up -> the "Daily limit reached" sheet
+  // (onboarding.js, full app only; /add has no such sheet and keeps the message).
+  const noteLimit = (e) => {
+    if (e && e.code === 'ai_budget_exceeded' && typeof showLimitReached === 'function') {
+      showLimitReached();
+    } else if (e && e.code === 'codex_quota' && typeof showCodexQuotaSheet === 'function') {
+      showCodexQuotaSheet();   // T66: daily share of the Codex subscription used up
+    }
+  };
+
+  // T63: the queue row says so in one short line instead of the server sentence.
+  const failText = (e) => (e && e.status === 429 && e.code === 'ai_budget_exceeded')
+    ? 'Daily limit reached. You can still study.'
+    : (e && e.status === 429 && e.code === 'codex_quota')
+      ? 'Daily AI share used up. You can still study.'
+      : ((e && e.message) || 'Failed to add word');
+
   let result;
   try {
     result = await post(false);
   } catch (e) {
-    onUpdate('error', e.message || 'Failed to add word');
+    noteLimit(e);
+    onUpdate('error', failText(e));
     return;
   }
 
@@ -203,7 +231,8 @@ async function addWordViaAi(wordZh, day, onUpdate, lang) {
     try {
       result = await post(true);
     } catch (e) {
-      onUpdate('error', e.message || 'Failed to add word');
+      noteLimit(e);
+      onUpdate('error', failText(e));
       return;
     }
   }
@@ -262,112 +291,6 @@ async function addWordViaAi(wordZh, day, onUpdate, lang) {
     refreshDecks();
   };
   setTimeout(poll, 1500);
-}
-
-// Knowledge-base ingestion, shared by the app's Knowledge tab and the
-// standalone /save page (#681). Same reasoning as addWordViaAi above: one
-// client-side path, so a fix lands in both places at once.
-//
-// payload is either {url} or {text, title?, author?, source_url?} (#833 —
-// everything but the body is optional; the server fills the blanks with one
-// cheap AI pass and falls back to the body's first line for the title. The
-// client deliberately does NOT pre-compute a title any more: two copies of
-// that rule would eventually disagree). Returns the server's response
-// ({episode_id} or {status:'already_exists', episode_id}) and, for anything
-// newly ingested, kicks off transcription/summarising in the background —
-// POST /api/knowledge/add deliberately only stores the row.
-//
-// confirmFn (#1054), only relevant when payload.as_audiobook is true: called
-// with the server's {"status":"confirm_required", duration_seconds, title}
-// response when a YouTube video's length couldn't be confirmed short — must
-// return/resolve a boolean. Returning false (or omitting confirmFn entirely,
-// which should never happen for as_audiobook but must not crash if it does)
-// resolves to {status:'cancelled'} without downloading anything; true
-// re-submits the same payload with confirm_long:true, which is what actually
-// triggers the download + local-ASR queueing server side.
-async function ingestKnowledge(payload, confirmFn) {
-  const path = payload.url ? '/api/knowledge/add' : '/api/knowledge/add-text';
-  let res = await api('POST', path, payload);
-  if (res?.status === 'confirm_required') {
-    const proceed = confirmFn ? await confirmFn(res) : false;
-    if (!proceed) return { status: 'cancelled' };
-    res = await api('POST', path, { ...payload, confirm_long: true });
-  }
-  if ((res?.status !== 'already_exists' || res?.process_required) && res?.status !== 'cancelled' && res?.episode_id != null) {
-    api('POST', `/api/podcast/episodes/${res.episode_id}/process`).catch(() => {});
-  }
-  return res;
-}
-
-// File upload counterpart of ingestKnowledge (#835): .txt/.md/.pdf/.docx.
-// Same response contract and the same "kick off processing" follow-up, so a
-// caller treats an upload exactly like a paste. `fields` carries the same
-// optional {title, author, source_url, china_critical} the paste box sends.
-async function ingestKnowledgeFile(file, fields) {
-  const form = new FormData();
-  form.append('file', file);
-  for (const [key, value] of Object.entries(fields || {})) {
-    if (value) form.append(key, value === true ? 'true' : value);
-  }
-  // Not api(): that helper sends JSON. A multipart body must go out with the
-  // browser's own boundary header, so it is built by hand here — including
-  // the same 401 -> login redirect api() does.
-  const res = await fetch('/api/knowledge/add-file', { method: 'POST', body: form });
-  if (res.status === 401) {
-    window.location.href = '/login';
-    throw new Error('Not logged in');
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-  if (data?.status !== 'already_exists' && data?.episode_id != null) {
-    api('POST', `/api/podcast/episodes/${data.episode_id}/process`).catch(() => {});
-  }
-  return data;
-}
-
-// Direct audio file upload (#1068): .mp3/.m4a/.wav, straight to
-// POST /api/knowledge/add-audio which streams it to disk and queues it for
-// local ASR transcription — see knowledge/audio_upload.py's docstring for
-// why this does not go through ingest_text() the way ingestKnowledgeFile()
-// does. Unlike that function, there is no follow-up .../process call: the
-// upload is queued for TRANSCRIPTION, not summarization, and summarizing
-// only makes sense once a transcript exists.
-//
-// Uses XMLHttpRequest instead of fetch() because fetch has no upload
-// progress event at all — an audiobook can take minutes to upload, and with
-// no feedback that looks exactly like a hang. onProgress(fraction 0..1) is
-// called as the browser reports it; pass null/undefined to skip it.
-function ingestKnowledgeAudio(file, fields, onProgress) {
-  return new Promise((resolve, reject) => {
-    const form = new FormData();
-    form.append('file', file);
-    for (const [key, value] of Object.entries(fields || {})) {
-      if (value) form.append(key, value === true ? 'true' : value);
-    }
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/knowledge/add-audio');
-    if (xhr.upload && onProgress) {
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable) onProgress(e.loaded / e.total);
-      };
-    }
-    xhr.onerror = () => reject(new Error('Upload failed (network error)'));
-    xhr.onload = () => {
-      if (xhr.status === 401) {
-        window.location.href = '/login';
-        reject(new Error('Not logged in'));
-        return;
-      }
-      let data = {};
-      try { data = JSON.parse(xhr.responseText || '{}'); } catch (e) { /* not JSON */ }
-      if (xhr.status < 200 || xhr.status >= 300) {
-        reject(new Error(data.detail || `HTTP ${xhr.status}`));
-        return;
-      }
-      resolve(data);
-    };
-    xhr.send(form);
-  });
 }
 
 // Mark a word as already known (#710) so zh_annotate stops flagging it in
@@ -726,6 +649,11 @@ async function _dictSseStream(path, body, onPartial, pickFinal) {
       } else if (ev.type === 'done') {
         record = pickFinal(ev);
       } else if (ev.type === 'error') {
+        // T66: the daily share of the Codex subscription is used up -> the same sheet as elsewhere
+        if (ev.code === 'codex_quota') {
+          if (typeof showCodexQuotaSheet === 'function') showCodexQuotaSheet();
+          throw new Error("Today's AI share is used up.");
+        }
         throw new Error(ev.detail || 'Lookup failed');
       }
     }

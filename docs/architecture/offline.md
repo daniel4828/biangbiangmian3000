@@ -38,6 +38,13 @@ bash sync_offline.sh push    # 只推不拉，推完归档本地库
   - 快照**瘦身**：`prepare` 在快照上（不动生产库）清空 `api_call_log`、`podcast_episodes.transcript_*`、`stories.prompt_text` 再 VACUUM → 29.6 MB 降到 18.5 MB。`prepare … --full` 可保留全部
   - 音频**按需**：`scripts/offline_tts_manifest.py` 从拉下来的库算出真正会用到的语音（故事句子 `sentence_zh` + 到期词 `word_zh`，前端只请求这两种），再与服务器实际存在的文件取交集 → 一百多个文件 / 几 MB，而不是整个 118 MB 的 `data/tts/`。**必须取交集**，否则 rsync 会为缺失文件返回非零码，`set -e` 会中断整个脚本
 
+### 多用户模式下（#1748，T41/T51）
+
+- **离线同步只属于 owner**：`routes/sync.py` 只在 `LOCAL_MODE`/`OFFLINE_MODE` 下注册（`main.py`），且整个 router 带 `web_auth.require_owner`——多用户模式下别的账号调不了
+- `sync_offline.sh` 通过 ssh 把 `scripts/offline_sync_server.py` 喂给服务器，只合并进 `$REMOTE_DIR/data/srs.db`，也就是 owner 账号原地收编的那份库（D1）；成员账号的库（`data/users/<id>/srs.db`）不在同步范围内
+- 成员的"离线"只意味着浏览器断网后用同一个 `op_id` 重试评分，服务器保证只落一条复习（`tests/test_scenario_m.py`）
+- 已知问题（未修）：`sync_offline.sh` 默认 SSH 目标是 `biang@…`，而自 #1730 起服务器用户 `biang` 不能 SSH 登录，所以默认值连不上；要用就用 `ANKI_SERVER` 指向可登录的目标
+
 ### 改这些脚本时的坑
 
 - **中文提示里紧跟变量必须写 `${VAR}`**：`"…下载到 $LOCAL_DB（约 7 MB）"` 会让 bash 把全角括号的字节也算进变量名，配合 `set -u` 直接退出（#619）。这个仓库的脚本提示全是中文，极易踩

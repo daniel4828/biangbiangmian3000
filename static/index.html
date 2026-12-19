@@ -2,19 +2,22 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no">
-<script src="/static/nozoom.js?v=1"></script>
+  <!-- Pinch zoom is allowed (T60); double-tap zoom is off via touch-action in mobile.css. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>biangbiangmian3000</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
   <link rel="manifest" href="/static/manifest.webmanifest">
   <meta name="theme-color" content="#f1f5f9">
-  <script src="/static/theme.js?v=3"></script>
-  <link rel="stylesheet" href="/static/style.css?v=27">
+  <script src="/static/theme.js?v=4"></script>
+  <link rel="stylesheet" href="/static/style.css?v=32">
   <!-- Dictionary-result styling, shared with the standalone /dict page
        (#1055): the header search box renders lookups with shared.js's
        renderDictResult(), so both pages must load the same sheet. -->
   <link rel="stylesheet" href="/static/dict-result.css?v=1">
+  <!-- Mobile shell: tokens, tab bar, More sheet (T60). After the other sheets so it wins. -->
+  <link rel="stylesheet" href="/static/mobile.css?v=8">
+  <link rel="stylesheet" href="/static/style-variants.css?v=1">
 </head>
 <body>
 
@@ -68,7 +71,7 @@
     </div>
     <span id="review-rr-badge" class="review-rr-badge" style="display:none" title="Daily retention rate"></span>
     <span id="avg-time-badge" class="review-rr-badge" style="display:none" title="Average time per card this session"></span>
-    <button class="undo-btn" id="undo-btn" onclick="undoReview()" title="Undo last rating [Z]" disabled>↩ Undo</button>
+    <button class="undo-btn" id="undo-btn" onclick="undoReview()" title="Undo last rating [Z]" aria-label="Undo last rating" disabled>↩ Undo</button>
     <button class="undo-btn" id="session-graph-btn" onclick="openSessionSummary()" title="Graph of cards reviewed this session">📈 Session</button>
   </div>
   <div class="header-right">
@@ -143,14 +146,13 @@
       <div id="loading-progress-bar"></div>
     </div>
     <div id="loading-sub"></div>
-    <!-- Kontextsummary: source titles currently being summarized (filled by the progress poll) -->
+    <!-- Headlines currently being summarized (filled by the progress poll) -->
     <div id="loading-articles" style="display:none"></div>
     <!-- Generation log (issue #642): cumulative step-by-step lines from the
          backend, so a long run shows what it already did and where it is now -->
     <div id="loading-log" style="display:none"></div>
-    <!-- #929: the knowledge-mode source items this run is generating from — one
-         button each, opening that item's summary in a popup without leaving
-         this screen (waiting is exactly when reading the material is useful) -->
+    <!-- #929: the Kahneman chapters this run is generating from — one button
+         each, opening the chapter in a popup without leaving this screen -->
     <div id="loading-sources" style="display:none"></div>
     <div id="loading-actions">
       <button id="loading-bg-btn" style="display:none" onclick="_continueStoryInBackground()">
@@ -169,6 +171,9 @@
 
   <!-- Review -->
   <div id="view-review">
+
+    <!-- T61: small non-blocking notice while a rating is retried after a network failure. -->
+    <div id="review-offline-note" class="review-offline-note" role="status" aria-live="polite" hidden>Offline — retrying…</div>
 
     <!-- Three-panel layout: [calendar] [card] [vocab detail] -->
     <div class="review-layout">
@@ -194,8 +199,11 @@
                   <div id="card-mode-badge" style="display:none"></div>
                   <div id="card-type-badge"></div>
                   <div class="wd-card-menu-wrap" id="review-card-menu-wrap">
-                    <button class="wd-menu-btn" onclick="toggleReviewCardMenu(event)">⋯</button>
+                    <button class="wd-menu-btn" onclick="toggleReviewCardMenu(event)" aria-label="Card menu" aria-haspopup="menu">⋯</button>
                     <div class="wd-card-menu" id="review-card-menu" style="display:none">
+                      <!-- Phones only (T61): the Session chip is not in the compact header there. -->
+                      <button class="wd-menu-item review-phone-only" onclick="openSessionSummary()">Session summary</button>
+                      <button class="wd-menu-item review-phone-only" onclick="toggleReviewCardMenu(event); undoReview()">Undo last rating</button>
                       <button class="wd-menu-item" onclick="reviewCardAction('bury')">Bury until tomorrow</button>
                       <button class="wd-menu-item" id="review-suspend-btn" onclick="reviewCardAction('suspend')">Suspend (⌘S)</button>
                       <button class="wd-menu-item" onclick="reviewCardAction('leech')">Mark as leech (⇧L)</button>
@@ -297,15 +305,15 @@
                      oninput="updateWordBankPreview(this.value)"
                      onkeydown="if(event.key==='Enter')revealAnswer()">
             </div>
-            <!-- Knowledge mode (#1197): the same 💡 the back has, before the
-                 flip — opening it is a deliberate tap, unlike the inline
+            <!-- Old knowledge-mode stories (#1197): the same 💡 the back has, before
+                 the flip — opening it is a deliberate tap, unlike the inline
                  context #931 removed from the front for spoiling the answer. -->
             <div id="sentence-concept-row-front" class="sentence-concept-row" style="display:none">
               <button id="sentence-reasoning-btn-front" class="sentence-reasoning-btn" title="为什么选这句? (快捷键: g)" onclick="openReasoning()">💡</button>
             </div>
             <div class="front-actions-row">
-              <button class="reveal-btn" id="reveal-btn" onclick="revealAnswer()">Show Answer</button>
-              <button class="front-newsentence-btn" id="new-sentence-btn" onclick="requeueNewSentence()"
+              <button type="button" class="reveal-btn" id="reveal-btn" onclick="revealAnswer()">Show Answer</button>
+              <button type="button" class="front-newsentence-btn" id="new-sentence-btn" onclick="requeueNewSentence()" aria-label="New sentence"
                       title="New sentence (5) — show this card again in ~1 min with a freshly generated sentence (not a rating, no scheduling change)">🔄</button>
             </div>
             <!-- Listening: hint slider lives below Show Answer so it doesn't
@@ -432,11 +440,11 @@
             </div>
 
             <!-- 3. Rating buttons (immediately visible after flip) -->
-            <div class="rating-row" id="rating-row">
-              <button class="r-btn r-again" onclick="rate(1)">Again<small id="int-1"></small></button>
-              <button class="r-btn r-hard"  onclick="rate(2)">Hard<small id="int-2"></small></button>
-              <button class="r-btn r-good"  onclick="rate(3)">Good<small id="int-3"></small></button>
-              <button class="r-btn r-easy"  onclick="rate(4)">Easy<small id="int-4"></small></button>
+            <div class="rating-row" id="rating-row" role="group" aria-label="Rate your answer">
+              <button type="button" class="r-btn r-again" onclick="rate(1)" aria-label="Again">Again<small id="int-1"></small></button>
+              <button type="button" class="r-btn r-hard"  onclick="rate(2)" aria-label="Hard">Hard<small id="int-2"></small></button>
+              <button type="button" class="r-btn r-good"  onclick="rate(3)" aria-label="Good">Good<small id="int-3"></small></button>
+              <button type="button" class="r-btn r-easy"  onclick="rate(4)" aria-label="Easy">Easy<small id="int-4"></small></button>
             </div>
             <!-- Optional second rating: conjugation pattern right/wrong (Spanish verb slots) -->
             <div class="conj-rating-row" id="conj-rating-row" style="display:none">
@@ -532,7 +540,7 @@
   <!-- Browse (full-width, sidebar layout) -->
   <div id="view-browse" class="browse-layout">
     <div class="browse-main">
-      <!-- The treasure chest (#1015): "Wortschatz" is what this screen actually
+      <!-- The treasure chest (#1015): "Vocabulary" is what this screen actually
            is — everything he owns — and the status chips below are how he digs
            through it. -->
       <div class="wortschatz-head">
@@ -543,7 +551,7 @@
           <circle class="wc-lock" cx="16" cy="14.5" r="2.2"/>
         </svg>
         <div class="wortschatz-title">
-          <h2>Wortschatz</h2>
+          <h2>Vocabulary</h2>
           <span id="wortschatz-sub" class="wortschatz-sub"></span>
         </div>
       </div>
@@ -666,28 +674,12 @@
     <div id="view-settings-content"></div>
   </div>
 
-  <!-- Knowledge base: podcasts / videos / articles (#480, generalized #653) -->
-  <div id="view-knowledge" style="display:none">
-    <div id="view-knowledge-content" style="max-width:720px;margin:0 auto;padding:16px"></div>
-  </div>
-
-  <!-- Book reader: uploaded EPUB/PDF read page by page in the target language (#836) -->
   <!-- Archive (#1023): the two things the app produced but never let him read
        back — every generated story, and every study session. -->
   <div id="view-archive" style="display:none">
     <div id="view-archive-content" style="max-width:860px;margin:0 auto;padding:16px"></div>
   </div>
 
-  <div id="view-books" style="display:none">
-    <div id="view-books-content" style="max-width:720px;margin:0 auto;padding:16px"></div>
-  </div>
-
-  <!-- Listening shelf (#1085): everything with a read-along track, in one screen. -->
-  <div id="view-listening" style="display:none">
-    <div id="view-listening-content" style="max-width:720px;margin:0 auto;padding:16px"></div>
-  </div>
-
-  <!-- Mailbox: browse the Gmail inbox and process the mails worth reading (#960) -->
 </main>
 
 <!-- Options modal -->
@@ -700,7 +692,7 @@
     </div>
 
     <div class="opt-group opt-sched">
-      <div class="opt-group-label">Preset</div>
+      <div class="opt-group-label">Preset <span class="scope-tag scope-deck">Per deck</span> <span class="scope-tag scope-shared" id="opt-preset-shared" style="display:none"></span></div>
       <div class="opt-row" style="gap:6px">
         <select class="opt-input" id="opt-preset-select" style="flex:1" onchange="switchPreset(this.value)"></select>
         <button class="btn-secondary" style="padding:6px 10px" onclick="addPreset()" title="New preset">+</button>
@@ -965,25 +957,53 @@
 </div>
 
 <div id="word-tip" style="display:none"></div>
-<script src="/static/shared.js?v=8"></script>
-<script src="/static/home-discovery.js?v=2"></script>
+
+<!-- Bottom tab bar (T60, #1748), shown below 1000px by shell.js/mobile.css.
+     Hidden in the review shell and while the keyboard is open. -->
+<nav class="tabbar" id="tabbar" aria-label="Main">
+  <button type="button" class="tab" id="tab-learn" data-tab="learn" aria-label="Learn">
+    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M9 10l2 2 4-4"/></svg><span class="tab-badge" id="tab-learn-badge" hidden></span></span>
+    <span class="tab-label">Learn</span>
+  </button>
+  <button type="button" class="tab" id="tab-words" data-tab="words">
+    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg></span>
+    <span class="tab-label">Words</span>
+  </button>
+  <button type="button" class="tab tab-add" id="tab-add" data-tab="add">
+    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
+    <span class="tab-label">Add</span>
+  </button>
+  <button type="button" class="tab" id="tab-progress" data-tab="progress">
+    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19V11M12 19V5M18 19v-6"/></svg></span>
+    <span class="tab-label">Progress</span>
+  </button>
+  <button type="button" class="tab" id="tab-me" data-tab="me">
+    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c1-4 4-6 7.500-6s6.500 2 7.500 6"/></svg></span>
+    <span class="tab-label">Me</span>
+  </button>
+</nav>
+<div id="shell-live" class="shell-sr" role="status" aria-live="polite"></div>
+
+<script src="/static/shared.js?v=13"></script>
 <!-- app.js is split into classic scripts (#1668). Order matters: each file may only
      use, at load time, names defined in itself or an earlier file; boot.js must stay last.
      tests/frontend_source.py reads this order. -->
-<script src="/static/app.js?v=35"></script>
-<script src="/static/js/home.js?v=1"></script>
-<script src="/static/js/browse.js?v=1"></script>
-<script src="/static/js/settings.js?v=1"></script>
-<script src="/static/js/knowledge.js?v=1"></script>
-<script src="/static/js/player.js?v=1"></script>
-<script src="/static/js/knowledge-detail.js?v=1"></script>
-<script src="/static/js/tools.js?v=1"></script>
-<script src="/static/js/review.js?v=1"></script>
-<script src="/static/js/story-setup.js?v=1"></script>
-<script src="/static/js/misc.js?v=1"></script>
+<script src="/static/app.js?v=41"></script>
+<script src="/static/js/word-tools.js?v=1"></script>
+<script src="/static/js/home.js?v=6"></script>
+<script src="/static/js/browse.js?v=3"></script>
+<script src="/static/js/settings.js?v=9"></script>
+<script src="/static/js/key-capture.js?v=1"></script>
+<script src="/static/js/tools.js?v=3"></script>
+<script src="/static/js/review.js?v=11"></script>
+<script src="/static/js/story-setup.js?v=3"></script>
+<script src="/static/js/misc.js?v=6"></script>
 <script src="/static/js/stats.js?v=1"></script>
-<script src="/static/js/books.js?v=1"></script>
-<script src="/static/js/boot.js?v=1"></script>
+<script src="/static/js/archive.js?v=2"></script>
+<script src="/static/js/shell.js?v=3"></script>
+<script src="/static/js/account.js?v=2"></script>
+<script src="/static/js/onboarding.js?v=5"></script>
+<script src="/static/js/boot.js?v=5"></script>
 
 <!-- Edit card modal -->
 <div id="edit-modal-overlay" onclick="closeEditCard()" style="display:none"></div>
@@ -1042,14 +1062,11 @@
         <option value="qa">❓ Q&amp;A — answer a question</option>
         <option value="expository">📚 Expository — informative text</option>
         <option value="kahneman" class="setup-mode-zh-only">🧠 Kahneman — cognitive bias style</option>
-        <option value="contextsummary" class="setup-mode-zh-only">🗞️ Kontextsummary — knowledge source, summary with German context</option>
         <option value="paste" class="setup-mode-zh-only">📋 Paste content — summarize anything</option>
-        <option value="knowledge">🧠 Knowledge — build cards from a saved source</option>
-        <option value="book">📖 Book — chapter review</option>
         <option value="vocab">🔤 Words only — no story, single vocab</option>
       </select>
     </label>
-    <!-- Prompt template editor entry (issue #581) — story/qa/expository/knowledge, zh only -->
+    <!-- Prompt template editor entry (issue #581) — story/qa/expository, zh only -->
     <button type="button" class="edit-cancel-btn" id="setup-edit-prompt-btn"
             style="display:none;padding:3px 10px;font-size:12px;align-self:flex-start"
             onclick="openPromptEditor()">✎ Edit prompt</button>
@@ -1070,34 +1087,6 @@
       </div>
       <div id="setup-paste-blocks"></div>
       <button class="edit-cancel-btn" style="padding:4px 10px;font-size:12px;margin-top:6px" onclick="addPasteBlock()">+ Add text</button>
-    </div>
-    <!-- Knowledge source selector (shown only in knowledge mode, issue #482/#654) -->
-    <div id="setup-podcast-section" style="display:none">
-      <label class="edit-label" style="margin:0">Source type</label>
-      <select class="edit-input" id="setup-knowledge-kind" style="margin-bottom:6px">
-        <option value="podcast">🎙️ Podcast</option>
-        <option value="video">📺 Video</option>
-        <option value="article">📄 Article</option>
-        <option value="newsletter">📰 Newsletter</option>
-      </select>
-      <label class="edit-label" style="margin:0">Items</label>
-      <div style="font-size:12px;color:var(--muted,#888);margin:2px 0 6px">
-        Pick one or more summarized items — one AI call per item, due words split evenly, item by item (no context sentences).
-      </div>
-      <select class="edit-input" id="setup-podcast-feed" style="margin-bottom:6px"></select>
-      <!-- Selected-items chip list (issue #752 multi-select) — hidden when empty -->
-      <div id="setup-podcast-selected" style="display:none;margin-bottom:6px"></div>
-      <div id="setup-podcast-episodes" style="max-height:220px;overflow-y:auto;border:1px solid var(--border,#ddd);border-radius:6px;padding:4px 0"></div>
-      <div id="setup-podcast-loading" style="display:none;padding:12px;text-align:center;color:var(--muted,#888);font-size:13px">Loading items…</div>
-    </div>
-    <!-- Book chapter selector (shown only in book mode, issue #865): pick a book, then a chapter -->
-    <div id="setup-book-section" style="display:none">
-      <label class="edit-label" style="margin:0">Book</label>
-      <select class="edit-input" id="setup-book-select" style="margin-bottom:6px" onchange="_onSetupBookChange()"></select>
-      <label class="edit-label" style="margin:0">Chapter</label>
-      <select class="edit-input" id="setup-book-chapter-select" style="margin-bottom:6px"></select>
-      <div id="setup-book-hint" style="display:none;font-size:12px;color:var(--muted,#888);margin:2px 0 6px"></div>
-      <div id="setup-book-loading" style="display:none;padding:12px;text-align:center;color:var(--muted,#888);font-size:13px">Loading…</div>
     </div>
     <div id="setup-voice-section"></div>
     <label class="edit-label" id="setup-topic-label">Topic <span style="font-weight:400;text-transform:none">(optional)</span>
@@ -1148,7 +1137,6 @@
             <tr><td>GPT-4o-mini-transcribe</td><td>OpenAI</td><td colspan="2">$0.003</td></tr>
           </tbody>
         </table>
-        <p class="price-table-note">Instagram Reels: Groq first, OpenAI Whisper-1 fallback (#750)</p>
       </div>
       <!-- Prices: $input/$output per 1M tokens (issue #584); keep in sync with
            database/stats.py _MODEL_PRICING and the ℹ price table above -->
@@ -1174,7 +1162,7 @@
         <option value="gpt-6-astra">GPT-6 Astra — OpenAI, $10.00/$50.00</option>
       </select>
     </label>
-    <!-- Words per AI call (issue #563 podcast-only, #574 all modes):
+    <!-- Words per AI call (issue #574):
          empty = each mode's default chunking -->
     <label class="edit-label" id="setup-batch-label">Words per AI call <span style="font-weight:400;text-transform:none">(empty = default)</span>
       <input class="edit-input" id="setup-batch-size" type="number" inputmode="numeric" min="1" step="1" placeholder="default">
@@ -1305,16 +1293,16 @@
     <div id="add-word-langs" class="lang-tabs"></div>
     <div id="add-word-row">
       <input id="add-word-input" type="text" placeholder="新词…" autocomplete="off"
+             autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Word"
              onkeydown="if (event.key === 'Enter') submitAddWord()">
-      <button id="add-word-submit" type="button" onclick="submitAddWord()">加</button>
+      <button id="add-word-submit" type="button" aria-label="Add word" onclick="submitAddWord()">Add</button>
     </div>
-    <div id="add-word-hint">
-      <span id="add-word-hint-lead">Enter a Chinese word</span> — DeepSeek writes
-      the full entry (definitions, examples, character breakdown) into your
-      <b id="add-word-deck">★ List</b>
-      (Saved, not reviewed until promoted from Browse).
-      Generation runs in the background, so you can keep typing the next word.
+    <!-- Target (T63): study today or park on the ★ List. Default per role. -->
+    <div id="add-word-target" class="add-word-target" role="group" aria-label="Add to">
+      <button type="button" class="awt-btn" data-target="today" onclick="setAddWordTarget('today')">Study today</button>
+      <button type="button" class="awt-btn" data-target="list" onclick="setAddWordTarget('list')">★ List</button>
     </div>
+    <div id="add-word-hint"></div>
     <div id="add-word-status"></div>
     <div id="add-word-queue"></div>
   </div>
@@ -1508,7 +1496,7 @@
 </div>
 
 <!-- Per-sentence reasoning popup (kahneman: why this reveals the chapter's bias;
-     Kontextsummary: background info on the source item, with a link to it) -->
+     paste: background info on the source, with a link to it) -->
 <div id="reasoning-overlay" onclick="closeReasoning()" style="display:none"></div>
 <div id="reasoning-modal" style="display:none">
   <div class="edit-modal-header">
@@ -1517,9 +1505,6 @@
   </div>
   <div id="reasoning-body" class="reasoning-body"></div>
   <a id="reasoning-source-link" href="#" target="_blank" rel="noopener" style="display:none" class="edit-label">打开原文 ↗ / Open article ↗</a>
-  <!-- Knowledge mode (#1197): the source is an in-app page, so no <a href> —
-       a button that swaps this popup for the item's summary popup instead. -->
-  <button id="reasoning-knowledge-btn" type="button" class="edit-label" style="display:none;cursor:pointer;background:none;border:0;padding:0;font:inherit;color:inherit" onclick="openReasoningSource()">📄 打开素材原文 / Open source</button>
 </div>
 
 <!-- Session summary graph modal: interval timelines of all cards reviewed -->
@@ -1677,125 +1662,12 @@
   <div id="info-pop-body"></div>
 </div>
 
-<!-- Persistent mini audio player (#1082): the read-along player (podcast
-     "Listen", book read-along) promoted from a control strip glued to
-     whichever detail page happened to be open into an application-level
-     singleton. Closing that page/item no longer stops its audio (see
-     app.js's _raUpdateMiniPlayer) — this bar is the one place its state is
-     ALWAYS visible and controllable, regardless of which screen is on top.
-     Hidden entirely until playback has started at least once this session,
-     same "no empty chip" rule #tasks-btn already follows (#821). -->
-<div id="mini-player" style="display:none">
-  <!-- #1084: "up next" panel — position:absolute inside #mini-player (already
-       position:fixed, so it's the positioning context), sitting just above
-       the bar itself. Populated by _raRenderQueuePanel(), toggled by
-       _raToggleQueuePanel(). -->
-  <div id="mini-player-queue-panel" style="display:none">
-    <div class="tasks-panel-title">Up next</div>
-    <div id="mini-player-queue-list"></div>
-    <button class="btn-secondary mini-player-queue-clear" onclick="raQueueClear()">Clear queue</button>
-  </div>
-  <div id="mini-player-row">
-    <!-- #1105: opens the full-screen "now playing" view, not the item's own
-         detail page — _raMiniOpen() (which still does that) is now reached
-         from a button INSIDE the full-screen view instead. (#1260: the title
-         is now a <span> inside this button, together with cover + time.) -->
-    <button id="mini-player-open" onclick="_raOpenFullscreen()" title="Open player">
-      <span id="mini-player-cover" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg></span>
-      <span id="mini-player-meta">
-        <span id="mini-player-title"></span>
-        <span id="mini-player-time">0:00 / 0:00</span>
-      </span>
-    </button>
-    <button id="mini-player-toggle" onclick="_raMiniToggle()" title="Play / Pause" aria-label="Play"><svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.92-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></svg><svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4.5" width="4.2" height="15" rx="1.3"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.3"/></svg></button>
-    <button id="mini-player-close" onclick="_raMiniClose()" title="Stop" aria-label="Stop"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-  </div>
-  <div id="mini-player-track"><div id="mini-player-fill"></div></div>
-  <!-- #1084: "Next: …" line and the skip-reason note — both hidden
-       (display:none, toggled from _raUpdateMiniPlayer) when there's nothing
-       to say. -->
-  <div id="mini-player-queue-line" style="display:none">
-    <button id="mini-player-queue-btn" onclick="_raToggleQueuePanel()" title="Up next"></button>
-  </div>
-  <div id="mini-player-note" style="display:none"></div>
-</div>
-
 <!-- #1117: the "show German translations" toggle (#1111's gloss-on mode).
      Floating rather than parked in one toolbar because the same mode applies
-     in four different screens (review card, knowledge detail, book page, the
-     full-screen player) — one button reachable from all of them beats four
-     copies that can drift apart. Hidden by app.js whenever no readable
-     container is on screen. -->
+     in several screens (review card, book page) — one button reachable from
+     all of them beats copies that can drift apart. Hidden by app.js whenever
+     no readable container is on screen. -->
 <button id="gloss-toggle-btn" style="display:none" onclick="toggleGlossMode()">译</button>
 
-<!-- #1105: full-screen "now playing" (the Spotify shape Daniel asked for).
-     A SECOND VIEW of _raPlayer, never a second copy of its state — same rule
-     the mini player above already follows (#1082). Hidden until
-     _raOpenFullscreen() shows it. -->
-<div id="ra-fullscreen" style="display:none">
-  <div id="ra-fs-head">
-    <div id="ra-fs-head-row">
-      <button id="ra-fs-collapse" onclick="_raCloseFullscreen()" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
-      <div id="ra-fs-title-wrap"><div id="ra-fs-eyebrow">Now playing</div><div id="ra-fs-title"></div></div>
-      <button id="ra-fs-goto" onclick="_raFsGoToItem()" title="Open this item's page" aria-label="Open this item's page"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button>
-    </div>
-    <!-- #1109: the app header's multi-purpose search box (#1055) is MOVED here
-         while this screen is open (see app.js's _raFsMountSearch) — the one
-         element, relocated, never a second copy of it. -->
-    <div id="ra-fs-search-slot"></div>
-  </div>
-  <!-- #1208: bookmarks panel, toggled by #ra-fs-bookmarks-toggle below.
-       Reuses _raBookmarksHtml() row-for-row — never a second HTML template
-       for the same bookmark row. -->
-  <div id="ra-fs-bookmarks" style="display:none"></div>
-  <div id="ra-fs-text"></div>
-  <div id="ra-fs-foot">
-    <input type="range" id="ra-fs-seek" class="ra-range" min="0" max="1000" value="0"
-           oninput="_raFsSeekInput(this.value)" title="Seek">
-    <div id="ra-fs-times"><span id="ra-fs-pos">0:00</span><span id="ra-fs-dur">0:00</span></div>
-    <!-- #1260: primary transport row (prev sentence / play / next sentence);
-         #ra-fs-controls below is now the secondary row of chips + sliders. -->
-    <div id="ra-fs-transport">
-      <!-- #1152/#1167: one cue is one sentence — jump by it. -->
-      <button id="ra-fs-sent-back" onclick="_raSkipSentence(-1)" title="Previous sentence (s)" aria-label="Previous sentence"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v14"/><path d="M19 6.2v11.6a1 1 0 0 1-1.55.83L9 12.8a1 1 0 0 1 0-1.6l8.45-5.83A1 1 0 0 1 19 6.2z" fill="currentColor"/></svg></button>
-      <button id="ra-fs-back" hidden onclick="_raSeekBy(-_raSkipSeconds)" title="Back 10 seconds">⏪ 10</button>
-      <button id="ra-fs-toggle" onclick="_raMiniToggle()" title="Play / Pause" aria-label="Play"><svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.92-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></svg><svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4.5" width="4.2" height="15" rx="1.3"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.3"/></svg></button>
-      <button id="ra-fs-fwd" hidden onclick="_raSeekBy(_raSkipSeconds)" title="Forward 10 seconds">10 ⏩</button>
-      <button id="ra-fs-sent-fwd" onclick="_raSkipSentence(1)" title="Next sentence (d)" aria-label="Next sentence"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5v14"/><path d="M5 6.2v11.6a1 1 0 0 0 1.55.83L15 12.8a1 1 0 0 0 0-1.6L6.55 5.37A1 1 0 0 0 5 6.2z" fill="currentColor"/></svg></button>
-    </div>
-    <div id="ra-fs-controls">
-      <!-- #1186: sentence-step mode — playback pauses at the end of every
-           sentence; ▶ then plays the next one. State/label written by
-           _raFsUpdateStep(). -->
-      <!-- #1208: bookmark this moment / toggle the bookmarks panel. Label of
-           the toggle button is written by _raFsUpdateBookmarks() (🔖 N), not
-           hard-coded, so it can't disagree with the list. -->
-      <button id="ra-fs-bookmark" class="ra-fs-chip" onclick="raAddBookmark()" title="Bookmark this moment (b)">☆</button>
-      <button id="ra-fs-bookmarks-toggle" class="ra-fs-chip" onclick="_raFsToggleBookmarks()" title="Bookmarks (j jumps back to the previous one)">🔖</button>
-      <button id="ra-fs-step" class="ra-fs-chip" onclick="toggleReadalongStep()" title="Pause after every sentence; ▶ plays the next one">Step</button>
-      <!-- #1109: continuous slider, not the earlier fixed-rate <select> —
-           see setKnowledgeTtsRate/_raFsUpdateRate in app.js for why the
-           value can now be anything in [0.5, 2], not just a preset. -->
-      <div id="ra-fs-rate-wrap">
-        <input type="range" id="ra-fs-rate" class="ra-range ra-range-sm" min="0.5" max="2" step="0.05"
-               oninput="_raFsRateInput(this.value)" title="Playback speed">
-        <span id="ra-fs-rate-label">1×</span>
-      </div>
-      <!-- #1152: how far ⏪/⏩ jump. The labels below are written by
-           _raFsUpdateSkip(), not hard-coded, so they can never disagree
-           with this value. -->
-      <div id="ra-fs-skip-wrap" hidden>
-        <label for="ra-fs-skip">Skip</label>
-        <select id="ra-fs-skip" onchange="setReadalongSkipSeconds(this.value)" title="Skip amount">
-          <option value="5">5s</option>
-          <option value="10">10s</option>
-          <option value="15">15s</option>
-          <option value="30">30s</option>
-          <option value="60">60s</option>
-        </select>
-      </div>
-    </div>
-  </div>
-</div>
 </body>
 </html>

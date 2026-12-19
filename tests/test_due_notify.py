@@ -33,7 +33,7 @@ def mail(monkeypatch):
         sent.append({"subject": subject, "body": body_html, "context": context})
         return True
 
-    monkeypatch.setattr(review_notify.podcast, "send_mail", _fake_send_mail)
+    monkeypatch.setattr(review_notify.mailer, "send_mail", _fake_send_mail)
     return sent
 
 
@@ -181,7 +181,7 @@ def test_no_mark_written_when_smtp_is_unconfigured(tmp_db, monkeypatch):
     """SMTP 没配置是"跳过"不是"已发送"：不能写标记，否则配好之后当天再也收不到。"""
     deck = _deck()
     _card(deck, "词一", "learning", _now_minus(5))
-    monkeypatch.setattr(review_notify.podcast, "send_mail", lambda *a, **k: False)
+    monkeypatch.setattr(review_notify.mailer, "send_mail", lambda *a, **k: False)
 
     result = review_notify.check_and_notify()
     assert result["sent"] is False

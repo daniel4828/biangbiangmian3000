@@ -2,6 +2,11 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+// _getTargetPositions (called by _renderListenHint) splits separable targets with
+// the real _targetParts from review.js; it lives outside the sliced hint block.
+function loadTargetParts(source, context) {
+ vm.runInContext(source.slice(source.indexOf('function _targetParts('), source.indexOf('// Resolve every separable part')), context);
+}
 function setup(saved = {}, lang = 'zh') {
  const context = {localStorage: {getItem: k => saved[k] ?? null, setItem: (k,v) => saved[k] = String(v)}, currentCardLang: () => lang, activeLang: () => lang};
  vm.createContext(context);
@@ -91,7 +96,7 @@ test('render hides basic HSK and saved words while never revealing answer', () =
  _allWordsErrors:new Set(), _allWordsKey:()=>'', _glossWordIndex:new Map(),
  _escHtml:s=>s, setWordTable(){}, _makeWordsTappable(){}});
  const source=require('./frontend_source.cjs').appSource();
- vm.runInContext(source.slice(source.indexOf('// The new words of the sentence'),source.indexOf('// ── Render sentence (with target word highlighted)')),c);
+ loadTargetParts(source,c); vm.runInContext(source.slice(source.indexOf('// The new words of the sentence'),source.indexOf('// ── Render sentence (with target word highlighted)')),c);
  const visible=()=>el.innerHTML.replace(/<[^>]*>/g,'');
  c._renderListenHint(6); assert.equal(visible(),'__就业__Musk20。');
  c._renderListenHint(9); assert.equal(visible(),'__就业__Musk20。');
@@ -106,7 +111,7 @@ test('every masked stage shows the word before the target by default and setting
   _allWordsErrors:new Set(), _allWordsKey:()=>'', _glossWordIndex:new Map(),
   _escHtml:s=>s, setWordTable(){}, _makeWordsTappable(){}});
   const source=require('./frontend_source.cjs').appSource();
-  vm.runInContext(source.slice(source.indexOf('// The new words of the sentence'),source.indexOf('// ── Render sentence (with target word highlighted)')),c);
+  loadTargetParts(source,c); vm.runInContext(source.slice(source.indexOf('// The new words of the sentence'),source.indexOf('// ── Render sentence (with target word highlighted)')),c);
   return level => {
    c._renderListenHint(level);
    return el.innerHTML.replace(/<[^>]*>/g,'');
@@ -148,7 +153,7 @@ test('HSK 6 renders screenshot combinations as blanks and keeps target hidden', 
  _allWordsErrors:new Set(), _allWordsKey:()=>'', _glossWordIndex:new Map(),
  _escHtml:s=>s, setWordTable(){}, _makeWordsTappable(){}});
  const source=require('./frontend_source.cjs').appSource();
- vm.runInContext(source.slice(source.indexOf('// The new words of the sentence'),source.indexOf('// ── Render sentence (with target word highlighted)')),c);
+ loadTargetParts(source,c); vm.runInContext(source.slice(source.indexOf('// The new words of the sentence'),source.indexOf('// ── Render sentence (with target word highlighted)')),c);
  c._renderListenHint(8);
  assert.equal(el.innerHTML.replace(/<[^>]*>/g,''),'_______。');
 });
@@ -162,7 +167,7 @@ test('previous-word hint falls back when jieba merges it with the target or the 
   _allWordsErrors:new Set(), _allWordsKey:()=>'', _glossWordIndex:new Map(),
   _escHtml:s=>s, setWordTable(){}, _makeWordsTappable(){}});
   const source=require('./frontend_source.cjs').appSource();
-  vm.runInContext(source.slice(source.indexOf('// The new words of the sentence'),source.indexOf('// ── Render sentence (with target word highlighted)')),c);
+  loadTargetParts(source,c); vm.runInContext(source.slice(source.indexOf('// The new words of the sentence'),source.indexOf('// ── Render sentence (with target word highlighted)')),c);
   c._renderListenHint(2);
   return el.innerHTML.replace(/<[^>]*>/g,'');
  };

@@ -1,11 +1,16 @@
 import app_tz  # noqa: F401  (sets the process time zone, #1456)
+import contextvars
+import itertools
 import json
 import logging
 import os
 import re
 import sqlite3
+import threading
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
+import account_context
 from languages import DEFAULT_LANG, deck_root, is_valid_lang
 
 logger = logging.getLogger(__name__)
@@ -19,35 +24,86 @@ DEFAULT_DAY_CUTOFF_HOUR = 5  # New day starts at 5am by default (issue #588)
 # must not open a DB connection each call. This module-level cache is refreshed
 # by refresh_day_cutoff_hour() at the end of init_db() and whenever the setting
 # is changed via the API. (issue #588)
-_day_cutoff_hour = DEFAULT_DAY_CUTOFF_HOUR
+_day_cutoff_hour = DEFAULT_DAY_CUTOFF_HOUR  # single-user scope (no account); tests patch this
+
+# Multi-account: one cached cutoff per account id (T10, #1748). The module global
+# above stays the value for the "" scope (accounts off, no account set).
+_day_cutoff_by_account: dict = {}
+_day_cutoff_lock = threading.Lock()
+
+
+class AccountDatabaseMissingError(RuntimeError):
+    """An account is set but its database file does not exist (and we are not in
+    init_db()). get_db() never silently creates account databases."""
+
+
+# Private switch: only init_db() may create a missing account database file.
+_allow_db_create: contextvars.ContextVar = contextvars.ContextVar(
+    "_allow_db_create", default=False
+)
+
+
+def _read_cutoff_from_db() -> int | None:
+    """Read day_cutoff_hour from the current database; None if unset/invalid."""
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT value FROM app_settings WHERE key = 'day_cutoff_hour'"
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is not None:
+        h = int(row["value"])
+        if 0 <= h <= 23:
+            return h
+    return None
 
 
 def get_day_cutoff_hour() -> int:
     """Hour (0-23) at which a new Anki day begins. Reads the cached value; the
-    cache is seeded/refreshed by refresh_day_cutoff_hour(). (issue #588)"""
-    return _day_cutoff_hour
+    cache is seeded/refreshed by refresh_day_cutoff_hour(). With an account the
+    value is cached per account and loaded lazily once. (issue #588)"""
+    key = account_context.scope_key()
+    if key == "":
+        return _day_cutoff_hour
+    with _day_cutoff_lock:
+        cached = _day_cutoff_by_account.get(key)
+    if cached is not None:
+        return cached
+    # Lazy load. The account file may not exist yet (inside init_db) or have no
+    # app_settings table yet: then use the default WITHOUT caching it.
+    try:
+        h = _read_cutoff_from_db()
+    except (AccountDatabaseMissingError, sqlite3.OperationalError):
+        return DEFAULT_DAY_CUTOFF_HOUR
+    if h is None:
+        h = DEFAULT_DAY_CUTOFF_HOUR
+    with _day_cutoff_lock:
+        _day_cutoff_by_account[key] = h
+    return h
 
 
 def refresh_day_cutoff_hour() -> int:
-    """Reload the day-cutoff hour from app_settings into the module cache and
-    return it. Called at init and after the setting is updated. Falls back to
-    the default on any error or invalid value. (issue #588)"""
+    """Reload the day-cutoff hour from app_settings into the cache (module
+    global without an account, per-account dict with one) and return it. Called
+    at init and after the setting is updated. Falls back to the default on any
+    error or invalid value. (issue #588)"""
     global _day_cutoff_hour
+    key = account_context.scope_key()  # raises in multi-user mode without account
     try:
-        conn = get_db()
-        try:
-            row = conn.execute(
-                "SELECT value FROM app_settings WHERE key = 'day_cutoff_hour'"
-            ).fetchone()
-        finally:
-            conn.close()
-        if row is not None:
-            h = int(row["value"])
-            if 0 <= h <= 23:
+        h = _read_cutoff_from_db()
+        if h is not None:
+            if key == "":
                 _day_cutoff_hour = h
+            else:
+                with _day_cutoff_lock:
+                    _day_cutoff_by_account[key] = h
     except Exception:
         pass
-    return _day_cutoff_hour
+    if key == "":
+        return _day_cutoff_hour
+    with _day_cutoff_lock:
+        return _day_cutoff_by_account.get(key, DEFAULT_DAY_CUTOFF_HOUR)
 
 
 def anki_today() -> date:
@@ -58,7 +114,7 @@ def anki_today() -> date:
     late-night review sessions still count as the previous calendar day.
     """
     now = datetime.now()
-    if now.hour < _day_cutoff_hour:
+    if now.hour < get_day_cutoff_hour():
         return (now - timedelta(days=1)).date()
     return now.date()
 
@@ -67,11 +123,197 @@ def anki_today() -> date:
 # Connection
 # ---------------------------------------------------------------------------
 
-def get_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+def current_db_path() -> str:
+    """Database file for the current context: the account's file when an account
+    is set, the module global DB_PATH when multi-user is off, otherwise raise
+    NoAccountError (fail closed: never the owner's database by accident)."""
+    account = account_context.current()
+    if account is not None:
+        return account.db_path
+    if account_context.multi_user_enabled():
+        raise account_context.NoAccountError(
+            "Database access without an account in multi-user mode"
+        )
+    return DB_PATH
+
+
+def _open_connection(path: str) -> sqlite3.Connection:
+    if (account_context.current() is not None
+            and not _allow_db_create.get()
+            and not os.path.exists(path)):
+        raise AccountDatabaseMissingError(
+            f"Account database does not exist: {path}"
+        )
+    conn = sqlite3.connect(path, timeout=10.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 10000")
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+def get_db() -> sqlite3.Connection:
+    """A connection to the current database. Inside `transaction()` this is a
+    proxy around the transaction's shared connection (commit/close are no-ops)."""
+    path = current_db_path()
+    tx = _tx_conn.get()
+    if tx is not None:
+        if tx.path != path:
+            # The account changed inside a transaction: never write to the wrong file.
+            raise RuntimeError(
+                f"get_db() inside a transaction on {tx.path!r} but the current "
+                f"database is {path!r}"
+            )
+        return tx
+    return _open_connection(path)
+
+
+def check_readable(path: str) -> bool:
+    """Health check (#1748, T71): can the database file be opened read-only and
+    its header read? Never creates a file, never returns data, short timeout."""
+    if not path or not os.path.exists(path):
+        return False
+    try:
+        from urllib.parse import quote
+        conn = sqlite3.connect(f"file:{quote(os.path.abspath(path))}?mode=ro",
+                               uri=True, timeout=0.5)
+        try:
+            conn.execute("PRAGMA schema_version").fetchone()
+        finally:
+            conn.close()
+        return True
+    except sqlite3.Error:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Transactions (#1748, T20): one unit of work over many database functions
+# ---------------------------------------------------------------------------
+
+class _TxConnection:
+    """What get_db() returns while transaction() is active. The many existing
+    `conn = get_db() ... conn.commit(); conn.close()` call sites keep working
+    unchanged: commit() and close() do nothing here, the transaction commits
+    once at the end. Calls that would silently destroy the outer unit raise."""
+
+    def __init__(self, conn: sqlite3.Connection, path: str):
+        self._conn = conn
+        self.path = path
+
+    # -- pass-through ---------------------------------------------------------
+    def execute(self, *args, **kwargs):
+        return self._conn.execute(*args, **kwargs)
+
+    def executemany(self, *args, **kwargs):
+        return self._conn.executemany(*args, **kwargs)
+
+    def cursor(self, *args, **kwargs):
+        return self._conn.cursor(*args, **kwargs)
+
+    @property
+    def row_factory(self):
+        return self._conn.row_factory
+
+    @row_factory.setter
+    def row_factory(self, value):
+        self._conn.row_factory = value
+
+    @property
+    def total_changes(self):
+        return self._conn.total_changes
+
+    @property
+    def in_transaction(self):
+        return self._conn.in_transaction
+
+    # -- the transaction owns these -------------------------------------------
+    def commit(self) -> None:
+        """No-op: the enclosing transaction() commits."""
+
+    def close(self) -> None:
+        """No-op: the enclosing transaction() closes the connection."""
+
+    def rollback(self) -> None:
+        raise RuntimeError(
+            "rollback() inside database.transaction(): a nested rollback would "
+            "silently discard the whole unit. Raise an exception instead."
+        )
+
+    def executescript(self, *args, **kwargs):
+        raise RuntimeError(
+            "executescript() inside database.transaction(): it commits implicitly."
+        )
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        # sqlite3's `with conn:` would commit or roll back; here the enclosing
+        # transaction decides. An exception keeps propagating (returns False).
+        return False
+
+
+_tx_conn: contextvars.ContextVar = contextvars.ContextVar("_tx_conn", default=None)
+
+
+@contextmanager
+def transaction():
+    """All database writes inside the block commit together or not at all.
+
+    Joins the active transaction of this context if there is one (no nested real
+    transactions). Otherwise opens one connection on the current database, runs
+    BEGIN IMMEDIATE (writers queue up here instead of failing halfway), commits
+    on success, rolls back on any exception (re-raised) and always closes.
+    The state lives in a ContextVar: other threads are not affected."""
+    existing = _tx_conn.get()
+    if existing is not None:
+        yield existing
+        return
+    path = current_db_path()
+    conn = _open_connection(path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+    except BaseException:
+        conn.close()
+        raise
+    proxy = _TxConnection(conn, path)
+    token = _tx_conn.set(proxy)
+    try:
+        try:
+            yield proxy
+        except BaseException:
+            conn.rollback()
+            raise
+        else:
+            try:
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+    finally:
+        _tx_conn.reset(token)
+        conn.close()
+
+
+@contextmanager
+def savepoint():
+    """A nested unit inside transaction(): an exception rolls back only what was
+    written inside the block, then propagates. Needs an active transaction."""
+    tx = _tx_conn.get()
+    if tx is None:
+        raise RuntimeError("savepoint() needs an active database.transaction()")
+    name = f"sp_{next(_savepoint_ids)}"
+    tx.execute(f"SAVEPOINT {name}")
+    try:
+        yield
+    except BaseException:
+        tx.execute(f"ROLLBACK TO {name}")
+        tx.execute(f"RELEASE {name}")
+        raise
+    else:
+        tx.execute(f"RELEASE {name}")
+
+
+_savepoint_ids = itertools.count(1)
 
 
 def _existing_tables(conn) -> set:
@@ -81,7 +323,20 @@ def _existing_tables(conn) -> set:
 
 
 def init_db() -> None:
+    """Create/migrate the database of the current context. The only place that
+    may create a missing account database file."""
     os.makedirs("data", exist_ok=True)
+    parent = os.path.dirname(current_db_path())
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    token = _allow_db_create.set(True)
+    try:
+        _init_db_impl()
+    finally:
+        _allow_db_create.reset(token)
+
+
+def _init_db_impl() -> None:
     with open(SCHEMA_PATH, "r") as f:
         schema = f.read()
     conn = get_db()
@@ -419,6 +674,11 @@ def init_db() -> None:
     if "last_interval" not in rl_cols:
         conn.execute("ALTER TABLE review_log ADD COLUMN last_interval INTEGER")
 
+    # review_operations.undo_outcome (#1748): how an operation was closed.
+    ro_cols = {r["name"] for r in conn.execute("PRAGMA table_info(review_operations)").fetchall()}
+    if ro_cols and "undo_outcome" not in ro_cols:
+        conn.execute("ALTER TABLE review_operations ADD COLUMN undo_outcome TEXT")
+
     preset_cols = {r["name"] for r in conn.execute("PRAGMA table_info(deck_presets)").fetchall()}
     if "new_gather_order" not in preset_cols:
         conn.execute("ALTER TABLE deck_presets ADD COLUMN new_gather_order TEXT NOT NULL DEFAULT 'ascending_position'")
@@ -642,59 +902,17 @@ def init_db() -> None:
 
     # pregen_config seeding (issue #473) was removed with the news auto-fetch
     # (issue #1011): it seeded mode='briefing' (News flow) for the aggregate
-    # "All" deck, and that mode no longer exists — its successor
-    # (contextsummary) needs a hand-picked knowledge item and is deliberately
-    # not pre-generatable. A fresh install now starts with no explicit pregen
-    # rows and falls back to database.get_recent_story_keys(), i.e. whatever
-    # was actually reviewed most recently.
+    # "All" deck, and that mode no longer exists. A fresh install starts with
+    # no explicit pregen rows and falls back to database.get_recent_story_keys(),
+    # i.e. whatever was actually reviewed most recently.
 
-    # podcast_config seeding (issue #479): when the table is first created,
-    # seed the settings Daniel asked for so the crawler works out of the box
-    # without a settings UI (that's a follow-up issue). channel_url was the
-    # original (now-retired, #497) YouTube source.
-    if "podcast_config" not in existing:
-        seed = {
-            "email_to": "u82g@outlook.com",
-            "detail_level": "detailed",
-            "enabled": "1",
-        }
-        for k, v in seed.items():
-            conn.execute(
-                "INSERT OR IGNORE INTO podcast_config (key, value) VALUES (?, ?)", (k, v))
-        conn.commit()
-
-    # whisper_fallback seeding (issue #485): added after podcast_config already
-    # existed in production, so it can't rely on the "table just created"
-    # branch above — INSERT OR IGNORE unconditionally on every startup so
-    # existing installs (including production) pick it up without a migration.
-    conn.execute(
-        "INSERT OR IGNORE INTO podcast_config (key, value) VALUES ('whisper_fallback', '1')")
-    conn.commit()
-
-    # transcriber (#486) / whisper_max_minutes (#495) seeding: same pattern as
-    # whisper_fallback above — unconditional INSERT OR IGNORE so existing
-    # installs pick the new keys up without a migration. 'auto' means
-    # NotebookLM (free) first, then Whisper (paid) as fallback; see
-    # podcast._resolve_transcriber. whisper_max_minutes gates the paid
-    # Whisper path to short episodes (Daniel only pays for the 10-15min
-    # 早咖啡-style dailies; it replaced the never-matching title filter).
-    conn.execute(
-        "INSERT OR IGNORE INTO podcast_config (key, value) VALUES ('transcriber', 'auto')")
-    conn.execute(
-        "INSERT OR IGNORE INTO podcast_config (key, value) VALUES ('whisper_max_minutes', '30')")
-    conn.commit()
-
-    # summarizer (#510) seeding: same unconditional INSERT OR IGNORE pattern.
-    # 'auto' means the free NotebookLM chat.ask summary is tried first (when
-    # credentials are present), falling back to the gpt/DeepSeek API chain;
-    # see podcast.summarize.
-    conn.execute(
-        "INSERT OR IGNORE INTO podcast_config (key, value) VALUES ('summarizer', 'auto')")
-    conn.commit()
+    # The podcast_config seeding (#479, #485, #486, #495, #510, #497) and the
+    # podcast_feeds migration (#502) were removed (#1748): the podcast feature
+    # is gone, its tables and rows stay untouched.
 
     # pregen_enabled seeding (issue #528): the master switch for morning
-    # pre-generation. Unconditional INSERT OR IGNORE (same pattern as the
-    # podcast_config keys above) so existing installs — including production —
+    # pre-generation. Unconditional INSERT OR IGNORE so existing
+    # installs — including production —
     # pick the default '1' (enabled) up without a migration.
     conn.execute(
         "INSERT OR IGNORE INTO app_settings (key, value) VALUES ('pregen_enabled', '1')")
@@ -708,46 +926,10 @@ def init_db() -> None:
         "INSERT OR IGNORE INTO app_settings (key, value) VALUES ('day_cutoff_hour', '5')")
     conn.commit()
 
-    # feeds (#497) seeding: RSS direct-link sources replacing the dead
-    # YouTube channel_url (YouTube started bot-verifying the server's IP with
-    # no Cookie fix that stuck, #491/#497). Same unconditional INSERT OR
-    # IGNORE pattern as the keys above, seeded once with Daniel's two
-    # subscriptions; existing installs pick it up on next startup without a
-    # data migration.
-    conn.execute(
-        "INSERT OR IGNORE INTO podcast_config (key, value) VALUES ('feeds', ?)",
-        (json.dumps([
-            "https://www.ximalaya.com/album/51076156.xml",
-            "https://feeds.fireside.fm/shengdongjixi/rss",
-        ]),),
-    )
-    conn.commit()
-
-    # podcast_feeds migration (issue #502): one-time move of the JSON array
-    # in podcast_config.feeds into the new per-feed table (per-feed
-    # auto_process toggle). Idempotent: only runs while podcast_feeds is
-    # still empty, so it never re-inserts/duplicates on later startups (and
-    # never overwrites feeds added/edited via the UI afterwards). Daniel's
-    # existing 声动早咖啡 subscription (ximalaya) keeps its current
-    # fully-automatic behavior; any other legacy feed defaults to manual.
-    # title is left NULL here (no network request at startup) — the next
-    # crawl (fetch_new_videos) backfills it from the RSS channel <title>.
-    feeds_row_count = conn.execute("SELECT COUNT(*) FROM podcast_feeds").fetchone()[0]
-    if feeds_row_count == 0:
-        try:
-            legacy_feeds = json.loads(conn.execute(
-                "SELECT value FROM podcast_config WHERE key = 'feeds'"
-            ).fetchone()[0])
-        except (TypeError, ValueError, AttributeError):
-            legacy_feeds = []
-        for url in legacy_feeds:
-            auto_process = 1 if "ximalaya" in url else 0
-            conn.execute(
-                "INSERT OR IGNORE INTO podcast_feeds (url, auto_process) VALUES (?, ?)",
-                (url, auto_process),
-            )
-        conn.commit()
-
+    # -- archiviert (#1748): Funktion entfernt, Daten bleiben --
+    # Structure-only migrations (ALTER TABLE ADD COLUMN / CREATE INDEX) of the
+    # archived podcast/mailbox tables stay so that an existing database and a
+    # fresh one end up with the same schema. No data is written here.
     # podcast_episodes column migrations (issue #486 transcript_source; #497
     # audio_url/duration_seconds for the RSS-direct pipeline).
     if "podcast_episodes" in existing:
@@ -803,25 +985,7 @@ def init_db() -> None:
             conn.execute("ALTER TABLE mail_senders ADD COLUMN auto_since TEXT")
             conn.commit()
 
-    # #960: seed the sender switch table from knowledge/newsletter.py's
-    # registry, so retiring KNOWLEDGE_MAIL_ALLOWED_SENDERS doesn't silently
-    # stop the F.A.Z. Frühdenker mail Daniel gets every morning (#925).
-    # INSERT OR IGNORE, not an update: once he flips a switch off in the UI,
-    # every restart afterwards (production restarts every ~2 minutes, see
-    # deploy/deploy.sh) must not turn it back on.
-    try:
-        import knowledge.newsletter
-        for _addr in knowledge.newsletter.known_sender_addresses():
-            conn.execute(
-                "INSERT OR IGNORE INTO mail_senders (address, name, auto_process) "
-                "VALUES (?, ?, 1)",
-                (_addr, knowledge.newsletter.source_name(_addr)),
-            )
-        conn.commit()
-    except Exception as e:
-        # A seeding failure must not take the whole app down at startup —
-        # the mailbox UI still works, that sender just starts out manual.
-        logger.warning("mail_senders seeding failed: %s", e)
+    # The mail_senders seeding (#960) was removed (#1748) with the mailbox.
 
     # The processed_at index lives here, not in schema.sql: schema.sql runs in
     # phase 2, before the ALTER TABLE above, so on a pre-existing database the
@@ -829,101 +993,15 @@ def init_db() -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_processed_at "
                  "ON podcast_episodes(processed_at)")
 
-    # Backfill the #935 columns for rows that predate them. Written to be
-    # idempotent rather than marker-guarded (every statement is restricted to
-    # rows where the target column is still NULL), because init_db() re-runs on
-    # every production restart — every ~2 minutes, see deploy/deploy.sh. Rows
-    # Daniel later edits by hand keep their values: they are no longer NULL.
-    #
-    #   processed_at: email_sent_at is the closest existing stamp for "the
-    #     summary finished" (the notification goes out right after); rows that
-    #     were never mailed fall back to created_at. Only 'summarized' rows get
-    #     one — anything else genuinely has not been processed yet.
-    #   platform: inferred from kind + URL. author is deliberately NOT
-    #     backfilled — channel_id holds a domain as often as a name, and a wrong
-    #     author is worse than an empty one; #937/#938 fill it going forward.
-    conn.execute(
-        "UPDATE podcast_episodes SET processed_at = COALESCE(email_sent_at, created_at) "
-        "WHERE status = 'summarized' AND processed_at IS NULL")
-    conn.execute(
-        "UPDATE podcast_episodes SET platform = CASE "
-        "  WHEN kind = 'podcast' THEN 'podcast' "
-        "  WHEN youtube_url LIKE '%youtube.com%' OR youtube_url LIKE '%youtu.be%' THEN 'youtube' "
-        "  WHEN youtube_url LIKE '%instagram.com%' THEN 'instagram' "
-        "  WHEN transcript_source = 'pasted' AND (youtube_url IS NULL OR youtube_url = '') THEN 'paste' "
-        "  ELSE 'web' END "
-        "WHERE platform IS NULL")
+    # The #935 backfill of processed_at/platform was removed (#1748): archived
+    # data must never be modified by startup.
 
-    # One-time full index build (#939). Marker-guarded, not idempotent-by-
-    # construction: this reads every transcript in the library, and production
-    # re-runs init_db() on every restart — every ~2 minutes (deploy/deploy.sh).
-    # From here on the index is maintained incrementally by
-    # database.search.reindex_episode() at each point that changes an
-    # episode's text.
-    already_indexed = conn.execute(
-        "SELECT value FROM app_settings WHERE key = 'knowledge_fts_built'").fetchone()
-    if not already_indexed:
-        conn.execute(
-            "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('knowledge_fts_built', '1')")
-        conn.commit()
-        # Imported here, not at module scope: database.search imports from
-        # .core, and a top-level import would be circular.
-        from .search import reindex_all
-        n = reindex_all()
-        logger.info("init_db: built the knowledge search index over %d items", n)
-
-    # The one built-in list (#940). Guarded on "a built-in list already exists"
-    # rather than on the name: if Daniel renames it, that rename must stick
-    # instead of a second 'Read Later' reappearing on the next restart.
-    if not conn.execute("SELECT 1 FROM knowledge_lists WHERE is_builtin = 1").fetchone():
-        conn.execute(
-            "INSERT OR IGNORE INTO knowledge_lists (name, icon, is_builtin, position) "
-            "VALUES ('Read Later', ?, 1, 0)", ("\N{OPEN BOOK}",))
+    # The one-time knowledge search index build (#939) and the 'Read Later'
+    # list seeding (#940) were removed (#1748) with the knowledge base.
     conn.commit()
 
-
-    # Purge stale legacy YouTube rows (#497): yt-dlp is retired, so any row
-    # that never got a transcript is now permanently stuck (it can never be
-    # retried successfully) and would just keep eating the auto-retry pass's
-    # budget forever. YouTube video ids are always exactly 11 chars of
-    # [A-Za-z0-9_-]; RSS guids never match that (ximalaya uses
-    # "xmly_track_<digits>", fireside uses UUIDs) so this is a safe, precise
-    # filter. Summarized rows are always kept — they have a real transcript
-    # worth preserving even though the source is dead. These episodes will
-    # re-enter cleanly via the new RSS feeds.
-    #
-    # TWO guards, both added in #688 after this deleted Daniel's freshly added
-    # videos: the knowledge base (#651) writes the very same 11-char YouTube
-    # video_id, so every newly ingested video sat in this filter's crosshairs
-    # until it reached 'summarized' — and since NotebookLM transcription takes
-    # minutes while production redeploys (and thus restarts, and thus re-runs
-    # init_db) every 2 minutes, they were reliably deleted mid-processing.
-    #   1. kind = 'podcast' — the legacy rows all predate the kind column and
-    #      carry its 'podcast' default; video/article rows are never touched.
-    #   2. a one-shot marker — a data-destroying cleanup has no business
-    #      running on every single startup forever.
-    # Deliberately outside the "podcast_episodes existed before" migration
-    # block above: a brand-new database must set the marker too, so the
-    # cleanup can never fire on rows created later in its life.
-    already_purged = conn.execute(
-        "SELECT value FROM app_settings WHERE key = 'purged_legacy_youtube_rows'"
-    ).fetchone()
-    if not already_purged:
-        stale = conn.execute(
-            "SELECT id, video_id FROM podcast_episodes WHERE status != 'summarized' AND kind = 'podcast'"
-        ).fetchall()
-        stale_ids = [r["id"] for r in stale if re.fullmatch(r"[A-Za-z0-9_-]{11}", r["video_id"] or "")]
-        if stale_ids:
-            conn.executemany(
-                "DELETE FROM podcast_episodes WHERE id = ?", [(i,) for i in stale_ids])
-            # knowledge_fts is a virtual table with no foreign keys (#939), so
-            # its rows would otherwise outlive the episode and keep showing up
-            # as hits for material that no longer exists.
-            conn.executemany(
-                "DELETE FROM knowledge_fts WHERE episode_id = ?", [(i,) for i in stale_ids])
-        conn.execute(
-            "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('purged_legacy_youtube_rows', '1')")
-        conn.commit()
+    # The marker-guarded purge of legacy YouTube rows (#497, #688) was removed
+    # (#1748): archived material must never be modified by startup.
 
     # One-time migration (#803): entry_conjugations -> entry_forms. entry_forms
     # generalizes the old tense x person grid to also cover noun/adjective
@@ -974,55 +1052,9 @@ def init_db() -> None:
             "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('backfilled_leeched_at', '1')")
         conn.commit()
 
-    # One-time cache flush (#1001): renditions, full texts and book pages
-    # generated before #1001 have the vocabulary glosses baked into their
-    # text ("mot (Bedeutung)", "词（pīnyīn - Gloss）"). Nothing writes those
-    # any more — the reader glosses words on demand instead (#967/#996) — but
-    # the stored copies would keep showing them forever.
-    #
-    # Dropped rather than rewritten: three storage formats and two languages
-    # families' annotation shapes would each need their own regex, and every
-    # one of these rows is a pure cache — Google Translate rebuilds it for
-    # free the next time the page is opened. Marker-guarded like every other
-    # destructive step in here (#688): production re-runs init_db() every two
-    # minutes, and without the marker this would wipe the caches forever.
-    already_flushed_glosses = conn.execute(
-        "SELECT value FROM app_settings WHERE key = 'flushed_inline_gloss_caches'"
-    ).fetchone()
-    if not already_flushed_glosses:
-        for table in ("knowledge_renditions", "knowledge_fulltexts", "book_renditions"):
-            try:
-                conn.execute(f"DELETE FROM {table}")
-            except sqlite3.OperationalError:
-                pass   # table not created yet on a database this old
-        conn.execute(
-            "INSERT OR REPLACE INTO app_settings (key, value) "
-            "VALUES ('flushed_inline_gloss_caches', '1')")
-        conn.commit()
-
-    # One-time transcript normalization (#500): NotebookLM ASR output stored
-    # before the fix is Traditional Chinese with per-character spacing —
-    # rewrite existing rows with the same cleanup podcast._normalize_transcript
-    # now applies on ingest (logic duplicated here because core.py must not
-    # import podcast.py — podcast.py imports database). Idempotent: already
-    # clean rows rewrite to themselves and are skipped.
-    import re as _re
-    try:
-        from zhconv import convert as _zh_convert
-    except ImportError:
-        _zh_convert = None
-    rows = conn.execute(
-        "SELECT id, transcript_zh FROM podcast_episodes "
-        "WHERE transcript_zh IS NOT NULL AND transcript_zh != ''"
-    ).fetchall()
-    for row in rows:
-        cleaned = _re.sub(r"(?<=[一-鿿　-〿＀-￯])\s+|\s+(?=[一-鿿　-〿＀-￯])", "", row["transcript_zh"])
-        if _zh_convert is not None:
-            cleaned = _zh_convert(cleaned, "zh-cn")
-        if cleaned != row["transcript_zh"]:
-            conn.execute("UPDATE podcast_episodes SET transcript_zh = ? WHERE id = ?",
-                         (cleaned, row["id"]))
-    conn.commit()
+    # The one-time cache flush of renditions/fulltexts/book pages (#1001) and
+    # the transcript rewrite (#500) were removed (#1748): archived data must
+    # never be modified by startup.
 
     # One-time migration (#610): the old prompt_templates table held at most one
     # custom template per mode; the new prompt_presets table supports several
@@ -1045,17 +1077,11 @@ def init_db() -> None:
         )
     conn.commit()
 
-    # One-time migration (issue #654): the story mode identifier "podcast" was
-    # renamed to "knowledge" (episodes now cover podcast/video/article sources).
-    # Rename any saved prompt_presets rows so Daniel's custom podcast-mode
-    # templates keep applying under the new mode name. Idempotent: after the
-    # first run there are no more mode='podcast' rows left to rename, so this
-    # is a no-op on every subsequent init_db() call (deploy.sh runs it every
-    # ~2 minutes on the server).
-    conn.execute("UPDATE prompt_presets SET mode = 'knowledge' WHERE mode = 'podcast'")
-    conn.commit()
+    # The rename of prompt_presets.mode 'podcast' -> 'knowledge' (#654) was
+    # removed (#1748): both modes are gone, existing preset rows stay as they are.
 
-    # One-time migration (#1049, phase 2 of the #1047 read-along umbrella):
+    # Structure-only migration (archiviert, #1748: audio_tracks is kept data).
+    # (#1049, phase 2 of the #1047 read-along umbrella):
     # audio_tracks needs the plain source text used as the alignment anchor
     # so the frontend can map cue char_start/char_end onto the rendered,
     # annotated HTML it actually displays. Idempotent (PRAGMA table_info
@@ -1065,15 +1091,8 @@ def init_db() -> None:
         conn.execute("ALTER TABLE audio_tracks ADD COLUMN source_text TEXT")
         conn.commit()
 
-    # Recover audio_jobs left 'running' by a process that died mid-job (#1053):
-    # whisper.cpp can take hours, and production restarts every ~2 minutes
-    # (deploy/deploy.sh) — a job that was genuinely running when that happened
-    # is now an orphan no worker will ever come back to finish. Naturally
-    # idempotent (not marker-guarded): once no row is left in 'running', this
-    # is a no-op on every subsequent restart, same as podcast_episodes'
-    # processing_started_at recovery (#598) this mirrors.
-    conn.execute("UPDATE audio_jobs SET status = 'pending', started_at = NULL WHERE status = 'running'")
-    conn.commit()
+    # The startup reset of audio_jobs left 'running' (#1053) was removed
+    # (#1748): archived data must never be modified by startup.
 
     conn.close()
 

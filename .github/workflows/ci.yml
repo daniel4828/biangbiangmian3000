@@ -19,7 +19,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install fastapi uvicorn anthropic edge-tts pyyaml openai python-multipart jieba pypinyin
+        run: pip install -r requirements.txt
 
       # Every .py file, not a hand-kept list. The old list covered main/srs/
       # importer/ai/tts + database/* + routes/* — so audio/, knowledge/,

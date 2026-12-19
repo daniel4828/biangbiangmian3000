@@ -1,7 +1,9 @@
 import re
+import threading
 import time
 from datetime import date
 
+import account_context
 from languages import DEFAULT_LANG, deck_root
 
 from .core import anki_today, get_db, _ensure_default_preset, _ensure_lang_preset
@@ -390,14 +392,26 @@ def parse_daily_deck_date(name: str, today: date | None = None) -> date | None:
 # created/renamed/restored or the calendar day rolls over, so a short TTL
 # cache collapses the N+1 to ~1 recompute per few seconds with negligible
 # staleness for a single-user app.
-_locked_deck_cache: dict = {"ts": 0.0, "value": None}
+_locked_deck_cache: dict = {"ts": 0.0, "value": None}  # single-user scope ("")
+_locked_deck_caches: dict = {}  # per account id (multi-user, T10 #1748)
+_locked_deck_caches_lock = threading.Lock()
 _LOCKED_DECK_CACHE_TTL = 10.0  # seconds
+
+
+def _locked_cache_for_scope() -> dict:
+    """The cache dict of the current account scope; the module-level
+    _locked_deck_cache stays the one for single-user mode without an account."""
+    key = account_context.scope_key()  # raises in multi-user mode without account
+    if key == "":
+        return _locked_deck_cache
+    with _locked_deck_caches_lock:
+        return _locked_deck_caches.setdefault(key, {"ts": 0.0, "value": None})
 
 
 def _invalidate_locked_deck_cache() -> None:
     """Force the next get_locked_deck_ids() call to recompute — called after any
     write that can change deck name/parent/deleted_at (issue #513 cache)."""
-    _locked_deck_cache["value"] = None
+    _locked_cache_for_scope()["value"] = None
 
 
 def get_locked_deck_ids() -> dict[int, str]:
@@ -406,9 +420,10 @@ def get_locked_deck_ids() -> dict[int, str]:
     of one. Locked decks contribute no due cards and cannot be reviewed until then.
     """
     now_ts = time.time()
-    if (_locked_deck_cache["value"] is not None
-            and now_ts - _locked_deck_cache["ts"] < _LOCKED_DECK_CACHE_TTL):
-        return _locked_deck_cache["value"]
+    cache = _locked_cache_for_scope()
+    cached = cache["value"]
+    if cached is not None and now_ts - cache["ts"] < _LOCKED_DECK_CACHE_TTL:
+        return cached
 
     today = anki_today()
     conn = get_db()
@@ -440,8 +455,8 @@ def get_locked_deck_ids() -> dict[int, str]:
             for kid in children.get(cur, []):
                 stack.append(kid["id"])
 
-    _locked_deck_cache["value"] = locked
-    _locked_deck_cache["ts"] = now_ts
+    cache["value"] = locked
+    cache["ts"] = now_ts
     return locked
 
 

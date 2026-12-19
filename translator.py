@@ -38,6 +38,8 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
+import account_context
+
 logger = logging.getLogger(__name__)
 
 _translators: dict[tuple[str, str], object] = {}
@@ -410,7 +412,9 @@ def _translate_with_timeout(t, text: str) -> str:
     (_WALK_DEADLINE_SECONDS, #1265), not a single request."""
     ex = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     try:
-        return ex.submit(t.translate, text).result(timeout=_WALK_DEADLINE_SECONDS)
+        # account_context.submit: the paid DeepSeek fallback inside translate()
+        # needs the caller's account (budget, model limit, cost log; #1748).
+        return account_context.submit(ex, t.translate, text).result(timeout=_WALK_DEADLINE_SECONDS)
     finally:
         ex.shutdown(wait=False)
 

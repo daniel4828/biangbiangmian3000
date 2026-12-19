@@ -22,8 +22,10 @@ def _load_env(path: str = ".env") -> None:
 
 _load_env()
 
+import account_context
 import database
 import importer
+import log_privacy
 
 # ---------------------------------------------------------------------------
 # Logging — set LOG_LEVEL=DEBUG in .env for verbose output
@@ -89,7 +91,10 @@ def _make_formatter() -> logging.Formatter:
 
 _handler = logging.StreamHandler(sys.stderr)
 _handler.setFormatter(_make_formatter())
-logging.root.setLevel(os.environ.get("LOG_LEVEL", "INFO").upper())
+# Default INFO; DEBUG (may contain learning content) is refused in multi-user
+# mode unless LOG_ALLOW_DEBUG_CONTENT=1 (log_privacy.py, T71).
+logging.root.setLevel(log_privacy.effective_level())
+_handler.addFilter(log_privacy.AccountFilter())
 logging.root.addHandler(_handler)
 logger = logging.getLogger("main")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -120,8 +125,10 @@ class _RingBufferHandler(logging.Handler):
 _log_buffer_handler = _RingBufferHandler(maxlen=4000)
 # Always use the plain (non-colored) formatter, regardless of whether stderr
 # is a tty, so the buffer never contains ANSI escape codes.
+# Every entry carries the account id (T71); the buffer stays admin-only.
+_log_buffer_handler.addFilter(log_privacy.AccountFilter())
 _log_buffer_handler.setFormatter(logging.Formatter(
-    "%(asctime)s [%(levelname)-5s] %(name)s: %(message)s",
+    "%(asctime)s [%(levelname)-5s] [%(account)s] %(name)s: %(message)s",
     datefmt="%H:%M:%S",
 ))
 logging.root.addHandler(_log_buffer_handler)
@@ -182,6 +189,16 @@ def main():
 # FastAPI app
 # ---------------------------------------------------------------------------
 
+def _api_docs_kwargs() -> dict:
+    """FastAPI kwargs that switch off Swagger UI / ReDoc / openapi.json in
+    multi-user mode (#1748, review S7): the UI loads its scripts from a CDN
+    (a third-party request, forbidden by the privacy rules) and the schema
+    lists every route to anyone. Single-user mode keeps the docs."""
+    if account_context.multi_user_enabled():
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {}
+
+
 try:
     import base64
     import binascii
@@ -190,7 +207,7 @@ try:
     import secrets
     import time
     from contextlib import asynccontextmanager
-    from fastapi import FastAPI, Form, Request
+    from fastapi import Depends, FastAPI, Form, Request
     from fastapi.staticfiles import StaticFiles
     from fastapi.responses import (
         FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse,
@@ -199,21 +216,21 @@ try:
     import uvicorn
 
     from offline import LOCAL_MODE, OFFLINE_MODE
-    from routes import decks, review, story, browse, imports, podcast as podcast_routes, knowledge as knowledge_routes, dictionary as dictionary_routes, tasks as tasks_routes, books as books_routes, mailbox as mailbox_routes, audio as audio_routes, ai_settings as ai_settings_routes
+    from routes import decks, review, story, browse, imports, dictionary as dictionary_routes, tasks as tasks_routes, ai_settings as ai_settings_routes, words as words_routes
+    from routes import account as account_routes
+    from routes import onboarding as onboarding_routes
+    import web_auth
 
     @asynccontextmanager
     async def lifespan(app):
-        # Recover podcast episodes orphaned by a mid-transcription restart/crash
-        # (#598): _process_episode marks an episode 'processing' while it works,
-        # so any 'processing' row at startup is a leftover (nothing runs yet) —
-        # flip it to 'error' so run_check's auto-retry reprocesses it, reusing
-        # any stored transcript. Best-effort: never block or crash startup.
-        try:
-            recovered = database.recover_orphaned_podcast_episodes()
-            if recovered:
-                logger.info("podcast: recovered %d episode(s) orphaned by a restart", recovered)
-        except Exception as e:
-            logger.warning("podcast: orphan recovery skipped at startup: %s", e)
+        if account_context.multi_user_enabled():
+            # Schema migrations + trash purge for every account database that
+            # exists (T41); single-user startup does this in __main__.
+            web_auth.migrate_account_databases()
+            # Owner's Postbote chat: quota answers (T66); no-op unless configured
+            import matrix_bridge
+            if matrix_bridge.start_loop():
+                logger.info("matrix_bridge: poll loop started")
         yield  # startup done; below runs at shutdown
         if os.environ.get("DEV_CLEAR_DB"):
             import shutil
@@ -228,7 +245,9 @@ try:
                 pass
             logger.info("[dev] DB and TTS cache cleared on exit.")
 
-    app = FastAPI(title="biangbiangmian3000", lifespan=lifespan)
+    app = FastAPI(title="biangbiangmian3000", lifespan=lifespan, **_api_docs_kwargs())
+    import limits
+    limits.install(app)  # per-account AI/TTS limits (#1748, T43)
 
     # gzip JSON/JS/CSS responses over ~500 bytes (issue #513: app.js is ~9000
     # lines uncompressed, and /api/decks etc. can also be sizeable JSON).
@@ -303,6 +322,11 @@ try:
             )
         return RedirectResponse("/login", status_code=303)
 
+    if account_context.multi_user_enabled() and _AUTH_ENABLED:
+        logger.warning(
+            "MULTI_USER is on: AUTH_USERNAME/AUTH_PASSWORD are ignored "
+            "(accounts come from the control database)")
+
     def _login_page(error: bool) -> HTMLResponse:
         html = pathlib.Path("static/login.html").read_text(encoding="utf-8")
         banner = '<p class="error">Wrong username or password.</p>' if error else ""
@@ -312,13 +336,18 @@ try:
         )
 
     @app.get("/login")
-    def login_form(request: Request, error: int = 0):
+    def login_form(request: Request, error: str = "0", reset: int = 0):
+        if account_context.multi_user_enabled():
+            return account_routes.login_form(
+                request, error if error not in ("", "0") else "", reset)
         if not _AUTH_ENABLED:
             return RedirectResponse("/", status_code=303)
-        return _login_page(bool(error))
+        return _login_page(error not in ("", "0"))
 
     @app.post("/login")
     def login_submit(request: Request, username: str = Form(""), password: str = Form("")):
+        if account_context.multi_user_enabled():
+            return account_routes.login_submit(request, username, password)
         if not _AUTH_ENABLED:
             return RedirectResponse("/", status_code=303)
         if not _credentials_ok(username, password):
@@ -344,6 +373,7 @@ try:
     # kein Präfix – alles andere unter /static/ bleibt geschützt.
     _PUBLIC_PATHS = frozenset({
         "/login",
+        "/api/health",
         "/static/manifest.webmanifest",
         "/static/icons/app-icon-192.png",
         "/static/icons/app-icon-512.png",
@@ -352,7 +382,9 @@ try:
 
     @app.middleware("http")
     async def require_auth(request: Request, call_next):
-        if not _AUTH_ENABLED or request.url.path in _PUBLIC_PATHS:
+        # Multi-user mode: web_auth.WebAuthMiddleware (below) does the work.
+        if (not _AUTH_ENABLED or request.url.path in _PUBLIC_PATHS
+                or account_context.multi_user_enabled()):
             return await call_next(request)
         cookie = request.cookies.get(_SESSION_COOKIE, "")
         if cookie and _session_cookie_valid(cookie):
@@ -361,82 +393,15 @@ try:
             return await call_next(request)
         return _unauthorized(request)
 
-    # Last-activity timestamp (#1053): scripts/audio_worker.py must only run
-    # whisper.cpp while Daniel is not using the server (it pins 3/4 CPU cores
-    # for hours), so something has to record "when did a human last actually
-    # do something here" for the worker to check against.
-    #
-# Two independent filters, because there are two different ways a request
-    # can arrive without a human behind it:
-    #
-    # 1. A BROWSER POLLING BY ITSELF. The header task indicator (#821) hits
-    #    /api/tasks every few seconds from every open tab, /api/mode is polled
-    #    every 60s in LOCAL_MODE, and every *-progress endpoint is polled while
-    #    something loads. A tab merely left open would otherwise look like
-    #    Daniel is at the keyboard forever. Prefix-matched, so a progress
-    #    endpoint with a path parameter (".../progress/{job_id}") is caught too.
-    #
-    # 2. THIS SERVER'S OWN CRON JOBS (#1071). scripts/due_check.py (every 5
-    #    minutes) and scripts/podcast_check.py (every 15) don't touch the
-    #    database directly the way knowledge_mail_check.py does — they make an
-    #    HTTP request to this very app. That 5-minute heartbeat kept the
-    #    timestamp permanently fresh, so audio_worker.py's "30 minutes idle"
-    #    gate NEVER opened and the queue never moved — while the log calmly
-    #    reported "1 分钟前还有动作", which looks completely normal.
-    #
-    #    The fix is NOT to add those two paths to the list below: the next cron
-    #    written against the HTTP API would silently bring the bug back. The
-    #    real dividing line is WHO is calling — a human is a browser holding
-    #    the signed session cookie (#666), while a script authenticates with
-    #    Basic Auth (curl/requests). So activity is only recorded for
-    #    cookie-authenticated requests. (iOS shortcuts open /add in a browser,
-    #    so they carry the cookie and still count.)
-    _ACTIVITY_EXCLUDED_PREFIXES = (
-        "/api/tasks",
-        "/api/mode",
-        "/api/sync/progress",
-        "/api/story-progress",
-        "/api/tts-progress",
-        "/api/add-word-ai/progress",
-        "/api/books/upload-progress",
-    )
-    _last_activity_write = [0.0]  # single-element list so the closure below can mutate it
+    # Multi-user authentication (T31): inert unless MULTI_USER is on (checked per
+    # request). Pure ASGI, so the account context reaches every endpoint.
+    app.add_middleware(web_auth.WebAuthMiddleware)
 
-    @app.middleware("http")
-    async def record_activity(request: Request, call_next):
-        response = await call_next(request)
-        path = request.url.path
-        # A 401 means the request was never actually authenticated (or auth
-        # is on and the cookie/Basic check failed) — that must not count as
-        # activity, or a bot hammering the login page would keep the worker
-        # locked out forever.
-        if response.status_code == 401:
-            return response
-        if any(path.startswith(p) for p in _ACTIVITY_EXCLUDED_PREFIXES):
-            return response
-        # Filter 2 (#1071): a valid session cookie means a browser, i.e. a
-        # person. Basic Auth means a script — including this server's own cron
-        # jobs, whose heartbeat is what broke the worker in the first place.
-        # With auth switched off entirely (run.dev.sh, LOCAL_MODE) there is no
-        # cookie to check, so every non-polling request counts, as before —
-        # those instances don't run the worker anyway.
-        if _AUTH_ENABLED:
-            cookie = request.cookies.get(_SESSION_COOKIE, "")
-            if not (cookie and _session_cookie_valid(cookie)):
-                return response
-        now = time.time()
-        # Throttled to once/minute — this fires on nearly every request, and
-        # writing app_settings on every single one would wear a hole in the
-        # table for no benefit: the worker only ever checks "within the last
-        # 30 minutes" (scripts/audio_worker.py), so minute-level resolution
-        # is more than enough.
-        if now - _last_activity_write[0] >= 60:
-            _last_activity_write[0] = now
-            try:
-                database.set_app_setting("last_user_activity", str(now))
-            except Exception as e:
-                logger.warning("record_activity: failed to write last_user_activity: %s", e)
-        return response
+    # Invitation and recovery tokens live in the URL path: log_privacy.request_path
+    # never logs them (T31, kept in T71).
+
+    # The "last_user_activity" middleware (#1053) only served the idle gate of
+    # scripts/audio_worker.py; it was removed with the audio queue (#1748).
 
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
@@ -446,12 +411,13 @@ try:
         if request.url.path == "/api/log":
             return response
         if request.method != "GET" or response.status_code >= 400:
-            params = dict(request.query_params)
-            readable = {k: (v[:30] + "…" if len(v) > 30 else v) for k, v in params.items()}
-            param_str = f"  {readable}" if readable else ""
-            logger.info("%s %s%s → %d  (%dms)",
-                        request.method, request.url.path, param_str,
-                        response.status_code, ms)
+            # Privacy (T71): route template or path, query KEYS only (values
+            # only for the allow-list in log_privacy), account id, no content.
+            logger.info("%s %s%s → %d  (%dms) acct=%s",
+                        request.method, log_privacy.request_path(request),
+                        log_privacy.redact_query(request.query_params),
+                        response.status_code, ms,
+                        log_privacy.request_account_id(request))
         return response
 
     # Request-timing middleware (issue #458 measurement) — logs how long every
@@ -476,6 +442,7 @@ try:
         ms = round((time.time() - start) * 1000)
 
         quiet = any(path.startswith(p) for p in _TIMING_QUIET_PREFIXES)
+        path = log_privacy.request_path(request)  # template, no ids/content
         if quiet:
             if ms > 500:
                 logger.warning("SLOW %s %s: %d ms", request.method, path, ms)
@@ -499,6 +466,10 @@ try:
         response = await call_next(request)
         if request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "public, max-age=60, must-revalidate"
+        elif request.url.path.startswith("/api/") and "cache-control" not in response.headers:
+            # T42: the back button / bfcache must not show the previous
+            # account's JSON after a logout.
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     if os.path.exists("static"):
@@ -524,20 +495,10 @@ try:
             "Expires": "0",
         })
 
-    # Standalone knowledge-base page (#681): the /add counterpart for material —
-    # paste a link or an article body from the phone without loading the app.
-    @app.get("/save")
-    def save_material_page():
-        return FileResponse("static/save.html", headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        })
-
     # Standalone AI dictionary page (#746): the /add counterpart for lookups —
     # type a word/phrase/sentence and get a structured, option-by-option
     # translation with a one-tap add into ★ List. Same "no app.js" reasoning
-    # as /add and /save: bookmarkable/home-screen, opens fast.
+    # as /add: bookmarkable/home-screen, opens fast.
     @app.get("/dict")
     def dictionary_page():
         return FileResponse("static/dict.html", headers={
@@ -555,31 +516,6 @@ try:
             "Pragma": "no-cache",
             "Expires": "0",
         })
-
-    # Bookmarkable knowledge-base tab links (#704): /knowledge/videos is the
-    # browsing counterpart to /add and /save — a clean URL for the iPhone home
-    # screen that lands on one sub-tab. Unlike those two this is *not* a
-    # standalone page: browsing needs the full app (detail view, new-word
-    # table, process buttons), so it just redirects into the app's hash route.
-    # Plural and singular both work, and an unrecognized kind falls back to
-    # podcasts rather than 404ing — same reasoning as the `day` parameter in
-    # #686: getting to the knowledge base is the point, don't fail over a typo.
-    _KNOWLEDGE_TAB_KINDS = {
-        "podcast": "podcast", "podcasts": "podcast",
-        "video": "video", "videos": "video",
-        # Reels are a frontend-only split of kind='video' (#764), but the
-        # bookmarkable URL has to exist all the same — /knowledge/reels is
-        # exactly the link Daniel wants on his home screen.
-        "reel": "reel", "reels": "reel", "instagram": "reel",
-        "article": "article", "articles": "article",
-        "newsletter": "newsletter", "newsletters": "newsletter",
-        "audiobook": "audiobook", "audiobooks": "audiobook",
-    }
-
-    @app.get("/knowledge/{kind}")
-    def knowledge_tab_page(kind: str):
-        tab = _KNOWLEDGE_TAB_KINDS.get(kind.lower(), "podcast")
-        return RedirectResponse(f"/#knowledge-{tab}", status_code=303)
 
     # Running-version info (issue #450): read the current commit once at
     # startup — deploy.sh restarts the process on every deploy, so process
@@ -615,18 +551,46 @@ try:
     def get_version():
         return _version_info
 
+    # Health check (T71): public, fast, no personal data, no AI/network calls.
+    @app.get("/api/health")
+    def get_health():
+        import health
+        return health.run_checks(version=_version_info.get("commit", "unknown"))
+
+    # Unhandled exceptions (T71): a stable JSON answer plus a short error_id
+    # that is also in the ERROR log (with traceback, which has source lines but
+    # no local variables), so a user can report it. Intentional HTTPException
+    # responses are not touched (Starlette routes them to its own handler).
+    async def unhandled_error_handler(request: Request, exc: Exception):
+        error_id = log_privacy.new_error_id()
+        logger.error("unhandled exception error_id=%s %s %s", error_id,
+                     request.method, log_privacy.request_path(request),
+                     exc_info=(type(exc), exc, exc.__traceback__))
+        if request.url.path.startswith("/api/"):
+            return JSONResponse(status_code=500, content={
+                "code": "internal_error",
+                "detail": "Something went wrong. Please try again.",
+                "error_id": error_id})
+        return PlainTextResponse(
+            f"Something went wrong. Please try again. (error id {error_id})",
+            status_code=500)
+
+    app.add_exception_handler(Exception, unhandled_error_handler)
+
+    # Accounts (T31): every route answers 404 unless MULTI_USER is on.
+    app.add_exception_handler(account_routes.AuthError, account_routes.auth_error_handler)
+    app.include_router(account_routes.router)
+    app.include_router(account_routes.info_router)
+    app.include_router(account_routes.admin_router)
+    app.include_router(onboarding_routes.router)
     app.include_router(decks.router)
     app.include_router(review.router)
     app.include_router(story.router)
     app.include_router(browse.router)
     app.include_router(imports.router)
-    app.include_router(podcast_routes.router)
-    app.include_router(knowledge_routes.router)
+    app.include_router(words_routes.router)
     app.include_router(dictionary_routes.router)
     app.include_router(tasks_routes.router)
-    app.include_router(books_routes.router)
-    app.include_router(mailbox_routes.router)
-    app.include_router(audio_routes.router)
     app.include_router(ai_settings_routes.router)
     # Sync only makes sense on a laptop copy — on the server these routes must
     # not exist at all, or a stray call would overwrite production (#625).
@@ -637,23 +601,27 @@ try:
     import threading
     import time
 
-    from pydantic import BaseModel
+    from pydantic import BaseModel, Field
 
     class LogBody(BaseModel):
-        action: str
+        action: str = Field(max_length=500)
 
     @app.post("/api/log")
     def log_ui_action(body: LogBody):
-        ui_logger.info("点击 → %s", body.action)
+        # Privacy (T71): the click text may be an element label (= content);
+        # only the function name / identifier is logged.
+        ui_logger.info("点击 → %s", log_privacy.clip_action(body.action))
         return {"ok": True}
 
-    @app.get("/api/logs")
+    # Access class admin (T41): the shared ring buffer holds the log lines of
+    # every account, and a restart affects all of them.
+    @app.get("/api/logs", dependencies=[Depends(web_auth.require_admin)])
     def get_logs(lines: int = 500):
         n = max(1, min(lines, 4000))
         recent = list(_log_buffer_handler.buffer)[-n:]
         return PlainTextResponse("\n".join(recent))
 
-    @app.post("/api/restart")
+    @app.post("/api/restart", dependencies=[Depends(web_auth.require_admin)])
     def restart_server():
         def _do_restart():
             time.sleep(0.3)
@@ -672,8 +640,13 @@ if __name__ == "__main__":
         main()
     elif app:
         import uvicorn
-        database.init_db()
-        database.purge_old_trash()
+        if account_context.multi_user_enabled():
+            # No account here: the app's lifespan migrates every existing
+            # account database (T41); new ones are created on first login.
+            logger.info("MULTI_USER on: skipping global init_db()/purge_old_trash()")
+        else:
+            database.init_db()
+            database.purge_old_trash()
         # PORT lets the offline instance (run.offline.sh) run alongside
         # anything already on 8000 — issue #612.
         uvicorn.run(app, host=os.getenv("HOST", "0.0.0.0"), port=int(os.getenv("PORT", "8000")),

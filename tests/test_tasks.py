@@ -17,7 +17,6 @@ import database
 import main
 import tts
 from routes import imports as import_routes
-from routes import podcast as podcast_routes
 from routes import story as story_routes
 from routes import tasks as task_routes
 
@@ -38,13 +37,11 @@ def clean_state():
     for d in (ai._story_progress, tts._preload_progress,
               import_routes._import_jobs, task_routes._ad_hoc):
         d.clear()
-    podcast_routes._PROCESSING_IDS.clear()
     story_routes._generating.clear()
     yield
     for d in (ai._story_progress, tts._preload_progress,
               import_routes._import_jobs, task_routes._ad_hoc):
         d.clear()
-    podcast_routes._PROCESSING_IDS.clear()
     story_routes._generating.clear()
 
 
@@ -113,14 +110,6 @@ def test_running_add_word_job_shows_up_but_a_finished_one_does_not(tmp_db):
 
     import_routes._import_jobs["abc123"]["status"] = "done"
     assert get_tasks()["count"] == 0
-
-
-def test_knowledge_item_being_processed_shows_its_title(tmp_db):
-    episode_id = database.create_pending_episode(
-        "abc", None, "Ein Podcast", "2026-08-19", "https://example.com/x")
-    podcast_routes._PROCESSING_IDS.add(episode_id)
-    task = get_tasks()["tasks"][0]
-    assert task["kind"] == "knowledge" and task["label"] == "Ein Podcast"
 
 
 def test_ad_hoc_registry_round_trip(tmp_db):

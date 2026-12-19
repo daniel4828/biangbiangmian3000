@@ -22,32 +22,6 @@ let _navSuppress = false;  // true while a restore closure replays a screen
 // that are not a place you can come back to (loading, done).
 function _navHere() {
   const view = _currentView;
-  if (view === 'knowledge') {
-    if (_knowledgeDetailId != null) {
-      const id = _knowledgeDetailId;
-      return { key: `knowledge:item:${id}`, restore: () => openKnowledgeItem(id) };
-    }
-    if (_knowledgeScreen === 'feed') {
-      const f = _podcastCurrentFeedId;
-      return { key: `knowledge:feed:${f}`, restore: () => openPodcastFeed(f) };
-    }
-    // The subs screen's two tabs are one location: flipping between them must
-    // not pile up history entries.
-    if (_knowledgeScreen === 'subs') {
-      const t = _subsTab;
-      return { key: 'knowledge:subs', restore: () => openKnowledgeSubs(t) };
-    }
-    if (_knowledgeScreen === 'tags')    return { key: 'knowledge:tags', restore: () => openKnowledgeTags() };
-    if (_knowledgeScreen === 'mailbox') return { key: 'knowledge:mailbox', restore: () => openMailbox() };
-    // No argument: an argument would reset the filter bar (see
-    // closeKnowledgeDetail).
-    return { key: 'knowledge:list', restore: () => openKnowledge() };
-  }
-  if (view === 'books') {
-    const id = _bookState.bookId, page = _bookState.pageNo, lang = _bookState.lang;
-    if (id) return { key: `books:${id}`, restore: () => openBook(id, page, lang) };
-    return { key: 'books', restore: () => openBooks() };
-  }
   // browse and review are restored by simply showing the view again: their
   // state is still in memory, so the scroll position, filters and the current
   // card survive — reloading them would throw all of that away. Both guard on
@@ -75,11 +49,14 @@ function _navHere() {
     const t = _archiveState.tab;
     return { key: `archive:${t}`, restore: () => openArchive(t) };
   }
-  if (view === 'listening') {
-    return { key: `listening:${_listeningState.status}`, restore: () => openListeningShelf(_listeningState.status) };
-  }
   if (view === 'stats')         return { key: 'stats', restore: () => openStats() };
-  if (view === 'settings')      return { key: 'settings', restore: () => openSettings() };
+  if (view === 'settings') {
+    // A settings sub-page is its own history entry, so Back returns to the list.
+    const page = _settingsPage;
+    return page
+      ? { key: `settings:${page}`, restore: () => { openSettings(); openSettingsPage(page); } }
+      : { key: 'settings', restore: () => openSettings() };
+  }
   if (view === 'decks')         return { key: 'decks', restore: () => _goHomeNow() };
   return null;
 }
@@ -148,8 +125,6 @@ function _goHomeNow() {
   rootDeckId = null; unfinishedMode = false; _sessionReviewedCount = 0;
   _multiLangSession = false;
   browseWords = []; _browseSelected.clear();
-  _knowledgeDetailId = null;
-  _bookState.bookId = null;
   loadDecks();
 }
 
@@ -1322,17 +1297,6 @@ function renderFsrsInspector() {
 document.addEventListener('keydown', async e => {
   const inInput = _isEditableFocusTarget(document.activeElement);
 
-  // Book reader (#836): ←/→ turn the page. Guarded on the reader actually
-  // being open — the jump-to-page box is an input, so `inInput` keeps arrow
-  // keys working normally inside it.
-  if (_currentView === 'books' && _bookState.bookId && !inInput &&
-      !e.metaKey && !e.ctrlKey && !e.altKey &&
-      (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-    e.preventDefault();
-    turnBookPage(e.key === 'ArrowRight' ? 1 : -1);
-    return;
-  }
-
   if (e.key === 'Escape') {
     if (_fsrsInspectorOpen()) {
       e.preventDefault();
@@ -1496,8 +1460,9 @@ document.addEventListener('keydown', async e => {
 
   // Alt+L (Option+L) toggles the logs viewer. Use e.code, not e.key: on macOS
   // Option+L produces the character '¬', so e.key wouldn't be 'L'.
+  // T44: server logs are admin-only (single user: always).
   if (e.code === 'KeyL' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-    if (!inInput) {
+    if (!inInput && _canSeeServerLogs()) {
       e.preventDefault();
       const overlay = document.getElementById('logs-modal-overlay');
       if (overlay && overlay.style.display !== 'none') closeLogsViewer();
@@ -2109,10 +2074,9 @@ document.addEventListener('click', function(e) {
   const fnMatch = onclickAttr.match(/^(?:event\.stopPropagation\(\);)?(\w+)/);
   const fnName = fnMatch ? fnMatch[1] : '';
 
-  const label = _UI_ACTION_MAP[fnName]
-    || (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 30)
-    || fnName
-    || el.tagName;
+  // Never the element text (#1748, T71): on a word list or a card it is the
+  // learner's own content. Function name, element id or tag only.
+  const label = _UI_ACTION_MAP[fnName] || fnName || (el.id ? `#${el.id}` : '') || el.tagName;
 
   const extra = fnName && !_UI_ACTION_MAP[fnName] ? '' : fnName ? ` [${fnName}]` : '';
   const action = `${label}${extra}`;

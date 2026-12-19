@@ -565,11 +565,11 @@ def test_a_language_without_a_lexicon_is_unchanged(annotator):
 
 
 # ---------------------------------------------------------------------------
-# routes.knowledge._with_entry_ids
+# routes.words._with_entry_ids
 # ---------------------------------------------------------------------------
 
 def test_entry_ids_fall_back_to_the_lemma(monkeypatch):
-    from routes import knowledge
+    from routes import words as knowledge
 
     calls = []
 

@@ -11,6 +11,8 @@ async function loadDecks({ keepView = false } = {}) {
       api('GET', '/api/langs').catch(() => ['zh']),
       api('GET', '/api/mode').catch(() => ({ offline: false })),
       api('GET', '/api/lang-settings').catch(() => null),
+      // T62: first-use facts (no cards / no reviews) for the empty states.
+      refreshFirstUseState().catch(e => { console.warn('first-use state unavailable', e); }),
     ]);
     _availableLangs = langs && langs.length ? langs : ['zh'];
     _renderHeaderSearchLang();
@@ -368,9 +370,6 @@ const _SIDE_MENU_ITEMS = `
       <button class="nav-btn" onclick="openBrowse()" title="Shortcut: B">Browse Cards</button>
       <button class="nav-btn" onclick="openStats()">Stats</button>
       <button class="nav-btn" onclick="openArchive()" title="Every generated story and every study session">📜 Archive</button>
-      <button class="nav-btn" onclick="openKnowledge()">🧠 Knowledge</button>
-      <button class="nav-btn" onclick="openBooks()" title="Read an uploaded book">📚 Books</button>
-      <button class="nav-btn" onclick="openListeningShelf()" title="Everything you can listen to">🎧 Listening</button>
       <button class="nav-btn" onclick="openSettings()" title="Customize shortcuts">⚙ Settings</button>
       <button class="nav-btn" onclick="openCostModal()">API Costs</button>
       <button class="nav-btn" onclick="openImportModal()" title="Shortcut: Command+I">Import</button>
@@ -378,12 +377,21 @@ const _SIDE_MENU_ITEMS = `
       <button class="nav-btn" onclick="createDeck()">New Deck</button>
       <button class="nav-btn" onclick="openTrash()">Trash</button>`;
 
+// T42: Account and Sign out exist in multi-user mode only. window.BBM_ACCOUNT
+// is set at boot (account.js) before the menu is built.
+function _sideMenuItems() {
+  if (!window.BBM_ACCOUNT) return _SIDE_MENU_ITEMS;
+  return _SIDE_MENU_ITEMS + `
+      <button class="nav-btn" onclick="openSettings(); openSettingsPage('account')">👤 Account</button>
+      <button class="nav-btn" onclick="logout()">Sign out</button>`;
+}
+
 function _ensureSideMenu() {
   if (document.getElementById('side-menu')) return;
   const nav = document.createElement('nav');
   nav.id = 'side-menu';
   nav.setAttribute('aria-label', 'Menu');
-  nav.innerHTML = '<div class="side-menu-items">' + _SIDE_MENU_ITEMS + '</div>';
+  nav.innerHTML = '<div class="side-menu-items">' + _sideMenuItems() + '</div>';
   nav.addEventListener('click', e => { if (e.target.closest('.nav-btn')) closeSideMenu(); });
   const backdrop = document.createElement('div');
   backdrop.id = 'side-menu-backdrop';
@@ -393,25 +401,9 @@ function _ensureSideMenu() {
   try {
     if (localStorage.getItem('sideMenuCollapsed') === '1') document.body.classList.add('side-menu-collapsed');
   } catch {}
-  let sx = null, sy = 0, fromEdge = false, fromRight = false;
-  document.addEventListener('touchstart', e => {
-    const t = e.touches[0];
-    sx = t.clientX; sy = t.clientY;
-    fromEdge = sx < 28;
-    fromRight = _isRightEdgeTouch(t);
-  }, { passive: true });
-  document.addEventListener('touchend', e => {
-    if (sx === null) return;
-    const t = e.changedTouches[0];
-    const dx = t.clientX - sx, dy = Math.abs(t.clientY - sy);
-    const open = document.body.classList.contains('side-menu-open');
-    if (!open && fromEdge && dx > 60 && dx > dy * 1.5) openSideMenu();
-    else if (open && dx < -60 && -dx > dy * 1.5) closeSideMenu();
-    // Phone: a swipe from the right edge to the left shows / hides the AI
-    // search composer (it covers part of the review card).
-    else if (!open && fromRight && dx < -60 && -dx > dy * 1.5) toggleSearchComposer();
-    sx = null;
-  }, { passive: true });
+  // T60: the edge swipes (open the menu, toggle the composer) are gone. They
+  // fought the OS back gesture; the tab bar and the "More" sheet replace the
+  // drawer, and the composer has its › button and edge tab.
   _initSearchComposerToggle();
 }
 
@@ -420,7 +412,7 @@ function _ensureSideMenu() {
 // gesture stays phone-only (< 1000px). State per browser in
 // localStorage.searchComposerHidden.
 // A touch starting in the right-edge strip belongs to the search-composer
-// swipe on phones; the other left-swipes (gloss mode, knowledge rows) skip it.
+// swipe on phones; the other left-swipes (gloss mode) skip it.
 function _isRightEdgeTouch(t) {
   return _isNarrow() && t.clientX > window.innerWidth - 28;
 }
@@ -450,9 +442,16 @@ function setSearchComposerHidden(hidden) {
 function toggleSearchComposer() {
   setSearchComposerHidden(!document.body.classList.contains('hs-hidden'));
 }
-function openSideMenu() { _ensureSideMenu(); document.body.classList.add('side-menu-open'); }
+// Below 1000px there is no drawer any more: the same entries live in the
+// "More" sheet (shell.js).
+function openSideMenu() {
+  _ensureSideMenu();
+  if (_isNarrow()) { openMoreSheet(document.getElementById('side-menu-btn')); return; }
+  document.body.classList.add('side-menu-open');
+}
 function closeSideMenu() { document.body.classList.remove('side-menu-open'); }
 function toggleSideMenu() {
+  if (_isNarrow() && typeof _shellSheet !== 'undefined' && _shellSheet) { closeMoreSheet(); return; }
   document.body.classList.contains('side-menu-open') ? closeSideMenu() : openSideMenu();
 }
 // ⌘B: on wide screens the menu is docked, so fold it away / bring it back
@@ -464,13 +463,6 @@ function toggleSideMenuCollapsed() {
   try { localStorage.setItem('sideMenuCollapsed', collapsed ? '1' : '0'); } catch {}
 }
 
-// Home suggestions (podcast + knowledge picks) are off unless switched on (#1393).
-function homeDiscoveryEnabled() {
-  try { return localStorage.getItem('homeDiscovery') === '1'; } catch { return false; }
-}
-function setHomeDiscoveryEnabled(on) {
-  try { localStorage.setItem('homeDiscovery', on ? '1' : '0'); } catch {}
-}
 // "Unfinished Cards" row on the home page: off unless switched on.
 function homeUnfinishedEnabled() {
   try { return localStorage.getItem('homeUnfinished') === '1'; } catch { return false; }
@@ -482,6 +474,7 @@ function setHomeUnfinishedEnabled(on) {
 
 function renderDecks(decks) {
   _ensureSideMenu();
+  if (typeof shellUpdateDueBadge === 'function') shellUpdateDueBadge(decks);
 
   const virtualDecks = decks.filter(d => d.virtual);
   const allDeck = virtualDecks.find(d => d.name === 'All');
@@ -524,12 +517,21 @@ function renderDecks(decks) {
     regularSection = `<div class="section-label section-label-row">Decks<button class="deck-sort-btn" onclick="toggleDeckSort()">${sortLabel}</button></div><div class="tree-card">${regularHtml}</div>`;
   }
 
+  // T62: first-use states. An account with no cards gets the empty state instead of
+  // the deck list; without any review the heatmap and the chart are only noise.
+  const firstUse = window.BBM_FIRST_USE || null;
+  if (firstUse && firstUse.has_cards === false) {
+    document.getElementById('view-decks').innerHTML = emptyStateHtml('learnNoWords');
+    _renderHeaderLangTabs();
+    return;
+  }
+  const noReviews = !!firstUse && firstUse.has_reviews === false;
   document.getElementById('view-decks').innerHTML =
-    (homeDiscoveryEnabled() ? '<section id="home-discovery" aria-label="Today’s listening and reading"></section>' : '') + filteredSection +
-    '<div id="home-calendar" class="hcal-card"></div>' +
-    '<div id="home-evolution" class="hcal-card"></div>' + regularSection;
+    homeFirstUseHtml(allDeck) +
+    filteredSection +
+    (noReviews ? '' : '<div id="home-calendar" class="hcal-card"></div>' +
+                      '<div id="home-evolution" class="hcal-card"></div>') + regularSection;
   _renderHeaderLangTabs();
-  if (typeof initHomeDiscovery === 'function') initHomeDiscovery();
   if (typeof initHomeCalendar === 'function') initHomeCalendar();
   if (typeof initHomeEvolution === 'function') initHomeEvolution();
 }

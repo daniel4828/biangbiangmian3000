@@ -1,22 +1,3 @@
-#home-discovery { margin-bottom: 24px; }
-#home-discovery:empty { display: none; }
-.home-coffee { padding: 16px 18px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
-.home-discovery-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; color: var(--muted); }
-.home-discovery-heading strong { color: var(--text); }
-.home-coffee-link { display: block; margin-top: 10px; color: var(--primary); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
-.home-coffee-link span { display: block; margin-top: 7px; font-size: 12px; font-weight: 400; }
-.home-picks-heading { margin: 16px 0 8px; }
-.home-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.home-pick { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); background: var(--card); color: var(--text); text-decoration: none; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
-.home-pick-kind { color: var(--muted); font-size: 11px; text-transform: capitalize; }
-.home-pick:hover, .home-coffee-link:hover { color: var(--primary); text-decoration: underline; }
-.home-pick:focus-visible, .home-coffee-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
-.home-discovery-empty { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
-@media (max-width: 480px) {
-  .home-picks { gap: 6px; }
-  .home-pick { padding: 8px; font-size: 12px; }
-}
-
 :root {
   /* 品牌色为靛蓝（#1260），已恢复 #1670 之前的配色 */
   --bg:        #f5f6fa;
@@ -463,8 +444,11 @@ body.ra-fullscreen-open #error-banner {
 #view-decks { display: none; }
 
 .n-new { color: var(--primary); }
-.n-lrn  { color: var(--hard); }
-.n-rev  { color: var(--good); }
+/* Light mode: darker than --hard/--good for >= 4.5:1 text contrast; dark mode keeps the variables. */
+.n-lrn  { color: #9a4a08; }
+.n-rev  { color: #166534; }
+:root[data-theme="dark"] .n-lrn { color: var(--hard); }
+:root[data-theme="dark"] .n-rev { color: var(--good); }
 .n-zero { color: var(--border); }
 /* Learning cards whose step isn't due yet — pending, not reviewable now (#1032) */
 .n-soon { color: var(--muted); font-weight: 600; margin-left: 2px; }
@@ -3398,6 +3382,28 @@ a.nav-btn { text-decoration: none; }
   #view-settings-content .keymap-panel { padding: 12px; }
   #view-settings-content .keymap-row { flex-wrap: wrap; }
 }
+
+/* T44: scope tag next to a panel heading (This device / Your account / Per language / Per deck).
+   Muted pill, wraps below the title on narrow screens. */
+.keymap-heading .scope-tag, .scope-tag {
+  display: inline-block; vertical-align: middle; margin-left: 6px;
+  padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--hover-bg); color: var(--muted);
+  font-size: 11px; font-weight: 600; line-height: 1.6; letter-spacing: 0.02em;
+  text-transform: none; white-space: nowrap;
+}
+.keymap-heading { overflow-wrap: anywhere; }
+
+/* T42: account settings page */
+.acct-form { display: flex; flex-direction: column; gap: 8px; }
+.acct-form input { width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 8px 10px; }
+.acct-msg { font-size: 13px; min-height: 1.2em; }
+.acct-msg.err { color: var(--danger, #e06c5a); }
+.acct-session { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid rgba(128,128,128,0.15); }
+.acct-session-text { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.acct-btn { min-height: 44px; padding: 8px 14px; border: 1px solid var(--border,#ccc); border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.acct-btn:hover { border-color: var(--primary); color: var(--primary); }
+.acct-signout { width: 100%; margin-top: 4px; border-color: var(--danger, #e06c5a); color: var(--danger, #e06c5a); }
 
 /* — Podcasts view (#480) — */
 .podcast-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
@@ -6423,9 +6429,9 @@ body.gloss-on [data-gloss-tr]::after {
 }
 #add-word-submit {
   flex: 0 0 auto;
-  padding: 0 24px;
+  padding: 0 18px;
   min-height: 52px;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
   background: var(--primary);
   color: var(--on-primary, #fff);
@@ -6442,6 +6448,31 @@ body.gloss-on [data-gloss-tr]::after {
   transform: none;
 }
 
+/* Target choice (T63): segmented control, 44px tall */
+.add-word-target {
+  display: flex;
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.awt-btn {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 16px;
+  background: var(--bg);
+  color: var(--text);
+  border: none;
+  cursor: pointer;
+}
+.awt-btn + .awt-btn { border-left: 1px solid var(--border); }
+.awt-btn.awt-active {
+  background: var(--primary);
+  color: var(--on-primary, #fff);
+  font-weight: 600;
+}
 #add-word-hint {
   margin-top: 10px;
   color: var(--muted);
@@ -7566,64 +7597,6 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
   .browse-search-row input { order: -1; flex: 1 1 100%; min-width: 0; font-size: 16px; }
   .browse-search-row select { flex: 1 1 0; min-width: 0; max-width: none; text-overflow: ellipsis; }
 }
-
-/* ── Book reader (#836) ─────────────────────────────────────────────────── */
-.book-upload-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  margin-top: 8px;
-}
-.book-upload-row input[type="text"] { flex: 1 1 160px; min-width: 120px; }
-
-.book-reader-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-.book-reader-title {
-  flex: 1;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Reading text, not UI text: bigger and looser than the panels around it. */
-.book-page {
-  font-size: 1.15rem;
-  line-height: 1.9;
-}
-.book-page p { margin: 0 0 1em; }
-.book-page p:last-child { margin-bottom: 0; }
-
-.book-reader-nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 12px 0;
-}
-.book-reader-nav input[type="number"] { width: 4.5em; text-align: center; }
-
-/* Chapter table of contents (#864) */
-.book-chapter-row {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border);
-}
-.book-chapter-row:last-child { border-bottom: none; }
-.book-chapter-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.book-chapter-number { font-weight: 600; opacity: 0.7; }
-.book-chapter-title { font-weight: 600; flex: 1 1 auto; }
-.book-chapter-concept { margin-top: 4px; }
-.book-chapter-error { margin-top: 4px; color: #dc2626; }
 
 /* ── Category switches in deck settings (#879) ───────────────────────────────
    These three decide whether a category's cards reach the queue, the due

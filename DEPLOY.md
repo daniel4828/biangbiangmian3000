@@ -241,6 +241,7 @@ crontab（两行标记之间的块，幂等；其余 cron 行不动；顺带删�
 - 先看计划不删：`python3 scripts/backup_retention.py --dir data/backups`（默认 dry-run）
 - 恢复：`zstd -d data/backups/srs_<时间>.db.zst -o /tmp/restore.db`，检查后停服务再替换 `data/srs.db`（同时删掉旧的 `-wal`/`-shm`）
 - 需要 `apt install zstd`（没有时脚本照常备份，只是不压缩）
+- 多用户安装（`data/accounts.db` 存在，#1748）：`backup_db.sh` 改为调用 `scripts/backup_all.py`，写一整套 `data/backups/set_<时间>/`（控制库 + 所有账号库 + 学习媒体 + `manifest.json` + `COMPLETE`）；保留规则相同、整套一起保留/删除。恢复用 `scripts/restore_set.py`，步骤见 `docs/multi-user-release/OPERATIONS.md`
 
 **强烈建议做异地备份**：定期把服务器上的备份 `rsync` 回本地 Mac，防止服务器本身出问题导致数据全部丢失：
 

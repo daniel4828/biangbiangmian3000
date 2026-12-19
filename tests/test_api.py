@@ -88,6 +88,18 @@ def tmp_db(tmp_path, monkeypatch):
     return db_file
 
 
+@pytest.fixture(autouse=True)
+def _no_background_topup(monkeypatch):
+    """The story GET starts a background "top-up" thread for words without a
+    sentence (routes/story.py, _maybe_start_topup). In these tests it outlived
+    its test: it ran against the next test's temp DB ("no such table: decks")
+    and called the *next* test's `ai.generate_story` mock, so
+    test_returns_null_when_no_due_cards failed now and then (#1748). The top-up
+    has its own tests (test_stale_sentence.py, test_ai.py); here it is off."""
+    import routes.story as story_routes
+    monkeypatch.setattr(story_routes, "_maybe_start_topup", lambda *a, **k: None)
+
+
 @pytest.fixture
 def populated_db(tmp_db, tmp_path):
     """tmp_db with 2 words already imported. Returns the Kouyu deck_id."""

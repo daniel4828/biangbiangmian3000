@@ -1,5 +1,6 @@
 import os
 
+import account_context
 import database
 from offline import is_offline
 from .queue_manager import QueueManager
@@ -22,8 +23,42 @@ def ai_disabled() -> bool:
 # query param. Same literal as database.cards.MULTI_LANG.
 MULTI_LANG = "multi"
 
-# Shared singleton — imported by review.py and browse.py
-queue_mgr = QueueManager()
+class _AccountQueueManager:
+    """Thin proxy with the QueueManager API: every call goes to the QueueManager
+    of the CURRENT account (#1748, T40). Queue keys contain deck ids and card
+    ids, which are per database and collide between accounts, so one shared
+    QueueManager would serve Alice's cards to Ben. invalidate() therefore only
+    discards the current account's queues. In multi-user mode without an
+    account every call raises NoAccountError (fail closed)."""
+
+    def __init__(self) -> None:
+        self._managers = account_context.AccountScoped(QueueManager)
+
+    def get_next(self, key, build_fn, today, now):
+        return self._managers.get().get_next(key, build_fn, today, now)
+
+    def after_review(self, key, card_id, updated, buried_sibling_ids=None):
+        return self._managers.get().after_review(key, card_id, updated, buried_sibling_ids)
+
+    def discard_everywhere(self, card_ids):
+        return self._managers.get().discard_everywhere(card_ids)
+
+    def soft_requeue(self, key, card_id, due):
+        return self._managers.get().soft_requeue(key, card_id, due)
+
+    def count_new(self, key):
+        return self._managers.get().count_new(key)
+
+    def invalidate(self, key=None):
+        return self._managers.get().invalidate(key)
+
+    def clear_all(self) -> None:
+        """Drop every account's queues (tests, shutdown)."""
+        self._managers.clear_all()
+
+
+# Shared proxy — imported by review.py and browse.py; keeps the old public name.
+queue_mgr = _AccountQueueManager()
 
 
 def leaf_ids(deck_id: int, category: str, lang: str | None = None) -> list[int]:

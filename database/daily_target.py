@@ -351,12 +351,19 @@ def ensure_daily_target(lang: str = 'zh') -> int:
         bindings = {(r['lang'], r['category']): r['preset_id']
                     for r in conn.execute('SELECT lang, category, preset_id FROM category_presets')}
 
+        # Pro Aufruf zwischengespeichert: die Overrides ändern sich hier nicht,
+        # vorher lief dieselbe Abfrage einmal pro Karte (3.100 Mal bei 2.400
+        # fälligen Karten, gemessen mit scripts/bench_journeys.py, #1748 T70).
+        limit_cache = {}
+
         def _limit(pid, category):
-            o = conn.execute('SELECT new_per_day FROM preset_category_overrides WHERE preset_id=? AND category=?',
-                             (pid, category)).fetchone()
-            if o and o['new_per_day'] is not None:
-                return o['new_per_day']
-            return presets[pid]['new_per_day']
+            key = (pid, category)
+            if key not in limit_cache:
+                o = conn.execute('SELECT new_per_day FROM preset_category_overrides WHERE preset_id=? AND category=?',
+                                 (pid, category)).fetchone()
+                limit_cache[key] = (o['new_per_day'] if o and o['new_per_day'] is not None
+                                    else presets[pid]['new_per_day'])
+            return limit_cache[key]
 
         def _caps(deck_id, category):
             # Gleiche Limits wie die Warteschlange: Blatt-Deck (inkl. #1372-Bindung) + „All“.

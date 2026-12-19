@@ -2,6 +2,8 @@
 
 > 从 `CLAUDE.md` 原文搬来（#1739）。改这一块之前先读完本文件；改完的架构决策写回这里。
 
+> 🔴 **已于 #1748 移除**：知识库、播客、信箱、Signal/邮件入口及其摘要/rendition 代码已全部删除（表和数据留在库里不动）。书籍阅读器（`books/`、`routes/books.py`、`static/js/books.js`、故事的 book 模式）已于 #1748（D13）一并移除，`book*` 表和数据留在库里不动；旧的 book 故事仍可显示，单词 Again 重生成退化为普通句子。仍然保留的只有生词标注（`annotate/`、`zh_annotate.py`）。下面的文字仅作历史参考。
+
 ## 知识库（Knowledge Base，#650–#655）
 
 - **Spotify 单集分享（#1238）**：网页加链接、Signal Note to Self、邮件 URL 都走 `knowledge.ingest.ingest_url` → `knowledge/spotify.py`。支持普通、国际化、embed 单集地址及 `spotify.link`（只允许跳转到 Spotify）；节目/歌曲地址明确拒绝。
@@ -228,7 +230,7 @@ Daniel 用他的 Gmail 地址订阅各种邮件通讯，但**不希望全部自�
 - 搜索交给 IMAP 服务器做（`OR FROM x SUBJECT x`）：客户端过滤等于把整箱信头下载下来再扔掉
 - 测试见 `tests/test_mailbox_view.py`
 
-## 书籍阅读器（#836）
+## 书籍阅读器（#836）— 已于 #1748（D13）移除，以下仅作历史参考
 
 上传一本德语/英语的 EPUB 或 PDF，用正在学的语言逐页阅读：每页翻译成目标语言，HSK 4 以上、又不在词库里的词就地标上 `词（pīnyīn - 德语释义）`——和知识库素材一模一样的读法。界面在主页 `📚 Books`。
 

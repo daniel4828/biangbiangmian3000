@@ -11,6 +11,7 @@ survive into a mode that cannot read it.
 """
 
 import pathlib
+import re
 from unittest.mock import patch
 
 import pytest
@@ -65,18 +66,17 @@ class TestPipelineModel:
 
 class TestRequestedModel:
 
-    def test_sentinel_survives_for_paste_and_contextsummary(self):
+    def test_sentinel_survives_for_paste(self):
         """The routes validate before _generate_and_store; _validated_model would
         turn the sentinel into DEFAULT_MODEL here and paste would silently run on
         DeepSeek instead of BRIEFING_MODEL."""
-        for mode in ("paste", "contextsummary"):
-            assert story_routes._requested_model(
-                story_routes.SERVER_MODEL_SENTINEL, mode) == story_routes.SERVER_MODEL_SENTINEL
+        assert story_routes._requested_model(
+            story_routes.SERVER_MODEL_SENTINEL, "paste") == story_routes.SERVER_MODEL_SENTINEL
 
     def test_sentinel_is_rejected_for_every_other_mode(self):
         """No other branch knows how to read it, so it must not get through as a
         model name."""
-        for mode in ("story", "qa", "expository", "kahneman", "knowledge", "book", "briefing"):
+        for mode in ("story", "qa", "expository", "kahneman", "contextsummary", "knowledge", "book", "briefing"):
             assert story_routes._requested_model(
                 story_routes.SERVER_MODEL_SENTINEL, mode) != story_routes.SERVER_MODEL_SENTINEL
 
@@ -108,9 +108,10 @@ def test_no_mode_disables_the_model_select():
     assert "modelSel.disabled = false;" in app_js
 
 
-def test_both_pipeline_modes_default_to_the_server_placeholder():
+def test_paste_mode_defaults_to_the_server_placeholder():
     app_js = _app_js()
     assert "paste: SERVER_MODEL_VALUE," in app_js
-    assert "contextsummary: SERVER_MODEL_VALUE," in app_js
-    # The dropdown option itself must exist for exactly these two modes.
-    assert "const SERVER_MODEL_MODES = ['paste', 'contextsummary'];" in app_js
+    # contextsummary was removed with the knowledge base (#1748).
+    assert "contextsummary: SERVER_MODEL_VALUE," not in app_js
+    m = re.search(r"const SERVER_MODEL_MODES = \[([^\]]*)\];", app_js)
+    assert m and "'paste'" in m.group(1) and "contextsummary" not in m.group(1)

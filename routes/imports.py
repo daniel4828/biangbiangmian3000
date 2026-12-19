@@ -7,12 +7,15 @@ import time
 import uuid
 from datetime import timedelta
 
+import account_context
+import account_state
 import ai
 import database
 import importer
 import irregular_cards
 import verb_grammar
-from fastapi import APIRouter, Form, HTTPException, UploadFile
+import web_auth
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from languages import DEFAULT_LANG, get_lang_config, is_valid_lang
 
 from .utils import ai_disabled, queue_mgr
@@ -26,7 +29,7 @@ router = APIRouter()
 # Now the request just kicks off a daemon thread and returns a job id; the
 # frontend polls /api/import/progress/{job_id} for status.
 # ---------------------------------------------------------------------------
-_import_jobs: dict[str, dict] = {}
+_import_jobs = account_state.ScopedDict()  # per account (#1748, T40): foreign job id -> 404
 _import_jobs_lock = threading.Lock()
 _MAX_IMPORT_JOBS = 10
 
@@ -135,7 +138,8 @@ async def upload_import(
                     "started_at": started_at,
                 }
         except Exception as e:
-            logger.exception("Unhandled error during import (deck_id=%s): %s", deck_id, e)
+            logger.exception("Unhandled error during import (deck_id=%s): %s",
+                             deck_id, type(e).__name__)
             with _import_jobs_lock:
                 started_at = _import_jobs.get(job_id, {}).get("started_at", time.time())
                 _import_jobs[job_id] = {
@@ -145,7 +149,7 @@ async def upload_import(
                     "started_at": started_at,
                 }
 
-    threading.Thread(target=_run_import, daemon=True).start()
+    account_context.spawn(_run_import)
     return {"job_id": job_id}
 
 
@@ -158,7 +162,9 @@ def import_progress(job_id: str):
     return job
 
 
-@router.post("/api/import/directory")
+# Access class owner (T41): reads an arbitrary directory of the server's host
+# (imports_dir comes from the client), so it is bound to the owner's setup.
+@router.post("/api/import/directory", dependencies=[Depends(web_auth.require_owner)])
 async def import_from_directory(
     deck_id: int | None = Form(None),
     deck_path: str | None = Form(None),
@@ -311,8 +317,8 @@ def _validate_word_for_lang(word: str, lang: str) -> None:
 def _generate_and_import_word(word_zh: str, lang: str, deck_id: int,
                               due_offset_days: int, to_list: bool) -> dict:
     """Generate a full AI entry for word_zh and import it — the one code path
-    behind both the /api/add-word-ai background job and the Signal word inbox
-    (#1041, knowledge/signal_inbox.py). Raises on failure; never writes a
+    behind the /api/add-word-ai background job (the Signal word inbox, #1041,
+    was removed in #1748). Raises on failure; never writes a
     partial/garbage entry.
     """
     yaml_text = ai.generate_word_entry_yaml(word_zh, lang=lang)
@@ -514,7 +520,8 @@ def add_word_ai(body: dict):
                     "started_at": started_at,
                 }
         except Exception as e:
-            logger.exception("add_word_ai failed for %r: %s", word_zh, e)
+            logger.exception("add_word_ai failed (%d chars): %s",
+                             len(word_zh or ""), type(e).__name__)
             with _import_jobs_lock:
                 started_at = _import_jobs.get(job_id, {}).get("started_at", time.time())
                 _import_jobs[job_id] = {
@@ -524,7 +531,7 @@ def add_word_ai(body: dict):
                     "started_at": started_at,
                 }
 
-    threading.Thread(target=_run, daemon=True).start()
+    account_context.spawn(_run)
     return {"job_id": job_id, "deck_path": deck_path}
 
 
@@ -630,7 +637,8 @@ def seed_irregular_form_cards(activate: bool = False, lang: str = "es") -> dict:
                         r["id"], {"creating": leaf_decks["creating"]}, saved_deck_id, target_day):
                     activated.append(r["word_zh"])
             except Exception as e:
-                logger.exception("activating form card %r failed: %s", r["word_zh"], e)
+                logger.exception("activating form card (entry #%s) failed: %s",
+                                 r["id"], type(e).__name__)
                 errors.append(f"{r['word_zh']}: {e}")
     return {"created": created, "skipped": skipped, "errors": errors, "activated": activated}
 

@@ -7,20 +7,37 @@
 ```
 ├── CLAUDE.md              # 本文件
 ├── main.py                # CLI 入口 + FastAPI 应用（含 Basic Auth 中间件）
+│
+│   # ── 多用户（#1748）──
+├── auth.py                # 账号规则与流程：Argon2id 密码哈希、令牌、校验、登录限流、会话、邀请、找回（SQL 在 database/accounts.py）
+├── web_auth.py            # 多用户请求认证（T31）：纯 ASGI 中间件，解析会话 Cookie `bbm_session`（脚本回退 Basic），未认证 401/303，CSRF 同源检查，在 account_context.use() 里运行下游
+├── account_context.py     # 每请求的账号上下文（T10）：ContextVar，`get_db()` 据此选库并失败即关闭；线程要用 spawn()/submit()
+├── account_state.py       # 按账号隔离的进程内注册表（T40）：ScopedDict / ScopedSet
+├── route_policy.py        # 每条 HTTP 路由的访问类别（T41）：public / member / owner / admin，唯一事实来源，`tests/test_route_authorization.py` 校验
+├── limits.py              # 每账号费用上限（T43）：每日 AI 预算与每日新合成 TTS 字符数，owner 与单用户不限
+├── log_privacy.py         # 日志隐私规则（T71）：绝不记录学习内容、令牌、Cookie
+├── owner_adoption.py      # 把现有单用户库原地收编为 owner 账号（T50）：预检 → 备份 → 指纹 → 账号 → 加法迁移 → 校验，可重复执行
+├── mailer.py              # 纯 SMTP 发信（复习收尾提醒 #701 用，原在 podcast.py，#1748 搬出）
 ├── languages.py           # 语言注册表（每种语言的 TTS/翻译源/分词/AI 提示词参数/功能开关）
 ├── schema.sql             # 数据库模式
 ├── database/              # 所有数据库访问（其他文件不写原始 SQL）
 │   ├── core.py            # 连接管理、迁移
-│   └── cards.py / decks.py / entries.py / presets.py / stories.py / browse.py / stats.py / podcast.py
+│   ├── cards.py / decks.py / entries.py / presets.py / stories.py / browse.py / stats.py
+│   │                      #   （podcast/knowledge/knowledge_chat/mailbox/audio/search/home 已于 #1748 删除，表留在库里）
+│   ├── accounts.py        # 控制数据库 data/accounts.db 的全部 SQL（#1748）：账号、邀请、会话、找回链接、审计、登录尝试计数；不被 `database/__init__.py` 星号导入，用 `from database import accounts`
+│   ├── onboarding.py      # 新成员首次使用状态与引导写入（T62）：三条 LIMIT 1 查询 + 一个事务里的 `apply_onboarding()`
+│   └── review_ops.py      # 复习操作表（T21/T22）：重试保护（客户端 op_id）与持久化 Undo，作用在当前账号自己的库上
 ├── routes/                # FastAPI 路由模块
-│   ├── browse.py / decks.py / imports.py / review.py / story.py / podcast.py / knowledge.py（`POST /api/knowledge/add`，#651/#652）
-│   ├── mailbox.py         # 信箱（#960）：列 Gmail 信封、按需处理单封、发件人自动开关
+│   ├── browse.py / decks.py / imports.py / review.py / story.py / words.py（known-words / new-words / translate-sentences，#1748 前在 knowledge.py）
+│   ├── account.py         # 账号路由（T31，仅多用户模式，否则 404）：登录/登出、邀请、找回、自己的账号、管理员功能
+│   ├── onboarding.py      # 新成员首次使用引导（T62）：`GET/POST /api/onboarding`
 │   ├── tasks.py           # 顶栏后台任务指示器（#821）：`GET /api/tasks` 聚合各子系统已有的进度状态
-│   ├── books.py           # 书籍阅读器 API（#836）：上传/列表/删除/取一页/存进度
 │   ├── sync.py            # 一键同步（#625，只在笔记本实例注册）
 │   ├── queue_manager.py   # Anki v3 风格持久会话队列
 │   └── utils.py           # 共用工具（DISABLE_AI, leaf_ids, queue_manager 单例）
-├── static/                # 前端（#1668 起 app.js 拆成多个普通 <script>：static/app.js = 核心/状态，static/js/{home,browse,settings,knowledge,player,knowledge-detail,tools,review,story-setup,misc,stats,books,boot}.js，按 index.html 的顺序加载，boot.js 必须最后；加载时只能用本文件或更早文件里定义的名字。测试读前端源码一律走 tests/frontend_source.py / .cjs，别再直接读 static/app.js；index.html + style.css；shared.js = 两页共用的 api()/addWordViaAi()，add.html = 独立加词页 #668，save.html = 独立收藏页 #681，dict.html = 独立 AI 词典页 #746，login.html = 登录页 #666；这三个独立页都故意不加载 app.js）
+├── static/                # 前端（#1668 起 app.js 拆成多个普通 <script>：static/app.js = 核心/状态，static/js/{account,onboarding,home,browse,settings,tools,review,story-setup,misc,stats,archive,shell,boot}.js（另有 key-capture.js、word-tools.js），按 index.html 的顺序加载，boot.js 必须最后；加载时只能用本文件或更早文件里定义的名字。knowledge.js / player.js / knowledge-detail.js / save.html 已于 #1748 删除。测试读前端源码一律走 tests/frontend_source.py / .cjs，别再直接读 static/app.js；index.html + style.css；shared.js = 两页共用的 api()/addWordViaAi()，add.html = 独立加词页 #668，dict.html = 独立 AI 词典页 #746，login.html = 登录页 #666，invite.html / recover.html = 邀请与找回页（#1748）；这些独立页都故意不加载 app.js）
+│   ├── js/account.js      # 每个账号的浏览器状态（T42）：设备级键保留，其余 localStorage/sessionStorage/Cache Storage 在换账号或登出时清空；`initAccountState()` 在 boot.js 之前执行
+│   └── js/onboarding.js   # 三步首次使用引导与空状态（T62）
 │
 │   # ── 调度与导入 ──
 ├── srs.py                 # 调度编排：学习步骤、状态转换，调用 fsrs.py
@@ -30,12 +47,8 @@
 │
 │   # ── AI、内容与语音 ──
 ├── ai.py                  # AI 提供商调用（每种提示词类型一个函数）
-├── podcast.py             # 播客爬虫（#479）：播客 RSS 直链发现新单集（#497，退役 YouTube/yt-dlp）、每源 auto_process 开关+非自动源只入库元数据（#502，podcast_feeds 表）、转录链 NotebookLM 免费主力+听悟+Whisper 保底、单步异常不中止整链（#510 重排，链式降级，原 #498/#485/#486）、摘要 NotebookLM chat.ask 免费优先+DeepSeek/gpt API 链回退（api 路径内部 DeepSeek 优先省钱，#532；勾了 china-kritisch 的素材跳过 DeepSeek 直接用 OpenAI，#731）、邮件通知+Signal 通知（signal-cli 关联设备，发 Note to Self，#521，二者独立可选、互不影响；消息抬头播客名·星期·日期、链接在末尾，单集日期按 Europe/Berlin 显示，#532）、摘要 table.media 风格（`<p>` 段落+每段首句 `<b>` 加粗总结，#567）+详情页 Regenerate summary 按钮、邮件主题=`播客名 - 单集标题`（查不到播客名只用标题，不要退回死前缀）+ `summary_zh` 开头中文总结（#708 起是 `summary_de` 的**完整翻译**：同段落数、同顺序、同事实，同样 `<p>`+段首 `<b>`，HSK4-5 用词；提示词里德语先写、中文后译，JSON 里 `summary_de` 排在前面；渲染三处——邮件 `podcast._summary_zh_html`、详情页 `app.js._summaryZhHtml` 均"先全转义再放行 `<p>/<b>/<strong>/<em>/<i>/<br>`"，Signal 用 `_summary_to_plain_text` 剥标签；#708 之前的旧条目是纯文本，两处渲染都按空行补 `<p>`；**是增量不是必需**——成功判定只看 `summary_de`，模型漏掉中文总结不能让整集失败）+ **德语摘要就是纯德语**（#979，撤销 #631 的 `pinyin/汉字` 标注和中文公司名）；已泛化为知识库存储层，见 `knowledge/` 包
-├── annotate/              # 知识库生词标注分派（#804）：__init__.py 按 languages 的 annotator 字段分派，zh 走 zh_annotate（原样不动），romance.py 是法语/西语实现（entry_forms 精确匹配，零词干还原）+ stopwords_fr/es.txt 功能词表
-├── knowledge/             # 知识库摄取（#650–#655，播客功能泛化，见「知识库」节）：rendition.py（按语言渲染摘要，#804）、youtube.py（字幕摄取）、article.py（正文抽取）、instagram.py（Reel/Post 摄取，yt-dlp 元数据+音频下载，#750）、files.py（上传的 txt/md/pdf/docx 抽文本，#835）、ingest.py（唯一入库管线）、mailbox.py（IMAP 邮件收件）、newsletter.py（已知邮件通讯的发件人注册表+样板清洗，#925）、signal_inbox.py（Signal Note to Self 分享收件，含 text 前缀粘贴正文，#749/#834）
-├── books/                 # 书籍阅读器（#836）：epub.py（纯标准库 zipfile+ElementTree）、
-│                          #   pdf.py（pypdf，按页抽文字层+记真实页码，不做 OCR）、paginate.py（定长切页）、
-│                          #   __init__.py 的 ingest_file() 是唯一入库入口
+├── （podcast.py / knowledge/ / audio/ / audio_worker.py / books/ 已于 #1748 删除，表和数据留在库里；历史设计见 `docs/architecture/knowledge.md`、`audio.md`）
+├── annotate/              # 生词标注分派（#804，原为知识库用）：__init__.py 按 languages 的 annotator 字段分派，zh 走 zh_annotate（原样不动），romance.py 是法语/西语实现（entry_forms 精确匹配，零词干还原）+ stopwords_fr/es.txt 功能词表
 ├── verb_grammar/          # 每种语言的动词语法（#1717）：es/fr + *_patterns + labels；引擎在 verb_slots/conj_patterns
 ├── verb_slots.py          # 动词时态×人称轮换（#1295，es/fr）：为动词卡挑最少用过的槽位，故事句子必须用该变位形
 ├── lexicon.py             # 按语言的词形→原形词汇表（#1293）：读 resources/{lang}-lexicon.json.gz（目前只有 es），由 scripts/build_es_lexicon.py 离线生成；缺文件 = 没有词汇表，从不抛异常
@@ -68,12 +81,14 @@
 ├── requirements.txt       # Python 依赖清单
 ├── DEPLOY.md              # 服务器从零到上线的部署教程
 ├── deploy/                # systemd 单元、Caddyfile 示例、deploy.sh（自动部署）
-├── scripts/               # morning_pregen.py（早晨预生成故事+TTS）、podcast_check.py（播客爬虫定时脚本）、due_check.py（复习收尾提醒定时脚本，#701）、knowledge_mail_check.py（知识库邮件收件定时脚本，#655）、signal_check.py（知识库 Signal 分享收件定时脚本，#749）、offline_sync_server.py + offline_tts_manifest.py（离线同步，#612）、fsrs_optimize.py（用 review_log 训练个人 FSRS 权重，#629）+ README
+├── scripts/               # morning_pregen.py（早晨预生成故事+TTS）、due_check.py（复习收尾提醒定时脚本，#701）、offline_sync_server.py + offline_tts_manifest.py（离线同步，#612）、fsrs_optimize.py（用 review_log 训练个人 FSRS 权重，#629）、多用户运维脚本 adopt_owner.py（收编 owner，T50）/ backup_all.py（整套备份，T80）/ restore_set.py（整套还原，T80）/ accounts.py（账号管理：邀请、找回、启停，T31）+ README
 ├── docs/yaml-format.md    # YAML 词条格式完整文档
-├── docs/knowledge-base.md # 知识库功能总体设计（#650–#655 各 Issue 引用的唯一设计说明）
+├── docs/knowledge-base.md # [历史] 知识库功能设计（功能已于 #1748 移除）
 └── data/
     ├── srs.db             # SQLite 数据库（生产版在服务器上！）
-    ├── books/             # 上传的 EPUB/PDF 原件（#836，不进离线同步）
+    ├── accounts.db        # 多用户控制数据库（`ACCOUNTS_DB`，#1748）
+    ├── users/             # 非 owner 账号的数据：`<账号 id>/srs.db` 与 `files/`（`USERS_ROOT`）
+    ├── books/             # [遗留] 旧版上传的 EPUB/PDF 原件（功能已移除，文件保留）
     └── tts/               # TTS 音频缓存
 ```
 

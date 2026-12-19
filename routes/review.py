@@ -1,22 +1,31 @@
+import json
 import logging
+import re
 import threading
 import time
 from datetime import datetime, timedelta
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 
+import account_context
+import account_state
 import ai
 import database
 import review_notify
 import srs
 import tts
+import web_auth
 from . import tasks
 from .utils import leaf_ids, queue_mgr as _queue_mgr, ai_disabled
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# In-memory undo stack: list of {card_before, log_id, queue_key, ...}
-_undo_stack: list[dict] = []
+# Client-made identifiers (#1748, T21): op_id names one rating (retry protection),
+# client_session one browser tab (scope of Undo).
+_OP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+_CLIENT_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 # ---------------------------------------------------------------------------
@@ -29,7 +38,13 @@ def _attach_again_sentence(card: dict | None) -> dict | None:
     card["again_sentence"] so the frontend shows it instead of the old story one.
 
     Not gated on card state: the requeue button leaves scheduling untouched, so
-    the card can be in any state when it reappears with its new sentence."""
+    the card can be in any state when it reappears with its new sentence.
+
+    Also stamps card["version"] (database.card_version): every card served for
+    review passes here, so this is the one place the version is computed. The
+    client sends it back as `card_version` to detect a card changed elsewhere."""
+    if card:
+        card["version"] = database.card_version(card)
     # Every served review card passes here: fix form-card glosses once (#1444).
     if card:
         database.form_card_view(card)
@@ -40,6 +55,15 @@ def _attach_again_sentence(card: dict | None) -> dict | None:
             card["again_sentence"] = again
             logger.debug("again-regen  HIT word=%s — showing regenerated sentence",
                          card.get("word_zh"))
+    return card
+
+
+def _serve_card(card: dict | None) -> dict | None:
+    """Add what the review screen needs to a card fetched with get_card()."""
+    if card:
+        card["intervals"] = srs.preview_intervals(card)
+        card["fsrs"] = srs.explain_card(card)
+        _attach_again_sentence(card)
     return card
 
 
@@ -55,7 +79,7 @@ def again_regen_enabled() -> bool:
 
 
 # word_ids with an Again regeneration currently running (no triple copies)
-_again_inflight: set[int] = set()
+_again_inflight = account_state.ScopedSet()  # per account (#1748, T40)
 _again_inflight_lock = threading.Lock()
 
 
@@ -72,13 +96,13 @@ def _spawn_again_regen(card: dict) -> None:
     word_id = card["word_id"]
     with _again_inflight_lock:
         if word_id in _again_inflight:
-            logger.info("again-regen  SKIP word=%s — regeneration already in flight",
-                        card.get("word_zh"))
+            logger.info("again-regen  SKIP word_id=%s — regeneration already in flight",
+                        word_id)
             return
         _again_inflight.add(word_id)
 
-    logger.info("again-regen  TRIGGER word=%s cat=%s — scheduling background regen",
-                card.get("word_zh"), card.get("category"))
+    logger.info("again-regen  TRIGGER word_id=%s cat=%s — scheduling background regen",
+                word_id, card.get("category"))
 
     # Visible in the header task indicator (#821) — this is the one background
     # job in the app that publishes no progress state of its own.
@@ -102,28 +126,30 @@ def _spawn_again_regen(card: dict) -> None:
                 # standalone regenerated sentence would break that context, and
                 # the queue-ordering feature (issue #454) means the card still
                 # reappears at its original position in the summary anyway.
-                logger.info("again-regen  word=%s mode=briefing — skipping regen "
+                logger.info("again-regen  word_id=%s mode=briefing — skipping regen "
                             "(briefing cards keep their original summary sentence)",
-                            card.get("word_zh"))
+                            word_id)
                 return
             sentence = generate_sentence_for_word(card, gen_params)
             if not sentence:
                 return
             database.store_again_sentence(card["deck_id"], card["word_id"], sentence, today)
-            logger.info("again-regen  word=%s mode=%s → new sentence stored",
-                        card.get("word_zh"), (gen_params or {}).get("mode", "story"))
+            logger.info("again-regen  word_id=%s mode=%s → new sentence stored",
+                        word_id, (gen_params or {}).get("mode", "story"))
             try:
                 tts.preload(sentence.get("sentence_zh", ""), lang=database.get_deck_lang(card["deck_id"]))
             except Exception:
                 pass
         except Exception as e:
-            logger.warning("again-regen failed for word=%s: %s", card.get("word_zh"), e)
+            # str(e) can quote generated content: only the type goes to INFO+.
+            logger.warning("again-regen failed for word_id=%s: %s", word_id, type(e).__name__)
+            logger.debug("again-regen failure detail: %s", e)
         finally:
             tasks.finish(task_id)
             with _again_inflight_lock:
                 _again_inflight.discard(word_id)
 
-    threading.Thread(target=_run, daemon=True).start()
+    account_context.spawn(_run)  # carries the account into the thread (#1748, T11)
 
 
 # ---------------------------------------------------------------------------
@@ -238,10 +264,7 @@ def _next_card_from_queue(key, build_fn) -> dict | None:
             )
             _queue_mgr.discard_everywhere([card_id])
             continue
-        card["intervals"] = srs.preview_intervals(card)
-        card["fsrs"] = srs.explain_card(card)
-        _attach_again_sentence(card)
-        return card
+        return _serve_card(card)
 
 
 # ---------------------------------------------------------------------------
@@ -271,11 +294,7 @@ def get_today(deck_id: int, category: str, lang: str | None = None):
 def get_today_unfinished(scope: str = "unfinished", lang: str | None = None):
     if database.ensure_daily_targets(lang):
         _queue_mgr.invalidate()
-    card = database.get_next_unfinished_card(scope, lang=lang)
-    if card:
-        card["intervals"] = srs.preview_intervals(card)
-        card["fsrs"] = srs.explain_card(card)
-        _attach_again_sentence(card)
+    card = _serve_card(database.get_next_unfinished_card(scope, lang=lang))
     return {"card": card, "counts": database.count_unfinished(scope, lang=lang)}
 
 
@@ -303,15 +322,62 @@ def get_today_mixed(deck_id: int, lang: str | None = None):
     return {"card": card, "counts": counts}
 
 
-@router.post("/api/review")
-def submit_review(card_id: int, rating: int, user_response: str | None = None,
-                  root_deck_id: int | None = None, unfinished_mode: bool = False,
-                  parent_deck_id: int | None = None, duration_ms: int | None = None,
-                  next_note: str | None = None, unfinished_scope: str = "unfinished",
-                  lang: str | None = None, conj_ok: int | None = None,
-                  sentence_id: int | None = None):
-    _t0 = time.perf_counter()
-    card_before = database.get_card(card_id)
+def _advance(card_id: int, deck_id: int, cat: str, *, root_deck_id: int | None,
+             parent_deck_id: int | None, unfinished_mode: bool, unfinished_scope: str,
+             lang: str | None, after: tuple | None = None) -> tuple[dict | None, dict]:
+    """The next card and the counts for a review context. `after` =
+    (updated_card, newly_buried_ids) of a review that just committed: the
+    in-memory queue is updated with it first. Runs only after the database
+    transaction of the review has committed."""
+    if unfinished_mode:
+        next_card = _serve_card(database.get_next_unfinished_card(unfinished_scope, lang=lang))
+        return next_card, database.count_unfinished(unfinished_scope, lang=lang)
+
+    if root_deck_id:
+        queue_key, build_fn = _key_and_build(root_deck_id=root_deck_id, lang=lang)
+    elif parent_deck_id:
+        ids = leaf_ids(parent_deck_id, cat, lang=lang)
+        queue_key, build_fn = _key_and_build(ids=ids, category=cat,
+                                             parent_for_multi=parent_deck_id, lang=lang)
+    else:
+        queue_key, build_fn = _key_and_build(deck_id=deck_id, category=cat, lang=lang)
+
+    if after is not None:
+        _queue_mgr.after_review(queue_key, card_id, after[0], after[1])
+    next_card = _next_card_from_queue(queue_key, build_fn)
+
+    if root_deck_id:
+        counts = _any_cat_counts(root_deck_id, lang, queue_key)
+        counts["by_cat"] = database.count_due_by_category(root_deck_id, lang=lang)
+    elif parent_deck_id:
+        counts = database.count_due_multi(ids, cat, root_deck_id=parent_deck_id)
+        counts["by_cat"] = database.count_due_by_category(parent_deck_id, lang=lang)
+    else:
+        counts = database.count_due(deck_id, cat)
+        parent_id = database.get_parent_deck_id(deck_id)
+        counts["by_cat"] = database.count_due_by_category(parent_id or deck_id, lang=lang)
+    return next_card, counts
+
+
+def _check_client_ids(op_id: str | None, client_session: str | None) -> None:
+    if op_id is not None and not _OP_ID_RE.match(op_id):
+        raise HTTPException(status_code=400, detail="op_id must be 8-64 characters of A-Z a-z 0-9 _ -")
+    if client_session is not None and not _CLIENT_SESSION_RE.match(client_session):
+        raise HTTPException(status_code=400,
+                            detail="client_session must be 1-64 characters of A-Z a-z 0-9 _ -")
+
+
+def _review_writes(card_id: int, rating: int, card_before: dict, *,
+                   user_response: str | None, duration_ms: int | None,
+                   next_note: str | None, conj_ok: int | None,
+                   sentence_id: int | None) -> dict:
+    """Every database write of one review. Must run inside database.transaction():
+    either all of it is stored or none. No in-memory queue changes and no
+    background work in here: those happen after the commit."""
+    row_before = database.get_card_row(card_id)
+    # Sibling state BEFORE anything below touches it: Undo restores from this.
+    siblings_before = database.get_sibling_cards(card_id)
+
     # Persist the free-text "note for next time" the user left on this card
     # (None means "leave the existing note untouched"; "" clears it).
     if next_note is not None:
@@ -322,11 +388,13 @@ def submit_review(card_id: int, rating: int, user_response: str | None = None,
     cat     = updated["category"]
 
     # Conjugation rating (#1395): separate scheduler, never allowed to fail the
-    # vocabulary rating that was just saved.
+    # vocabulary rating that was just saved. It runs in a SAVEPOINT: if it fails,
+    # only its own partial writes are rolled back and the review is kept.
     conj_result, conj_undo, conj_error = None, None, None
     if conj_ok is not None and sentence_id is not None:
         try:
-            rec = _record_conjugation(card_before, bool(conj_ok), sentence_id)
+            with database.savepoint():
+                rec = _record_conjugation(card_before, bool(conj_ok), sentence_id)
             if rec:
                 conj_undo = rec.pop("undo")
                 conj_result = rec
@@ -334,17 +402,6 @@ def submit_review(card_id: int, rating: int, user_response: str | None = None,
             logger.exception("conjugation rating failed (card=#%d sentence=#%s)",
                              card_id, sentence_id)
             conj_error = str(e)
-
-    # Rated Again → regenerate a fresh sentence for this word in the background,
-    # so it shows something new when the card reappears in a few minutes.
-    # Switchable (issue #714): off means the card keeps its original sentence,
-    # which is what you want when the sentence was fine and only the recall failed.
-    if rating == 1:
-        if again_regen_enabled():
-            _spawn_again_regen(card_before)
-        else:
-            logger.debug("again-regen  word=%s — skipped, switch off",
-                         (card_before or {}).get("word_zh"))
 
     # Apply sibling repulsion: push sibling due dates that are too close to today.
     # Only kicks in when the reviewed card has a long enough interval (> sibling_separation),
@@ -358,13 +415,6 @@ def submit_review(card_id: int, rating: int, user_response: str | None = None,
         card_id, new_interval, sibling_sep, sibling_factor,
     )
     database.apply_sibling_repulsion(card_id, new_interval, sibling_sep, sibling_factor)
-
-    # Snapshot sibling buried_until values BEFORE burying so undo can restore them
-    siblings_before = database.get_sibling_cards(card_id)
-    siblings_snapshot = [
-        {"id": s["id"], "buried_until": s["buried_until"]}
-        for s in siblings_before
-    ]
 
     bury_new, bury_review, bury_learning = database.resolve_bury_flags(preset)
     logger.debug(
@@ -413,63 +463,155 @@ def submit_review(card_id: int, rating: int, user_response: str | None = None,
         newly_buried,
     )
 
-    # Determine queue key for this review context
-    if unfinished_mode:
-        queue_key = None
-    elif root_deck_id:
-        queue_key, build_fn = _key_and_build(root_deck_id=root_deck_id, lang=lang)
-    elif parent_deck_id:
-        ids = leaf_ids(parent_deck_id, cat, lang=lang)
-        queue_key, build_fn = _key_and_build(ids=ids, category=cat, parent_for_multi=parent_deck_id, lang=lang)
-    else:
-        queue_key, build_fn = _key_and_build(deck_id=deck_id, category=cat, lang=lang)
+    # Siblings this review changed (repulsion moves due, burying sets buried_until):
+    # the pre-review values go into the Undo record.
+    after_by_id = {s["id"]: s for s in siblings_after}
+    siblings_changed = []
+    for s in siblings_before:
+        a = after_by_id.get(s["id"])
+        if a is None:
+            continue
+        if a.get("due") != s.get("due") or a.get("buried_until") != s.get("buried_until"):
+            siblings_changed.append({
+                "id": s["id"],
+                "due_before": s.get("due"), "due_after": a.get("due"),
+                "buried_before": s.get("buried_until"), "buried_after": a.get("buried_until"),
+            })
 
-    _undo_stack.append({
-        "card_before":        card_before,
-        "log_id":             log_id,
-        "queue_key":          queue_key,
-        "root_deck_id":       root_deck_id,
-        "parent_deck_id":     parent_deck_id,
-        "unfinished_mode":    unfinished_mode,
-        "unfinished_scope":   unfinished_scope,
-        "deck_id":            deck_id,
-        "category":           cat,
-        "siblings_snapshot":  siblings_snapshot,
-        "conj_undo":          conj_undo,
-    })
+    state_from = card_before["state"]
+    state_to   = updated["state"]
+    # A card only counts as "learned" once its interval reaches learned_interval;
+    # graduating to 'review' with a shorter interval is still learning.
+    learned_threshold = updated.get("learned_interval", 4)
+    is_learned = state_to == "review" and (updated.get("interval") or 0) >= learned_threshold
+    transition = {
+        "from":    state_from,
+        "to":      state_to,
+        "changed": state_from != state_to,
+        "leech":   bool(updated.get("is_leech")) and state_to == "suspended",
+        "learned": is_learned,
+    }
+    result = {"transition": transition, "conj": conj_result}
+    if conj_error:
+        result["conj_error"] = conj_error
 
-    if unfinished_mode:
-        next_card = database.get_next_unfinished_card(unfinished_scope, lang=lang)
-        if next_card:
-            next_card["intervals"] = srs.preview_intervals(next_card)
-            next_card["fsrs"] = srs.explain_card(next_card)
-            _attach_again_sentence(next_card)
-        counts = database.count_unfinished(unfinished_scope, lang=lang)
-    elif root_deck_id:
-        _queue_mgr.after_review(queue_key, card_id, updated, newly_buried)
-        next_card = _next_card_from_queue(queue_key, build_fn)
-        counts = _any_cat_counts(root_deck_id, lang, queue_key)
-        counts["by_cat"] = database.count_due_by_category(root_deck_id, lang=lang)
-    elif parent_deck_id:
-        _queue_mgr.after_review(queue_key, card_id, updated, newly_buried)
-        next_card = _next_card_from_queue(queue_key, build_fn)
-        counts = database.count_due_multi(ids, cat, root_deck_id=parent_deck_id)
-        counts["by_cat"] = database.count_due_by_category(parent_deck_id, lang=lang)
-    else:
-        _queue_mgr.after_review(queue_key, card_id, updated, newly_buried)
-        next_card = _next_card_from_queue(queue_key, build_fn)
-        counts = database.count_due(deck_id, cat)
-        parent_id = database.get_parent_deck_id(deck_id)
-        counts["by_cat"] = database.count_due_by_category(parent_id or deck_id, lang=lang)
+    return {
+        "updated": updated, "log_id": log_id, "deck_id": deck_id, "cat": cat,
+        "newly_buried": newly_buried, "result": result,
+        "undo": {
+            "card_row":    row_before,
+            "log_id":      log_id,
+            "conj_undo":   conj_undo,
+            "siblings":    siblings_changed,
+            # state right after all writes to this card: Undo refuses when the
+            # card was changed since (suspend, reset, newer review)
+            "card_row_after": database.get_card_row(card_id),
+        },
+    }
+
+
+@router.post("/api/review")
+def submit_review(card_id: int, rating: int, user_response: str | None = None,
+                  root_deck_id: int | None = None, unfinished_mode: bool = False,
+                  parent_deck_id: int | None = None, duration_ms: int | None = None,
+                  next_note: str | None = None, unfinished_scope: str = "unfinished",
+                  lang: str | None = None, conj_ok: int | None = None,
+                  sentence_id: int | None = None, op_id: str | None = None,
+                  card_version: str | None = None, client_session: str | None = None):
+    """Rate a card. All database writes of one review are one transaction (#1748).
+
+    op_id (optional, client UUID): the same op_id again does not review again, it
+    answers with the stored result and "replayed": true. The same op_id for a
+    different card/rating is a 409 (op_id_conflict).
+    card_version (optional): the `version` the client was served; if the card
+    changed since, 409 {"detail": "stale_card", "card": <current card>}.
+    client_session (optional): the browser tab, scopes Undo."""
+    _t0 = time.perf_counter()
+    _check_client_ids(op_id, client_session)
+
+    replay = None
+    stale_card = None
+    done = None
+    with database.transaction():
+        if op_id:
+            replay = database.get_review_operation(op_id)
+        if replay is None:
+            card_before = database.get_card(card_id)
+            if card_before is None:
+                raise HTTPException(status_code=404, detail="Card not found")
+            if card_version and card_version != database.card_version(card_before):
+                stale_card = card_before
+            else:
+                done = _review_writes(
+                    card_id, rating, card_before,
+                    user_response=user_response, duration_ms=duration_ms,
+                    next_note=next_note, conj_ok=conj_ok, sentence_id=sentence_id)
+                if not op_id:
+                    # No op_id (scripts, offline sync): the review is still
+                    # undoable, under a server-made id nobody can replay.
+                    op_id = "srv_" + datetime.now().strftime("%Y%m%d%H%M%S%f")
+                undo = {**done["undo"], "rating": rating, "queue": {
+                    "root_deck_id": root_deck_id, "parent_deck_id": parent_deck_id,
+                    "unfinished_mode": unfinished_mode,
+                    "unfinished_scope": unfinished_scope,
+                    "deck_id": done["deck_id"], "category": done["cat"], "lang": lang}}
+                database.insert_review_operation(
+                    op_id, card_id, done["log_id"], client_session,
+                    done["result"], undo)
+
+    # ---- after the transaction -------------------------------------------------
+    if replay is not None:
+        stored_undo = json.loads(replay["undo_json"])
+        if replay["card_id"] != card_id or stored_undo.get("rating") != rating:
+            raise HTTPException(status_code=409, detail="op_id_conflict")
+        if replay["undone_at"] and replay.get("undo_outcome") != "skipped":
+            # The review was reverted: no review is stored, so "replayed" would lie.
+            raise HTTPException(status_code=409, detail="op_undone")
+        q = stored_undo.get("queue") or {}
+        card_now = database.get_card(card_id)
+        next_card, counts = _advance(
+            card_id,
+            q.get("deck_id") or (card_now or {}).get("deck_id"),
+            q.get("category") or (card_now or {}).get("category"),
+            root_deck_id=root_deck_id, parent_deck_id=parent_deck_id,
+            unfinished_mode=unfinished_mode, unfinished_scope=unfinished_scope, lang=lang)
+        logger.info("review replay: card=#%d answered from the stored result", card_id)
+        return {"next_card": next_card, "counts": counts,
+                **json.loads(replay["response_json"]), "replayed": True}
+
+    if stale_card is not None:
+        logger.info("review stale: card=#%d version mismatch, current card returned", card_id)
+        return JSONResponse(
+            status_code=409,
+            content=jsonable_encoder({"detail": "stale_card", "card": _serve_card(stale_card)}))
+
+    updated = done["updated"]
+    deck_id = done["deck_id"]
+    cat = done["cat"]
+
+    # Rated Again → regenerate a fresh sentence for this word in the background,
+    # so it shows something new when the card reappears in a few minutes.
+    # Switchable (issue #714): off means the card keeps its original sentence,
+    # which is what you want when the sentence was fine and only the recall failed.
+    if rating == 1:
+        if again_regen_enabled():
+            _spawn_again_regen(card_before)
+        else:
+            logger.debug("again-regen  word=%s — skipped, switch off",
+                         (card_before or {}).get("word_zh"))
+
+    next_card, counts = _advance(
+        card_id, deck_id, cat, root_deck_id=root_deck_id, parent_deck_id=parent_deck_id,
+        unfinished_mode=unfinished_mode, unfinished_scope=unfinished_scope, lang=lang,
+        after=(updated, done["newly_buried"]))
 
     rating_label = {1: "Again", 2: "Hard", 3: "Good", 4: "Easy"}.get(rating, str(rating))
     ivl = updated["interval"]
     ivl_str = f"{ivl}d" if ivl >= 1 else f"{round(ivl * 1440)}m"
-    pinyin = card_before.get("pinyin", "")
-    pinyin_part = f" ({pinyin})" if pinyin else ""
+    # Privacy (T71): card id and scheduling only, never the word or its pinyin.
     logger.info(
-        "Card #%d %s%s  %s → %s  %s  due=%s  ivl=%s  ease=%.2f  lapses=%d",
-        card_before["id"], card_before["word_zh"], pinyin_part,
+        "Card #%d  %s → %s  %s  due=%s  ivl=%s  ease=%.2f  lapses=%d",
+        card_before["id"],
         card_before["state"], updated["state"],
         rating_label, updated["due"], ivl_str,
         updated["ease"], updated["lapses"],
@@ -494,32 +636,15 @@ def submit_review(card_id: int, rating: int, user_response: str | None = None,
         )
     if updated.get("state") == "suspended":
         logger.warning(
-            "Card #%d %s SUSPENDED (lapses=%d)",
-            card_before["id"], card_before["word_zh"], updated["lapses"],
+            "Card #%d SUSPENDED (lapses=%d)",
+            card_before["id"], updated["lapses"],
         )
-    state_from = card_before["state"]
-    state_to   = updated["state"]
-    # A card only counts as "learned" once its interval reaches learned_interval;
-    # graduating to 'review' with a shorter interval is still learning.
-    learned_threshold = updated.get("learned_interval", 4)
-    is_learned = state_to == "review" and (updated.get("interval") or 0) >= learned_threshold
-    transition = {
-        "from":    state_from,
-        "to":      state_to,
-        "changed": state_from != state_to,
-        "leech":   bool(updated.get("is_leech")) and state_to == "suspended",
-        "learned": is_learned,
-    }
     _elapsed_ms = (time.perf_counter() - _t0) * 1000
     if _elapsed_ms > 300:
         logger.warning("submit_review SLOW: %.0f ms (card=#%d)", _elapsed_ms, card_id)
     else:
         logger.info("submit_review: %.0f ms", _elapsed_ms)
-    resp = {"next_card": next_card, "counts": counts, "transition": transition,
-            "conj": conj_result}
-    if conj_error:
-        resp["conj_error"] = conj_error
-    return resp
+    return {"next_card": next_card, "counts": counts, **done["result"]}
 
 
 def _record_conjugation(card_before: dict, ok: bool, sentence_id: int) -> dict | None:
@@ -546,7 +671,8 @@ def _record_conjugation(card_before: dict, ok: bool, sentence_id: int) -> dict |
     lemma = verb_slots._slot_lemma(word, lang)
     pat = conj_patterns.slot_pattern(word, slot, lang)
     if not lemma or not pat:
-        logger.info("conj rating skipped: no pattern for %r / %s", word, slot)
+        logger.info("conj rating skipped: no pattern for card #%s / %s",
+                    card_before.get("id"), slot)
         return None
     tense, _, person = slot.partition(":")
     return conj_patterns.record(
@@ -598,11 +724,7 @@ def requeue_card(card_id: int, root_deck_id: int | None = None,
     if unfinished_mode:
         # The unfinished virtual deck isn't backed by an in-memory queue, so there
         # is nothing to soft-requeue into; just advance (regen still happens).
-        next_card = database.get_next_unfinished_card(unfinished_scope, lang=lang)
-        if next_card:
-            next_card["intervals"] = srs.preview_intervals(next_card)
-            next_card["fsrs"] = srs.explain_card(next_card)
-            _attach_again_sentence(next_card)
+        next_card = _serve_card(database.get_next_unfinished_card(unfinished_scope, lang=lang))
         counts = database.count_unfinished(unfinished_scope, lang=lang)
     elif root_deck_id:
         key, build_fn = _key_and_build(root_deck_id=root_deck_id, lang=lang)
@@ -625,74 +747,98 @@ def requeue_card(card_id: int, root_deck_id: int | None = None,
         parent_id = database.get_parent_deck_id(deck_id)
         counts["by_cat"] = database.count_due_by_category(parent_id or deck_id, lang=lang)
 
-    logger.info("requeue  card=#%d word=%s cat=%s → re-show at %s (no scheduling change)",
-                card_id, card.get("word_zh"), cat, due)
+    logger.info("requeue  card=#%d cat=%s → re-show at %s (no scheduling change)",
+                card_id, cat, due)
     return {"next_card": next_card, "counts": counts}
 
 
 @router.post("/api/review/undo")
-def undo_review():
-    if not _undo_stack:
-        raise HTTPException(status_code=404, detail="Nothing to undo")
+def undo_review(client_session: str | None = None):
+    """Undo the newest review that was not undone yet: of this browser session
+    (`client_session`), or of the whole account when none is given. The Undo
+    record is persisted with the review operation, so it survives a restart.
+    404 when there is nothing to undo; 409 card_changed when the card has been
+    reviewed again since (undoing would silently drop that newer review)."""
+    _check_client_ids(None, client_session)
 
-    entry = _undo_stack.pop()
+    gone = False
+    changed = False
+    with database.transaction():
+        op = database.get_latest_undoable_operation(client_session)
+        if op is None:
+            raise HTTPException(status_code=404, detail="Nothing to undo")
+        undo = json.loads(op["undo_json"])
+        card_id = op["card_id"]
 
-    cb = entry["card_before"]
+        card_now = database.get_card_row(card_id)
+        if card_now is None:
+            # The card was deleted since: nothing to restore. Close the operation
+            # so it cannot block the Undo of older ones, and tell the client.
+            database.mark_review_operation_undone(op["op_id"], "card_deleted")
+            gone = True
+        else:
+            newest = database.get_newest_review_log_id(card_id)
+            after = undo.get("card_row_after")
+            if (newest is not None and op["log_id"] is not None and newest > op["log_id"]) or \
+               (after is not None and any(card_now.get(c) != after.get(c)
+                                          for c in database.REVIEW_CARD_COLUMNS if c in after)):
+                # Reviewed again, or changed by another action (suspend, reset)
+                # since: nothing is reverted. Close the operation without
+                # reverting so it cannot block older Undos forever.
+                database.mark_review_operation_undone(op["op_id"], "skipped")
+                changed = True
+        if not gone and not changed:
+            # Restore the card to its pre-review state (incl. learning_again_count,
+            # leech markers and the "note for next time")
+            database.restore_card_fields(card_id, undo["card_row"])
+            if op["log_id"] is not None:
+                database.delete_review_log(op["log_id"])
+            if undo.get("conj_undo"):
+                import conj_patterns
+                conj_patterns.undo_record(undo["conj_undo"])
 
-    # Restore the card to its pre-review state
-    database.update_card(
-        cb["id"],
-        state=cb["state"],
-        due=cb["due"],
-        step_index=cb["step_index"],
-        interval=cb["interval"],
-        ease=cb["ease"],
-        repetitions=cb["repetitions"],
-        lapses=cb["lapses"],
-        probation=cb.get("probation", 0),
-        stability=cb.get("stability"),
-        difficulty=cb.get("difficulty"),
-        last_review=cb.get("last_review"),
-    )
-    database.delete_review_log(entry["log_id"])
-    if entry.get("conj_undo"):
-        import conj_patterns
-        conj_patterns.undo_record(entry["conj_undo"])
-
-    # Restore siblings' buried_until to their pre-review values
-    for sib in entry.get("siblings_snapshot", []):
-        database.set_card_buried_until(sib["id"], sib["buried_until"])
+            # Restore what the review did to siblings (due moved by repulsion,
+            # buried_until set by burying)
+            for sib in undo.get("siblings", []):
+                database.restore_sibling_schedule(
+                    sib["id"], due_before=sib["due_before"], due_after=sib["due_after"],
+                    buried_before=sib["buried_before"], buried_after=sib["buried_after"])
+            database.mark_review_operation_undone(op["op_id"])
+        remaining = database.count_undoable_operations(client_session)
 
     # Invalidate ALL queues: the restored card belongs to this queue, but the
     # un-buried siblings may sit in queues of other categories (issue #573).
     _queue_mgr.invalidate()
 
-    # Return the restored card so the frontend can show it
-    restored = database.get_card(cb["id"])
-    restored["intervals"] = srs.preview_intervals(restored)
-    restored["fsrs"] = srs.explain_card(restored)
-    _attach_again_sentence(restored)
+    if gone:
+        raise HTTPException(status_code=409, detail="card_deleted")
+    if changed:
+        raise HTTPException(status_code=409, detail="card_changed")
 
-    deck_id         = entry["deck_id"]
-    cat             = entry["category"]
-    unfinished_mode = entry["unfinished_mode"]
-    root_deck_id    = entry["root_deck_id"]
-    parent_deck_id  = entry.get("parent_deck_id")
+    # Return the restored card so the frontend can show it
+    restored = _serve_card(database.get_card(card_id))
+
+    q = undo.get("queue") or {}
+    deck_id         = q.get("deck_id") or restored["deck_id"]
+    cat             = q.get("category") or restored["category"]
+    unfinished_mode = q.get("unfinished_mode", False)
+    root_deck_id    = q.get("root_deck_id")
+    parent_deck_id  = q.get("parent_deck_id")
+    lang            = q.get("lang")
 
     if unfinished_mode:
-        counts = database.count_unfinished(entry.get("unfinished_scope", "unfinished"))
+        counts = database.count_unfinished(q.get("unfinished_scope", "unfinished"), lang=lang)
     elif root_deck_id:
-        counts = database.count_due_any_cat(root_deck_id)
+        counts = database.count_due_any_cat(root_deck_id, lang=lang)
     elif parent_deck_id:
-        ids    = leaf_ids(parent_deck_id, cat)
+        ids    = leaf_ids(parent_deck_id, cat, lang=lang)
         counts = database.count_due_multi(ids, cat)
     else:
         counts = database.count_due(deck_id, cat)
 
-    logger.info("undo review for %s, restored state=%s (stack_size=%d)",
-                restored["word_zh"], restored["state"], len(_undo_stack))
-    return {"card": restored, "counts": counts, "stack_size": len(_undo_stack)}
-
+    logger.info("undo review for card #%s, restored state=%s (stack_size=%d)",
+                restored.get("id"), restored["state"], remaining)
+    return {"card": restored, "counts": counts, "stack_size": remaining}
 
 
 @router.post("/api/cards/{card_id}/bury")
@@ -717,7 +863,10 @@ def get_card_timeline(card_id: int):
     return database.get_card_timeline_data(card_id)
 
 
-@router.post("/api/review/due-notify-check")
+# Owner only (#1748, review finding): the reminder mail goes to the owner's
+# address (NOTIFY_EMAIL_TO); a member calling it with force=true could flood it.
+# The cron job (scripts/due_check.py) authenticates as the owner.
+@router.post("/api/review/due-notify-check", dependencies=[Depends(web_auth.require_owner)])
 def due_notify_check(force: bool = False):
     """Run one review-reminder check (issue #701). Called by cron every few
     minutes; sends the mail only when today's leftovers are all due at once and
@@ -775,7 +924,9 @@ def sentence_question(body: dict):
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:
-        logger.error("sentence_question failed for %r: %s", sentence_zh, e)
+        logger.error("sentence_question failed (%d chars): %s", len(sentence_zh or ""),
+                     type(e).__name__)
+        logger.debug("sentence_question failure detail: %s", e)
         raise HTTPException(500, str(e))
 
     return {"answer": answer}

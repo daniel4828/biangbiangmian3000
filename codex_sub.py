@@ -173,11 +173,15 @@ def _send(proc, obj: dict) -> None:
 
 
 def stream(model: str, messages: list, thinking: bool = False, timeout: float = 300,
-           usage_out: dict | None = None):
+           usage_out: dict | None = None, on_rate_limits=None):
     """Echtes Streaming über `codex app-server`: yieldet Text-Deltas.
 
     Wirft CodexError bei jedem Fehler (auch leere Antwort). Beim Abbruch durch
-    den Konsumenten wird der Prozess aufgeräumt."""
+    den Konsumenten wird der Prozess aufgeräumt.
+
+    `on_rate_limits(params)` (T66) wird für jede Benachrichtigung
+    `account/rateLimits/updated` aufgerufen; ein Fehler darin bricht den Stream
+    nicht ab (wird protokolliert)."""
     if not model or not _SAFE_RE.match(model):
         raise ValueError(f"invalid codex model: {model!r}")
     effort = "medium" if thinking else "low"
@@ -267,6 +271,12 @@ def stream(model: str, messages: list, thinking: bool = False, timeout: float = 
                 last = (params.get("tokenUsage") or {}).get("last")
                 if isinstance(last, dict):
                     last_usage = last
+            elif method == "account/rateLimits/updated":
+                if on_rate_limits is not None:
+                    try:
+                        on_rate_limits(params)
+                    except Exception:  # noqa: BLE001 - never break the answer stream
+                        logger.exception("on_rate_limits callback failed")
             elif method == "error":
                 err = params.get("error") or {}
                 if not params.get("willRetry"):
@@ -286,6 +296,95 @@ def stream(model: str, messages: list, thinking: bool = False, timeout: float = 
                 "cached_input_tokens": int(last_usage.get("cachedInputTokens") or 0),
                 "output_tokens": int(last_usage.get("outputTokens") or 0),
             })
+    finally:
+        if proc is not None:
+            try:
+                proc.stdin.close()
+            except (OSError, ValueError):
+                pass
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+        try:
+            tmp.cleanup()
+        except OSError:
+            pass
+
+
+def read_rate_limits(timeout: float = 20) -> dict:
+    """Aktueller Stand des Abo-Fensters über `account/rateLimits/read` (T66):
+    `{"rateLimits": {"primary": {"usedPercent", "windowDurationMins", "resetsAt"}, ...}}`.
+
+    Gleiche Start-Folge wie stream() (app-server, initialize, initialized).
+    Wirft CodexError bei jedem Fehler; der Aufrufer ignoriert das (nur Log)."""
+    bin_path = codex_bin()
+    if not bin_path:
+        raise CodexError("codex CLI not found")
+    args = build_app_server_args(bin_path)
+    deadline = time.monotonic() + timeout
+    tmp = tempfile.TemporaryDirectory(prefix="bbm-codex-")
+    proc = None
+    try:
+        try:
+            proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True, bufsize=1,
+                                    cwd=tmp.name, env=_env(bin_path))
+        except OSError as e:
+            raise CodexError(f"codex could not start: {e}")
+        q: queue.Queue = queue.Queue()
+
+        def _reader(stdout=proc.stdout):
+            try:
+                for line in stdout:
+                    q.put(line)
+            except (OSError, ValueError):
+                pass
+            q.put(_EOF)
+
+        threading.Thread(target=_reader, daemon=True).start()
+        _send(proc, {"id": 1, "method": "initialize",
+                     "params": {"clientInfo": {"name": "biangbiangmian3000", "version": "1"}}})
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise CodexError(f"codex timed out after {timeout:.0f}s")
+            try:
+                line = q.get(timeout=remaining)
+            except queue.Empty:
+                raise CodexError(f"codex timed out after {timeout:.0f}s")
+            if line is _EOF:
+                raise CodexError("codex exited before the rate limits were read")
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(msg, dict):
+                continue
+            if "id" in msg and "method" in msg:
+                raise CodexError(f"codex server request refused: {msg.get('method')}")
+            if "error" in msg and "method" not in msg:
+                err = msg["error"]
+                detail = err.get("message") if isinstance(err, dict) else err
+                raise CodexError(f"codex JSON-RPC error: {detail}")
+            if msg.get("method") is not None:
+                continue  # notification
+            rid = msg.get("id")
+            if rid == 1:
+                _send(proc, {"method": "initialized"})
+                _send(proc, {"id": 2, "method": "account/rateLimits/read", "params": None})
+            elif rid == 2:
+                result = msg.get("result")
+                if not isinstance(result, dict) or not isinstance(result.get("rateLimits"), dict):
+                    raise CodexError("codex rate-limit answer without rateLimits")
+                return result
     finally:
         if proc is not None:
             try:

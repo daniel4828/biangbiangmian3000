@@ -175,7 +175,7 @@ def test_multi_rejects_zh_only_modes(tmp_db):
         1, "unified", "2026-01-01", [_card(1, "生态", "zh")],
         topic=None, max_hsk=2, model="m", grammar_focus=None, grammar_pct=75,
         mode="kahneman", chapter_ids=None, articles=None, progress_key="k",
-        lang="multi", origin=None, episode_ids=None)
+        lang="multi", origin=None)
     assert result["error"] is True
     assert "not available for the multi-language deck" in result["reason"]
 

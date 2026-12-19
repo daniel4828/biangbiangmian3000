@@ -3,15 +3,14 @@
 Daniel leaves the story loading screen ("continue in background") and lands on
 the deck list with no sign that anything is still running — the AI call, the
 translations and the TTS preload keep going for another minute, and adding a
-word or processing a knowledge item takes 30s to 15min with the same silence.
+word takes up to a minute with the same silence.
 
 This module answers one question: *what is running right now?*
 
 It deliberately **aggregates the progress state that already exists** instead of
 introducing a second bookkeeping layer next to it. Every long-running job in
 this app already publishes its state somewhere (`ai._story_progress`,
-`tts._preload_progress`, `routes.imports._import_jobs`,
-`routes.podcast._PROCESSING_IDS`); a parallel registry would inevitably drift
+`tts._preload_progress`, `routes.imports._import_jobs`); a parallel registry would inevitably drift
 out of sync with them and start lying about what the server is doing — the same
 reason #643 insists on a single add-word pipeline.
 
@@ -24,6 +23,7 @@ import logging
 import threading
 import time
 
+import account_state
 import ai
 import database
 import tts
@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # ── Minimal registry for jobs that publish no progress of their own ─────────
-_ad_hoc: dict[str, dict] = {}
+_ad_hoc = account_state.ScopedDict()  # per account (#1748, T40): the header indicator shows only own tasks
 _ad_hoc_lock = threading.Lock()
 
 
@@ -53,8 +53,7 @@ def finish(task_id: str) -> None:
 def update(task_id: str, detail: str) -> None:
     """Update an ad-hoc task's detail line in place (#1100) — used by
     long-running jobs that only learn their own progress well after
-    register() was called (audio/asr_cloud.py's "chunk N/M",
-    audio/asr_local.py's "已转录 H:MM:SS"). Deliberately does NOT touch
+    register() was called. Deliberately does NOT touch
     started_at: re-registering on every progress tick would make the header
     panel's elapsed-time display (_taskAge in app.js) look like the job keeps
     restarting. A no-op if the task was never registered or already
@@ -72,7 +71,7 @@ def update(task_id: str, detail: str) -> None:
 _STORY_DONE_PHASES = {"done", "error", "idle"}
 
 _ICONS = {"story": "📖", "audio": "🔊", "word": "＋",
-          "knowledge": "📄", "sentence": "↺", "import": "📥", "book": "📚"}
+          "sentence": "↺", "import": "📥"}
 
 
 def _deck_label(deck_id: str | int) -> str:
@@ -162,80 +161,6 @@ def _import_tasks() -> list[dict]:
     return out
 
 
-def _book_tasks() -> list[dict]:
-    """Book uploads being parsed and paginated (#836) — tens of seconds for a
-    long book, with nothing else on screen to say so."""
-    from . import books as book_routes
-
-    out = []
-    for job_id, job in list(book_routes._upload_jobs.items()):
-        if job.get("status") != "running":
-            continue
-        out.append({
-            "id": f"book:{job_id}",
-            "kind": "book",
-            "label": job.get("message") or "Reading book…",
-            "detail": "",
-            "percent": None,
-            "started_at": job.get("started_at"),
-        })
-    return out
-
-
-def _knowledge_tasks() -> list[dict]:
-    from . import podcast as podcast_routes
-
-    with podcast_routes._PROCESSING_LOCK:
-        ids = list(podcast_routes._PROCESSING_IDS)
-    out = []
-    for episode_id in ids:
-        try:
-            episode = database.get_episode(episode_id) or {}
-        except Exception:
-            episode = {}
-        out.append({
-            "id": f"knowledge:{episode_id}",
-            "kind": "knowledge",
-            "label": episode.get("title") or f"Item {episode_id}",
-            "detail": "Transcribing / summarising…",
-            "percent": None,
-            "episode_id": episode_id,
-        })
-    return out
-
-
-def _audio_job_tasks() -> list[dict]:
-    """Local whisper.cpp transcriptions (#1053).
-
-    Reads the audio_jobs table's own status rather than keeping a parallel
-    registry — #821's rule: a second set of books always drifts from the
-    first and then starts lying. It also has to be the table here and not an
-    in-process dict, because the work happens in a separate cron process
-    (scripts/audio_worker.py), not in this one.
-
-    Only 'running' rows are tasks; 'pending' ones are a queue, not work in
-    progress. But the queue length goes in the detail line — a job that will
-    not start until tonight should not look like nothing was requested.
-    """
-    jobs = database.list_audio_jobs(statuses=("pending", "running"))
-    running = [j for j in jobs if j["status"] == "running"]
-    waiting = len(jobs) - len(running)
-    out = []
-    for job in running:
-        detail = "Transcribing locally…"
-        if waiting:
-            detail += f" ({waiting} queued)"
-        out.append({
-            "id": f"audiojob:{job['id']}",
-            "kind": "audio",
-            "label": f"{job['owner_kind']} {job['owner_id']} · {job['lang']}",
-            "detail": detail,
-            "percent": None,
-            "started_at": job.get("started_at"),
-        })
-    return out
-
-
 def _ad_hoc_tasks() -> list[dict]:
     with _ad_hoc_lock:
         items = list(_ad_hoc.items())
@@ -249,13 +174,13 @@ def list_tasks():
     """Everything the server is currently working on, for the header indicator.
 
     Polled every few seconds by every open tab, so it must stay cheap: no AI,
-    no writes, and the only DB reads are deck/episode names for the labels.
+    no writes, and the only DB reads are deck names for the labels.
     A failing collector must never take the whole list down — a half-complete
     list still tells Daniel something is running.
     """
     tasks: list[dict] = []
-    for collect in (_story_tasks, _audio_tasks, _audio_job_tasks, _import_tasks,
-                    _knowledge_tasks, _book_tasks, _ad_hoc_tasks):
+    for collect in (_story_tasks, _audio_tasks, _import_tasks,
+                    _ad_hoc_tasks):
         try:
             tasks.extend(collect())
         except Exception as e:
@@ -273,8 +198,8 @@ def cancel_task(body: dict):
 
     Only story generation can be stopped: ai.request_cancel() sets a flag that
     _set_progress() checks at every phase, so the run stops before the next AI
-    call and before anything is written. TTS preload, add-word, knowledge
-    processing and the Again regeneration have no interruption point at all —
+    call and before anything is written. TTS preload, add-word
+    and the Again regeneration have no interruption point at all —
     they return 400 here and show no button in the panel. A cross that quietly
     does nothing would be worse than none: Daniel would stop watching the bill.
 

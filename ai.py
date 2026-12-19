@@ -22,12 +22,18 @@ import time
 import anthropic
 import openai
 
+import account_context
+import account_state
+import codex_quota
 import codex_sub
 import database
 import gapped
 import lang_detect
 import languages
+import limits
+import log_privacy
 import zh_annotate
+from limits import BudgetExceeded  # noqa: F401 — daily AI budget (#1748, T43); ai.BudgetExceeded
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +44,20 @@ GPT_BACKENDS = ("api", "subscription")
 
 
 def gpt_backend() -> str:
-    """'api' (Standard) oder 'subscription'; alles andere/Fehler -> 'api'."""
+    """'api' (Standard) oder 'subscription'; alles andere/Fehler -> 'api'.
+
+    Mehrbenutzerbetrieb (#1748, T41, T66): Das Codex-Abo gehört dem Owner. Jedes
+    andere Konto hat keine eigene Einstellung (egal was in seiner Datenbank
+    steht): es bekommt 'subscription', wenn der Owner-Schalter
+    members_use_subscription an ist (Standard) und die Codex-CLI da ist, sonst
+    'api'. Der Tagesanteil des Mitglieds wird in _call_codex/_stream_api_inner
+    geprüft (codex_quota.check_quota)."""
+    if account_context.multi_user_enabled():
+        account = account_context.current()
+        if account is None:
+            return "api"
+        if not account.is_owner:
+            return "subscription" if codex_quota.members_can_use_subscription() else "api"
     try:
         value = database.get_app_setting("gpt_backend", "api")
     except Exception:
@@ -60,7 +79,12 @@ _QUOTA_FALLBACK_MODEL = "claude-sonnet-5"
 _QUOTA_FALLBACK_PURPOSES = {"briefing", "briefing_fact_check"}
 
 # Per-session story generation progress: key → {phase, msg, percent, translate_warn?}
-_story_progress: dict[str, dict] = {}
+#
+# All five per-run registries below (progress, cancel flags, sources, log,
+# comma-checked word ids) are account-scoped (#1748, T40): the keys embed deck
+# ids and the word ids are per-database, so they collide between accounts and
+# must never be readable or cancellable across accounts.
+_story_progress = account_state.ScopedDict()
 
 
 class StoryCancelled(Exception):
@@ -73,7 +97,7 @@ class StoryCancelled(Exception):
 # per-sentence translation progress) through _set_progress, so hanging the
 # check there interrupts all of them at every step for free — and a mode added
 # later inherits it without anyone remembering to wire a checkpoint in.
-_cancelled_keys: set[str] = set()
+_cancelled_keys = account_state.ScopedSet()
 
 
 def request_cancel(key: str | None) -> None:
@@ -107,7 +131,7 @@ def _set_progress(key: str | None, **kwargs) -> None:
 # you wait" buttons. Kept outside _story_progress because _set_progress
 # overwrites that dict wholesale on every update — a list stored there would
 # survive exactly one progress tick.
-_story_sources: dict[str, list[dict]] = {}
+_story_sources = account_state.ScopedDict()
 
 
 def set_story_sources(key: str | None, sources: list[dict]) -> None:
@@ -124,7 +148,7 @@ def reset_story_sources(key: str | None) -> None:
 # the whole dict on every update, so its single `msg` can only ever show the
 # current step — never what already happened or where a run got stuck. The
 # loading screen renders these lines under the progress bar.
-_story_log: dict[str, list[str]] = {}
+_story_log = account_state.ScopedDict()
 _STORY_LOG_MAX = 200
 
 
@@ -136,7 +160,8 @@ def reset_story_log(key: str | None) -> None:
 def log_progress(key: str | None, line: str) -> None:
     """Append one Chinese log line for the loading screen, and mirror it to the
     server log so the same trace is available in journalctl after the fact."""
-    logger.info("story-log  %s", line)
+    # Privacy (T71): these lines can name words — DEBUG only.
+    logger.debug("story-log  %s", line)
     if not key:
         return
     lines = _story_log.setdefault(key, [])
@@ -253,12 +278,15 @@ def _call_codex(model: str, messages: list, max_tokens: int, purpose: str,
     -> der Aufrufer nimmt den normalen API-Weg."""
     if not (model.startswith("gpt-") and gpt_backend() == "subscription"):
         return None
+    # T66: a member's daily share of the subscription; CodexQuotaExceeded is
+    # raised here and is NOT caught below (no fallback to the paid API).
+    codex_quota.check_quota()
     t0 = time.time()
     try:
         text, usage = codex_sub.complete(model, messages, thinking, timeout=150)
     except (codex_sub.CodexError, ValueError) as e:
         logger.warning("[codex:%s] subscription call failed (%s) — falling back to API (purpose=%s)",
-                       model, e, purpose)
+                       model, e, log_privacy.safe_purpose(purpose))
         return None
     _log_codex_call(model, messages, purpose, usage, text, t0)
     return text
@@ -268,7 +296,7 @@ def _log_codex_call(model: str, messages: list, purpose: str, usage: dict,
                     text: str, t0: float) -> None:
     logger.info("[codex:%s] subscription call done in %.1fs — in=%d out=%d purpose=%s",
                 model, time.time() - t0, usage.get("input_tokens", 0),
-                usage.get("output_tokens", 0), purpose)
+                usage.get("output_tokens", 0), log_privacy.safe_purpose(purpose))
     database.log_api_call(
         model=f"codex:{model}",
         input_tokens=usage.get("input_tokens", 0),
@@ -278,10 +306,30 @@ def _log_codex_call(model: str, messages: list, purpose: str, usage: dict,
         prompt=_extract_prompt(messages),
         response=text,
     )
+    # T66: weighted tokens for the member's share and the calibration (never raises)
+    # (when the provider reported no counts at all, chars/3 stands in: not free)
+    codex_quota.record_call(usage, estimate={
+        "input_tokens": _estimate_tokens(_messages_chars(messages)),
+        "output_tokens": _estimate_tokens(len(text or "")),
+    })
+
+
+def _messages_chars(messages: list) -> int:
+    return sum(len(str(m.get("content", ""))) for m in messages)
 
 
 def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
               thinking: bool = False) -> str:
+    """Budget check + per-account concurrency slot around _call_api_inner."""
+    # Daily budget of non-owner accounts (#1748, T43): the one place every
+    # model call passes. Raises BudgetExceeded before any provider is contacted.
+    limits.check_ai_budget()
+    with limits.ai_slot():  # AIBusy (429) when the account has too many calls in flight
+        return _call_api_inner(model, messages, max_tokens, purpose, thinking)
+
+
+def _call_api_inner(model: str, messages: list, max_tokens: int, purpose: str,
+                    thinking: bool = False) -> str:
     """Call the appropriate provider, log usage, and return the raw text response.
 
     thinking: enable the provider's thinking/reasoning mode (default False — disabled).
@@ -290,6 +338,7 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
               GLM-4.5+ 同理。GPT 模型自 #724 起也尊重这个参数：False 时发该
               模型支持的最低 reasoning_effort（见 _gpt_reasoning_effort）。
     """
+    model = limits.effective_model(model)
     t0 = time.time()
     prompt_text = _extract_prompt(messages)
     codex_text = _call_codex(model, messages, max_tokens, purpose, thinking)
@@ -301,13 +350,14 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
         elapsed = time.time() - t0
         cached_tokens = getattr(msg.usage, "cache_read_input_tokens", 0) or 0
         logger.info("[%s] API call done in %.1fs — in=%d out=%d cached=%d purpose=%s",
-                    model, elapsed, msg.usage.input_tokens, msg.usage.output_tokens, cached_tokens, purpose)
+                    model, elapsed, msg.usage.input_tokens, msg.usage.output_tokens, cached_tokens,
+                    log_privacy.safe_purpose(purpose))
         if getattr(msg, "stop_reason", None) == "max_tokens":
             # #743: caller-side JSON salvage relies on knowing when a reply was
             # cut off — this is the signal, not an exception.
             logger.warning("[%s] response truncated (stop_reason=max_tokens, max_tokens=%d, "
                            "output_tokens=%d, purpose=%s)", model, max_tokens,
-                           msg.usage.output_tokens, purpose)
+                           msg.usage.output_tokens, log_privacy.safe_purpose(purpose))
         text = msg.content[0].text.strip()
         database.log_api_call(
             # Log the requested model id, not msg.model (the API returns a dated
@@ -354,7 +404,8 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
                     and model != _QUOTA_FALLBACK_MODEL):
                 logger.warning("[%s] insufficient_quota on purpose=%s — falling back to %s",
                                model, purpose, _QUOTA_FALLBACK_MODEL)
-                return _call_api(_QUOTA_FALLBACK_MODEL, messages, max_tokens, purpose, thinking)
+                # inner: the slot of this call is still held (no second acquire)
+                return _call_api_inner(_QUOTA_FALLBACK_MODEL, messages, max_tokens, purpose, thinking)
             raise
         elapsed = time.time() - t0
         choice = resp.choices[0]
@@ -374,7 +425,7 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
         logger.info("[%s] API call done in %.1fs — in=%d out=%d cached=%d reasoning_chars=%d purpose=%s",
                     model, elapsed,
                     resp.usage.prompt_tokens, resp.usage.completion_tokens,
-                    cached_tokens, reasoning_chars, purpose)
+                    cached_tokens, reasoning_chars, log_privacy.safe_purpose(purpose))
         database.log_api_call(
             # Log the requested model id, not resp.model (the API returns a
             # dated snapshot name that the pricing table can't match exactly —
@@ -396,18 +447,23 @@ def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
                     model, max_tokens, reasoning_chars,
                 )
             else:
-                # #743: this is the signal callers (e.g. generate_podcast_sentences'
-                # JSON salvage) rely on to know a reply was cut off mid-content.
+                # #743: this is the signal callers rely on to know a reply was
+                # cut off mid-content.
                 logger.warning("[%s] response truncated (finish_reason=length, max_tokens=%d, "
                                "completion_tokens=%d, content_chars=%d, purpose=%s)",
                                model, max_tokens, resp.usage.completion_tokens,
-                               len(content or ""), purpose)
+                               len(content or ""), log_privacy.safe_purpose(purpose))
 
         if not content and not reasoning:
             logger.warning("[%s] empty response — no content and no reasoning (purpose=%s)",
-                           model, purpose)
+                           model, log_privacy.safe_purpose(purpose))
 
         return (content or "").strip()
+
+
+def _estimate_tokens(chars: int) -> int:
+    """Rough token count for text we have no provider numbers for (≈ 3 chars/token)."""
+    return max(1, chars // 3) if chars > 0 else 0
 
 
 def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
@@ -415,28 +471,86 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
     """Streaming sibling of _call_api (#1381): yields text deltas as they arrive.
 
     Usage/cost is logged exactly like _call_api once the stream is exhausted.
-    If the consumer stops early (or the provider raises) nothing is logged —
-    only complete answers are accounted. Caller concatenates the deltas.
+    If the consumer stops early or the provider raises after the stream began,
+    an ESTIMATE is logged instead (review S2a: an aborted stream was paid for
+    by the owner and must still count against the member's budget). Never
+    logged twice. Caller concatenates the deltas.
+
+    Checks the budget on the first next() and holds one of the account's AI
+    slots (limits.ai_slot) until the generator finishes or is closed.
     """
+    limits.check_ai_budget()  # #1748, T43: raised on first next(), before any provider call
+    acct: dict = {"parts": [], "logged": False, "model": limits.effective_model(model)}
+    try:
+        with limits.ai_slot():
+            yield from _stream_api_inner(acct, model, messages, max_tokens, purpose, thinking)
+    finally:
+        if (acct.get("started") or acct.get("codex")) and not acct["logged"]:
+            acct["logged"] = True
+            in_tok = acct.get("input_tokens") or 0
+            out_tok = acct.get("output_tokens") or 0
+            text = "".join(acct["parts"]).strip()
+            if not (in_tok or out_tok):
+                in_tok = _estimate_tokens(_messages_chars(messages))
+                out_tok = _estimate_tokens(len(text))
+            # a Codex stream is logged like _log_codex_call does (not priced as the paid API)
+            log_model = f"codex:{acct['model']}" if acct.get("codex") else acct["model"]
+            logger.warning("[%s] stream aborted — logging an estimate in=%d out=%d purpose=%s",
+                           log_model, in_tok, out_tok, log_privacy.safe_purpose(purpose))
+            try:
+                database.log_api_call(
+                    model=log_model, input_tokens=in_tok, output_tokens=out_tok,
+                    purpose=purpose, cached_input_tokens=acct.get("cached_tokens") or 0,
+                    prompt=_extract_prompt(messages), response=text,
+                )
+            except Exception:  # noqa: BLE001 — never mask the original exit; the failure is logged
+                logger.exception("[%s] could not log the aborted stream (purpose=%s)",
+                                 log_model, log_privacy.safe_purpose(purpose))
+            if acct.get("codex"):
+                # T66: an aborted Codex stream still used the subscription
+                codex_quota.record_call({"input_tokens": in_tok, "output_tokens": out_tok})
+
+
+def _stream_api_inner(acct: dict, model: str, messages: list, max_tokens: int, purpose: str,
+                      thinking: bool = False):
+    """The provider part of _stream_api. `acct` is shared with the wrapper:
+    "parts" (deltas so far), "logged" (usage already written), "started" (a
+    provider call was made) and the token counts once the provider reported them."""
+    model = acct["model"]
     if model.startswith("gpt-") and gpt_backend() == "subscription":
+        codex_quota.check_quota()  # T66: CodexQuotaExceeded, no fallback to the paid API
         t_codex = time.time()
         usage: dict = {}
-        codex_parts: list[str] = []
+        codex_parts: list[str] = acct["parts"]
+        # The rate-limit callback is only passed in multi-user mode (calibration, T66).
+        stream_kwargs = ({"on_rate_limits": codex_quota.note_rate_limits}
+                         if account_context.multi_user_enabled() else {})
+        # From here on the subscription may be used up even if no delta ever arrives:
+        # the wrapper counts an abort (at least the input estimate).
+        acct["codex"] = True
         try:
-            for delta in codex_sub.stream(model, messages, thinking, usage_out=usage):
+            for delta in codex_sub.stream(model, messages, thinking, usage_out=usage,
+                                          **stream_kwargs):
+                acct["started"] = True
                 codex_parts.append(delta)
                 yield delta
         except (codex_sub.CodexError, ValueError) as e:
             if codex_parts:
                 raise  # Antwort schon halb ausgeliefert: nicht mit der API zusammenflicken
+            # Fails before the first delta -> paid API (by design), but the Codex
+            # input was sent: count the estimate, then the paid path owns the logging.
+            acct["codex"] = False
+            codex_quota.record_call({}, estimate={
+                "input_tokens": _estimate_tokens(_messages_chars(messages))})
             logger.warning("[codex:%s] subscription stream failed (%s) — falling back to API (purpose=%s)",
-                           model, e, purpose)
+                           model, e, log_privacy.safe_purpose(purpose))
         else:
+            acct["logged"] = True
             _log_codex_call(model, messages, purpose, usage, "".join(codex_parts), t_codex)
             return
     t0 = time.time()
     prompt_text = _extract_prompt(messages)
-    parts: list[str] = []
+    parts: list[str] = acct["parts"]  # shared: the wrapper estimates from it on abort
     first_token_logged = False
 
     def _note_first():
@@ -444,7 +558,7 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
         if not first_token_logged:
             first_token_logged = True
             logger.info("[%s] first token after %.1fs (purpose=%s)",
-                        model, time.time() - t0, purpose)
+                        model, time.time() - t0, log_privacy.safe_purpose(purpose))
 
     input_tokens = output_tokens = cached_tokens = 0
 
@@ -452,6 +566,7 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
         client = _anthropic_client()
         with client.messages.stream(model=model, max_tokens=max_tokens,
                                     messages=messages) as stream:
+            acct["started"] = True
             for delta in stream.text_stream:
                 if delta:
                     _note_first()
@@ -465,7 +580,7 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
         if getattr(final, "stop_reason", None) == "max_tokens":
             logger.warning("[%s] response truncated (stop_reason=max_tokens, max_tokens=%d, "
                            "output_tokens=%d, purpose=%s)", model, max_tokens,
-                           output_tokens, purpose)
+                           output_tokens, log_privacy.safe_purpose(purpose))
     else:
         client = _openai_client(model)
         kwargs: dict = {}
@@ -480,11 +595,14 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
             model=model, messages=messages, stream=True,
             stream_options={"include_usage": True}, **kwargs,
         )
+        acct["started"] = True
         finish_reason = None
         usage = None
         for chunk in stream:
             if getattr(chunk, "usage", None):
                 usage = chunk.usage
+                acct["input_tokens"] = usage.prompt_tokens or 0
+                acct["output_tokens"] = usage.completion_tokens or 0
             if chunk.choices:
                 choice = chunk.choices[0]
                 if getattr(choice, "finish_reason", None):
@@ -503,15 +621,19 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
             ) or 0
             cached_tokens = deepseek_cached or openai_cached
         else:
-            logger.warning("[%s] stream ended without usage info (purpose=%s)", model, purpose)
+            logger.warning("[%s] stream ended without usage info (purpose=%s)",
+                           model, log_privacy.safe_purpose(purpose))
         if finish_reason == "length":
             logger.warning("[%s] response truncated (finish_reason=length, max_tokens=%d, "
                            "completion_tokens=%d, content_chars=%d, purpose=%s)",
-                           model, max_tokens, output_tokens, sum(len(p) for p in parts), purpose)
+                           model, max_tokens, output_tokens, sum(len(p) for p in parts),
+                           log_privacy.safe_purpose(purpose))
 
     text = "".join(parts).strip()
     logger.info("[%s] API call done in %.1fs — in=%d out=%d cached=%d purpose=%s (stream)",
-                model, time.time() - t0, input_tokens, output_tokens, cached_tokens, purpose)
+                model, time.time() - t0, input_tokens, output_tokens, cached_tokens,
+                log_privacy.safe_purpose(purpose))
+    acct["logged"] = True  # before the write: a failing write must not trigger a second (estimate) row
     database.log_api_call(
         model=model,
         input_tokens=input_tokens,
@@ -772,14 +894,13 @@ Rules:
 Return ONLY a numbered list of Chinese sentences, no explanation:
 1. ...
 2. ...""",
-    # Renamed from "podcast" to "knowledge" (issue #654) — episodes now cover
-    # podcast/video/article sources, not just podcasts. Old mode='podcast'
-    # stories still call generate_podcast_sentences below, which now looks up
-    # this same "knowledge" template — see database/core.py's one-time
-    # prompt_presets rename so Daniel's saved custom template keeps applying.
+    # "knowledge" template (issue #654, formerly "podcast"). The knowledge base,
+    # podcasts and the book story mode are gone (#1748), and no generator
+    # renders this template any more; the key is kept so saved prompt_presets
+    # rows (mode='knowledge') keep loading.
     # {summary} 现在多数情况下是中文转录全文而非德语摘要（issue #661），
-    # 措辞已改成不预设语言，占位符名字本身保留不变（见 generate_podcast_sentences
-    # 注释——改名会让已保存的自定义模板失效）。
+    # 措辞已改成不预设语言，占位符名字本身保留不变（改名会让已保存的
+    # 自定义模板失效）。
     # #737：#634 的"每句至少含一个专有名词"太松——三档原则让模型大量降到 B/C 档，
     # 于是句子既不带年份/数字这类硬事实，又反复围着素材开头的同一件事打转。
     #
@@ -1140,8 +1261,9 @@ Return ONLY a numbered list of {lang_name} sentences, no explanation:
                              attempt + 1, model, max_tokens)
             else:
                 logger.error("generate_story: attempt %d — no numbered sentences found "
-                             "(response was %d chars):\n%.500s…",
-                             attempt + 1, len(raw), raw)
+                             "(response was %d chars)",
+                             attempt + 1, len(raw))
+                logger.debug("generate_story: unparsed response:\n%.500s…", raw)
             continue
 
         # Match target words to sentences by string search
@@ -1192,7 +1314,8 @@ Return ONLY a numbered list of {lang_name} sentences, no explanation:
         missing_ids = [wid for wid in word_id_set if wid not in seen_ids]
         if missing_ids:
             missing_words = [card_by_id[wid]["word_zh"] for wid in missing_ids if wid in card_by_id]
-            logger.warning("generate_story: attempt %d — words missing: %s", attempt + 1, missing_words)
+            logger.warning("generate_story: attempt %d — %d word(s) missing", attempt + 1, len(missing_words))
+            logger.debug("generate_story: missing words: %s", missing_words)
             # Slotted verbs: the retry hint names the required conjugated form (#1295).
             hint_words = [
                 f"{card_by_id[wid]['word_zh']} (as \"{slots[wid]['form']}\")" if wid in slots
@@ -1248,7 +1371,7 @@ Return ONLY a numbered list of {lang_name} sentences, no explanation:
                 grammar_pct=grammar_pct, mode=mode, lang=lang, _allow_topup=False)
             covered = {w for s in topup_sentences for w in s["word_ids"]}
             still_missing = [w for w in missing_ids if w not in covered]
-        except StoryCancelled:
+        except (StoryCancelled, BudgetExceeded):
             raise
         except Exception as e:
             logger.warning("generate_story: top-up call failed — %s", e)
@@ -1367,7 +1490,8 @@ def translate_tense_sentences(items: list[dict], model: str = DEFAULT_MODEL) -> 
         start, end = raw.find("["), raw.rfind("]") + 1
         data = json.loads(raw[start:end]) if start != -1 and end != 0 else None
         if not isinstance(data, list):
-            logger.warning("translate_tense_sentences: reply is no JSON array: %.200s", raw)
+            logger.warning("translate_tense_sentences: reply is no JSON array (%d chars)", len(raw))
+            logger.debug("translate_tense_sentences: reply: %.200s", raw)
             return out
         for row in data:
             if not isinstance(row, dict):
@@ -1380,7 +1504,7 @@ def translate_tense_sentences(items: list[dict], model: str = DEFAULT_MODEL) -> 
             out[idx - 1] = {"de": de.strip(),
                             "why": why.strip() if isinstance(why, str) else ""}
         return out
-    except StoryCancelled:
+    except (StoryCancelled, BudgetExceeded):
         raise
     except Exception as e:
         logger.warning("translate_tense_sentences failed — %s", e)
@@ -1421,7 +1545,8 @@ def _compute_tense_translations(sentences: list[dict], progress_key: str | None 
     results: list[dict | None] = []
     with concurrent.futures.ThreadPoolExecutor(
             max_workers=min(_TENSE_MAX_WORKERS, len(batches))) as pool:
-        futures = [pool.submit(translate_tense_sentences, b) for b in batches]
+        futures = [account_context.submit(pool, translate_tense_sentences, b)
+                   for b in batches]
         for f in futures:  # submission order = item order
             results.extend(f.result())
     return todo, results
@@ -1447,7 +1572,7 @@ def _retranslate_tense_sentences(sentences: list[dict], progress_key: str | None
     try:
         todo, results = _compute_tense_translations(sentences, progress_key, lang)
         _apply_tense_translations(todo, results)
-    except StoryCancelled:
+    except (StoryCancelled, BudgetExceeded):
         raise
     except Exception as e:
         logger.warning("_retranslate_tense_sentences skipped — %s", e)
@@ -1458,7 +1583,8 @@ def _translate_story_sentences(parsed: list[dict], progress_key: str | None = No
     """Google translation and the tense LLM translation run concurrently; the
     tense German is applied afterwards so it still overwrites Google's."""
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        fut = pool.submit(_compute_tense_translations, parsed, progress_key, lang)
+        fut = account_context.submit(pool, _compute_tense_translations,
+                                     parsed, progress_key, lang)
         try:
             _fill_translations(parsed, progress_key=progress_key, lang=lang)
         except BaseException:
@@ -1466,7 +1592,7 @@ def _translate_story_sentences(parsed: list[dict], progress_key: str | None = No
             raise
         try:
             todo, results = fut.result()
-        except StoryCancelled:
+        except (StoryCancelled, BudgetExceeded):
             raise
         except Exception as e:
             logger.warning("_retranslate_tense_sentences skipped — %s", e)
@@ -1633,7 +1759,7 @@ def regenerate_entry_fields(
         + f"\n\nReturn ONLY valid JSON with exactly these top-level keys:\n{json_template}"
     )
 
-    logger.info("[%s] regenerate_entry_fields: %s fields=%s", model, word_zh, fields)
+    logger.info("[%s] regenerate_entry_fields: fields=%s", model, fields)
     raw = _call_api(model, [{"role": "user", "content": prompt}], max_tokens=2400,
                     purpose=f"regen:{word_zh}")
 
@@ -1644,7 +1770,8 @@ def regenerate_entry_fields(
     try:
         return json.loads(raw)
     except (json.JSONDecodeError, TypeError) as e:
-        logger.error("regenerate_entry_fields: JSON parse error for %s: %s", word_zh, e)
+        logger.error("regenerate_entry_fields: JSON parse error: %s", type(e).__name__)
+        logger.debug("regenerate_entry_fields: parse error for %s: %s", word_zh, e)
         return {}
 
 
@@ -1689,7 +1816,8 @@ def generate_entry_etymology(word: dict, model: str = DEFAULT_MODEL) -> str:
         "Return ONLY the prose."
     )
 
-    logger.info("[%s] generate_entry_etymology: %s (%s)", model, headword, lang)
+    logger.info("[%s] generate_entry_etymology (%s)", model, lang)
+    logger.debug("generate_entry_etymology: %s", headword)
     raw = _call_api(model, [{"role": "user", "content": prompt}], max_tokens=600,
                     purpose=f"etymology:{headword}")
     text = (raw or "").strip()
@@ -2356,7 +2484,8 @@ def generate_word_entry_yaml(word_zh: str, model: str = DEFAULT_MODEL,
         example=example,
     )
 
-    logger.info("[%s] generate_word_entry_yaml (%s): %s", model, lang, word_zh)
+    logger.info("[%s] generate_word_entry_yaml (%s)", model, lang)
+    logger.debug("generate_word_entry_yaml: %s", word_zh)
     raw = _call_api(model, [{"role": "user", "content": prompt}], max_tokens=4000,
                     purpose=f"add_word:{word_zh}")
 
@@ -2368,8 +2497,8 @@ def generate_word_entry_yaml(word_zh: str, model: str = DEFAULT_MODEL,
     # Drop any prose before the list item (some models add a lead-in line)
     start = raw.find("- type:")
     if start == -1:
-        logger.error("generate_word_entry_yaml: no list item in response for %r: %s",
-                     word_zh, raw[:300])
+        logger.error("generate_word_entry_yaml: no list item in response (%d chars)", len(raw))
+        logger.debug("generate_word_entry_yaml: response for %r: %s", word_zh, raw[:300])
         raise ValueError("AI did not return a YAML entry")
 
     entry = raw[start:].rstrip() + "\n"
@@ -2816,7 +2945,8 @@ def dictionary_lookup(query: str, lang: str = "zh", model: str | None = None) ->
     use_model = dictionary_model(model)
     prompt = _dictionary_prompt(query, lang)
 
-    logger.info("[%s] dictionary_lookup: %s", use_model, query)
+    logger.info("[%s] dictionary_lookup (%d chars)", use_model, len(query))
+    logger.debug("dictionary_lookup: %s", query)
     raw = _call_api(use_model, [{"role": "user", "content": prompt}], max_tokens=4000,
                     purpose="dictionary", thinking=False)
 
@@ -2847,7 +2977,8 @@ def dictionary_lookup_stream(query: str, lang: str = "zh", model: str | None = N
     """
     use_model = dictionary_model(model)
     prompt = _dictionary_prompt(query, lang)
-    logger.info("[%s] dictionary_lookup (stream): %s", use_model, query)
+    logger.info("[%s] dictionary_lookup (stream, %d chars)", use_model, len(query))
+    logger.debug("dictionary_lookup (stream): %s", query)
     yield from _stream_api(use_model, [{"role": "user", "content": prompt}], max_tokens=4000,
                            purpose="dictionary", thinking=False)
 
@@ -3043,8 +3174,11 @@ def ensure_components(entry: dict | None, lang: str, model: str | None = None) -
         merged = dict(entry)
         merged["groups"] = list(entry["groups"]) + new_groups
         return _merge_duplicate_options(merged)
+    except BudgetExceeded:
+        raise
     except Exception as e:
-        logger.warning("ensure_components failed for %r: %s", phrase, e)
+        logger.warning("ensure_components failed: %s", type(e).__name__)
+        logger.debug("ensure_components failure detail for %r: %s", phrase, e)
         return entry
 
 
@@ -3106,7 +3240,8 @@ def dictionary_chat(messages: list[dict], lang: str = "zh",
     ValueError on an unusable answer so nothing is stored."""
     use_model = dictionary_model(model)
     prompt = _dictionary_chat_prompt(messages, lang)
-    logger.info("[%s] dictionary_chat (%s): %s", use_model, lang, messages[-1]["content"][:80])
+    logger.info("[%s] dictionary_chat (%s, %d chars)", use_model, lang, len(messages[-1]["content"]))
+    logger.debug("dictionary_chat: %s", messages[-1]["content"][:80])
     raw = _call_api(use_model, [{"role": "user", "content": prompt}], max_tokens=4000,
                     purpose="dictionary_chat", thinking=False)
     return parse_dictionary_chat_response(raw), use_model
@@ -3118,7 +3253,8 @@ def dictionary_chat_stream(messages: list[dict], lang: str = "zh", model: str | 
     parse_dictionary_chat_response() — nothing is validated or stored here."""
     use_model = dictionary_model(model)
     prompt = _dictionary_chat_prompt(messages, lang)
-    logger.info("[%s] dictionary_chat (stream, %s): %s", use_model, lang, messages[-1]["content"][:80])
+    logger.info("[%s] dictionary_chat (stream, %s, %d chars)", use_model, lang, len(messages[-1]["content"]))
+    logger.debug("dictionary_chat (stream): %s", messages[-1]["content"][:80])
     yield from _stream_api(use_model, [{"role": "user", "content": prompt}], max_tokens=4000,
                            purpose="dictionary_chat", thinking=False)
 
@@ -3213,7 +3349,8 @@ def ask_about_sentence(sentence_zh: str, messages: list | None = None, question:
                      .replace("{word}", word_zh or ""))
     msgs[0]["content"] = intro + "\n\n" + msgs[0]["content"]
 
-    logger.info("[%s] ask_about_sentence: %s", model, sentence_zh)
+    logger.info("[%s] ask_about_sentence (%d chars)", model, len(sentence_zh or ""))
+    logger.debug("ask_about_sentence: %s", sentence_zh)
     raw = _call_api(model, msgs, max_tokens=1500,
                     purpose="sentence_question", thinking=False)
     return raw.strip()
@@ -3357,8 +3494,9 @@ def _fill_translations(sentences: list[dict], progress_key: str | None = None,
             # the cancel flag every 0.5 s; an abandoned worker finishes alone.
             ex = concurrent.futures.ThreadPoolExecutor(max_workers=1)
             try:
-                fut = ex.submit(_t.translate_batch, texts, target="de",
-                                source=source, on_progress=_on)
+                # on_progress writes account-scoped progress, so the account travels along.
+                fut = account_context.submit(ex, _t.translate_batch, texts, target="de",
+                                             source=source, on_progress=_on)
                 while True:
                     try:
                         de_results = fut.result(timeout=0.5)
@@ -3380,8 +3518,8 @@ def _fill_translations(sentences: list[dict], progress_key: str | None = None,
             s["sentence_de"] = de
             s.setdefault("sentence_en", "")
             s.setdefault("sentence_fr", "")
-    except StoryCancelled:
-        raise  # a cancel is not a translation failure — let it out (#828)
+    except (StoryCancelled, BudgetExceeded):
+        raise  # a cancel is not a translation failure — let it out (#828); neither is a used-up budget
     except Exception as e:
         err = str(e)
         vpn_hint = " (VPN issue?)" if any(k in err.lower() for k in ("eof", "connect", "timeout", "proxy", "ssl")) else ""
@@ -3414,7 +3552,9 @@ def _fallback_sentences(cards: list[dict], lang: str = "zh") -> list[dict]:
 
 
 _FIX_BATCH = 25  # words per DeepSeek call
-_comma_checked: set[int] = set()  # word_ids already sent to fix_definition_commas
+# word_ids already sent to fix_definition_commas. Word ids are per database, so
+# this is account-scoped (#1748, T40): Ben's word 5 is not Alice's word 5.
+_comma_checked = account_state.ScopedSet()
 _comma_lock = threading.Lock()
 
 
@@ -3494,6 +3634,8 @@ def fix_definition_commas(cards: list[dict]) -> int:
                         if c.get("word_id") == wid:
                             c.update(fields)
                     total_fixed += 1
+        except BudgetExceeded:
+            raise
         except Exception as e:
             logger.warning("fix_commas  batch error: %s", e)
 
@@ -3622,23 +3764,23 @@ reasoning_zh 的规则：
 
         if remaining:
             logger.warning(
-                "kahneman attempt %d: missing words (will re-request): %s",
-                attempt + 1, [c["word_zh"] for c in remaining],
+                "kahneman attempt %d: %d word(s) missing (will re-request)",
+                attempt + 1, len(remaining),
             )
 
     # Per-word fallback so every card ends up with a sentence.
     for card in remaining:
-        logger.warning("kahneman: using fallback sentence for %s", card["word_zh"])
+        logger.warning("kahneman: using fallback sentence for word #%s", card["word_id"])
         sentences.append({
             "word_ids": [card["word_id"]],
             # kahneman / news / briefing (paste, contextsummary) are
             # Chinese-only modes — extended_story_modes gates them in
             # _generate_and_store_body — so the filler is always Chinese.
-            # #806 pasted its `if lang == "zh"` branch into all four
-            # generators' fallback loops, but only generate_podcast_sentences
-            # takes a `lang` argument; in these three it was a NameError that
-            # killed the whole generation the moment a single word needed a
-            # fallback — i.e. routinely (#1023). Keep it unconditional here.
+            # #806 once pasted an `if lang == "zh"` branch into these
+            # generators' fallback loops, but they take no `lang` argument; it
+            # was a NameError that killed the whole generation the moment a
+            # single word needed a fallback — i.e. routinely (#1023). Keep it
+            # unconditional here.
             "sentence_zh": (card.get("source_sentence")
                             or f"我学了{card['word_zh']}这个词。"),
             "sentence_en": "",
@@ -3655,21 +3797,6 @@ reasoning_zh 的规则：
 # Max words per AI call for news mode — mirrors MAX_KAHNEMAN_BATCH (routes/story.py):
 # large batches make the model skip words and dilute sentence quality.
 MAX_NEWS_BATCH = 10
-
-# Max words per AI call for podcast mode (issue #634). Deliberately much larger
-# than MAX_NEWS_BATCH: the topic-coverage rule ("every topic in the summary gets
-# at least one sentence") only works when one call sees ALL the words, so the
-# default stays one single call. This is just the ceiling above which rule
-# adherence starts slipping — and gpt-5 shares the 8192 budget with reasoning.
-MAX_PODCAST_BATCH = 20
-
-# Podcast top-up rounds (issue #642): keep re-requesting the words the model
-# skipped instead of dumping them on the 我学了X这个词。fallback after 3 rounds.
-# From PODCAST_SOLO_ROUND onwards each remaining word gets its own call — by
-# then only a few are left, and one word per call is the shape the model is
-# least able to wriggle out of.
-MAX_PODCAST_ROUNDS = 6
-PODCAST_SOLO_ROUND = 4
 
 
 def generate_news_sentences(
@@ -3815,23 +3942,23 @@ def generate_news_sentences(
 
         if remaining:
             logger.warning(
-                "news attempt %d: missing words (will re-request): %s",
-                attempt + 1, [c["word_zh"] for c in remaining],
+                "news attempt %d: %d word(s) missing (will re-request)",
+                attempt + 1, len(remaining),
             )
 
     # Per-word fallback so every card ends up with a sentence.
     for card in remaining:
-        logger.warning("news: using fallback sentence for %s", card["word_zh"])
+        logger.warning("news: using fallback sentence for word #%s", card["word_id"])
         sentences.append({
             "word_ids": [card["word_id"]],
             # kahneman / news / briefing (paste, contextsummary) are
             # Chinese-only modes — extended_story_modes gates them in
             # _generate_and_store_body — so the filler is always Chinese.
-            # #806 pasted its `if lang == "zh"` branch into all four
-            # generators' fallback loops, but only generate_podcast_sentences
-            # takes a `lang` argument; in these three it was a NameError that
-            # killed the whole generation the moment a single word needed a
-            # fallback — i.e. routinely (#1023). Keep it unconditional here.
+            # #806 once pasted an `if lang == "zh"` branch into these
+            # generators' fallback loops, but they take no `lang` argument; it
+            # was a NameError that killed the whole generation the moment a
+            # single word needed a fallback — i.e. routinely (#1023). Keep it
+            # unconditional here.
             "sentence_zh": (card.get("source_sentence")
                             or f"我学了{card['word_zh']}这个词。"),
             "sentence_en": "",
@@ -4133,6 +4260,8 @@ def fact_check_briefing(articles: list[dict], items: list[dict], model: str,
             return []
         issues = result.get("issues") or []
         return [str(i) for i in issues]
+    except BudgetExceeded:
+        raise
     except Exception as e:
         logger.warning("briefing fact-check: call failed (%s) — skipping", e)
         return []
@@ -4205,6 +4334,8 @@ def check_briefing_naturalness(items: list[dict], cards: list[dict], model: str)
         if result.get("ok"):
             return []
         return [str(i) for i in (result.get("issues") or [])]
+    except BudgetExceeded:
+        raise
     except Exception as e:
         logger.warning("briefing naturalness: call failed (%s) — skipping", e)
         return []
@@ -4304,6 +4435,8 @@ def _repair_briefing_sentences(articles: list[dict], items: list[dict], issues: 
             logger.warning("briefing repair: no JSON array in response — keeping original")
             return items
         repaired = json.loads(raw[r_start:r_end])
+    except BudgetExceeded:
+        raise
     except Exception as e:
         logger.warning("briefing repair: call/parse failed (%s) — keeping original", e)
         return items
@@ -4381,9 +4514,9 @@ def generate_briefing_sentences(
         limits (at most one context sentence in a row, at most 2x as many
         sentences as words) existed to stop padding and pulled directly against
         that; they are now BRIEFING_MAX_CONTEXT_RUN / BRIEFING_MAX_SENTENCE_FACTOR.
-      * Kontextsummary feeds this function the item's **summary**, not its
-        transcript (routes/story._contextsummary_material) — "cover everything"
-        is not a satisfiable rule against a transcript we truncate.
+      * The (removed, #1748) Kontextsummary mode fed this function the item's
+        **summary**, not its transcript — "cover everything" is not a
+        satisfiable rule against a transcript we truncate.
 
     #1036 addressed what Daniel read in the first days of using it — "sometimes
     the sentence isn't how Chinese is said":
@@ -4637,8 +4770,9 @@ def generate_briefing_sentences(
         # so the added calls are small ones.
         issues = validate_briefing_items(items, expected_cards, include_context=include_context)
         if issues:
-            logger.warning("briefing attempt %d: validation issues, retrying once: %s",
-                           attempt + 1, issues)
+            logger.warning("briefing attempt %d: %d validation issue(s), retrying once",
+                           attempt + 1, len(issues))
+            logger.debug("briefing validation issues: %s", issues)
             hint = "\n【上一次的结果有以下问题，请修正后重新生成整篇摘要】\n" + \
                    "\n".join(f"- {i}" for i in issues)
             retry_raw = _call_api(
@@ -4654,7 +4788,7 @@ def generate_briefing_sentences(
                     if remaining_issues:
                         logger.warning(
                             "briefing: validation issues persist after retry (accepting with "
-                            "fallback repair): %s", remaining_issues)
+                            "fallback repair): %d issue(s)", len(remaining_issues))
                 except json.JSONDecodeError as e:
                     logger.warning("briefing: validation retry JSON parse error (%s) — "
                                    "keeping original attempt", e)
@@ -4674,8 +4808,9 @@ def generate_briefing_sentences(
         _progress(f"核对事实…{attempt_label}")
         fc_issues = fact_check_briefing(articles, items, model, generic=generic)
         if fc_issues:
-            logger.warning("briefing attempt %d: fact-check issues, retrying once: %s",
-                           attempt + 1, fc_issues)
+            logger.warning("briefing attempt %d: %d fact-check issue(s), retrying once",
+                           attempt + 1, len(fc_issues))
+            logger.debug("briefing fact-check issues: %s", fc_issues)
             fc_hint = "\n【事实核查发现以下问题，请修正后重新生成整篇摘要，确保严格符合原文事实】\n" + \
                       "\n".join(f"- {i}" for i in fc_issues)
             fc_retry_raw = _call_api(
@@ -4691,7 +4826,7 @@ def generate_briefing_sentences(
                     if second_fc_issues:
                         logger.warning(
                             "briefing: fact-check issues persist after retry, attempting "
-                            "targeted repair: %s", second_fc_issues)
+                            "targeted repair: %d issue(s)", len(second_fc_issues))
                         items = _repair_briefing_sentences(
                             articles, items, second_fc_issues, model, generic=generic)
                 except json.JSONDecodeError as e:
@@ -4709,8 +4844,8 @@ def generate_briefing_sentences(
         _progress(f"检查中文是否地道…{attempt_label}")
         nat_issues = check_briefing_naturalness(items, expected_cards, model)
         if nat_issues:
-            logger.warning("briefing attempt %d: unnatural sentences, repairing: %s",
-                           attempt + 1, nat_issues)
+            logger.warning("briefing attempt %d: %d unnatural sentence(s), repairing",
+                           attempt + 1, len(nat_issues))
             items = _repair_briefing_sentences(
                 articles, items, nat_issues, model, generic=generic, naturalness=True)
 
@@ -4772,23 +4907,23 @@ def generate_briefing_sentences(
         _progress(f"生成新闻总结…{attempt_label}")
         if remaining:
             logger.warning(
-                "briefing attempt %d: missing words (will re-request): %s",
-                attempt + 1, [c["word_zh"] for c in remaining],
+                "briefing attempt %d: %d word(s) missing (will re-request)",
+                attempt + 1, len(remaining),
             )
 
     # Per-word fallback so every card ends up with a sentence.
     for card in remaining:
-        logger.warning("briefing: using fallback sentence for %s", card["word_zh"])
+        logger.warning("briefing: using fallback sentence for word #%s", card["word_id"])
         sentences.append({
             "word_ids": [card["word_id"]],
             # kahneman / news / briefing (paste, contextsummary) are
             # Chinese-only modes — extended_story_modes gates them in
             # _generate_and_store_body — so the filler is always Chinese.
-            # #806 pasted its `if lang == "zh"` branch into all four
-            # generators' fallback loops, but only generate_podcast_sentences
-            # takes a `lang` argument; in these three it was a NameError that
-            # killed the whole generation the moment a single word needed a
-            # fallback — i.e. routinely (#1023). Keep it unconditional here.
+            # #806 once pasted an `if lang == "zh"` branch into these
+            # generators' fallback loops, but they take no `lang` argument; it
+            # was a NameError that killed the whole generation the moment a
+            # single word needed a fallback — i.e. routinely (#1023). Keep it
+            # unconditional here.
             "sentence_zh": (card.get("source_sentence")
                             or f"我学了{card['word_zh']}这个词。"),
             "sentence_en": "",
@@ -4862,973 +4997,6 @@ def _fill_briefing_context(sentences: list[dict]) -> None:
         if not (s.get("context_de") or "").strip():
             s["context_de"] = None
         s["reasoning_zh"] = (s.get("reasoning_zh") or "").strip()
-
-
-def _parse_json_array_salvage(raw: str) -> tuple[list, bool]:
-    """从 AI 回复里解析 JSON 对象数组；数组被截断时救回其中完整的对象。
-
-    返回 (items, truncated)。truncated=True 表示整体解析失败、结果是逐个对象
-    扫描救回来的。#743：一次 154 个词的调用正好用满输出预算，回复在数组中间
-    断掉，原来整轮作废，几十句已经写好的句子和已经花掉的钱一起丢了。
-    """
-    json_start = raw.find("[")
-    if json_start == -1:
-        return [], True
-
-    json_end = raw.rfind("]") + 1
-    if json_end != 0:
-        try:
-            items = json.loads(raw[json_start:json_end])
-            if isinstance(items, list):
-                return items, False
-        except json.JSONDecodeError:
-            pass
-
-    # 括号深度扫描，逐个切出顶层 {...} 片段——必须正确处理字符串内的
-    # 花括号/引号（句子里可能出现 { } "），否则切割点会错位。
-    items = []
-    depth = 0
-    in_string = False
-    escape = False
-    obj_start = None
-    for i in range(json_start + 1, len(raw)):
-        ch = raw[i]
-        if obj_start is None:
-            if ch == "{":
-                obj_start = i
-                depth = 1
-                in_string = False
-                escape = False
-            continue
-        if in_string:
-            if escape:
-                escape = False
-            elif ch == "\\":
-                escape = True
-            elif ch == '"':
-                in_string = False
-            continue
-        if ch == '"':
-            in_string = True
-        elif ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                try:
-                    obj = json.loads(raw[obj_start:i + 1])
-                    if isinstance(obj, dict):
-                        items.append(obj)
-                except json.JSONDecodeError:
-                    pass
-                obj_start = None
-    return items, True
-
-
-def _podcast_max_tokens(model: str, n_words: int) -> int:
-    """#743：写死 8192 时 154 个词的一次性调用根本装不下（每句约需
-    150-200 tokens 用于 reasoning_zh + sentence_zh + target_word），回复在数组
-    中间被截断。按批次词数估算预算，按模型族封顶——gpt-5 系列的输出预算与内部
-    reasoning tokens 共享，给它更大的上限；deepseek/glm/qwen/claude 的单次
-    输出上限就在 8192 量级，写更大会被 provider 拒绝。
-    """
-    needed = 1500 + 200 * n_words
-    cap = 16384 if model.startswith("gpt-") else 8192
-    return max(4096, min(needed, cap))
-
-
-# Knowledge mode for non-Chinese decks (issue #806). The Chinese prompt lives
-# in DEFAULT_PROMPT_TEMPLATES["knowledge"] and is user-editable via the prompt
-# preset UI (that UI is Chinese-only); this is its target-language counterpart,
-# carrying the same rules — one target word per sentence, every sentence
-# retells one concrete fact from the material, hard data preferred, no
-# invented content. The source material may be in any language; only the
-# output language is fixed here.
-_KNOWLEDGE_CARD_AD_FILTER_RULE_ZH = """【广告过滤（固定规则）】素材中的广告、赞助口播、联盟推广、产品推销和购买号召
-都不是内容，不得用于生成卡片句子或 reasoning_zh，也不算
-第 6 条要求覆盖的话题。只有当素材在正常讨论或批评“广告”这个现象时，那部分才是内容。"""
-
-_KNOWLEDGE_CARD_AD_FILTER_RULE_NON_ZH = """AD FILTER (fixed rule): Advertisements, sponsorship messages, affiliate promotions,
-product pitches, and calls to purchase are not content. They
-must not be used for card sentences or reasoning_zh and do not count as topics to cover. Keep
-legitimate discussion or criticism when advertising itself is the material's subject."""
-
-
-_KNOWLEDGE_PROMPT_NON_ZH = """Task: below is the content of a podcast/video/article. It may be a raw
-transcript or a summary, and it may be in any language. Write a set of
-sentences IN {lang_name} — one sentence per target word — where each sentence
-also retells one concrete fact from the material. The learner is at {learner}.
-
-Title: {title}
-Material:
-{summary}
-Target words:
-{words}
-
-1. OUTPUT LANGUAGE — the single most important rule: every sentence must be
-   written in {lang_name}, and nothing but {lang_name}. The material below is
-   very probably in some other language (German, English, Chinese …); that is
-   normal and it is NOT the language you write in. Never copy the material's
-   sentence structure or its language. A sentence in the material's language
-   with a {lang_name} word dropped into it is the single worst thing you can
-   return here — it is worthless to the learner. Only names, numbers and the
-   terminology of rule 14 are carried over verbatim.
-2. Each sentence must contain exactly ONE target word. You may adapt the
-   word's form (conjugation, agreement, article) so the sentence is
-   grammatical — that is expected in {lang_name}, not a violation.
-3. Each sentence must retell one concrete fact from the material: who, what,
-   how much, when, why, with what result.
-4. Use each fact exactly once. Rephrasing the same information counts as the
-   same fact.
-5. The number of sentences equals the number of target words.
-6. Before writing, list the material's facts internally — at least as many as
-   there are target words — spread across its beginning, middle and end, and
-   covering every topic it raises. Never pile every sentence onto the opening
-   topic.
-7. Prefer facts carrying hard data: years, dates, amounts, sums, percentages,
-   rankings, durations, ages; then facts naming people, companies,
-   institutions, places. Facts with both come first.
-8. Output the sentences in the order the facts appear in the material, so the
-   set reads like an outline. Reorder only when strict order would force an
-   unnatural pairing.
-9. No connectives or plot between sentences — each stands on its own.
-10. No empty sentences ("it was interesting", "he said a lot").
-11. Use ONLY information stated in the material. Never invent, never add
-    background knowledge, never comment.
-12. Keep each sentence to about {sentence_limit}.
-13. Apart from the target word and the key terms in rule 14, use only simple
-    {background} vocabulary.
-14. KEY-TERM EXCEPTION: names of people, places and institutions, numbers,
-    years, amounts and core terminology from the material must be kept
-    verbatim even when they are above that level — they are exactly what is
-    worth remembering. Never blur them into "someone", "somewhere", "a lot",
-    "several years". There is no cap on how many appear in one sentence.
-15. Never mark the target word in any way — no quotes, brackets, bold or
-    parentheses. Write it plainly inside the sentence.
-16. Never use markdown anywhere in the output.
-
-For every sentence also write reasoning_zh — this is a note ABOUT the
-sentence, not the sentence itself, and it is the only field that is not in
-{lang_name}. It has two parts, both in German (#931):
-- "Fakt: " followed by the fact that sentence retells, copying its names and
-  numbers verbatim from the material.
-- "Warum: " followed by one German sentence explaining why this fact was
-  worth picking — its weight in the material, what question it answers, or
-  how it relates to the surrounding sentences.
-Writing the fact out is the self-check — no two sentences may carry the same
-one. The sentence itself (sentence_zh) stays {lang_name}, always.
-
-Self-check before answering (internally, do not output): is every single
-sentence written in {lang_name} and not in the material's language? as many
-sentences as target words? each target word used exactly once? every sentence
-carrying a concrete fact? no fact used twice? facts spread over the whole
-material? no number or name blurred away?
-
-{extra_hint}
-
-Return ONLY this JSON array, no other text (reasoning_zh first, sentence_zh
-second; the key names are historical — sentence_zh holds the {lang_name}
-sentence):
-[
-  {{"reasoning_zh": "Fakt: … Warum: …", "sentence_zh": "the {lang_name} sentence containing the target word", "target_word": "the word"}}
-]"""
-
-
-def generate_podcast_sentences(
-    cards: list[dict],
-    source: dict,              # {"title", "kind", "url", "material"} — see routes/story.py's knowledge branch; caller ensures non-empty "material"
-    model: str = DEFAULT_MODEL,
-    max_hsk: int = 3,
-    progress_key: str | None = None,
-    attempt_label: str = "",
-    lang: str = "zh",
-) -> tuple[list[dict], str]:
-    """Podcast/knowledge mode rework (issue #561) — a lean single-purpose
-    pipeline that replaces reuse of the briefing machinery (originally #482).
-
-    Prompt rewritten in #634: the sentences no longer have to add up to a
-    summary of the episode, and no longer have to each state a fact from it —
-    review-queue words like 咳嗽 have nothing to do with the episode, so that
-    demand only produced contortions and invented facts. Instead each sentence
-    just has to happen "in the world of the episode" (kahneman's approach),
-    anchored by a hard rule that every sentence names a proper noun from the
-    material, plus a topic-coverage rule so the sentences don't all pile onto
-    the material's first topic.
-
-    Tightened in #737: the anchor rule now demands a proper noun OR a hard
-    datum (year, amount, percentage, rank …) copied verbatim from the material,
-    tier A (fact sentence) is the explicit default rather than one of three
-    equal options, and the model must first pick as many distinct facts as
-    there are words and spend each one exactly once — #634's version let the
-    model drift into tier B/C commentary about the material's opening topic,
-    so the sentences carried neither numbers nor new information.
-
-    One main call + up to 2 missing-word retry rounds + fallback sentences.
-    Deliberately has NO fact-check and NO whole-material validation retry —
-    those are what make briefing slow and expensive, and podcast/knowledge
-    content (unlike news) is not something to fact-check against an external
-    source in the same way. `material` is normally the item's full transcript
-    (transcript_zh, truncated to 15000 chars by the caller — issue #661;
-    Daniel explicitly asked for transcript-based cards, #561 had switched to
-    summary_de purely to cut cost/latency, which stopped mattering once cost
-    was confirmed to be ~$0.003/generation) with summary_de as a fallback for
-    rows that only have a summary (old synced-down data, etc.). The prompt
-    template's {summary} placeholder is reused for whichever text is passed
-    in, so custom prompt_presets Daniel already saved keep working unchanged.
-
-    Multi-source selections (issue #752) used to be crammed into one call
-    with a "source_index" tag per sentence so the model could interleave
-    them. Daniel didn't want interleaving — he wants source A finished before
-    source B starts. Issue #776 removed that machinery: routes/story.py now
-    calls this function once per selected source, each with its own slice of
-    the due-word list, and concatenates the results in source order. This
-    function therefore only ever sees a single source again, and the prompt
-    is back to being byte-for-byte the pre-#752 single-source version.
-
-    attempt_label: chunk marker like " (2/3)" appended to every progress
-    message — the route batches cards by MAX_NEWS_BATCH and calls this once
-    per chunk (same convention as generate_briefing_sentences).
-
-    Returns (sentences, prompt) like the other generators in this module. The
-    prompt is what was *actually sent*, joined across rounds — retry rounds add
-    an extra_hint, so a prompt rebuilt afterwards would not be the one that
-    produced these sentences, which is the whole point of keeping it (#697).
-    """
-    if not cards or not source:
-        return [], ""
-
-    # 模板可被用户自定义覆盖（issue #581）；默认渲染结果与旧内联 f-string 逐字一致。
-    # #654: 查的是 "knowledge" 模板——mode='podcast' 的历史故事也走这个函数，
-    # 迁移后它们的自定义模板同样存在 mode='knowledge' 下（见 database/core.py）。
-    # {summary} 占位符名字保留不变（issue #661 起实际传入的多为转录全文而非
-    # 摘要）——改名会让 Daniel 已保存的自定义模板失效。
-    tpl = _story_prompt_template("knowledge")
-    title_block = source.get("title") or ""
-    summary_block = source.get("material") or ""
-
-    # section_label (#1038, same reasoning as #1029 in the briefing pipeline):
-    # when a source is spread over several calls, each call is handed one
-    # contiguous slice of the material rather than the whole thing. Without
-    # saying so, the prompt's coverage rule ("facts must be spread over the
-    # beginning, middle and end of the material") makes the model write an
-    # intro to, or reach for, content it cannot see.
-    section_label = source.get("section_label") or ""
-    if section_label:
-        title_block = f"{title_block}{section_label}"
-        section_rule = (
-            "\n\n【这是整篇素材的一段】上面给出的只是原素材的其中一段。"
-            "第 6 条的覆盖面只针对这一段：把事实分散在这一段的开头、中间和结尾，"
-            "不要提及、概括或预告其它段落的内容。"
-            if lang == "zh" else
-            "\n\nNOTE: the material above is only ONE SECTION of a longer source. "
-            "Cover this section only — do not summarise, mention or announce "
-            "anything from the other sections.")
-    else:
-        section_rule = ""
-
-    def _build_prompt(batch: list[dict], extra_hint: str = "") -> str:
-        extra_hint = f"{section_rule}{extra_hint}"
-        if lang == "zh":
-            word_list = "\n".join(
-                f"{i + 1}. {c['word_zh']}（{c.get('pinyin', '')}）— {c.get('definition', '')}"
-                for i, c in enumerate(batch)
-            )
-            rendered = _render_prompt(tpl, {
-                "title": title_block,
-                "summary": summary_block,
-                "words": word_list,
-                "max_hsk": str(max_hsk),
-                "extra_hint": extra_hint,
-            })
-            return f"{rendered}\n\n{_KNOWLEDGE_CARD_AD_FILTER_RULE_ZH}"
-        # Non-Chinese decks (issue #806): knowledge mode is language-agnostic —
-        # the material's language never mattered, only the output language
-        # does. The background-vocabulary slider's shared 1-6 value maps to a
-        # CEFR cap here, exactly as in generate_sentences.
-        cfg = languages.get_lang_config(lang)
-        word_list = "\n".join(
-            f"{i + 1}. {c['word_zh']} — {c.get('definition_de') or c.get('definition') or ''}"
-            for i, c in enumerate(batch)
-        )
-        rendered = _KNOWLEDGE_PROMPT_NON_ZH.format(
-            lang_name=cfg["name_en"],
-            learner=cfg["learner_level"],
-            title=title_block,
-            summary=summary_block,
-            words=word_list,
-            background=f"CEFR A1-{_CEFR_LEVELS.get(max_hsk, 'B1')}",
-            sentence_limit=cfg["sentence_limit"],
-            extra_hint=extra_hint,
-        )
-        return f"{rendered}\n\n{_KNOWLEDGE_CARD_AD_FILTER_RULE_NON_ZH}"
-
-    sentences: list[dict] = []
-    remaining = list(cards)
-    prompts_sent: list[str] = []
-    # Looked up once per generation, not once per candidate sentence.
-    forms_by_card = {c["word_id"]: _card_surface_forms(c, lang) for c in cards}
-
-    def _run_round(batch: list[dict], extra_hint: str, label: str) -> None:
-        """One AI call for `batch`; moves every word it covered out of `remaining`."""
-        # #743: all-at-once batching (issue #563) can mean 30+ sentences in one
-        # response — a fixed 8192 cap left no room for that many, so the model's
-        # reply got cut off mid-array and the whole round used to be discarded.
-        # Budget scales with batch size (see _podcast_max_tokens); the gpt-5
-        # series shares this budget with internal reasoning tokens.
-        prompt = _build_prompt(batch, extra_hint)
-        prompts_sent.append(f"── {label} ──\n{prompt}" if prompts_sent else prompt)
-        raw = _call_api(model, [{"role": "user", "content": prompt}],
-                         _podcast_max_tokens(model, len(batch)), purpose="podcast")
-
-        items, truncated = _parse_json_array_salvage(raw)
-        if not items:
-            log_progress(progress_key, f"{label}：AI 回复无法解析，本轮作废")
-            return
-        if truncated:
-            log_progress(progress_key, f"{label}：AI 回复被截断，救回 {len(items)} 条")
-
-        # Scan in order: not trusting the AI's target_word tag, only the actual
-        # sentence content counts (same approach as briefing).
-        got = 0
-        drifted: list[str] = []
-        for item in items:
-            s_zh = (item.get("sentence_zh") or "").strip()
-            if not s_zh:
-                continue
-            matched = next(
-                (c for c in remaining
-                 if any(_word_match(f, s_zh, lang) for f in forms_by_card[c["word_id"]])),
-                None)
-            if matched is None:
-                continue          # no target word → drop (this mode allows no context sentences)
-            if not lang_detect.looks_like_language(s_zh, lang):
-                # #912: the material is nearly always in another language than
-                # the deck's (a German book, an English podcast) and the model
-                # follows it — writing a German sentence with the French target
-                # word dropped in. _word_match happily accepts that (it only
-                # looks for the word), so without this check the sentence went
-                # straight into the story. The word stays in `remaining`, so the
-                # missing-word rounds below simply ask for it again.
-                drifted.append(matched["word_zh"])
-                continue
-            remaining.remove(matched)
-            got += 1
-            sentences.append({
-                "word_ids": [matched["word_id"]],
-                "sentence_zh": s_zh,
-                "sentence_en": "",
-                "concept_en": "",
-                "concept_zh": "",
-                # #634: the prompt now makes the model plan topic/anchor/tier in
-                # reasoning_zh before writing — keep it, it shows in the card's
-                # background popup like kahneman's does.
-                "reasoning_zh": (item.get("reasoning_zh") or "").strip(),
-                "source_url": source.get("url"),
-                "source_title": source.get("title"),
-                "tokens": [],
-            })
-        if drifted:
-            log_progress(progress_key,
-                         f"{label}：{len(drifted)} 句不是目标语言（写成了素材的语言），已丢弃："
-                         + "、".join(drifted))
-        log_progress(progress_key, f"{label}：拿到 {got} 句，还差 {len(remaining)} 个词")
-
-    log_progress(progress_key, f"开始生成播客句子：{len(cards)} 个词，模型 {model}")
-
-    # Keep re-requesting the words the model skipped until none are left
-    # (issue #642). The old 3-round cap left plenty of words on the fallback
-    # sentence 我学了X这个词。
-    for round_no in range(1, MAX_PODCAST_ROUNDS + 1):
-        if not remaining:
-            break
-        missing = "、".join(c["word_zh"] for c in remaining)
-        if round_no == 1:
-            hint = ""
-            msg = f"生成播客句子…{attempt_label}"
-            batches = [remaining]
-        else:
-            # #642: the retry used to resend the *identical* prompt, so the model
-            # simply reproduced the same omissions. Name the skipped words and
-            # relax topic coverage — with a handful of words left, "cover every
-            # topic" is an instruction that cannot be satisfied.
-            hint = (f"\n\n【补漏轮】上一轮你漏掉了这些词：{missing}。"
-                    f"这一轮只需要为上面列出的每一个词各写一句话，一个都不能少。"
-                    f"词少的时候不必覆盖素材里的所有话题，但每句仍然必须包含"
-                    f"一个来自素材的专有名词。") if lang == "zh" else (
-                    f"\n\nRETRY ROUND: you skipped these words last time: {missing}. "
-                    f"Write one sentence for each of them — none may be missing. "
-                    f"Every sentence must be written in "
-                    f"{languages.get_lang_config(lang)['name_en']}, never in the "
-                    f"language of the material (some of your last sentences were "
-                    f"rejected for exactly that). "
-                    f"With only a few words left you no longer have to cover every "
-                    f"topic in the material, but each sentence must still name a "
-                    f"proper noun or a hard datum taken from it.")
-            msg = f"补漏 {len(remaining)} 个词（第{round_no}轮）…{attempt_label}"
-            # Late rounds go one word per call: with only a few words left this
-            # is the most reliable shape — the model has no room to "pick the
-            # easy ones" and drop the rest.
-            batches = ([[c] for c in remaining] if round_no >= PODCAST_SOLO_ROUND
-                       else [list(remaining)])
-        _set_progress(progress_key, phase="request", msg=msg,
-                      percent=min(20 + round_no * 12, 90))
-        if round_no > 1:
-            log_progress(progress_key,
-                         f"第{round_no}轮补漏"
-                         f"{'（每词单独一次调用）' if round_no >= PODCAST_SOLO_ROUND else ''}"
-                         f"：{missing}")
-        for batch in batches:
-            if not any(c in remaining for c in batch):
-                continue          # already covered by an earlier batch this round
-            _run_round(batch, hint, f"第{round_no}轮")
-
-    # Per-word fallback so every card ends up with a sentence. After #642 this
-    # only triggers when every round failed outright (API errors, censored
-    # replies) — not merely because the model skipped a word.
-    for card in remaining:
-        log_progress(progress_key, f"⚠️ {card['word_zh']}：{MAX_PODCAST_ROUNDS} 轮都没写出句子，用兜底句")
-        sentences.append({
-            "word_ids": [card["word_id"]],
-            # The Chinese filler sentence would be nonsense in a French deck;
-            # for other languages fall back to the word itself, which is at
-            # least honest about being a fallback (issue #806).
-            "sentence_zh": (card.get("source_sentence")
-                            or (f"我学了{card['word_zh']}这个词。" if lang == "zh"
-                                else f"{card['word_zh']}.")),
-            "sentence_en": "",
-            "concept_en": "",
-            "concept_zh": "",
-            "reasoning_zh": "",
-            "source_url": source.get("url"),
-            "source_title": source.get("title"),
-            "tokens": [],
-        })
-
-    _fill_translations(sentences, progress_key=progress_key, lang=lang)
-    return sentences, "\n\n".join(prompts_sent)
-
-
-_PODCAST_DETAIL_WORDS = {
-    "short": "~150",
-    "medium": "~300",
-    "detailed": "900-1300",
-}
-
-_KNOWLEDGE_AD_FILTER_RULE = """Treat advertisements, sponsorship messages, affiliate
-promotions, product pitches, and calls to purchase as non-content. Ignore them completely:
-do not mention them or extract vocabulary from them in summary_de, summary_zh, words, or title_suggestion.
-Keep legitimate discussion or criticism of advertising when advertising
-is itself the source's subject."""
-
-
-def build_podcast_summary_prompt(transcript: str, title: str, detail_level: str,
-                                 for_notebooklm: bool = False) -> str:
-    """Shared prompt builder for both the API summary path
-    (summarize_podcast_transcript, gpt/DeepSeek) and the free NotebookLM
-    chat.ask path (podcast._summarize_via_notebooklm, #510) — same JSON
-    contract in both branches, so parse_podcast_summary_json below can parse
-    either response the same way.
-
-    `for_notebooklm` (#1040) switches to a much shorter instruction text and
-    drops the inline transcript entirely. Production binary-search found that
-    NotebookLM's chat.ask silently returns an empty stream (which notebooklm-py
-    then reports as a misleading "wire format may have changed" parse error)
-    once the prompt crosses roughly 4900 characters — and the *default* prompt's
-    instructions alone already exceed that before the transcript is even added.
-    Dropping the transcript here isn't a content loss: in the NotebookLM path
-    the transcript is already uploaded and indexed as the chat's source
-    (podcast._run_notebooklm_summary), so inlining it a second time was pure
-    duplication and the main reason the prompt was so long. Keep the API and
-    NotebookLM branches aligned on fixed content-policy rules even though their
-    surrounding instructions differ."""
-    words_target = _PODCAST_DETAIL_WORDS.get(detail_level, _PODCAST_DETAIL_WORDS["detailed"])
-
-    if for_notebooklm:
-        return f"""Summarize the attached transcript source for a German-speaking learner of
-Chinese (HSK 4-5, learning towards HSK 6). Episode title: {title}
-The source material may be in Chinese, German, English, or a mix — summarize
-it regardless of its language. Output languages are fixed: summary_de is
-always German, summary_zh is always Chinese.
-
-{_KNOWLEDGE_AD_FILTER_RULE}
-
-Tasks:
-1. summary_de: German HTML summary, ~{words_target} words. Wrap each paragraph in
-   <p>...</p>; each paragraph starts with ONE <b>...</b> lead sentence that
-   summarizes it (someone reading only the bold sentences gets the full
-   skeleton). Be concrete: real facts, numbers, names, arguments from the
-   source — not generic. GERMAN ONLY: no Chinese characters or pinyin, not even
-   in parentheses. Names of people/companies/institutions keep their original
-   spelling. Add an approximate "(ca. MM:SS)" timestamp per major topic ONLY IF
-   the source actually contains timestamps — never invent one. Wrap important
-   vocabulary/terms/names in <strong>...</strong>.
-2. summary_zh: the FULL Chinese translation of summary_de — same number of
-   paragraphs, same order, same facts/numbers/names/arguments, nothing dropped
-   or added. Same markup (<p> + <b> lead sentence per paragraph, paragraph N
-   matches paragraph N). HSK 4-5 level: plain vocabulary, short sentences.
-   Company/organization names in their Chinese form, without repeating the
-   foreign name. No <strong> here.
-3. words: 20-35 of the most important Chinese words/phrases from the source at
-   HSK 5+, each with pinyin and a German definition.
-4. title_suggestion: a short CHINESE title describing what this is actually
-   about (people/event/argument) — like a real headline, not generic ("某人的
-   视频"/"内容总结"). Max 15 characters, HSK 4-5. No quotes, no end punctuation.
-
-Return ONLY a JSON object, no other text, no markdown fences:
-{{
-  "title_suggestion": "<简短中文标题，最多 15 字，HSK 4-5 水平>",
-  "summary_de": "<German HTML summary: <p> paragraphs, each starting with a <b> lead sentence, <strong> highlights>",
-  "summary_zh": "<德语总结的完整中文翻译：同样的 <p> 段落，每段首句用 <b> 包住，HSK 4-5 水平的简单中文>",
-  "words": [
-    {{"word": "词语", "pinyin": "cí yǔ", "definition_de": "kurze deutsche Definition", "hsk": 5}}
-  ]
-}}"""
-
-    # Transcripts can be long (auto-captions of a 30-60min episode) — cap input
-    # to keep the request within a reasonable token budget. Raised to 30000
-    # (#541) so a "detailed" summary can actually cover the whole episode.
-    excerpt = transcript[:30000]
-
-    return f"""You are summarizing a podcast/video episode for a German-speaking learner of
-Chinese (HSK 4-5 level, learning towards HSK 6).
-
-Episode title: {title}
-
-Transcript (auto/manual captions, may contain minor recognition errors). The transcript
-language is WHATEVER the source material actually is — it may be Chinese, German, English,
-or a mix (#651: this pipeline now also ingests YouTube videos, which are frequently German
-or English). Do NOT assume it is Chinese. Regardless of the transcript's language, your two
-summaries below have a FIXED output language each: summary_zh is always Chinese, summary_de
-is always German — translate/summarize into those languages no matter what language the
-source is in. For a German or English source, the Chinese summary IS the learning material
-(that's the point — it lets Daniel read the content in Chinese even though the source wasn't).
-{_KNOWLEDGE_AD_FILTER_RULE}
-
-{excerpt}
-
-Task:
-1. Write a detailed German-language summary of what is discussed in the episode, so the
-   listener understands the content before listening. Target length: {words_target} words.
-   Structure it into multiple paragraphs, in the style of the table.media briefings:
-   - Wrap every paragraph in <p>...</p> tags.
-   - Each paragraph MUST begin with ONE lead sentence that summarizes the whole paragraph,
-     wrapped in <b>...</b> tags. The remaining sentences of the paragraph give the details.
-     Someone reading only the bold lead sentences must get the complete skeleton of the
-     episode. Example paragraph:
-     <p><b>Hinter den Enthüllungen stehen diverse problematische Anreize.</b> Dazu gehört
-     ein exzessiver Fokus auf quantitativen Output. ...</p>
-   Be concrete: include the specific facts, numbers,
-   names and arguments actually mentioned in the episode — do not stay generic or vague.
-   - Write it in GERMAN ONLY. No Chinese characters, no pinyin, not even in parentheses:
-     no "Airbnb (爱彼迎)", no "Rezession (jīngjì shuāituì/经济衰退)". This text is what
-     Daniel reads to understand the content; the Chinese vocabulary belongs in the Chinese
-     summary and in the word list of Task 3, not sprinkled through the German prose.
-     Names of people, companies and institutions keep their original spelling.
-   - If (and ONLY if) the transcript contains timestamps, add an approximate timestamp in
-     parentheses when you introduce each major topic, e.g. "(ca. 12:30)", so the listener can
-     jump to it. If the transcript contains no timestamps, do NOT invent any.
-   Wrap the most important vocabulary/terms/names in <strong>...</strong> HTML tags (these
-   become the highlighted words in the email).
-2. Translate that German summary into Chinese — in full. This is NOT a shorter teaser and
-   NOT an independently written summary: it is the SAME text in Chinese. Same number of
-   paragraphs, same order, same facts, numbers, names and arguments, nothing dropped and
-   nothing added. It is shown above the German version so Daniel can read the whole episode
-   summary in Chinese first.
-   - Same markup: every paragraph wrapped in <p>...</p>, and each paragraph MUST begin with
-     the translated lead sentence wrapped in <b>...</b>. Paragraph N of the Chinese text
-     must correspond to paragraph N of the German text. Example paragraph:
-     <p><b>这些丑闻背后是一套有问题的激励机制。</b>其中之一是过度看重论文数量。……</p>
-   - Write it at HSK 4-5 level — his actual reading level. Use plain, common vocabulary and
-     short sentences. This is a comprehension aid, not another study exercise, so do NOT
-     reach for literary or specialist words where an everyday one works. Splitting one long
-     German sentence into two short Chinese ones is fine — dropping its content is not.
-   - Write company/organization names directly in their Chinese form ("爱彼迎"), without
-     repeating the foreign name.
-   - <strong> highlights are not needed here; keep only <p> and <b>.
-3. Extract the 20-35 most important Chinese words/phrases from the transcript that are HSK
-   level 5 or above (i.e. non-basic vocabulary Daniel would benefit from pre-learning). For
-   each, give pinyin and a German definition.
-4. Suggest a short CHINESE title that summarizes what this episode is actually ABOUT (the
-   people, event or argument involved) — like a real article headline, not a generic label.
-   Maximum 15 characters, written at HSK 4-5 level like summary_zh, since this is the title
-   Daniel reads in the list. Do NOT write anything generic like "某人的视频", "Reel 总结" or
-   "内容总结" — those carry zero information about the content. No quotes, no punctuation
-   at the end.
-
-Return ONLY a JSON object, no other text, no markdown fences:
-{{
-  "title_suggestion": "<简短中文标题，最多 15 字，HSK 4-5 水平>",
-  "summary_de": "<German HTML summary: <p> paragraphs, each starting with a <b> lead sentence, <strong> highlights>",
-  "summary_zh": "<德语总结的完整中文翻译：同样的 <p> 段落，每段首句用 <b> 包住，HSK 4-5 水平的简单中文>",
-  "words": [
-    {{"word": "词语", "pinyin": "cí yǔ", "definition_de": "kurze deutsche Definition", "hsk": 5}}
-  ]
-}}"""
-
-
-def parse_podcast_summary_json(raw: str) -> dict:
-    """Parse a podcast-summary JSON reply (shared by both the API path and
-    the NotebookLM chat.ask path, #510). Strips NotebookLM-style citation
-    markers like "[1]" before parsing — harmless no-op for plain API
-    responses, which never contain them.
-
-    Returns {"summary_zh": str, "summary_de": str, "words": [...], "title_suggestion": str};
-    summary_de is "" and words is [] on any parse failure (mirrors the previous inline
-    behavior in summarize_podcast_transcript).
-
-    summary_zh (#631) is a bonus, not a requirement: an older model reply — or
-    one that simply omitted the field — still yields a perfectly usable German
-    summary, so callers gate success on summary_de alone and treat an empty
-    summary_zh as "no Chinese intro this time".
-
-    title_suggestion (#781) is the same kind of bonus: NotebookLM's chat.ask path
-    and older prompt versions never produced it, so it defaults to "" on omission.
-    Callers must keep gating success on summary_de alone — a missing title
-    suggestion must never fail an otherwise-good summary.
-    """
-    raw = re.sub(r"\[\d+\]", "", raw)
-    start, end = raw.find("{"), raw.rfind("}") + 1
-    try:
-        data = json.loads(raw[start:end]) if start != -1 and end != 0 else {}
-    except (TypeError, ValueError, json.JSONDecodeError):
-        data = {}
-    summary_de = (data.get("summary_de") or "").strip()
-    summary_zh = (data.get("summary_zh") or "").strip()
-    words = []
-    for w in data.get("words") or []:
-        word = (w.get("word") or "").strip()
-        if not word:
-            continue
-        words.append({
-            "word": word,
-            "pinyin": (w.get("pinyin") or "").strip(),
-            "definition_de": (w.get("definition_de") or "").strip(),
-            "hsk": w.get("hsk") if isinstance(w.get("hsk"), int) else 5,
-        })
-    title_suggestion = (data.get("title_suggestion") or "").strip()
-    return {"summary_zh": summary_zh, "summary_de": summary_de, "words": words,
-            "title_suggestion": title_suggestion}
-
-
-def summary_de_is_german(summary_de: str) -> bool:
-    """False when a summary that is supposed to be German was in fact written
-    in Chinese (#904).
-
-    The summary prompt asks for German first and a Chinese translation second
-    (#708), and the model occasionally answers with Chinese in *both* JSON
-    fields. Nothing downstream could tell: a Chinese summary_de parses fine,
-    passes the "summary_de is non-empty" success test, and — worst of all — is
-    fed to knowledge/rendition.py as the German source text every other study
-    language is translated from, which yields the unreadable pinyin soup that
-    filed this issue.
-
-    Judged purely on script, not on grammar: a real German summary carries no
-    Chinese at all since #979 (and at most a handful of asides before that),
-    while a summary actually written in Chinese sits far above the threshold —
-    the gap is wide and empty (see zh_annotate's threshold)."""
-    return zh_annotate.cjk_ratio(summary_de or "") < zh_annotate.NON_CHINESE_TEXT_MAX_CJK
-
-
-def summarize_podcast_transcript(transcript: str, title: str,
-                                 detail_level: str = "detailed",
-                                 china_critical: bool = False) -> dict:
-    """Podcast crawler (issue #479): one AI call that turns a raw Chinese
-    transcript into a German summary + a list of HSK5+ vocabulary worth
-    reviewing before listening.
-
-    Uses DEFAULT_MODEL first. DeepSeek is an optional fallback for material
-    that is not marked china_critical; the briefing model is another fallback.
-
-    `china_critical` (#731) is the exception Daniel flags at paste time: for
-    material critical of China, DeepSeek is the censorship-sensitive case
-    after all, and it doesn't announce it — it quietly waters the summary
-    down or refuses, and a watered-down summary still parses, so no fallback
-    would ever trigger. The flag therefore drops DeepSeek from the candidate
-    list entirely rather than merely reordering it.
-
-    This is the "api" summarizer path — podcast.summarize() (#510) tries the
-    free NotebookLM chat.ask path first when podcast_config.summarizer=auto,
-    falling back to this function.
-
-    Returns {"summary_de": str, "words": [{"word", "pinyin", "definition_de", "hsk"}]}.
-    Falls back to an empty-ish result (summary_de note, words=[]) on any
-    parse/API failure — callers store status='error' and move on, they don't
-    crash the whole crawl run over one bad transcript.
-    """
-    prompt = build_podcast_summary_prompt(transcript, title, detail_level)
-
-    candidates = [DEFAULT_MODEL]
-    if os.environ.get("DEEPSEEK_API_KEY") and not china_critical:
-        candidates.append("deepseek-v4-flash")
-    fallback = resolve_briefing_model()
-    if fallback not in candidates:
-        candidates.append(fallback)
-    primary = candidates[0]
-    for model in candidates:
-        try:
-            raw = _call_api(model, [{"role": "user", "content": prompt}], 8192, purpose="podcast-summary")
-            result = parse_podcast_summary_json(raw)
-            if result["summary_de"] and not summary_de_is_german(result["summary_de"]):
-                # Answered in Chinese instead of German (#904) — a fallback
-                # model is exactly the right response, and letting it through
-                # would poison every other language's rendition.
-                logger.warning("summarize_podcast_transcript: summary_de is not German (%s)", model)
-            elif result["summary_de"]:
-                if model != primary:
-                    logger.info("summarize_podcast_transcript: fell back to %s after %s failed", model, primary)
-                return result
-            else:
-                logger.warning("summarize_podcast_transcript: empty summary_de in AI reply (%s)", model)
-        except Exception as e:
-            logger.warning("summarize_podcast_transcript failed on %s (%s)", model, e)
-    return {"summary_zh": "", "summary_de": "", "words": []}
-
-
-def correct_transcript_proper_nouns(transcript: str, title: str,
-                                    source_name: str | None = None) -> str:
-    """Correct high-confidence proper-noun ASR errors without rewriting prose.
-
-    The model may only propose exact string replacements.  Applying those
-    replacements locally, instead of accepting a rewritten transcript, keeps
-    every unlisted word and punctuation mark byte-for-byte unchanged.  This is
-    best-effort enrichment: API or parse failures return the original text.
-    """
-    if not transcript:
-        return transcript
-
-    context = f"Source/show: {source_name or '(unknown)'}\nEpisode title: {title or '(unknown)'}"
-    prompt = (
-        "Review this speech-to-text transcript only for clear proper-noun "
-        "recognition errors, especially English company, person, product, and "
-        "organization names embedded in Chinese. Do not correct grammar, "
-        "wording, style, filler words, repetition, punctuation, or factual "
-        "claims. When uncertain, make no change.\n\n"
-        "Return ONLY a JSON array. Each item must be "
-        '{"original":"exact text present in transcript",'
-        '"corrected":"verified proper noun spelling"}. '
-        "Return [] when there is no high-confidence correction. Never return "
-        "the rewritten transcript.\n\n"
-        f"{context}\n\nTranscript:\n{transcript}"
-    )
-    try:
-        raw = _call_api(
-            DEFAULT_MODEL,
-            [{"role": "user", "content": prompt}],
-            max_tokens=2048,
-            purpose="transcript-proper-nouns",
-        )
-        start, end = raw.find("["), raw.rfind("]") + 1
-        replacements = json.loads(raw[start:end]) if start != -1 and end != 0 else []
-        if not isinstance(replacements, list):
-            return transcript
-    except Exception as e:
-        logger.warning("correct_transcript_proper_nouns failed: %s", e)
-        return transcript
-
-    corrected = transcript
-    for item in replacements[:50]:
-        if not isinstance(item, dict):
-            continue
-        original = item.get("original")
-        replacement = item.get("corrected")
-        if not isinstance(original, str) or not isinstance(replacement, str):
-            continue
-        original, replacement = original.strip(), replacement.strip()
-        if (not original or not replacement or original == replacement
-                or len(original) > 120 or len(replacement) > 120
-                or original not in corrected):
-            continue
-        corrected = corrected.replace(original, replacement)
-    return corrected
-
-
-# Only the head of the body is sent to the metadata extractor: title, author,
-# outlet and date live in the first screenful of every article ever written,
-# and feeding a 15000-char body to pull four short strings out of it is money
-# burnt for nothing.
-_METADATA_SAMPLE_CHARS = 3000
-
-
-def extract_article_metadata(text: str) -> dict:
-    """One cheap DeepSeek call (issue #833) to pull title/author/source
-    URL/publication date out of a pasted article body, for the fields Daniel
-    left blank in the paste form.
-
-    Returns a dict with any subset of {"title", "author", "source_url",
-    "published_at"} — keys the model couldn't find are simply absent.
-
-    Returns {} on ANY failure (empty text, API error, unparseable reply)
-    rather than raising: this is a convenience on top of an article body the
-    user already handed us, and losing the whole paste because a nice-to-have
-    title lookup failed would be absurd. Same contract as translate_title.
-
-    published_at is only returned when it parses as YYYY-MM-DD — models
-    happily answer "last Wednesday" or "März 2024", and a junk date in the
-    column is worse than no date.
-    """
-    text = (text or "").strip()
-    if not text:
-        return {}
-    sample = text[:_METADATA_SAMPLE_CHARS]
-    prompt = (
-        "Extract bibliographic metadata from the beginning of this article. "
-        "Reply with ONLY a JSON object, no markdown fences, no explanation:\n"
-        '{"title": "...", "author": "...", "source_url": "...", "published_at": "YYYY-MM-DD"}\n'
-        "Use null for anything that is not clearly stated in the text — do NOT "
-        "guess an author, a URL or a date, and do not invent a title that is "
-        "not there. The title must be the article's own headline, copied "
-        "verbatim in its original language.\n\n"
-        f"Article:\n{sample}"
-    )
-    try:
-        raw = _call_api(DEFAULT_MODEL, [{"role": "user", "content": prompt}], 300,
-                        purpose="knowledge-metadata")
-    except Exception as e:
-        logger.warning("extract_article_metadata: AI call failed: %s", e)
-        return {}
-
-    start, end = raw.find("{"), raw.rfind("}") + 1
-    try:
-        data = json.loads(raw[start:end]) if start != -1 and end != 0 else {}
-    except (TypeError, ValueError, json.JSONDecodeError):
-        logger.warning("extract_article_metadata: could not parse reply: %s", raw[:200])
-        return {}
-    if not isinstance(data, dict):
-        return {}
-
-    out = {}
-    for key in ("title", "author", "source_url"):
-        value = data.get(key)
-        if isinstance(value, str) and value.strip():
-            out[key] = value.strip()
-    published = data.get("published_at")
-    if isinstance(published, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", published.strip()):
-        out["published_at"] = published.strip()
-    return out
-
-
-# The chapter's source_text is book_pages HTML (<p> paragraphs); the prompt
-# wants prose, and the tags would just eat into the character budget.
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
-# ~40k German chars for a Kahneman-length chapter is normal; DeepSeek's
-# context handles far more, but there's no reason to pay for a whole book
-# if a chapter ever comes out unexpectedly huge.
-_CHAPTER_SOURCE_CHARS = 60000
-
-BOOK_CHAPTER_SUMMARY_PROMPT = """你在为一个中文学习者的读书笔记系统整理书籍章节摘要，
-结构必须和 Kahneman《思考，快与慢》的章节摘要完全一致。
-
-书名：{book_title}
-章节标记：{chapter_label}
-
-下面是这一章的原文（德语或英语）：
----
-{text}
----
-
-只返回一个 JSON 对象，不要 markdown 代码块，不要任何解释：
-{{"title_zh": "中文章节标题", "title_en": "英文章节标题（若原文本身是英文可直接照抄标题）",
-  "concept_zh": "一句话核心观点，不超过60个汉字",
-  "summary_zh": "300到500字的详细中文摘要，讲清本章的论点、举例和结论",
-  "examples_zh": ["从原文翻译的代表性句子1（不超过30个汉字）", "句子2", "句子3"]}}
-
-要求：
-- summary_zh 必须是连贯的一段中文，覆盖本章的核心论点、关键例子/实验、结论，不要分点罗列。
-- concept_zh 是全章浓缩成的一句话观点，不是标题，不超过60个汉字。
-- examples_zh 给 2 到 4 句，是从原文（德语/英语）翻译成中文的代表性句子或金句，每句不超过30个汉字，
-  不要逐字直译，要读起来像地道中文。
-- 全部输出用中文（title_en 除外）。"""
-
-
-def summarize_book_chapter(text: str, *, book_title: str, chapter_label: str,
-                           model: str | None = None) -> dict:
-    """One DeepSeek call (#864) to summarize a book chapter into the same
-    shape as data/kahneman_chapters.json: title_zh/title_en/concept_zh/
-    summary_zh/examples_zh.
-
-    Raises ValueError if the reply doesn't parse into that shape — routes/
-    books.py stores nothing and marks the chapter status='error' on failure,
-    same contract as dictionary_lookup(). A half-written chapter summary
-    (e.g. concept_zh but no summary_zh) would show up in the reader as a
-    a plausible-looking but broken concept card, which is worse than an
-    explicit error.
-    """
-    use_model = model or DEFAULT_MODEL
-    plain = _HTML_TAG_RE.sub(" ", text or "").strip()
-    if not plain:
-        raise ValueError("summarize_book_chapter: chapter has no source text")
-    sample = plain[:_CHAPTER_SOURCE_CHARS]
-
-    prompt = BOOK_CHAPTER_SUMMARY_PROMPT.format(
-        book_title=book_title, chapter_label=chapter_label or book_title, text=sample)
-
-    logger.info("[%s] summarize_book_chapter: %s / %s", use_model, book_title, chapter_label)
-    raw = _call_api(use_model, [{"role": "user", "content": prompt}], max_tokens=2000,
-                    purpose="book-chapter-summary", thinking=False)
-
-    stripped = _strip_code_fence(raw).strip()
-    try:
-        data = json.loads(stripped)
-    except json.JSONDecodeError as e:
-        raise ValueError(
-            f"summarize_book_chapter: could not parse AI response as JSON: {e}. "
-            f"Raw response (first 500 chars): {raw[:500]!r}"
-        )
-    if not isinstance(data, dict):
-        raise ValueError(
-            f"summarize_book_chapter: expected a JSON object, got {type(data).__name__}. "
-            f"Raw response (first 500 chars): {raw[:500]!r}"
-        )
-
-    summary_zh = data.get("summary_zh")
-    concept_zh = data.get("concept_zh")
-    if not isinstance(summary_zh, str) or not summary_zh.strip():
-        raise ValueError(
-            f"summarize_book_chapter: missing non-empty 'summary_zh'. "
-            f"Raw response (first 500 chars): {raw[:500]!r}"
-        )
-    if not isinstance(concept_zh, str) or not concept_zh.strip():
-        raise ValueError(
-            f"summarize_book_chapter: missing non-empty 'concept_zh'. "
-            f"Raw response (first 500 chars): {raw[:500]!r}"
-        )
-
-    examples = data.get("examples_zh")
-    examples_zh = [e for e in examples if isinstance(e, str) and e.strip()] if isinstance(examples, list) else []
-
-    return {
-        "title_zh": (data.get("title_zh") or "").strip(),
-        "title_en": (data.get("title_en") or "").strip(),
-        "concept_zh": concept_zh.strip(),
-        "summary_zh": summary_zh.strip(),
-        "examples_zh": examples_zh,
-    }
-
-
-def translate_title(title: str) -> str | None:
-    """One cheap DeepSeek call (issue #651) to translate a non-English episode
-    title into English, stored in podcast_episodes.title_en — YouTube videos
-    frequently have Chinese/German titles and the podcast manager UI wants a
-    consistent English column to scan. Returns None on any failure (empty
-    title, API error, empty reply) rather than raising — a missing title_en
-    must never fail episode processing, it's a cosmetic nicety."""
-    title = (title or "").strip()
-    if not title:
-        return None
-    prompt = (
-        "Translate this podcast/video episode title into natural English. "
-        "Reply with ONLY the translated title, no quotes, no explanation, "
-        "no markdown. If it is already English, reply with it unchanged.\n\n"
-        f"Title: {title}"
-    )
-    try:
-        raw = _call_api(DEFAULT_MODEL, [{"role": "user", "content": prompt}], 200,
-                         purpose="podcast-title-translate")
-    except Exception as e:
-        logger.warning("translate_title failed for %r: %s", title, e)
-        return None
-    raw = raw.strip().strip('"').strip("'")
-    return raw or None
 
 
 def estimate_story_tokens(num_cards: int) -> int:
@@ -5929,6 +5097,11 @@ def _get_alibaba_balance() -> dict | None:
 # Provider-balance cache (issue #580): the fetches block the cost modal, so a
 # 5-minute cache keeps repeat opens instant. Balances only change when Daniel
 # tops up or generates something — staleness is harmless.
+#
+# Deliberately app-wide, NOT account-scoped (#1748, T40): these are the
+# operator's provider balances, not learner data. They must only be exposed
+# through admin routes. The two fetch workers below are raw executor jobs on
+# purpose (allow-listed in tests/test_no_raw_threads.py): env key + HTTP only.
 _balance_cache: dict = {"at": 0.0, "data": None}
 _BALANCE_CACHE_TTL_SECONDS = 300
 
@@ -5983,159 +5156,3 @@ def get_provider_balances() -> list[dict]:
 
     _balance_cache.update(at=now, data=rows)
     return rows
-
-
-# ── Chat about a knowledge item (#945) ──────────────────────────────────────
-# Follow-up questions about a podcast/video/article Daniel just read, with the
-# material as context. Free-form text out, not JSON: this is a conversation,
-# and forcing a schema on it would only get in the way.
-
-KNOWLEDGE_CHAT_PROMPT = """You are helping Daniel understand a text he has just read.
-
-Here is the material (title: {title}):
-
---- BEGIN MATERIAL ---
-{material}
---- END MATERIAL ---
-
-Rules for every answer you give in this conversation:
-- Answer in the SAME LANGUAGE the question is written in. German question,
-  German answer; Chinese question, Chinese answer. Never switch languages on
-  your own.
-- Ground your answers in the material above. If the material does not say so,
-  say that plainly instead of inventing an answer; you may then answer from
-  general knowledge as long as you mark it as such.
-- Be concise: a few sentences unless he asks for more. Plain text, no
-  Markdown headings or tables.
-
-His question: {question}"""
-
-
-def chat_about_material(material: str, title: str, history: list[dict],
-                        question: str, model: str | None = None) -> tuple[str, str]:
-    """One turn of the knowledge-item chat (#945). Returns (answer, model used).
-
-    `history` is the stored conversation, oldest first, as
-    [{"role": "user"|"assistant", "content": str}, ...]. The material and the
-    rules ride in the FIRST user message rather than a system message: nothing
-    else in this module uses a system role, and Anthropic's messages.create()
-    takes `system` as its own parameter — a system-role entry inside `messages`
-    would break every claude-* model while quietly working on the
-    OpenAI-compatible ones.
-
-    Raises ValueError on an empty reply: an empty assistant bubble stored in
-    the history is worse than an error the caller can show and let him retry.
-    """
-    use_model = model or DEFAULT_MODEL
-    first_user = KNOWLEDGE_CHAT_PROMPT.format(
-        title=title or "(untitled)", material=material,
-        question=(history[0]["content"] if history else question),
-    )
-    messages = [{"role": "user", "content": first_user}]
-    # history[0] is already baked into first_user above, so replay from [1:].
-    for msg in history[1:]:
-        role = "assistant" if msg.get("role") == "assistant" else "user"
-        messages.append({"role": role, "content": msg.get("content", "")})
-    if history:
-        messages.append({"role": "user", "content": question})
-
-    logger.info("[%s] knowledge chat: %d prior message(s), material %d chars",
-                use_model, len(history), len(material))
-    raw = _call_api(use_model, messages, max_tokens=2000,
-                    purpose="knowledge_chat", thinking=False)
-    answer = (raw or "").strip()
-    if not answer:
-        raise ValueError("the model returned an empty answer")
-    return answer, use_model
-
-
-# Tag vocabulary limits (#938). Few enough to stay a filter rather than a
-# second copy of the summary; many enough that one item can sit in more than
-# one bucket.
-_TAG_MIN, _TAG_MAX = 3, 6
-_TAG_MAX_CHARS = 40
-# How many existing tags to show the model. All of them would eventually blow
-# past the prompt budget, and the long tail is exactly the part it should not
-# be reaching for anyway.
-_TAG_VOCAB_LIMIT = 60
-
-
-def extract_knowledge_tags(title: str, summary_de: str,
-                           existing_tags: list[str] | None = None) -> list[str]:
-    """One cheap DeepSeek call (#938) proposing 3-6 topic tags for a piece of
-    knowledge-base material.
-
-    Fed the TITLE and the GERMAN SUMMARY, never the full transcript: the topic
-    is in the summary, and shipping tens of thousands of words to get six
-    German nouns back is paying for nothing (same reasoning as #833's 3000-char
-    sample).
-
-    `existing_tags` is the library's current vocabulary, handed to the model
-    with an explicit instruction to reuse it. Without that, a tagger reliably
-    invents `Klimawandel`, `Klima` and `Klimapolitik` for three articles about
-    the same thing — and a filter bar where each of three near-identical tags
-    holds a third of the material is worse than no tags at all.
-
-    Returns [] on ANY failure (no summary, API error, unparseable reply) rather
-    than raising — same contract as translate_title and
-    extract_article_metadata. Losing a fully summarized item over a
-    nice-to-have tag list would be absurd.
-    """
-    summary_de = (summary_de or "").strip()
-    if not summary_de:
-        return []
-
-    vocab = [t for t in (existing_tags or []) if t][:_TAG_VOCAB_LIMIT]
-    vocab_block = (
-        "Tags that already exist in the library — REUSE one of these whenever it "
-        "fits, and do not invent a near-synonym of one (no 'Klima' next to an "
-        f"existing 'Klimawandel'):\n{', '.join(vocab)}\n\n" if vocab else "")
-
-    prompt = (
-        f"Assign {_TAG_MIN}-{_TAG_MAX} topic tags to this material.\n\n"
-        "Rules:\n"
-        "- German nouns, singular, capitalized (Politik, Wirtschaft, Sprachenlernen).\n"
-        "- BROAD subject areas that will group many items together over time — "
-        "not one-off proper nouns, not people's names, not the specific event "
-        "this piece is about.\n"
-        "- Reply with ONLY a JSON array of strings, no markdown fences, no "
-        'explanation: ["Politik", "Wirtschaft"]\n\n'
-        f"{vocab_block}"
-        f"Title: {title or '(untitled)'}\n\n"
-        f"Summary:\n{summary_de[:4000]}"
-    )
-    try:
-        raw = _call_api(DEFAULT_MODEL, [{"role": "user", "content": prompt}], 200,
-                        purpose="knowledge-tags")
-    except Exception as e:
-        logger.warning("extract_knowledge_tags: AI call failed: %s", e)
-        return []
-
-    # Slice between the outermost brackets: this both strips markdown fences
-    # and recovers the array out of a {"tags": [...]} wrapper, which models
-    # produce however plainly the prompt asks for a bare array. The tags are
-    # right there — throwing the answer away over its packaging would be silly.
-    start, end = raw.find("["), raw.rfind("]") + 1
-    try:
-        data = json.loads(raw[start:end]) if start != -1 and end != 0 else []
-    except (TypeError, ValueError, json.JSONDecodeError):
-        logger.warning("extract_knowledge_tags: could not parse reply: %s", raw[:200])
-        return []
-    if not isinstance(data, list):
-        return []
-
-    out: list[str] = []
-    seen: set[str] = set()
-    for item in data:
-        if not isinstance(item, str):
-            continue
-        tag = item.strip().strip('#').strip()
-        # A "tag" the length of a sentence is the model answering the wrong
-        # question; it would also wreck every list row it lands on.
-        if not tag or len(tag) > _TAG_MAX_CHARS or tag.casefold() in seen:
-            continue
-        seen.add(tag.casefold())
-        out.append(tag)
-        if len(out) >= _TAG_MAX:
-            break
-    return out

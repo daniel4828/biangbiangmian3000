@@ -673,6 +673,28 @@ CREATE INDEX IF NOT EXISTS idx_review_log_reviewed_at
     ON review_log(reviewed_at);
 
 -- ---------------------------------------------------------------------------
+-- review_operations (#1748, T21/T22): one row per rating. The client-made
+-- op_id makes a retried request idempotent; undo_json is the persisted Undo
+-- record (so Undo survives a restart). Additive: older code ignores the table.
+-- Lives in each account's own database, hence no account column.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS review_operations (
+    op_id          TEXT PRIMARY KEY,
+    card_id        INTEGER NOT NULL,
+    log_id         INTEGER,
+    client_session TEXT,
+    created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+    response_json  TEXT NOT NULL,
+    undo_json      TEXT NOT NULL,
+    undone_at      TEXT,
+    -- how the operation was closed: 'undone' (reverted), 'skipped' (card changed
+    -- since, nothing reverted, the review stays stored), 'card_deleted'
+    undo_outcome   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_review_operations_session
+    ON review_operations(client_session, created_at);
+
+-- ---------------------------------------------------------------------------
 -- Morning pregen configuration (issue #473): per deck+category story mode the
 -- 06:00 pregen uses — independent of whatever was regenerated during the day
 -- ---------------------------------------------------------------------------
@@ -720,6 +742,7 @@ CREATE TABLE IF NOT EXISTS known_words (
 -- (#497 — replaced the original YouTube-channel source), transcribe them,
 -- summarize into German, extract HSK5+ vocabulary, and email a notification.
 -- ---------------------------------------------------------------------------
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS podcast_episodes (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     -- kind = 'podcast' | 'video' | 'article' | 'newsletter' | 'audiobook'
@@ -804,6 +827,7 @@ CREATE TABLE IF NOT EXISTS podcast_episodes (
 -- on every page view. Chinese is NOT stored here — summary_zh is already
 -- AI-native and annotated by zh_annotate.py, so it has no rendition row.
 -- ---------------------------------------------------------------------------
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS knowledge_renditions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     episode_id INTEGER NOT NULL REFERENCES podcast_episodes(id) ON DELETE CASCADE,
@@ -830,6 +854,7 @@ CREATE TABLE IF NOT EXISTS knowledge_renditions (
 -- Unlike knowledge_renditions, `lang` here CAN be 'zh': a summary has an
 -- AI-native Chinese version (summary_zh), a full text has none.
 -- ---------------------------------------------------------------------------
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS knowledge_fulltexts (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     episode_id INTEGER NOT NULL REFERENCES podcast_episodes(id) ON DELETE CASCADE,
@@ -844,6 +869,7 @@ CREATE TABLE IF NOT EXISTS knowledge_fulltexts (
 -- Tags come from two sources: the AI tagger (#938) and Daniel's own edits
 -- (#937). `source` keeps them apart so re-tagging can never clobber a manual
 -- tag, and so the UI can show which ones were machine-made.
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS knowledge_tags (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     -- Display form as typed. Uniqueness is case-insensitive (see the index
@@ -854,6 +880,7 @@ CREATE TABLE IF NOT EXISTS knowledge_tags (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_tags_name ON knowledge_tags(name COLLATE NOCASE);
 
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS knowledge_item_tags (
     episode_id INTEGER NOT NULL REFERENCES podcast_episodes(id) ON DELETE CASCADE,
     tag_id     INTEGER NOT NULL REFERENCES knowledge_tags(id) ON DELETE CASCADE,
@@ -866,6 +893,7 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_item_tags_tag ON knowledge_item_tags(ta
 -- User-defined lists, e.g. "Read Later" (#940). The Read Later row is created
 -- by init_db() and protected from deletion (is_builtin=1) — the swipe gesture
 -- targets it by name, so it has to exist.
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS knowledge_lists (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL UNIQUE,
@@ -875,6 +903,7 @@ CREATE TABLE IF NOT EXISTS knowledge_lists (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS knowledge_list_items (
     list_id    INTEGER NOT NULL REFERENCES knowledge_lists(id) ON DELETE CASCADE,
     episode_id INTEGER NOT NULL REFERENCES podcast_episodes(id) ON DELETE CASCADE,
@@ -889,6 +918,7 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_list_items_episode ON knowledge_list_it
 -- matched. Chinese is stored character-by-character and queried as a phrase —
 -- unicode61 does not segment CJK, so a whole paragraph would otherwise be a
 -- single token. See database/search.py for the full reasoning.
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(
     episode_id UNINDEXED,
     field      UNINDEXED,
@@ -897,6 +927,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(
     tokenize = 'unicode61'
 );
 
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS podcast_config (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -906,6 +937,7 @@ CREATE TABLE IF NOT EXISTS podcast_config (
 -- JSON array with no per-feed settings) with one row per RSS feed, so each
 -- source can be toggled between fully-automatic processing and manual
 -- (metadata-only ingestion, transcription triggered per-episode from the UI).
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS podcast_feeds (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     url          TEXT NOT NULL UNIQUE,   -- RSS feed URL
@@ -988,6 +1020,7 @@ CREATE TABLE IF NOT EXISTS sentence_translations (
 -- would silently shift every stored rendition and reading position by an
 -- unknown amount, so there is deliberately no "re-paginate" path.
 -- ---------------------------------------------------------------------------
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS books (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     title       TEXT NOT NULL,
@@ -1000,6 +1033,7 @@ CREATE TABLE IF NOT EXISTS books (
     created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS book_pages (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     book_id     INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -1011,6 +1045,7 @@ CREATE TABLE IF NOT EXISTS book_pages (
 
 -- Same shape as knowledge_renditions on purpose: both are the output of the
 -- one translate-then-annotate pipeline in knowledge/rendition.py.
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS book_renditions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     book_id    INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -1022,6 +1057,7 @@ CREATE TABLE IF NOT EXISTS book_renditions (
     UNIQUE(book_id, page_no, lang)
 );
 
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS book_progress (
     book_id    INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
     lang       TEXT NOT NULL,
@@ -1041,6 +1077,7 @@ CREATE INDEX IF NOT EXISTS idx_book_renditions_lookup ON book_renditions(book_id
 -- table of contents. EPUB only: PDF's ref_label is the real page number (a
 -- different string on every page), not a chapter marker, so grouping it
 -- would produce one "chapter" per page. See database/books.py.derive_chapters.
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS book_chapters (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     book_id       INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -1073,6 +1110,7 @@ CREATE INDEX IF NOT EXISTS idx_book_chapters_book ON book_chapters(book_id, numb
 -- the actual annotated reading material is the book page itself).
 -- Structure deliberately mirrors knowledge_renditions column-for-column.
 -- ---------------------------------------------------------------------------
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS book_chapter_renditions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     chapter_id INTEGER NOT NULL REFERENCES book_chapters(id) ON DELETE CASCADE,
@@ -1102,6 +1140,7 @@ CREATE INDEX IF NOT EXISTS idx_book_chapter_renditions ON book_chapter_rendition
 -- context from podcast_episodes (transcript, else summary), so a regenerated
 -- summary is immediately what the AI sees.
 -- ---------------------------------------------------------------------------
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS knowledge_chats (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     episode_id INTEGER NOT NULL UNIQUE REFERENCES podcast_episodes(id) ON DELETE CASCADE,
@@ -1110,6 +1149,7 @@ CREATE TABLE IF NOT EXISTS knowledge_chats (
     updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS knowledge_chat_messages (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     chat_id    INTEGER NOT NULL REFERENCES knowledge_chats(id) ON DELETE CASCADE,
@@ -1142,6 +1182,7 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_chat_messages ON knowledge_chat_message
 -- the default would silently flip from "process nobody" to "process
 -- everybody".
 -- ---------------------------------------------------------------------------
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS mail_senders (
     address      TEXT PRIMARY KEY,          -- envelope From address, lowercased
     name         TEXT,                      -- display name as last seen, for the UI
@@ -1193,6 +1234,7 @@ CREATE TABLE IF NOT EXISTS mail_senders (
 -- HTML after the fact would silently drift the moment there's markup, a
 -- repeated phrase, or a word the aligner had to skip.
 -- ---------------------------------------------------------------------------
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS audio_tracks (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_kind  TEXT NOT NULL,     -- 'episode' (knowledge base item) | 'book_page' (from phase 3)
@@ -1234,6 +1276,7 @@ CREATE INDEX IF NOT EXISTS idx_audio_tracks_owner ON audio_tracks(owner_kind, ow
 -- other alignment path, and this row just records how that write happened
 -- (and whether it's still pending).
 -- ---------------------------------------------------------------------------
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS audio_jobs (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_kind    TEXT NOT NULL,
@@ -1275,6 +1318,7 @@ CREATE INDEX IF NOT EXISTS idx_audio_jobs_status ON audio_jobs(status, created_a
 -- opened (the very bug #1048's audio_tracks UNIQUE(..., variant) constraint
 -- exists to prevent, one layer up).
 -- ---------------------------------------------------------------------------
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS audio_progress (
     owner_kind  TEXT NOT NULL,
     owner_id    INTEGER NOT NULL,
@@ -1323,6 +1367,7 @@ CREATE TABLE IF NOT EXISTS audio_progress (
 -- delete is explicit, in database.delete_audio_tracks() /
 -- delete_audio_tracks_for_book(), same as audio_progress's cleanup there.
 -- ---------------------------------------------------------------------------
+-- archiviert (#1748): Funktion entfernt, Daten bleiben
 CREATE TABLE IF NOT EXISTS audio_bookmarks (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_kind  TEXT NOT NULL,

@@ -59,6 +59,41 @@ def get_default_preset() -> dict | None:
     return dict(row) if row else None
 
 
+BEGINNER_NEW_PER_DAY = 10
+BEGINNER_REVIEWS_PER_DAY = 100
+BEGINNER_LEARNING_STEPS = "1m 10m"
+_SEEDED_NEW_PER_DAY = 9999  # what core._ensure_presets seeds for "Anki Default"
+
+
+def ensure_beginner_defaults() -> bool:
+    """Gentle scheduling for a brand-new account database (R8, #1748).
+
+    Only acts on a freshly created database: no entries, cards or review log
+    rows, and a default preset that still has the seeded values. Anything else
+    (an adopted or already used database) is left untouched. Returns True when
+    the default preset was changed."""
+    conn = get_db()
+    try:
+        for table in ("entries", "cards", "review_log"):
+            if conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
+                return False
+        row = conn.execute(
+            "SELECT id, new_per_day FROM deck_presets WHERE is_default = 1 LIMIT 1"
+        ).fetchone()
+        if row is None or row["new_per_day"] != _SEEDED_NEW_PER_DAY:
+            return False
+        conn.execute(
+            "UPDATE deck_presets SET new_per_day = ?, reviews_per_day = ?, "
+            "learning_steps = ? WHERE id = ?",
+            (BEGINNER_NEW_PER_DAY, BEGINNER_REVIEWS_PER_DAY,
+             BEGINNER_LEARNING_STEPS, row["id"]),
+        )
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
 def set_default_preset(preset_id: int) -> None:
     conn = get_db()
     conn.execute("UPDATE deck_presets SET is_default = 0")

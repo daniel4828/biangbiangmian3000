@@ -1,11 +1,7 @@
-// Kein Zoomen per Fingergeste (Pinch/Doppeltipp). iOS Safari ignoriert
-// user-scalable=no im Viewport-Meta, deshalb zusätzlich touch-action + gesturestart.
+// Kein versehentliches Doppeltipp-Zoomen. Pinch-Zoom bleibt erlaubt
+// (Barrierefreiheit, T60 / #1748): nur Doppeltipp-Zoom wird per touch-action
+// abgeschaltet. Seiten, die noch user-scalable=no im Viewport-Meta tragen,
+// bleiben davon unberührt, bis sie umgestellt sind.
 (function () {
-  document.documentElement.style.touchAction = 'pan-x pan-y';
-  ['gesturestart', 'gesturechange'].forEach(function (t) {
-    document.addEventListener(t, function (e) { e.preventDefault(); }, { passive: false });
-  });
-  document.addEventListener('touchmove', function (e) {
-    if (e.touches.length > 1) e.preventDefault();
-  }, { passive: false });
+  document.documentElement.style.touchAction = 'manipulation';
 })();

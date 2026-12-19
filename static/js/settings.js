@@ -7,10 +7,53 @@ let _settingsPage = null; // null = index; else 'review'|'cards'|'languages'|'sp
 let _settingsQuery = '';  // settings search box on the index page
 let _settingsPages = {};  // last pages object built by renderSettings(), searched by settingsSearch()
 
+// ── Scope tags (T44): what a setting changes ────────────────────────────────
+// Scope of each panel = where its save function writes:
+//   device    localStorage of this browser
+//   account   server, the signed-in account's own database
+//   language  server, one value per language (the route or payload carries `lang`)
+//   deck      deck presets (deck options dialog, not a settings page)
+// Mapping used:
+//   Review      Daily card target = language; Card priority per word = language;
+//               Day boundary = account; Again → new sentence = account
+//   Cards       Hint stages = device (listenHintStages); Section defaults = device
+//   Languages   Languages on/off = account; Voices = language
+//   Spanish/French  Tense of the day, Conjugation pattern cards, Irregular verb
+//               cards, Verb slot weights = language
+//   Stories     Morning pre-generation, Ask AI prompt, GPT models = account;
+//               Kontextsummary = device (newsflowLang)
+//   Appearance  Theme = device; Home page = device
+//   Shortcuts   Keyboard shortcuts = device
+//   Account     all sections = account
+//   Advanced    Server logs: server-wide, no tag
+const _SCOPE_TAGS = {
+  device: 'This device',
+  account: 'Your account',
+  language: 'Per language',
+  deck: 'Per deck',
+};
+function _scopeTag(kind) {
+  const label = _SCOPE_TAGS[kind];
+  if (!label) throw new Error(`Unknown settings scope: ${kind}`);
+  return `<span class="scope-tag scope-${kind}">${label}</span>`;
+}
+
+// Role-based visibility (T44). The server enforces it (route_policy.py); this
+// only hides what would answer 403. No account = single-user mode = everything.
+function _isOwnerAccount() {
+  const a = window.BBM_ACCOUNT;
+  return !a || !!a.is_owner;
+}
+function _canSeeGptModels() { return _isOwnerAccount(); }
+function _canSeeServerLogs() {
+  const a = window.BBM_ACCOUNT;
+  return !a || !!a.is_admin;
+}
+
 // Extra search words per panel (by its <h2> text): German, English, Spanish,
 // Chinese and paraphrases, so a panel is found without knowing its English name.
 const SETTINGS_SEARCH_KEYWORDS = {
-  'Home page': 'startseite start home hauptseite inicio portada pagina principal 首页 主页 vorschlage vorschlag empfehlungen sugerencias recomendaciones 推荐 建议 unfinished unvollstandig unfertig offen ubrig liegengeblieben tarjetas pendientes sin terminar 未完成 剩下 podcast 播客 早咖啡 entdecken all auswahl merken remember choice recordar eleccion 记住 选择 新故事 现有句子',
+  'Home page': 'startseite start home hauptseite inicio portada pagina principal 首页 主页 unfinished unvollstandig unfertig offen ubrig liegengeblieben tarjetas pendientes sin terminar 未完成 剩下 all auswahl merken remember choice recordar eleccion 记住 选择 新故事 现有句子',
   'Theme': 'design thema farbe farben dunkel hell nachtmodus darkmode aussehen dark light night tema modo oscuro claro color apariencia 主题 深色 浅色 夜间 暗色 外观 颜色',
   'Languages': 'sprachen sprache idiomas idioma lenguas 语言 中文 chinesisch spanisch franzosisch chinese spanish french espanol frances chino ausblenden deaktivieren abschalten ausschalten desactivar ocultar 关闭 隐藏',
   'Daily card target': 'tagesziel tagliches ziel karten pro tag neue karten anzahl menge auffullen nachfullen limit objetivo diario meta tarjetas por dia nuevas cantidad 每日 目标 每天 卡片 数量 新卡 补充 leech sternliste star list lista creating prozent porcentaje 比例',
@@ -45,7 +88,11 @@ function _settingsSearchResults(q) {
     tmp.innerHTML = page.html;
     for (const panel of tmp.querySelectorAll('.keymap-panel')) {
       const head = panel.querySelector('.keymap-heading, summary');
-      const title = head ? head.textContent.trim() : page.title;
+      // The scope tag is part of the heading: leave it out of the title lookup.
+      const title = head
+        ? [...head.childNodes].filter(n => !(n.classList && n.classList.contains('scope-tag')))
+            .map(n => n.textContent).join('').trim()
+        : page.title;
       const hay = _settingsNorm([page.title, page.desc, panel.textContent,
         SETTINGS_SEARCH_KEYWORDS[title] || ''].join(' '));
       const n = words.filter(w => hay.includes(w)).length;
@@ -72,8 +119,12 @@ function settingsSearch(q) {
   if (box.querySelector('#ai-backend-body')) _loadAiBackend();
 }
 function openSettingsPage(key) {
+  // Record the screen being left (list or another page) so Back walks to it.
+  navPush(key ? `settings:${key}` : 'settings');
   _settingsPage = key;
   renderSettings();
+  if (key === 'account') _loadAccountPage();  // fills its own containers, no re-render
+  if (key === 'people') _loadPeoplePage();
   window.scrollTo(0, 0);
   const m = document.querySelector('main');
   if (m) m.scrollTop = 0;
@@ -786,14 +837,14 @@ function _verbLangPanelsHtml(lang) {
   const { list } = VERB_LANGS[lang];
   return `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Conjugation pattern cards</h2>
+      <h2 class="keymap-heading">Conjugation pattern cards ${_scopeTag('language')}</h2>
       <p class="keymap-hint">After flipping a verb card you also rate the conjugation (✓/✗). Patterns are scheduled, not verbs: a missed pattern returns in a few days with another verb. Recognition (Reading + Listening) and production (Creating) are scheduled separately.</p>
       ${_conjSettingsHtml(lang)}
       <div class="keymap-hint">Keys: <b>${_keyLabel(_key('conj-ok'))}</b> ✓ / <b>${_keyLabel(_key('conj-fail'))}</b> ✗ — <button class="keymap-reset-all" onclick="openSettingsPage('shortcuts')">Change in Shortcuts</button></div>
       ${_conjPatternsHtml(lang)}
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Irregular verb cards</h2>
+      <h2 class="keymap-heading">Irregular verb cards ${_scopeTag('language')}</h2>
       <p class="keymap-hint">One card per irregular verb × tense, no AI cost. A new card gets the deck and due date of the verb's own Creating card; verbs in the ${list} ★ List keep theirs parked there.</p>
       <div class="keymap-row">
         <button class="keymap-reset-all" id="${lang}-irregular-btn" onclick="createIrregularFormCards('${lang}')">Create missing irregular verb cards</button>
@@ -801,7 +852,7 @@ function _verbLangPanelsHtml(lang) {
       </div>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Verb slot weights</h2>
+      <h2 class="keymap-heading">Verb slot weights ${_scopeTag('language')}</h2>
       <p class="keymap-hint">Higher = appears more often, 0 = never. Defaults come from subtitle corpus frequencies. Weights also set the order in which new patterns are introduced (higher first).</p>
       ${_slotWeightsHtml(lang)}
     </div>`;
@@ -928,12 +979,17 @@ function renderSettings() {
   const msg = _settingsMsg ? `<div class="keymap-msg">${_settingsMsg}</div>` : '';
   const nfZh = _newsflowLang === 'zh';
   const themeChoice = window.getThemeChoice ? window.getThemeChoice() : 'system';
+  const styleChoice = window.getStyleChoice ? window.getStyleChoice() : 'paper';
   const pages = {};
+  // Account first (T42): sign-in, password and devices are what a member looks for here.
+  if (window.BBM_ACCOUNT) pages.account = _accountPage();
+  // Invitations and accounts: admins only (the server enforces it too).
+  if (window.BBM_ACCOUNT && window.BBM_ACCOUNT.is_admin) pages.people = _peoplePage();
   // Shortcuts get their own top-level page (#1395): no detour via Review,
   // no collapsed <details> — every shortcut is visible and editable at once.
   const shortcutsPage = { title: 'Shortcuts', icon: '⌨️', desc: 'All keyboard shortcuts', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Keyboard shortcuts</h2>
+      <h2 class="keymap-heading">Keyboard shortcuts ${_scopeTag('device')}</h2>
       <p class="keymap-hint">Click a key, then press the new key — Shift is allowed (e.g. Shift+F), Ctrl/Cmd/Alt combos are not. Press Backspace or ✕ to remove a shortcut. Rating keys 1–4 and Esc are fixed, as are ⌥⇧D (delete card) and ⌘S (suspend card) during review.</p>
       ${msg}
       ${groups}
@@ -941,17 +997,17 @@ function renderSettings() {
     </div>` };
   pages.review = { title: 'Review', icon: '🃏', desc: 'Daily target, day start, Again', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Daily card target</h2>
+      <h2 class="keymap-heading">Daily card target ${_scopeTag('language')}</h2>
       <p class="keymap-hint">When fewer cards are due than the target (1–500), cards are added from Leeches and the ★ List, most common words first. Set per language; "Creating %" is the share of added cards that are Creating (empty = no split). Turning it off keeps cards already added.</p>
       ${_dailyTargetHtml()}
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Card priority per word</h2>
+      <h2 class="keymap-heading">Card priority per word ${_scopeTag('language')}</h2>
       <p class="keymap-hint">When a word has several cards due on the same day, the first category here is shown; the others move to tomorrow. A card in its learning steps always stays. Default: Creating first.</p>
       ${_siblingPriorityHtml()}
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Day boundary</h2>
+      <h2 class="keymap-heading">Day boundary ${_scopeTag('account')}</h2>
       <p class="keymap-hint">Hour a new day starts, so late-night reviews count as the previous day. Default 5.</p>
       <div class="keymap-row">
         <span class="keymap-label">New day starts at</span>
@@ -963,7 +1019,7 @@ function renderSettings() {
       </div>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Again → new sentence</h2>
+      <h2 class="keymap-heading">Again → new sentence ${_scopeTag('account')}</h2>
       <p class="keymap-hint">Rating a card <b>Again</b> writes a new sentence for it (one AI call). Off = the card keeps its sentence. The <b>New sentence</b> button (${_keyLabel(_key('new-sentence'))}) always regenerates.</p>
       <div class="keymap-row">
         <span class="keymap-label">Regenerate after Again</span>
@@ -976,13 +1032,13 @@ function renderSettings() {
     </div>` };
   pages.cards = { title: 'Cards', icon: '🪪', desc: 'Hint stages, open sections', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Hint stages</h2>
+      <h2 class="keymap-heading">Hint stages ${_scopeTag('device')}</h2>
       <p class="keymap-hint">Stops of the <b>Hint</b> slider on listening cards: tick the ones you want and set their order. Shows the stages of the current language tab.</p>
       <div id="hint-stage-options">${_hintStageOptionsHtml()}</div>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Section defaults</h2>
-      <p class="keymap-hint">Initial state of each section when a card or word page opens. Saved in this browser only.</p>
+      <h2 class="keymap-heading">Section defaults ${_scopeTag('device')}</h2>
+      <p class="keymap-hint">Initial state of each section when a card or word page opens.</p>
       ${(() => { const cur = _loadSectionDefaults(); return SECTION_SETTING_LABELS.map(([k, l]) => `
       <div class="keymap-row">
         <span class="keymap-label">${l}</span>
@@ -1000,12 +1056,12 @@ function renderSettings() {
   ` };
   pages.languages ={ title: 'Languages & voices', icon: '🌐', desc: 'Languages on/off, text-to-speech voices', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Languages</h2>
+      <h2 class="keymap-heading">Languages ${_scopeTag('account')}</h2>
       <p class="keymap-hint">A language that is switched off disappears from the tab bar and its cards stay out of review. Words and progress are kept. Chinese cannot be switched off.</p>
       ${_langSettingsRowsHtml()}
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Voices</h2>
+      <h2 class="keymap-heading">Voices ${_scopeTag('language')}</h2>
       <h3 class="keymap-subheading">Chinese</h3>
       ${_ttsVoiceHtml('zh')}
       <h3 class="keymap-subheading">Spanish</h3>
@@ -1017,19 +1073,19 @@ function renderSettings() {
   // Tense of the day is a Spanish-only block; the rest is the same per language.
   pages.spanish = { title: 'Spanish', icon: '🇪🇸', desc: 'Tense of the day, conjugation, irregular verbs', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Tense of the day</h2>
+      <h2 class="keymap-heading">Tense of the day ${_scopeTag('language')}</h2>
       <p class="keymap-hint">One tense per day; within it the persons rotate (yo, tú, él, nosotros, vosotros, ellos).</p>
       ${_esTenseFocusHtml()}
     </div>${_verbLangPanelsHtml('es')}` };
   pages.french = { title: 'French', icon: '🇫🇷', desc: 'Conjugation, irregular verbs', html: _verbLangPanelsHtml('fr') };
   pages.stories = { title: 'Stories & AI', icon: '📖', desc: 'Morning stories, Kontextsummary, Ask AI, GPT', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Morning pre-generation</h2>
+      <h2 class="keymap-heading">Morning pre-generation ${_scopeTag('account')}</h2>
       <p class="keymap-hint">Story type generated automatically each morning, per category. Off = repeat whatever you last generated manually.</p>
       <div id="pregen-config-body">Loading…</div>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Kontextsummary</h2>
+      <h2 class="keymap-heading">Kontextsummary ${_scopeTag('device')}</h2>
       <p class="keymap-hint">Language of the context and source titles on Kontextsummary cards. Toggle during review with <b>g</b>.</p>
       <div class="keymap-row">
         <span class="keymap-label">Context &amp; titles in Chinese</span>
@@ -1041,18 +1097,18 @@ function renderSettings() {
       </div>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Ask AI prompt</h2>
+      <h2 class="keymap-heading">Ask AI prompt ${_scopeTag('account')}</h2>
       ${_sentencePromptHtml()}
     </div>
-    <div class="keymap-panel">
-      <h2 class="keymap-heading">GPT models</h2>
+    ${_canSeeGptModels() ? `<div class="keymap-panel">
+      <h2 class="keymap-heading">GPT models ${_scopeTag('account')}</h2>
       <p class="keymap-hint">Where GPT models run. <b>API</b> = OpenAI API, paid per token (default). <b>Codex subscription</b> = your ChatGPT/Codex plan, no API cost; falls back to the API if it fails. Other providers are not affected.</p>
       <div id="ai-backend-body">Loading…</div>
-    </div>` };
-  pages.appearance = { title: 'Appearance', icon: '🎨', desc: 'Theme, home page', html: `
+    </div>` : ''}` };
+  pages.appearance = { title: 'Appearance', icon: '🎨', desc: 'Theme, style, home page', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Theme</h2>
-      <p class="keymap-hint">System follows your device's light/dark setting. Saved in this browser only.</p>
+      <h2 class="keymap-heading">Theme ${_scopeTag('device')}</h2>
+      <p class="keymap-hint">System follows your device's light/dark setting.</p>
       <div class="keymap-row">
         <span class="keymap-label">Color theme</span>
         <select class="opt-input" id="theme-select" aria-label="Color theme" onchange="setThemeChoice(this.value)">
@@ -1060,15 +1116,17 @@ function renderSettings() {
             `<option value="${v}" ${v === themeChoice ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
       </div>
+      <div class="keymap-row">
+        <span class="keymap-label">Style</span>
+        <select class="opt-input" id="style-select" aria-label="Style" onchange="setStyleChoice(this.value)">
+          ${[['paper', 'Paper (default)'], ['classic', 'Classic'], ['jade', 'Jade'], ['bold', 'Bold']].map(([v, l]) =>
+            `<option value="${v}" ${v === styleChoice ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
+      </div>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Home page</h2>
-      <p class="keymap-hint">Daily suggestions: today's 声动早咖啡 episode and knowledge-base picks. Unfinished Cards: a virtual deck with all cards left over from earlier days. Both off by default. All: once you pick New story or Existing sentences, the rest of the day starts the same way (on by default). Saved in this browser only.</p>
-      <div class="keymap-row">
-        <span class="keymap-label">Daily suggestions</span>
-        <label class="switch-wrap"><input type="checkbox" ${homeDiscoveryEnabled() ? 'checked' : ''}
-          onchange="setHomeDiscoveryEnabled(this.checked)" style="width:18px;height:18px;cursor:pointer"></label>
-      </div>
+      <h2 class="keymap-heading">Home page ${_scopeTag('device')}</h2>
+      <p class="keymap-hint">Unfinished Cards: a virtual deck with all cards left over from earlier days (off by default). All: once you pick New story or Existing sentences, the rest of the day starts the same way (on by default).</p>
       <div class="keymap-row">
         <span class="keymap-label">Unfinished Cards deck</span>
         <label class="switch-wrap"><input type="checkbox" ${homeUnfinishedEnabled() ? 'checked' : ''}
@@ -1081,12 +1139,16 @@ function renderSettings() {
       </div>
     </div>` };
   pages.shortcuts = shortcutsPage;
-  pages.advanced = { title: 'Advanced', icon: '🛠', desc: 'Server logs', html: `
+  // T44: server logs are admin-only; without them the Advanced page would be empty.
+  if (_canSeeServerLogs()) {
+    pages.advanced = { title: 'Advanced', icon: '🛠', desc: 'Server logs', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Server logs</h2>
       <p class="keymap-hint">View the last lines of the server log (helpful for debugging story generation, TTS, etc). Shortcut: Option+L (Alt+L).</p>
       <button class="keymap-reset-all" onclick="openLogsViewer()">Open logs</button>
     </div>` };
+  }
+  // T42: multi-user only (window.BBM_ACCOUNT is set at boot by account.js).
   _settingsPages = pages;
   const page = pages[_settingsPage];
   const root = document.getElementById('view-settings-content');
@@ -1116,7 +1178,486 @@ function renderSettings() {
       <h2 class="settings-page-title">${page.title}</h2>
     </div>
     ${page.html}`;
-  if (_settingsPage === 'stories') { _loadPregenSettings(); _loadAiBackend(); }
+  if (_settingsPage === 'stories') {
+    _loadPregenSettings();
+    if (_canSeeGptModels()) _loadAiBackend();
+  }
+}
+
+// ── Account page (T42, multi-user only) ─────────────────────────────────────
+let _acctSessions = null;   // GET /api/account/sessions → list; null = not loaded
+let _acctLimits = null;     // GET /api/account/limits
+let _acctLoadError = { sessions: '', limits: '' };
+
+const _escAttr = s => _escHtml(s).replace(/"/g, '&quot;');
+
+function _acctRoleLabel(a) {
+  return a.is_owner ? 'Owner' : a.is_admin ? 'Admin' : 'Member';
+}
+
+function _acctTime(epoch) {
+  const n = Number(epoch);
+  return Number.isFinite(n) && n > 0 ? new Date(n * 1000).toLocaleString() : '–';
+}
+
+// Short device label from a user-agent string, e.g. "Chrome on Android".
+function _uaLabel(ua) {
+  const s = String(ua || '');
+  if (!s) return 'Unknown device';
+  // Order matters: Edge/Samsung/Opera UAs also contain "Chrome", Chrome's contains "Safari".
+  let browser = 'Other browser';
+  if (/SamsungBrowser/i.test(s)) browser = 'Samsung Internet';
+  else if (/Edg(e|A|iOS)?\//.test(s)) browser = 'Edge';
+  else if (/Firefox\/|FxiOS\//.test(s)) browser = 'Firefox';
+  else if (/Chrome\/|CriOS\//.test(s)) browser = 'Chrome';
+  else if (/Safari\//.test(s)) browser = 'Safari';
+  let os = 'other OS';
+  if (/Android/i.test(s)) os = 'Android';
+  else if (/iPad/.test(s)) os = 'iPadOS';
+  else if (/iPhone|iPod/.test(s)) os = 'iOS';
+  else if (/Windows/i.test(s)) os = 'Windows';
+  else if (/Macintosh|Mac OS X/.test(s)) os = 'macOS';
+  else if (/Linux|X11/.test(s)) os = 'Linux';
+  return `${browser} on ${os}`;
+}
+
+function _acctSessionsHtml() {
+  if (_acctLoadError.sessions) return `<div class="keymap-label">${_escHtml(_acctLoadError.sessions)}</div>`;
+  if (!_acctSessions) return '<div class="keymap-label">Loading…</div>';
+  const rows = _acctSessions.map(s => `
+    <div class="acct-session">
+      <div class="acct-session-text">
+        <div title="${_escAttr(String(s.user_agent || '').slice(0, 300))}">${_escHtml(_uaLabel(s.user_agent))}${s.current ? ' <b>(this device)</b>' : ''}</div>
+        <div class="keymap-hint" style="margin:0">Last active ${_escHtml(_acctTime(s.last_seen_at))}</div>
+      </div>
+      ${s.current ? '' : `<button type="button" class="acct-btn" data-id="${_escAttr(s.id)}"
+        onclick="revokeAccountSession(this.dataset.id)">Sign out</button>`}
+    </div>`).join('');
+  const others = _acctSessions.some(s => !s.current);
+  return rows + (others
+    ? '<button type="button" class="acct-btn" onclick="revokeOtherAccountSessions()">Sign out other devices</button>'
+    : '');
+}
+
+function _acctLimitsHtml() {
+  if (_acctLoadError.limits) return `<div class="keymap-label">${_escHtml(_acctLoadError.limits)}</div>`;
+  if (!_acctLimits) return '<div class="keymap-label">Loading…</div>';
+  const { ai, tts } = _acctLimits;
+  const aiText = ai.unlimited
+    ? `AI: $${Number(ai.spent_usd).toFixed(2)} used · Unlimited`
+    : `AI: $${Number(ai.spent_usd).toFixed(2)} of $${Number(ai.budget_usd).toFixed(2)}`;
+  const ttsText = tts.unlimited
+    ? `Speech: ${Number(tts.used_chars)} characters used · Unlimited`
+    : `Speech: ${Number(tts.used_chars)} of ${Number(tts.limit_chars)} characters`;
+  return `<div class="keymap-label">${_escHtml(aiText)}</div><div class="keymap-label">${_escHtml(ttsText)}</div>`
+    + _acctCodexHtml(_acctLimits.codex);
+}
+
+// T66: daily share of the owner's Codex subscription (members only; codex.enabled).
+function _acctCodexHtml(codex) {
+  if (!codex || !codex.enabled) return '';
+  const share = Number(codex.share_pct) || 0;
+  const allowed = Number(codex.allowed_pct) || 0;
+  const fill = allowed > 0 ? Math.min(100, Math.round(share / allowed * 100)) : 100;
+  const req = codex.request;
+  const st = req && req.status;
+  const line = st === 'pending' ? 'Request sent. You can continue when Daniel says yes.'
+    : st === 'approved' ? 'Daniel said yes: more AI for today.'
+    : st === 'denied' ? 'Daniel said no for today.' : '';
+  const canAsk = share >= allowed && (!req || st === 'expired');
+  return `<div class="keymap-label">AI share: ${_escHtml(share.toFixed(1))} % of ${_escHtml(allowed.toFixed(1))} %</div>
+    <div class="quota-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${fill}"><div class="quota-bar-fill" style="width:${fill}%"></div></div>
+    ${line ? `<div class="keymap-hint" role="status">${_escHtml(line)}</div>` : ''}
+    ${canAsk ? '<button type="button" class="acct-btn" onclick="askAccountQuota()">Ask Daniel for more</button>' : ''}`;
+}
+
+async function askAccountQuota() {
+  try {
+    await api('POST', '/api/account/quota-request');
+  } catch (e) {
+    showError('Could not send the request: ' + e.message);
+    return;
+  }
+  if (typeof startQuotaPolling === 'function') startQuotaPolling();
+  _loadAccountPage();
+}
+
+function _accountPage() {
+  const a = window.BBM_ACCOUNT;
+  const name = a.display_name || a.username;
+  return { title: 'Account', icon: '👤', desc: 'Sign-in, password, devices', html: `
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Signed in ${_scopeTag('account')}</h2>
+      <div class="keymap-label">${_escHtml(name)}</div>
+      <div class="keymap-hint">${_acctRoleLabel(a)}</div>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Change password ${_scopeTag('account')}</h2>
+      <form class="acct-form" onsubmit="changeAccountPassword(event)">
+        <input type="text" autocomplete="username" value="${_escAttr(a.username)}" hidden readonly>
+        <input type="password" id="acct-pw-current" autocomplete="current-password" placeholder="Current password" required>
+        <input type="password" id="acct-pw-new" autocomplete="new-password" placeholder="New password" required>
+        <input type="password" id="acct-pw-repeat" autocomplete="new-password" placeholder="Repeat new password" required>
+        <button type="submit" class="acct-btn">Change password</button>
+        <div id="acct-pw-msg" class="acct-msg" role="status"></div>
+      </form>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Devices ${_scopeTag('account')}</h2>
+      <div id="acct-sessions-body">${_acctSessionsHtml()}</div>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Today's limits ${_scopeTag('account')}</h2>
+      <div id="acct-limits-body">${_acctLimitsHtml()}</div>
+    </div>
+    <button type="button" class="acct-btn acct-signout" onclick="logout()">Sign out</button>` };
+}
+
+function _renderAcctSessions() {
+  const el = document.getElementById('acct-sessions-body');
+  if (el) el.innerHTML = _acctSessionsHtml();
+}
+
+async function _loadAccountPage() {
+  try {
+    _acctSessions = (await api('GET', '/api/account/sessions')).sessions;
+    _acctLoadError.sessions = '';
+  } catch (e) {
+    _acctSessions = null;
+    _acctLoadError.sessions = 'Could not load: ' + e.message;
+  }
+  _renderAcctSessions();
+  try {
+    _acctLimits = await api('GET', '/api/account/limits');
+    _acctLoadError.limits = '';
+  } catch (e) {
+    _acctLimits = null;
+    _acctLoadError.limits = 'Could not load: ' + e.message;
+  }
+  const el = document.getElementById('acct-limits-body');
+  if (el) el.innerHTML = _acctLimitsHtml();
+  const rq = _acctLimits && _acctLimits.codex && _acctLimits.codex.request;
+  if (rq && rq.status === 'pending' && typeof startQuotaPolling === 'function') startQuotaPolling();
+}
+
+async function changeAccountPassword(ev) {
+  ev.preventDefault();
+  const msg = document.getElementById('acct-pw-msg');
+  const cur = document.getElementById('acct-pw-current');
+  const nw = document.getElementById('acct-pw-new');
+  const rep = document.getElementById('acct-pw-repeat');
+  const say = (text, isErr) => {
+    if (!msg) return;
+    msg.textContent = text;
+    msg.className = 'acct-msg' + (isErr ? ' err' : '');
+  };
+  if (nw.value !== rep.value) { say('The two new passwords do not match.', true); return; }
+  try {
+    await api('POST', '/api/account/password', { current: cur.value, new: nw.value });
+  } catch (e) {
+    say(e.message, true);
+    return;
+  }
+  cur.value = nw.value = rep.value = '';
+  say('Password changed', false);
+  _loadAccountPage();  // other sessions were signed out
+}
+
+async function revokeAccountSession(id) {
+  try {
+    await api('DELETE', `/api/account/sessions/${encodeURIComponent(id)}`);
+  } catch (e) {
+    showError('Could not sign out the device: ' + e.message);
+  }
+  _loadAccountPage();
+}
+
+async function revokeOtherAccountSessions() {
+  try {
+    await api('POST', '/api/account/sessions/revoke-others');
+  } catch (e) {
+    showError('Could not sign out the other devices: ' + e.message);
+  }
+  _loadAccountPage();
+}
+
+// ── People page (T64, admins only): invitations and accounts ────────────────
+// Endpoints: /api/admin/accounts, /api/admin/invitations, and per account
+// /disable, /enable, /recovery. No promote/demote UI on purpose.
+const _people = {
+  invitations: null, accounts: null, quota: null,   // quota = GET /api/admin/quota (T66)
+  err: { invite: '', invitations: '', accounts: '', quota: '' },
+  inviteLink: '', inviteExpires: 0,
+  recovery: null,   // { id, link }
+};
+
+function _peoplePage() {
+  return { title: 'People', icon: '👥', desc: 'Invitations and accounts', html: `
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Invite someone ${_scopeTag('account')}</h2>
+      <div id="people-invite-body">${_peopleInviteHtml()}</div>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Invitations ${_scopeTag('account')}</h2>
+      <div id="people-inv-body">${_peopleInvitationsHtml()}</div>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Accounts ${_scopeTag('account')}</h2>
+      <div id="people-acct-body">${_peopleAccountsHtml()}</div>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">AI share today ${_scopeTag('account')}</h2>
+      <div id="people-quota-body">${_peopleQuotaHtml()}</div>
+    </div>` };
+}
+
+// T66: members' daily share of the owner's Codex subscription, switch, requests.
+function _peopleQuotaHtml() {
+  if (_people.err.quota) return _peopleErr(_people.err.quota);
+  const q = _people.quota;
+  if (!q) return '<div class="keymap-label">Loading…</div>';
+  const isOwner = !!(window.BBM_ACCOUNT && window.BBM_ACCOUNT.is_owner);
+  const sw = `<label class="quota-switch"><input type="checkbox" ${q.members_use_subscription ? 'checked' : ''}
+    ${isOwner ? '' : 'disabled'} onchange="setMembersUseSubscription(this.checked)"> Members use my Codex subscription</label>`;
+  const members = q.members || [];
+  const rows = members.length ? members.map(m => {
+    const req = m.request;
+    const pending = req && req.status === 'pending';
+    // approve/deny is owner-only on the server (an admin must not grant themselves more)
+    const acts = pending && isOwner ? `<div class="people-actions">
+        <button type="button" class="acct-btn" data-id="${_escAttr(req.id)}" onclick="decidePeopleQuota(this.dataset.id, 'approve')">Approve</button>
+        <button type="button" class="acct-btn" data-id="${_escAttr(req.id)}" onclick="decidePeopleQuota(this.dataset.id, 'deny')">Deny</button>
+      </div>` : '';
+    const st = req && !pending ? ` · ${_escHtml(req.status)}` : '';
+    return `<div class="people-row">
+      <div class="people-text">
+        <div>${_escHtml(m.display_name || m.username)}${pending ? '<span class="people-badge">Asking</span>' : ''}</div>
+        <div class="keymap-hint" style="margin:0">${_escHtml((Number(m.share_pct) || 0).toFixed(1))} % of ${_escHtml((Number(m.allowed_pct) || 0).toFixed(1))} %${st}</div>
+      </div>${acts}
+    </div>`;
+  }).join('') : '<div class="keymap-label">No members yet.</div>';
+  const factor = Number(q.tokens_per_percent);
+  const factorLine = factor > 0
+    ? `<div class="keymap-hint quota-factor" style="margin:0">1 % ≈ ${_escHtml(Math.round(factor).toLocaleString('en-US'))} tokens</div>`
+    : '';
+  return sw + factorLine + rows;
+}
+
+async function _loadPeopleQuota() {
+  try {
+    _people.quota = await api('GET', '/api/admin/quota');
+    _people.err.quota = '';
+  } catch (e) {
+    _people.quota = null;
+    _people.err.quota = 'Could not load: ' + e.message;
+  }
+  _renderPeople('quota');
+}
+
+async function setMembersUseSubscription(enabled) {
+  try {
+    await api('PUT', '/api/admin/settings/members-use-subscription', { enabled: !!enabled });
+    _people.err.quota = '';
+  } catch (e) {
+    _people.err.quota = e.message;
+    _renderPeople('quota');
+    return;
+  }
+  _loadPeopleQuota();
+}
+
+async function decidePeopleQuota(id, action) {
+  try {
+    await api('POST', `/api/admin/quota-requests/${encodeURIComponent(id)}/${action === 'approve' ? 'approve' : 'deny'}`);
+    _people.err.quota = '';
+  } catch (e) {
+    _people.err.quota = e.message;
+    _renderPeople('quota');
+    return;
+  }
+  _loadPeopleQuota();
+}
+
+function _peopleLinkHtml(inputId, link) {
+  const share = (typeof navigator !== 'undefined' && navigator.share)
+    ? `<button type="button" class="acct-btn" data-input="${_escAttr(inputId)}" onclick="sharePeopleLink(this.dataset.input)">Share</button>` : '';
+  return `<div class="people-link">
+    <input type="text" id="${_escAttr(inputId)}" value="${_escAttr(link)}" readonly onfocus="this.select()">
+    <button type="button" class="acct-btn" data-input="${_escAttr(inputId)}" onclick="copyPeopleLink(this.dataset.input)">Copy</button>${share}
+  </div>`;
+}
+
+function _peopleErr(text) {
+  return text ? `<div class="people-err" role="alert">${_escHtml(text)}</div>` : '';
+}
+
+function _peopleInviteHtml() {
+  let link = '';
+  if (_people.inviteLink) {
+    const days = _people.inviteExpires
+      ? Math.max(1, Math.ceil((_people.inviteExpires - Date.now() / 1000) / 86400)) : 0;
+    link = _peopleLinkHtml('people-invite-link', _people.inviteLink)
+      + `<div class="keymap-hint">The link works once${days ? ` and expires in ${days} day${days === 1 ? '' : 's'}` : ' and expires'}.</div>`;
+  }
+  return `<input type="text" class="people-note" id="people-invite-note" maxlength="200" placeholder="Note (optional)" autocomplete="off">
+    <button type="button" class="acct-btn" onclick="createPeopleInvitation()">Create invitation</button>
+    ${_peopleErr(_people.err.invite)}${link}`;
+}
+
+function _peopleInvitationsHtml() {
+  if (_people.err.invitations) return _peopleErr(_people.err.invitations);
+  if (!_people.invitations) return '<div class="keymap-label">Loading…</div>';
+  if (!_people.invitations.length) return '<div class="keymap-label">No invitations yet.</div>';
+  return _people.invitations.map(i => `
+    <div class="people-row">
+      <div class="people-text">
+        <div>${_escHtml(i.note || '(no note)')}</div>
+        <div class="keymap-hint" style="margin:0">${_escHtml(i.status)} · ${_escHtml(_acctTime(i.created_at))}</div>
+      </div>
+      ${i.status === 'pending' ? `<div class="people-actions"><button type="button" class="acct-btn" data-id="${_escAttr(i.id)}"
+        onclick="revokePeopleInvitation(this.dataset.id)">Revoke</button></div>` : ''}
+    </div>`).join('');
+}
+
+function _peopleAccountsHtml() {
+  if (_people.err.accounts) return _peopleErr(_people.err.accounts);
+  if (!_people.accounts) return '<div class="keymap-label">Loading…</div>';
+  const me = window.BBM_ACCOUNT || {};
+  return _people.accounts.map(a => {
+    const badges = (a.is_owner ? '<span class="people-badge">Owner</span>' : '')
+      + (a.is_admin ? '<span class="people-badge">Admin</span>' : '')
+      + (a.disabled ? '<span class="people-badge">Disabled</span>' : '');
+    const mine = (me.id && a.id === me.id) || (!me.id && a.username === me.username);
+    const acts = (a.is_owner || mine) ? '' : `<div class="people-actions">
+        <button type="button" class="acct-btn" data-id="${_escAttr(a.id)}" data-disabled="${a.disabled ? '1' : '0'}"
+          onclick="togglePeopleAccount(this.dataset.id, this.dataset.disabled !== '1')">${a.disabled ? 'Enable' : 'Disable'}</button>
+        <button type="button" class="acct-btn" data-id="${_escAttr(a.id)}"
+          onclick="recoverPeopleAccount(this.dataset.id)">Recovery link</button>
+      </div>`;
+    const rec = (_people.recovery && _people.recovery.id === a.id)
+      ? `<div style="flex:1 1 100%">${_peopleLinkHtml('people-recovery-link', _people.recovery.link)}
+          <div class="keymap-hint">Anyone with this link can set a new password for this account. Their sessions end.</div></div>` : '';
+    return `<div class="people-row">
+      <div class="people-text">
+        <div>${_escHtml(a.display_name || a.username)}${badges}</div>
+        <div class="keymap-hint" style="margin:0">${a.display_name ? _escHtml(a.username) + ' · ' : ''}Last login ${a.last_login_at ? _escHtml(_acctTime(a.last_login_at)) : 'never'}</div>
+      </div>
+      ${acts}${rec}
+    </div>`;
+  }).join('');
+}
+
+function _renderPeople(which) {
+  const map = { invite: ['people-invite-body', _peopleInviteHtml],
+    invitations: ['people-inv-body', _peopleInvitationsHtml],
+    accounts: ['people-acct-body', _peopleAccountsHtml],
+    quota: ['people-quota-body', _peopleQuotaHtml] };
+  for (const k of (which ? [which] : Object.keys(map))) {
+    const el = document.getElementById(map[k][0]);
+    if (el) el.innerHTML = map[k][1]();
+  }
+}
+
+async function _loadPeopleInvitations() {
+  try {
+    _people.invitations = (await api('GET', '/api/admin/invitations')).invitations;
+    _people.err.invitations = '';
+  } catch (e) {
+    _people.invitations = null;
+    _people.err.invitations = 'Could not load: ' + e.message;
+  }
+  _renderPeople('invitations');
+}
+
+async function _loadPeopleAccounts() {
+  try {
+    _people.accounts = (await api('GET', '/api/admin/accounts')).accounts;
+    _people.err.accounts = '';
+  } catch (e) {
+    _people.accounts = null;
+    _people.err.accounts = 'Could not load: ' + e.message;
+  }
+  _renderPeople('accounts');
+}
+
+async function _loadPeoplePage() {
+  await Promise.all([_loadPeopleInvitations(), _loadPeopleAccounts(), _loadPeopleQuota()]);
+}
+
+async function createPeopleInvitation() {
+  const noteEl = document.getElementById('people-invite-note');
+  const note = noteEl ? noteEl.value.trim() : '';
+  try {
+    const r = await api('POST', '/api/admin/invitations', { note });
+    _people.inviteLink = r.link;
+    _people.inviteExpires = (r.invitation && r.invitation.expires_at) || 0;
+    _people.err.invite = '';
+  } catch (e) {
+    _people.inviteLink = '';
+    _people.err.invite = e.message;
+  }
+  _renderPeople('invite');
+  _loadPeopleInvitations();
+}
+
+async function revokePeopleInvitation(id) {
+  if (!confirm('Revoke this invitation?')) return;
+  try {
+    await api('DELETE', `/api/admin/invitations/${encodeURIComponent(id)}`);
+    _people.err.invitations = '';
+  } catch (e) {
+    _people.err.invitations = e.message;
+    _renderPeople('invitations');
+    return;
+  }
+  _loadPeopleInvitations();
+}
+
+async function togglePeopleAccount(id, disable) {
+  if (!confirm(disable ? 'Disable this account? They are signed out.' : 'Enable this account again?')) return;
+  try {
+    await api('POST', `/api/admin/accounts/${encodeURIComponent(id)}/${disable ? 'disable' : 'enable'}`);
+    _people.err.accounts = '';
+  } catch (e) {
+    _people.err.accounts = e.message;
+    _renderPeople('accounts');
+    return;
+  }
+  _loadPeopleAccounts();
+}
+
+async function recoverPeopleAccount(id) {
+  if (!confirm('Create a recovery link? Their current sessions end.')) return;
+  try {
+    const r = await api('POST', `/api/admin/accounts/${encodeURIComponent(id)}/recovery`);
+    _people.recovery = { id, link: r.link };
+    _people.err.accounts = '';
+  } catch (e) {
+    _people.recovery = null;
+    _people.err.accounts = e.message;
+    _renderPeople('accounts');
+    return;
+  }
+  _loadPeopleAccounts();
+}
+
+async function copyPeopleLink(inputId) {
+  const el = document.getElementById(inputId);
+  if (!el) return;
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('no clipboard');
+    await navigator.clipboard.writeText(el.value);
+  } catch (e) {
+    el.select();  // fallback: the link is selected, copy by hand
+  }
+}
+
+async function sharePeopleLink(inputId) {
+  const el = document.getElementById(inputId);
+  if (!el || !navigator.share) return;
+  try {
+    await navigator.share({ title: 'Invitation', url: el.value });
+  } catch (e) { /* share sheet dismissed */ }
 }
 
 // ── GPT backend: API or Codex subscription (#1582) ──────────────────────────

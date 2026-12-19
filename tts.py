@@ -27,7 +27,9 @@ import weakref
 
 import edge_tts
 
+import account_state
 import languages
+import limits
 from offline import is_offline
 
 # Bypass system proxy (e.g. Shadowrocket in China) for edge-tts WebSocket connections.
@@ -40,11 +42,14 @@ logger = logging.getLogger(__name__)
 VOICE = "zh-CN-XiaoxiaoNeural"
 TTS_CACHE_DIR = "data/tts"
 
-# In-process set of paths confirmed to exist — avoids repeated stat() calls
+# In-process set of paths confirmed to exist — avoids repeated stat() calls.
+# Deliberately SHARED between accounts (#1748, T40): the cache path is a hash of
+# text+voice, i.e. a pure language resource without any account data.
 _hot: set[str] = set()
 
-# Per-session TTS progress: key → {"done": int, "total": int}
-_preload_progress: dict[str, dict] = {}
+# Per-session TTS progress: key → {"done": int, "total": int}. Keys embed deck
+# ids, which collide between accounts, so this is account-scoped (#1748, T40).
+_preload_progress = account_state.ScopedDict()
 
 
 # Wählbare Stimmen pro Lernsprache (Einstellungen → Voices). Die gewählte
@@ -171,7 +176,7 @@ async def _ensure_cached(text: str, voice: str = VOICE) -> str:
         return path
 
     if is_offline():
-        logger.info("tts  offline cache MISS %r — no audio available", text[:30])
+        logger.info("tts  offline cache MISS (%d chars) — no audio available", len(text))
         raise NotCachedOffline(text)
 
     loop = asyncio.get_running_loop()
@@ -183,6 +188,10 @@ async def _ensure_cached(text: str, voice: str = VOICE) -> str:
             _hot.add(path)
             _gen_locks.get(loop, {}).pop(path, None)
             return path
+
+        # Daily new-speech limit of non-owner accounts (#1748, T43). Only a real
+        # synthesis is checked and counted; cached audio never reaches this line.
+        limits.check_tts_chars(len(text))
 
         os.makedirs(TTS_CACHE_DIR, exist_ok=True)
         tmp = f"{path}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
@@ -202,6 +211,7 @@ async def _ensure_cached(text: str, voice: str = VOICE) -> str:
             raise
         _hot.add(path)
         _gen_locks.get(loop, {}).pop(path, None)
+        limits.record_tts_chars(len(text))
         logger.debug("tts  cached     %s", os.path.basename(path))
         return path
 
@@ -253,7 +263,7 @@ async def preload_all_async(texts: list[str], progress_key: str | None = None,
             try:
                 result = await asyncio.wait_for(_ensure_cached(text, voice), timeout=_TTS_TIMEOUT)
             except asyncio.TimeoutError:
-                logger.warning("tts  timeout after %.0fs for: %r", _TTS_TIMEOUT, text[:40])
+                logger.warning("tts  timeout after %.0fs (%d chars)", _TTS_TIMEOUT, len(text))
                 if progress_key is not None:
                     _preload_progress[progress_key]["error"] = "⚠ Audio timeout — skipped some sentences"
                 done_count += 1
@@ -261,7 +271,7 @@ async def preload_all_async(texts: list[str], progress_key: str | None = None,
                     _preload_progress[progress_key]["done"] = done_count
                 return ""
             except Exception as e:
-                logger.warning("tts  failed for sentence: %s", e)
+                logger.warning("tts  failed for sentence: %s", type(e).__name__)
                 if progress_key is not None:
                     _preload_progress[progress_key]["error"] = f"⚠ Audio failed: {str(e)[:60]}"
                 done_count += 1
@@ -283,8 +293,10 @@ def preload(text: str, lang: str = "zh") -> None:
     if is_offline():
         return
     voice = voice_for(lang)
-    threading.Thread(target=lambda: asyncio.run(_ensure_cached(text, voice)),
-                     daemon=True).start()
+    # With the caller's account (#1748, review finding): the per-account speech
+    # limit (limits.check_tts_chars) only applies when the account is known.
+    import account_context
+    account_context.spawn(lambda: asyncio.run(_ensure_cached(text, voice)))
 
 
 # Voices for languages that are NOT learning languages (issue #1017). German

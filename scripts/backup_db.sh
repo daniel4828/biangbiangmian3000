@@ -16,6 +16,19 @@ BACKUP_DIR="${BACKUP_DIR:-$REPO_DIR/data/backups}"
 PYTHON="${BACKUP_PYTHON:-python3}"
 
 mkdir -p "$BACKUP_DIR"
+
+# 多用户安装（#1748）：旁边有 accounts.db 就备份整套（控制库 + 所有账号库 + 学习媒体），
+# 见 scripts/backup_all.py；没有 accounts.db 就走下面原来的单库流程，行为不变。
+ACCOUNTS_DB="${BACKUP_ACCOUNTS_DB:-$(dirname "$DB")/accounts.db}"
+if [ -f "$ACCOUNTS_DB" ]; then
+    COMPRESS_ARG=""
+    if command -v zstd >/dev/null 2>&1; then COMPRESS_ARG="--compress"; fi
+    "$PYTHON" "$REPO_DIR/scripts/backup_all.py" --data-dir "$(dirname "$DB")" \
+        --accounts-db "$ACCOUNTS_DB" --backup-dir "$BACKUP_DIR" --base-dir "$REPO_DIR" $COMPRESS_ARG
+    "$PYTHON" "$REPO_DIR/scripts/backup_retention.py" --dir "$BACKUP_DIR" --apply --compress
+    exit 0
+fi
+
 # 文件名按德国时间（#1463）：系统时区是上海，Daniel 看名字时想的是德国时间
 TS="$(TZ=Europe/Berlin date +%Y-%m-%d_%H-%M-%S)"
 NAME="srs_${TS}.db"

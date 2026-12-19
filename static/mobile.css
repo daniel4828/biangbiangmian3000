@@ -1,0 +1,460 @@
+/* Mobile-first shell (T60, #1748; design: docs/multi-user-release/MOBILE-UX.md).
+   Loaded after style.css. Holds the design tokens, the bottom tab bar, the
+   "More" sheet and the narrow-screen safeguards. Desktop (>= 1000px) keeps the
+   header and the docked side menu; nothing here changes it except the tokens. */
+
+/* ── Tokens (additions to style.css :root) ───────────── */
+:root {
+  --tap-lg: 56px;
+  --tap-gap: 8px;
+  --nav-h: 56px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --nav-total: calc(var(--nav-h) + var(--safe-bottom));
+  --app-h: 100dvh;
+  /* 5.4:1 on --bg (was #64748b); dark theme keeps its own --muted. */
+  --muted: #586579;
+  --scrim: rgba(15, 23, 42, .45);
+  --dur-fast: 120ms;
+  --dur-sheet: 200ms;
+}
+
+/* Pinch zoom is allowed (accessibility); `manipulation` only switches off
+   double-tap zoom, which is what made fast repeated taps misfire. */
+html, button, a, input, select, textarea, summary, label,
+[role="button"], [onclick] { touch-action: manipulation; }
+
+/* ── Motion ──────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* The loading spinner is status feedback, not decoration. */
+  .spinner { animation-duration: 1.5s !important; animation-iteration-count: infinite !important; }
+}
+
+/* ── Screen-reader helper and live region ────────────── */
+.shell-sr {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ── Bottom tab bar (< 1000px) ───────────────────────── */
+.tabbar { display: none; }
+body.tabbar-on .tabbar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  position: fixed; left: 0; right: 0; bottom: 0;
+  z-index: var(--z-sticky);
+  height: var(--nav-total);
+  padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background: var(--card);
+  border-top: 1px solid var(--border);
+}
+.tab {
+  appearance: none; -webkit-appearance: none;
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px;
+  min-width: 0; min-height: var(--nav-h);
+  padding: 4px 2px;
+  background: none; border: 0; border-top: 3px solid transparent; border-radius: 0;
+  color: var(--muted);
+  font: inherit; font-size: var(--fs-xs); font-weight: 600; line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tab:focus-visible { outline: 2px solid var(--primary); outline-offset: -4px; }
+.tab[aria-current="page"] { color: var(--primary); border-top-color: var(--primary); }
+.tab-icon { position: relative; display: grid; place-items: center; width: 40px; height: 28px; border-radius: var(--r-pill); }
+.tab-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tab[aria-current="page"] .tab-icon svg { fill: color-mix(in srgb, var(--primary) 16%, transparent); }
+.tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Add sits in the centre and is the one action tab: filled pill. */
+.tab-add .tab-icon { background: var(--primary); color: var(--on-primary); }
+.tab-add { color: var(--text); }
+.tab-badge {
+  position: absolute; top: -4px; right: -2px;
+  min-width: 18px; height: 18px; padding: 0 5px;
+  display: grid; place-items: center;
+  border-radius: var(--r-pill);
+  background: var(--primary); color: var(--on-primary);
+  font-size: 11px; font-weight: 700; line-height: 1;
+}
+.tab-badge[hidden] { display: none; }
+
+/* Content and the floating composer clear the bar. The composer's measured
+   height (--search-bar-h, published by _hsLayout) already includes the gap
+   below it, which now contains the bar. */
+body.tabbar-on { --composer-gap: calc(var(--nav-total) + var(--sp-3)); }
+body.tabbar-on.hs-hidden main { padding-bottom: calc(var(--sp-5) + var(--nav-total)); }
+body.tabbar-on.hs-hidden main.browse-open { padding-bottom: var(--nav-total); }
+body.tabbar-on.hs-hidden:not(.ra-fullscreen-open) #gloss-toggle-btn { bottom: calc(var(--nav-total) + var(--sp-2)); }
+
+/* Phone landscape: the bar would eat a third of the height. */
+@media (max-height: 500px) and (orientation: landscape) {
+  :root { --nav-h: 44px; }
+  .tab { flex-direction: row; gap: 6px; }
+  .tab-icon { width: 28px; }
+  .tab-label { display: none; }
+}
+
+/* ── Narrow screens (< 1000px): no drawer; ☰ opens the More sheet ── */
+@media (max-width: 999.98px) {
+  #side-menu, #side-menu-backdrop { display: none !important; }
+  #side-menu-btn { min-height: var(--tap-min); min-width: 40px; }
+  #back-btn { min-height: var(--tap-min); min-width: var(--tap-min); }
+}
+@media (pointer: coarse) {
+  #header-regen-btn, #sync-btn, #tasks-btn { min-height: var(--tap-min); min-width: var(--tap-min); }
+}
+
+/* ── No horizontal scrolling at 320-430px ────────────── */
+@media (max-width: 600px) {
+  /* clip, not hidden: hidden would make body a scroll container and break the sticky header. */
+  html, body { max-width: 100%; overflow-x: clip; }
+  main { min-width: 0; overflow-wrap: anywhere; word-break: normal; }
+  main img, main video, main canvas { max-width: 100%; height: auto; }
+  main svg:not([width]) { max-width: 100%; }
+  /* Long code or wide tables scroll inside their own box, not the page. */
+  main pre { max-width: 100%; overflow-x: auto; }
+  main table { display: block; max-width: 100%; overflow-x: auto; }
+  main input, main select, main textarea { max-width: 100%; }
+  /* iOS zooms the page when a field under 16px gets focus. */
+  main input:not([type="checkbox"]):not([type="radio"]), main select, main textarea { font-size: max(16px, 1em); }
+}
+/* Tablet column (600-999px): the 500px phone column is too narrow. */
+@media (min-width: 600px) and (max-width: 999.98px) {
+  main:not(.browse-open) { max-width: 640px; }
+}
+
+/* ── Bottom sheet ────────────────────────────────────── */
+.sheet-scrim {
+  position: fixed; inset: 0; z-index: var(--z-modal);
+  display: flex; align-items: flex-end; justify-content: center;
+  background: var(--scrim);
+  animation: sheet-fade var(--dur-sheet) ease-out;
+}
+.sheet {
+  width: 100%; max-width: 560px;
+  max-height: calc(var(--app-h) - 24px);
+  display: flex; flex-direction: column;
+  background: var(--card); color: var(--text);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: var(--shadow-lg);
+  animation: sheet-up var(--dur-sheet) ease-out;
+}
+.sheet-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-5);
+  border-bottom: 1px solid var(--border);
+}
+.sheet-head h2 { font-size: var(--fs-lg); font-weight: 700; margin: 0; }
+.sheet-head h2:focus { outline: none; }
+.sheet-close {
+  min-height: var(--tap-min); min-width: var(--tap-min); padding: 0 var(--sp-3);
+  background: none; border: 0; border-radius: var(--r-md);
+  color: var(--primary); font: inherit; font-size: var(--fs-md); font-weight: 600; cursor: pointer;
+}
+.sheet-body {
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--sp-2) var(--sp-4) calc(var(--sp-4) + var(--safe-bottom));
+}
+.sheet-list { display: flex; flex-direction: column; gap: var(--sp-1); }
+.sheet-list .nav-btn {
+  display: flex; align-items: center; flex: none;
+  min-height: 52px; width: 100%; padding: 0 var(--sp-4);
+  border: 0; border-radius: var(--r-md); background: none; box-shadow: none; transform: none;
+  font-size: var(--fs-base); font-weight: 500; text-align: left; text-decoration: none;
+}
+.sheet-list .nav-btn:hover, .sheet-list .nav-btn:active { background: var(--hover-bg); box-shadow: none; transform: none; }
+@keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes sheet-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .sheet { animation: none; }
+}
+/* Dark theme: --muted and --primary pairs come from style.css. */
+
+/* ── Review screen (T61, #1748) ──────────────────────────
+   Phones (< 600px): compact one-line header, a dock pinned to the bottom with
+   the rating row and, before the reveal, the Show answer button in the SAME
+   slot, Undo just above it. Tablet and desktop keep today's layout; keyboard
+   shortcuts are untouched (nothing here changes behaviour). */
+:root {
+  --tap-action: 60px;
+  --review-dock-h: calc(var(--tap-action) + 2 * var(--tap-gap) + var(--safe-bottom));
+}
+
+/* "Offline - retrying" notice: small, never blocks a button. */
+.review-offline-note {
+  position: fixed; right: calc(12px + var(--safe-right));
+  bottom: calc(var(--review-dock-h) + var(--kb-offset, 0px) + 8px);
+  z-index: var(--z-toast);
+  max-width: calc(100vw - 24px);
+  padding: 8px 14px; border-radius: 999px;
+  background: #92400e; color: #fff;
+  font-size: 13px; font-weight: 600; line-height: 1.3;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+}
+.review-offline-note[hidden] { display: none; }
+
+.review-phone-only { display: none; }
+
+@media (max-width: 599.98px) {
+  .review-phone-only { display: block; }
+
+  /* Rating colours: white text needs 4.5:1 (the dark theme keeps its pastels with dark text). */
+  :root:not([data-theme="dark"]) .r-again { background: #b91c1c; }
+  :root:not([data-theme="dark"]) .r-hard  { background: #b45309; }
+  :root:not([data-theme="dark"]) .r-good  { background: #15803d; }
+  :root:not([data-theme="dark"]) .r-easy  { background: #0e7490; }
+
+  /* Compact header: back, deck name, remaining counts, (regen / tasks) on one line. */
+  body.review-open header {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "left counts right";
+    column-gap: 6px; row-gap: 0;
+    padding: 4px 8px;
+  }
+  body.review-open #side-menu-btn,
+  body.review-open #header-logo,
+  body.review-open #header-lang-tabs { display: none !important; }
+  /* The floating search composer would cover the card and the dock. */
+  body.review-open header #header-search-wrap { display: none; }
+  /* Settings has its own search field; the composer covered the settings list (T64 walk-through). */
+  body[data-view="settings"] header #header-search-wrap { display: none; }
+  body.review-open #back-btn { min-height: var(--tap-min, 44px); min-width: var(--tap-min, 44px); font-size: 24px; }
+  body.review-open .counts-row { flex-wrap: nowrap; justify-content: flex-end; gap: 2px; }
+  body.review-open .cnt-item { position: relative; min-width: 32px; padding: 2px 4px; }
+  body.review-open .cnt-item b { font-size: 17px; }
+  /* Labels stay for screen readers ("5 new"); sighted users read the colours. */
+  body.review-open .cnt-label {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  body.review-open #cnt-by-cat,
+  body.review-open #review-rr-badge,
+  body.review-open #avg-time-badge,
+  body.review-open #session-graph-btn { display: none !important; }   /* Session: in the card menu */
+  body.review-open .wd-menu-btn { min-height: var(--tap-min, 44px); min-width: var(--tap-min, 44px); font-size: 20px; }
+  body.review-open .wd-menu-item { min-height: var(--tap-min, 44px); font-size: 15px; }
+
+  /* Stage: room for the dock and the Undo chip; the dock never covers content. */
+  body.review-open main.review-open {
+    padding: 8px 8px calc(var(--review-dock-h) + 72px);
+  }
+  body.review-open .review-card { padding: 14px 16px 16px; }
+  body.review-open .sentence {
+    font-size: clamp(22px, 6.8vw, 30px);   /* Chinese stays >= 20px; long sentences wrap */
+    min-width: 0; overflow-wrap: anywhere; word-break: normal;
+  }
+  body.review-open .word-big { font-size: clamp(28px, 9vw, 40px); overflow-wrap: anywhere; }
+  body.review-open .review-card, body.review-open .review-card > * { min-width: 0; }
+  body.review-open .review-card img { max-width: 100%; height: auto; }
+  body.review-open .review-card table { display: block; max-width: 100%; overflow-x: auto; }
+  body.review-open .review-card pre { max-width: 100%; overflow-x: auto; }
+
+  /* Dock: Show answer and the ratings occupy exactly the same box. */
+  body.review-open #view-review .rating-row,
+  body.review-open #view-review .front-actions-row {
+    position: fixed; left: 0; right: 0; bottom: var(--kb-offset, 0px);
+    z-index: var(--z-sticky);
+    box-sizing: border-box;
+    height: var(--review-dock-h);
+    margin: 0;
+    padding: var(--tap-gap) calc(12px + var(--safe-right)) calc(var(--tap-gap) + var(--safe-bottom)) calc(12px + var(--safe-left));
+    gap: var(--tap-gap);
+    background: var(--card);
+    border-top: 1px solid var(--border);
+  }
+  body.review-open .r-btn {
+    min-height: var(--tap-action); min-width: 0; padding: 4px 2px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    border-radius: 12px; font-size: 16px; line-height: 1.2;
+    transition: opacity .25s, transform var(--dur-fast);
+  }
+  body.review-open .r-btn small {
+    min-height: 1.2em; margin-top: 2px;
+    font-size: 12px; font-weight: 500; opacity: 1; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  body.review-open .r-btn:active:not(:disabled) { transform: scale(.97); }
+  body.review-open .r-btn:focus-visible,
+  body.review-open .reveal-btn:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+  body.review-open .rating-row.r-arming .r-btn,           /* guard window after the reveal */
+  body.review-open .rating-row[aria-busy="true"] .r-btn { opacity: .55; }   /* rating in flight */
+  body.review-open .reveal-btn {
+    min-height: var(--tap-action); font-size: 18px; font-weight: 700; border-radius: 12px;
+    background: var(--primary); border-color: var(--primary); color: var(--on-primary);
+  }
+  body.review-open .reveal-btn:hover { color: var(--on-primary); }
+  body.review-open .front-newsentence-btn {
+    flex: 0 0 52px; min-height: var(--tap-action); padding: 0; margin-right: 8px; border-radius: 12px;
+  }
+
+  /* Undo: bottom-left, directly above the dock, thumb reach. */
+  body.review-open #undo-btn {
+    position: fixed; left: calc(12px + var(--safe-left));
+    bottom: calc(var(--review-dock-h) + var(--kb-offset, 0px) + 8px);
+    z-index: var(--z-sticky);
+    min-height: 44px; min-width: 44px; margin: 0; padding: 0 16px;
+    border-radius: 999px; background: var(--card); color: var(--text);
+    font-size: 15px; box-shadow: var(--shadow);
+  }
+  body.review-open.kb-open #undo-btn { display: none; }
+  /* Snackbar behaviour: only right after a rating (see _flashUndoChip). */
+  body.review-open:not(.undo-recent) #undo-btn { display: none; }
+}
+@media (max-width: 599.98px) and (hover: none) {
+  body.review-open .r-btn:hover { opacity: 1; }
+  body.review-open .r-btn:disabled:hover { opacity: .4; }
+}
+
+/* Onboarding (T62) ─────────────────────────────────────
+   Three full-screen steps for a new member (js/onboarding.js). The screen covers
+   the app; header, content and tab bar are out of the way while it is shown.
+   No scrolling at 320 x 568, buttons >= 48px, primary button at the bottom. */
+body.onboarding > header, body.onboarding > main { display: none !important; }
+.ob-screen {
+  position: fixed; inset: 0; z-index: var(--z-modal);
+  box-sizing: border-box; min-height: 100svh;
+  display: flex; flex-direction: column;
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: calc(var(--sp-4) + var(--safe-top)) calc(var(--sp-4) + var(--safe-right))
+           calc(var(--sp-4) + var(--safe-bottom)) calc(var(--sp-4) + var(--safe-left));
+  background: var(--bg); color: var(--text);
+}
+.ob-inner {
+  flex: 1; display: flex; flex-direction: column;
+  width: 100%; max-width: 480px; min-width: 0; margin: 0 auto;
+}
+.ob-top { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
+.ob-dots { display: inline-flex; gap: var(--sp-2); }
+.ob-dot { width: 24px; height: 6px; border-radius: var(--r-pill); background: var(--border); }
+.ob-dot-on { background: var(--primary); }
+.ob-step { font-size: var(--fs-sm); color: var(--muted); }
+.ob-body { padding-top: var(--sp-4); }
+.ob-body h1 { margin: 0 0 var(--sp-4); font-size: 22px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; }
+.ob-body h1:focus { outline: none; }
+.ob-choices { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ob-choice {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  width: 100%; min-height: 56px; box-sizing: border-box; padding: 0 var(--sp-4);
+  font: inherit; font-size: var(--fs-base); font-weight: 600; text-align: left;
+  color: var(--text); background: var(--card);
+  border: 2px solid var(--border); border-radius: var(--r-md); cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ob-choice span { min-width: 0; overflow-wrap: anywhere; }
+.ob-choice::after {
+  content: ""; flex: none; display: grid; place-items: center;
+  width: 24px; height: 24px; box-sizing: border-box;
+  border: 2px solid var(--border); border-radius: 50%;
+  font-size: 14px; line-height: 1; color: var(--on-primary);
+}
+.ob-choice[aria-pressed="true"], .ob-choice[aria-checked="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+}
+.ob-choice[aria-pressed="true"]::after, .ob-choice[aria-checked="true"]::after {
+  content: "\2713"; background: var(--primary); border-color: var(--primary);
+}
+.ob-note { margin: var(--sp-3) 0 0; color: var(--muted); font-size: var(--fs-md); overflow-wrap: anywhere; }
+.ob-foot { margin-top: auto; padding-top: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
+.ob-error { margin: 0; color: var(--again, #b91c1c); font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
+.ob-error:empty { display: none; }
+.ob-primary {
+  width: 100%; min-height: 48px; padding: 0 var(--sp-4);
+  font: inherit; font-size: var(--fs-base); font-weight: 700;
+  color: var(--on-primary); background: var(--primary);
+  border: 0; border-radius: var(--r-md); cursor: pointer;
+}
+.ob-primary:disabled { opacity: .45; cursor: not-allowed; }
+.ob-back {
+  align-self: flex-start; min-width: var(--tap-min); min-height: var(--tap-min); padding: 0 var(--sp-3);
+  font: inherit; font-size: var(--fs-base); font-weight: 600;
+  color: var(--primary); background: none; border: 0; border-radius: var(--r-md); cursor: pointer;
+}
+.ob-choice:focus-visible, .ob-primary:focus-visible, .ob-back:focus-visible,
+.empty-btn:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+/* Empty states and the first-session coach card (T62) */
+.empty-state, .coach-card {
+  box-sizing: border-box; max-width: 100%;
+  margin: var(--sp-4) 0; padding: var(--sp-5) var(--sp-4);
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--r-lg);
+}
+.empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-2); }
+.empty-state h2 { margin: 0; font-size: var(--fs-lg); font-weight: 700; overflow-wrap: anywhere; }
+.empty-state p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); width: 100%; margin-top: var(--sp-3); }
+.empty-btn {
+  min-height: 48px; min-width: var(--tap-min); max-width: 100%; padding: 0 var(--sp-5);
+  font: inherit; font-size: var(--fs-base); font-weight: 600; overflow-wrap: anywhere;
+  color: var(--text); background: var(--card);
+  border: 1px solid var(--border); border-radius: var(--r-md); cursor: pointer;
+}
+.empty-btn-primary { color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
+.coach-card { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-4); }
+.coach-card p { margin: 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.coach-card .empty-btn { flex: none; padding: 0 var(--sp-4); }
+.limit-text { margin: var(--sp-3) 0 var(--sp-4); overflow-wrap: anywhere; }
+.sheet-body .limit-ok { width: 100%; }
+@media (max-width: 359px) {
+  .coach-card { flex-direction: column; align-items: stretch; text-align: center; }
+  .coach-card .empty-btn { width: 100%; }
+}
+
+/* T64 visual sweep: larger tap areas on touch screens.
+   Deck-tree icons stay small to look the same; an invisible ::after
+   extends where a finger can hit them. Browse chips simply grow. */
+header .hs-model-pill[hidden] { display: none !important; }
+@media (pointer: coarse) {
+  /* .cat-susp-badge is already position:absolute, which anchors ::after too */
+  .deck-sort-btn, .bury-btn, .cat-pill, .cat-pill-quick, .gear-btn,
+  .cat-pill-gear, .cat-pill-regen, .hcal-seg-btn {
+    position: relative;
+  }
+  .deck-sort-btn::after, .bury-btn::after, .cat-pill::after,
+  .cat-pill-quick::after, .gear-btn::after, .cat-susp-badge::after { content: ""; position: absolute; inset: -6px; }
+  .cat-pill-gear::after, .cat-pill-regen::after, .hcal-seg-btn::after {
+    content: ""; position: absolute; inset: -8px -2px;
+  }
+  .browse-chip { min-height: 36px; }
+  .browse-filters select, #browse-view select { min-height: 36px; }
+}
+
+/* Deck-tree pill groups wrap onto the next line instead of being clipped by
+   .tree-card (overflow-x: hidden): ⚡ ⚙ ↺ stay reachable at 320 px. */
+@media (max-width: 768px) {
+  .cat-pills-row { flex-wrap: wrap; row-gap: 4px; min-width: 0; }
+}
+
+/* T64 admin people page */
+.people-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border, #ccc); min-width: 0; }
+.people-row:first-child { border-top: 0; }
+.people-text { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.people-actions { display: flex; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+.people-badge { display: inline-block; margin-left: 4px; padding: 1px 6px; border: 1px solid var(--border, #ccc); border-radius: 10px; font-size: 12px; }
+.people-link { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; min-width: 0; }
+.people-link input, .people-note { flex: 1 1 160px; min-width: 0; width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 8px 10px; }
+.people-err { color: var(--danger, #e06c5a); font-size: 13px; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .people-row .acct-btn, .people-link .acct-btn { min-height: 44px; min-width: 44px; }
+}
+
+
+/* T66 codex share */
+.quota-bar { height: 8px; margin: 6px 0; border-radius: 4px; background: var(--border, #ccc); overflow: hidden; }
+.quota-bar-fill { height: 100%; background: var(--primary, #4a7); }
+.quota-switch { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 4px; overflow-wrap: anywhere; }
+.quota-switch input { width: 22px; height: 22px; flex: none; }
+.quota-ask { width: 100%; margin-bottom: var(--sp-3, 12px); }
+.quota-ask[disabled] { opacity: .6; cursor: default; }
+.quota-error { color: var(--danger, #e06c5a); }
+.quota-toast { position: fixed; left: 50%; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 10000; max-width: min(92vw, 420px); padding: 12px 16px; border-radius: 10px; background: var(--card, #222); color: var(--text, #fff); border: 1px solid var(--border, #ccc); box-shadow: 0 6px 24px rgba(0,0,0,.3); overflow-wrap: anywhere; }

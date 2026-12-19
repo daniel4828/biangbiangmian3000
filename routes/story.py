@@ -10,9 +10,12 @@ import sqlite3
 import threading
 
 import jieba
+import account_context
+import account_state
 import database
 import ai
 import languages
+import limits
 import tts
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
@@ -22,204 +25,47 @@ from . import tasks
 
 KAHNEMAN_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "kahneman_chapters.json")
 
+
+def _kahneman_available() -> bool:
+    """The Kahneman chapters are one shared host file in data/ (the owner's
+    material, not per-account). In multi-user mode only the owner may use it;
+    every other account sees it as "not available" (T41)."""
+    if account_context.multi_user_enabled():
+        account = account_context.current()
+        if account is None or not account.is_owner:
+            return False
+    return os.path.exists(KAHNEMAN_PATH)
+
 # 每次 Kahneman AI 调用最多处理的词数（词太多会漏词、句子质量下降）
 MAX_KAHNEMAN_BATCH = 10
 
 # Again 单句重生成的成本动作标签（issue #578）——按故事模式区分；
 # get_api_costs 会把相邻的同标签 "… Again Sentences" 动作合并成一行。
 _AGAIN_ACTION_LABELS = {
-    # mode="podcast" kept alongside "knowledge" (issue #654 renamed the
-    # identifier for *new* stories; historical mode='podcast' stories still
-    # regenerate single sentences through generate_sentence_for_word below).
-    "podcast": "Podcast Again Sentences",
-    "knowledge": "Knowledge Again Sentences",
     "book": "Book Again Sentences",
     "kahneman": "Kahneman Again Sentences",
     # "news"/"briefing" are historical identifiers (#512, #1011) whose stories
-    # still regenerate single sentences; "contextsummary" is the live mode.
+    # still regenerate single sentences.
     "news": "News Again Sentences",
     "briefing": "News Again Sentences",
-    "contextsummary": "Kontextsummary Again Sentences",
     "paste": "Paste Again Sentences",
 }
 
-# 知识库素材正文截断长度（issue #661）——与 knowledge/article.py 的
-# _MAX_ARTICLE_CHARS 一致，是上下文窗口的长度护栏，不是省钱考量
-# （成本已实测约 $0.003/次，见 #661）。
-_KNOWLEDGE_MATERIAL_MAX_CHARS = 15000
+# Story modes removed with the knowledge base / podcasts (#1748, D9/D11) and
+# the older retired identifiers. New generation with any of them is rejected
+# (HTTP 400 on the routes); stories already stored with such a mode still
+# display, and "Again" for a single word falls back to a plain sentence.
+_RETIRED_MODES = frozenset({"news", "briefing", "podcast", "knowledge", "contextsummary", "book"})
 
 
-def _knowledge_material(episode: dict) -> str:
-    """Return the text to feed knowledge-mode story generation for `episode`.
+def _reject_retired_mode(mode: str) -> None:
+    """HTTP 400 for a story mode that no longer exists (e.g. a stale value
+    kept in the browser) — never a 500 from deep inside the generation."""
+    if mode in _RETIRED_MODES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Story mode '{mode}' has been removed")
 
-    issue #661: prefer the full transcript (transcript_zh, truncated to
-    _KNOWLEDGE_MATERIAL_MAX_CHARS) — Daniel explicitly asked for this when
-    the feature shipped; #561 switched to summary_de purely to cut
-    cost/latency (skip fact-check + fewer tokens per call), which stopped
-    mattering once the per-generation cost was confirmed to be ~$0.003. Rows
-    synced down before this change (or otherwise missing a transcript) may
-    only have summary_de — fall back to it rather than erroring, so old
-    episodes keep working.
-
-    issue #776: each selected source now gets its own AI call (see the
-    knowledge branch below), so there's no longer a shared context-window
-    budget to split across sources — every source gets the full
-    _KNOWLEDGE_MATERIAL_MAX_CHARS, same as when only one was ever selected."""
-    transcript = (episode.get("transcript_zh") or "").strip()
-    if transcript:
-        return transcript[:_KNOWLEDGE_MATERIAL_MAX_CHARS]
-    return (episode.get("summary_de") or "").strip()[:_KNOWLEDGE_MATERIAL_MAX_CHARS]
-
-
-def _contextsummary_material(episode: dict) -> str:
-    """Return the text Kontextsummary summarizes for `episode` (issue #1027).
-
-    Unlike knowledge mode (_knowledge_material above), this reads the AI
-    summary, not the raw transcript. Two reasons:
-
-    * Daniel's goal for this mode is "read my briefing in the morning while
-      reviewing the day's words", and the rule that makes that work is "every
-      point of the source has to show up". That is only satisfiable against a
-      text that is already condensed — summary_de of an F.A.Z. Frühdenker is
-      ~3.5k chars with ~10 topics, one per due word.
-    * transcript_zh is truncated at _KNOWLEDGE_MATERIAL_MAX_CHARS, and a
-      newsletter body routinely exceeds it. Demanding full coverage of a text
-      we already cut off is a rule that cannot be met.
-
-    summary_de is <p>/<b> HTML (#567), so tags are flattened first — the model
-    would otherwise spend attention on markup, and stray tags leak into
-    sentences. Rows without a summary (never processed, or synced down before
-    the summary existed) fall back to the transcript rather than failing:
-    knowledge mode's material is still usable material, just less ideal.
-    """
-    import podcast
-    summary = podcast._summary_to_plain_text(episode.get("summary_de"))
-    if summary:
-        return summary[:_KNOWLEDGE_MATERIAL_MAX_CHARS]
-    return _knowledge_material(episode)
-
-
-def _knowledge_sources(episode_ids: list[int] | None,
-                       material_of=_knowledge_material) -> tuple[list[dict], str]:
-    """Build the knowledge-mode `sources` list (+ overall `kind`) from selected
-    episode ids. Extracted from the knowledge branch of _generate_and_store_body
-    (issue #865) so book mode's single-chapter source (_book_source below) can
-    share everything downstream of "sources exists" — one AI-call pipeline for
-    both, per #643's single-pipeline principle.
-
-    #752 let episode_ids hold several source items; #776 removed the
-    interleaving machinery so each source now gets its own call(s), one at a
-    time — sources[] only includes items that actually have material, an id
-    that resolves to nothing usable is dropped with a warning rather than
-    failing the whole batch (Daniel picking 3 items where 1 has no transcript
-    yet shouldn't block the other 2). Raises ValueError (never returns an
-    empty list) when nothing usable was selected."""
-    if not episode_ids:
-        raise ValueError("Knowledge mode requires selecting at least one source item.")
-    episodes = []
-    for eid in episode_ids:
-        episode = database.get_episode(eid)
-        if not episode:
-            raise ValueError(f"Knowledge item {eid} not found.")
-        episodes.append(episode)
-    sources: list[dict] = []
-    for eid, episode in zip(episode_ids, episodes):
-        material = material_of(episode)
-        if not material:
-            logger.warning("story  knowledge item %d has no transcript/summary — skipped", eid)
-            continue
-        ep_kind = episode.get("kind") or "podcast"
-        sources.append({
-            "title": episode.get("title") or "",
-            "kind": ep_kind,
-            # #790: always the in-app knowledge detail page, never the
-            # external video/article URL — the detail page carries the
-            # summary, bilingual transcript and new-word table, and has
-            # its own "Open ↗" button to the original. Hash shape must
-            # match the frontend router (app.js): podcasts keep the
-            # legacy #podcast-<id>, everything else is #knowledge-<id>
-            # (the old f"/#{ep_kind}-…" produced dead #video-<id> links).
-            "url": f"/#{'podcast' if ep_kind == 'podcast' else 'knowledge'}-{eid}",
-            "material": material,
-        })
-    if not sources:
-        raise ValueError("Selected item has no transcript or summary yet.")
-    # kind recorded in gen_params (issue #654): single source keeps its own
-    # kind, multiple sources collapse to "mixed" — there is no single kind to
-    # show in the frontend once items are combined.
-    kind = sources[0]["kind"] if len(sources) == 1 else "mixed"
-    return sources, kind
-
-
-def _book_source(chapter_id: int | None) -> dict:
-    """Build a knowledge-pipeline `source` dict from one book chapter (#865).
-
-    Only single-chapter selection is supported (unlike knowledge mode's
-    multi-select) — Daniel's ask was "pick a book, pick a chapter", not a
-    reading list. material = the chapter's Chinese summary (so the model
-    grasps the point first) followed by the chapter's original text (for
-    detail), same truncation budget as knowledge mode
-    (_KNOWLEDGE_MATERIAL_MAX_CHARS) since it goes through the same prompt.
-    Missing original text (e.g. pages were pruned) is not an error — the
-    summary alone is still usable material.
-
-    Never silently falls back to a plain story: missing chapter id, unknown
-    chapter, or a chapter that hasn't been summarized yet all raise
-    ValueError with a message the setup modal can show as-is."""
-    if not chapter_id:
-        raise ValueError("Book mode requires selecting a chapter.")
-    chapter = database.get_chapter_by_id(chapter_id)
-    if not chapter:
-        raise ValueError(f"Book chapter {chapter_id} not found.")
-    if chapter.get("status") != "summarized" or not chapter.get("summary_zh"):
-        raise ValueError("这一章还没有生成摘要，请先在书籍页点「✨ 生成摘要」。")
-    book = database.get_book(chapter["book_id"])
-    book_title = book["title"] if book else ""
-    chapter_label = chapter.get("title_zh") or chapter.get("ref_label") or ""
-    title = f"《{book_title}》第{chapter['number']}章 · {chapter_label}" if book_title else f"第{chapter['number']}章 · {chapter_label}"
-
-    raw_text = database.chapter_source_text(chapter["book_id"], chapter["number"]) or ""
-    plain_text = ai._HTML_TAG_RE.sub(" ", raw_text).strip()
-    material = f"【本章中文摘要】\n{chapter['summary_zh']}"
-    if plain_text:
-        material += f"\n\n【本章原文】\n{plain_text[:_KNOWLEDGE_MATERIAL_MAX_CHARS]}"
-
-    return {
-        "title": title,
-        "kind": "book",
-        "url": f"/#book-{chapter['book_id']}-chapter-{chapter['number']}",
-        "material": material,
-        # Not part of the ai.generate_podcast_sentences contract (it only
-        # reads title/kind/url/material) — kept here so the concept_zh
-        # step and Again single-sentence regen can build the chapter label
-        # without a second database round trip.
-        "chapter": chapter,
-    }
-
-
-def _parse_episode_ids(episode_ids: str | None, episode_id: int | None) -> list[int]:
-    """Parse the multi-select `episode_ids` query param (issue #752) into a
-    deduped, order-preserving list of ints.
-
-    `episode_ids` is a comma-separated string like "12,34,56" from the new
-    multi-select frontend. Falls back to the single legacy `episode_id` param
-    when `episode_ids` is absent — old bookmarked URLs / iOS shortcuts using
-    the singular param keep working unchanged. Malformed fragments (empty,
-    non-numeric) are dropped rather than raising: one bad id in a multi-select
-    submission shouldn't blow up the whole generation."""
-    if not episode_ids:
-        return [episode_id] if episode_id else []
-    seen: set[int] = set()
-    result: list[int] = []
-    for chunk in episode_ids.split(","):
-        chunk = chunk.strip()
-        if not chunk.lstrip("-").isdigit():
-            continue
-        eid = int(chunk)
-        if eid not in seen:
-            seen.add(eid)
-            result.append(eid)
-    return result
 
 # 《思考，快与慢》原书的 5 个部分（Part）—— 按章节号区间划分。
 # 数据文件不存部分信息，统一在此按章节号计算，保证一致性。
@@ -284,7 +130,7 @@ router = APIRouter()
 # In-flight background story generations, keyed by f"{deck_id}/{category}".
 # Guards against starting a second generation for the same deck+category while
 # one is already running (e.g. the frontend polling repeatedly in background mode).
-_generating: set[str] = set()
+_generating = account_state.ScopedSet()  # per account (#1748, T40): keys embed deck ids, which collide across accounts
 _gen_lock = threading.Lock()
 
 
@@ -369,7 +215,8 @@ def _generate_story_sentences(cards: list, *, topic, max_hsk, model, progress_ke
     results: list = [None] * len(chunks)
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=3)
     try:
-        index_of = {executor.submit(_run_chunk, ch): i for i, ch in enumerate(chunks)}
+        index_of = {account_context.submit(executor, _run_chunk, ch): i
+                    for i, ch in enumerate(chunks)}
         done_count = 0
         for fut in concurrent.futures.as_completed(index_of):
             results[index_of[fut]] = fut.result()  # first failure propagates
@@ -416,19 +263,18 @@ DEFAULT_MODEL = ai.DEFAULT_MODEL
 
 
 # Frontend placeholder meaning "let the server pick" — the default the model
-# dropdown carries for paste (#910) and contextsummary (#1011). It is
+# dropdown carries for paste (#910). It is
 # deliberately NOT in ALLOWED_MODELS: it is not a model.
 SERVER_MODEL_SENTINEL = "briefing-server"
 
 
 def _pipeline_model(model: str | None) -> str:
-    """Model for the briefing-style pipeline modes — paste (#910) and
-    contextsummary (#1011): the dropdown is not locked.
+    """Model for the briefing-style pipeline mode paste (#910) (and the
+    Again regeneration of historical briefing stories): the dropdown is not
+    locked.
 
-    Both share the briefing pipeline but not its reason for having been
-    OpenAI-only — DeepSeek censors *news*, and neither pasted text nor a
-    knowledge-base item is news. Same call knowledge mode already made
-    (#561/#640). The news auto-fetch that made that lock necessary is gone
+    The pipeline was OpenAI-only because DeepSeek censors *news*; pasted text
+    is not news. The news auto-fetch that made that lock necessary is gone
     entirely since #1011.
 
     BRIEFING_MODEL stays the default, and is also where an unknown model falls
@@ -446,7 +292,7 @@ def _pipeline_model(model: str | None) -> str:
 
 def _requested_model(model: str | None, mode: str) -> str:
     """Validate the dropdown's pick, but keep SERVER_MODEL_SENTINEL intact for
-    the two modes that understand it (paste/contextsummary, #910/#1011).
+    the mode that understands it (paste, #910).
 
     The routes validate before _generate_and_store, and _validated_model would
     turn the sentinel into DEFAULT_MODEL right here — paste's branch, which
@@ -454,7 +300,7 @@ def _requested_model(model: str | None, mode: str) -> str:
     DeepSeek instead. Every other mode falls through to normal validation, so
     the sentinel can never reach an API call as if it were a model name.
     """
-    if model == SERVER_MODEL_SENTINEL and mode in ("paste", "contextsummary"):
+    if model == SERVER_MODEL_SENTINEL and mode == "paste":
         return model
     return _validated_model(model)
 
@@ -473,9 +319,8 @@ def _validated_model(model: str | None, default: str | None = None) -> str:
 def _generate_and_store(deck_id: int, category: str, today: str, cards: list, *,
                         topic, max_hsk, model, grammar_focus, grammar_pct, mode,
                         chapter_ids, articles=None, progress_key, lang: str | None = None,
-                        origin: str | None = None, episode_ids: list[int] | None = None,
-                        batch_size: int | None = None,
-                        book_chapter_id: int | None = None) -> dict | None:
+                        origin: str | None = None,
+                        batch_size: int | None = None) -> dict | None:
     """Generate a story for `cards`, persist it, and return the stored story
     (with sentences) — or an error dict on failure, or None if there is nothing
     to generate. Shared by the synchronous GET, the background thread, and regenerate.
@@ -511,14 +356,13 @@ def _generate_and_store(deck_id: int, category: str, today: str, cards: list, *,
                         ai.fix_definition_commas(zh_cards)
                 except Exception as e:
                     logger.warning("fix_commas background run failed: %s", e)
-            threading.Thread(target=_fix_commas_bg, daemon=True).start()
+            account_context.spawn(_fix_commas_bg)
         result = _generate_and_store_body(
             deck_id, category, today, cards,
             topic=topic, max_hsk=max_hsk, model=model, grammar_focus=grammar_focus,
             grammar_pct=grammar_pct, mode=mode, chapter_ids=chapter_ids,
             articles=articles, progress_key=progress_key, lang=lang,
-            origin=origin, episode_ids=episode_ids, batch_size=batch_size,
-            book_chapter_id=book_chapter_id,
+            origin=origin, batch_size=batch_size,
         )
     # A new story means the word→position mapping changed — invalidate every
     # in-memory session queue so the review order picks up the narrative order on
@@ -537,16 +381,10 @@ def _generate_and_store(deck_id: int, category: str, today: str, cards: list, *,
 
 def _action_label_for_story(mode: str, deck_id: int) -> str:
     """Cost-modal action label for a story generation run (issue #525)."""
-    if mode == "contextsummary":
-        return "Generate Kontextsummary"
     if mode == "kahneman":
         return "Generate Kahneman Story"
     if mode == "paste":
         return "Generate Paste Story"
-    if mode == "knowledge":
-        return "Generate Knowledge Review"
-    if mode == "book":
-        return "Generate Book Review"
     deck = database.get_deck(deck_id)
     deck_name = deck["name"] if deck else str(deck_id)
     return f"Generate Story: {deck_name}"
@@ -555,38 +393,16 @@ def _action_label_for_story(mode: str, deck_id: int) -> str:
 def _generate_and_store_body(deck_id: int, category: str, today: str, cards: list, *,
                              topic, max_hsk, model, grammar_focus, grammar_pct, mode,
                              chapter_ids, articles, progress_key, lang: str,
-                             origin: str | None, episode_ids: list[int] | None,
-                             batch_size: int | None = None,
-                             book_chapter_id: int | None = None) -> dict | None:
-    kind = None  # knowledge mode's source kind (podcast/video/article, issue #654)
+                             origin: str | None,
+                             batch_size: int | None = None) -> dict | None:
     try:
-        if mode == "news":
-            # Issue #512: the old auto-fetch-only "news" mode has been removed
-            # from new-story generation — briefing (News flow) replaced it.
-            # Old stories generated with mode='news' still display fine and
-            # their per-word Again regeneration still works (see
-            # generate_sentence_for_word below), only *new* full-story
-            # generation with this mode is rejected.
-            raise ValueError("mode 'news' has been removed — use 'contextsummary' instead")
-        if mode == "briefing":
-            # Issue #1011: "News flow" was renamed "contextsummary"
-            # (Kontextsummary) and repointed from auto-fetched news at the
-            # knowledge base — the news fetcher is gone, so this identifier has
-            # no source to draw from any more. Old mode='briefing' stories
-            # still display fine and their per-word Again regeneration still
-            # works (see generate_sentence_for_word below); only *new* full
-            # story generation with this identifier is rejected — same pattern
-            # as the #512 removal of mode='news' and the #654 rename of
-            # mode='podcast'.
-            raise ValueError("mode 'briefing' has been renamed — use 'contextsummary' instead")
-        if mode == "podcast":
-            # Issue #654: the podcast-only story mode was renamed "knowledge"
-            # (episodes now cover podcast/video/article sources uniformly).
-            # Old mode='podcast' stories still display fine and their per-word
-            # Again regeneration still works (see generate_sentence_for_word
-            # below), only *new* full-story generation with this identifier
-            # is rejected — same pattern as the #512 removal of mode='news'.
-            raise ValueError("mode 'podcast' has been renamed — use 'knowledge' instead")
+        if mode in _RETIRED_MODES:
+            # news (#512), briefing (#1011), podcast (#654), knowledge,
+            # contextsummary and book (removed #1748): old stories with these modes
+            # still display and support per-word Again regeneration (see
+            # generate_sentence_for_word below); only *new* full-story
+            # generation is rejected.
+            raise ValueError(f"mode '{mode}' has been removed")
         if lang == MULTI_LANG:
             # #1378: the cross-language session only supports the plain prose
             # modes; the others are built around one language's source material.
@@ -594,203 +410,30 @@ def _generate_and_store_body(deck_id: int, category: str, today: str, cards: lis
                 raise ValueError(
                     f"mode '{mode}' is not available for the multi-language deck")
         elif lang != "zh":
-            # Issue #806: knowledge mode is language-agnostic (the AI writes
-            # in the deck's target language regardless of the source
-            # material's language) and gets its own feature flag so it isn't
-            # bundled with the still-Chinese-only kahneman/paste/briefing
-            # modes, which stay gated by extended_story_modes.
+            # kahneman/paste stay Chinese-only, gated by extended_story_modes.
             feats = languages.get_lang_config(lang)["features"]
-            gate = "knowledge_story_mode" if mode in ("knowledge", "book") else "extended_story_modes"
-            if mode in ("kahneman", "paste", "contextsummary", "knowledge", "book") and not feats.get(gate):
+            if mode in ("kahneman", "paste") and not feats.get("extended_story_modes"):
                 raise ValueError(f"mode '{mode}' is only available for Chinese decks")
         if mode == "kahneman":
             parsed_chapter_ids = [int(x) for x in chapter_ids.split(",") if x.strip()] if chapter_ids else []
             sentences, prompt_text = _generate_kahneman_story_sentences(
                 cards, parsed_chapter_ids, model=model, progress_key=progress_key,
                 batch_size=batch_size)
-        elif mode in ("paste", "contextsummary"):
-            # Paste (issue #481) and contextsummary (issue #1011, the renamed
-            # "News flow" of #399/#444) share the briefing pipeline: context
+        elif mode == "paste":
+            # Paste (issue #481) uses the briefing pipeline: context
             # sentences, Python validation, dedup, fact-check, topic-by-topic
-            # regrouping. The only difference is where the source texts come
-            # from — the setup modal's textareas for paste, the knowledge base
-            # for contextsummary. Both honour the model dropdown (see
+            # regrouping. The source texts come from the setup modal's
+            # textareas. It honours the model dropdown (see
             # _pipeline_model): the OpenAI lock only ever existed because
             # DeepSeek censors *news*, and #1011 removed the news fetcher.
             model = _pipeline_model(model)
             logger.info("story  %s model in use: %s", mode, model)
-            if mode == "contextsummary":
-                # Same multi-select source list as knowledge mode (#752/#776),
-                # adapted to the briefing pipeline's article shape. `url` stays
-                # the in-app knowledge detail page (#790), so the source line
-                # on a card opens the item with its summary and transcript.
-                # Rebinding `articles` also persists the material in gen_params
-                # below, so Again-regeneration reuses the same source text.
-                # #1027: the AI summary, not the transcript — see
-                # _contextsummary_material for why this mode reads a different
-                # text than knowledge mode does.
-                sources, kind = _knowledge_sources(
-                    episode_ids, material_of=_contextsummary_material)
-                articles = [{"url": src["url"], "title": src["title"],
-                             "text": src["material"]} for src in sources]
-                logger.info("story  contextsummary kind=%s sources=%d", kind, len(sources))
-            # Neither mode auto-fetches anything, so an empty source list
+            # Nothing is auto-fetched, so an empty source list
             # surfaces as a clear error inside _generate_briefing_story_sentences
             # rather than silently degrading to a plain story.
             sentences, prompt_text = _generate_briefing_story_sentences(
                 cards, articles, model=model, progress_key=progress_key,
                 max_hsk=max_hsk, include_context=True, batch_size=batch_size)
-        elif mode in ("knowledge", "book"):
-            # Book mode (issue #865): shares this entire branch with knowledge
-            # mode — the only difference is where `sources` comes from. Book
-            # mode builds its single source from a chosen chapter's summary +
-            # original text (_book_source) instead of an episode's transcript;
-            # everything after that (word splitting, per-source AI calls,
-            # prompt concatenation) is byte-for-byte the same pipeline so a
-            # fix to one mode's generation quality applies to both (#643's
-            # single-pipeline principle).
-            if mode == "book":
-                sources: list[dict] = [_book_source(book_chapter_id)]
-                kind = "book"
-                model = _validated_model(model, default=ai.DEFAULT_MODEL)
-                logger.info("story  book model in use: %s chapter_id=%s batch_size=%s",
-                            model, book_chapter_id, batch_size)
-            else:
-                sources, kind = _knowledge_sources(episode_ids)
-                model = _validated_model(model, default=ai.DEFAULT_MODEL)
-                logger.info("story  knowledge model in use: %s kind=%s sources=%d batch_size=%s",
-                            model, kind, len(sources), batch_size)
-            # Knowledge mode (issue #654, renamed from "podcast" #482/#561):
-            # after the knowledge-base generalization (#650) podcast_episodes
-            # covers podcast/video/article sources uniformly, so this path
-            # needs zero changes beyond the identifier — database.get_episode()
-            # already returns any kind. Drops the briefing pipeline (no
-            # fact-check / whole-batch validation retry — see
-            # generate_podcast_sentences' docstring), one lean call per batch
-            # of MAX_NEWS_BATCH words plus missing-word top-ups. The model is
-            # the user's dropdown pick, no longer locked to BRIEFING_MODEL.
-            # Default is ai.DEFAULT_MODEL (DeepSeek) since #640 — the
-            # gpt-5-mini default was inherited from the news path, whose
-            # reason (DeepSeek censors news content) doesn't apply here, and
-            # kahneman has always run on DeepSeek. If an item's topic does
-            # trip DeepSeek's filter, the per-word fallback sentences make it
-            # obvious and the dropdown switches back to GPT without a code change.
-            #
-            # Material (issue #661): the full transcript (transcript_zh,
-            # truncated to _KNOWLEDGE_MATERIAL_MAX_CHARS) is sent, not the
-            # German summary — #561 sent only summary_de purely to cut cost/
-            # latency, which Daniel confirmed no longer matters at ~$0.003/
-            # generation. See _knowledge_material()'s docstring. Rows without
-            # a transcript (synced-down snapshots, etc.) fall back to
-            # summary_de automatically.
-            # #752 let episode_ids hold several source items and crammed them
-            # into one AI call with a "source_index" tag per sentence so the
-            # model could interleave sources. Daniel didn't want interleaving
-            # — he wants source 1 finished before source 2 starts (#776). So
-            # each source now gets its own call(s), one at a time, and the
-            # results are concatenated in source order. `sources` (built by
-            # _knowledge_sources() above for knowledge mode, or as a single
-            # book-chapter source for book mode) is never empty at this point —
-            # both builders raise ValueError instead of returning one.
-
-            # Split the due-word list evenly across sources (issue #776):
-            # remainder words go to the earlier sources (16 words / 3 sources
-            # → 6/5/5). Sentences are generated and appended source by source,
-            # so the finished story reads "source 1 in full, then source 2"
-            # instead of the words being interleaved.
-            n_sources = len(sources)
-            word_groups: list[list] = []
-            start = 0
-            for i in range(n_sources):
-                size = len(cards) // n_sources + (1 if i < len(cards) % n_sources else 0)
-                word_groups.append(cards[start:start + size])
-                start += size
-
-            # batch_size (issue #563): user-controlled words-per-call from the
-            # setup modal; empty/0 = one call per source, capped at
-            # MAX_PODCAST_BATCH (#634). Spreading a source's words over its
-            # own material's topics only works if one call sees them all, so
-            # one call per source stays the default — but past ~20 words the
-            # model starts dropping rules, hence the ceiling.
-            per_source_chunks: list[list[list]] = []
-            for group in word_groups:
-                if not group:
-                    per_source_chunks.append([])
-                    continue
-                chunk_size = (batch_size if batch_size and batch_size > 0
-                              else min(len(group), ai.MAX_PODCAST_BATCH))
-                per_source_chunks.append(
-                    [group[i:i + chunk_size] for i in range(0, len(group), chunk_size)])
-            total_calls = sum(len(c) for c in per_source_chunks)
-
-            # #1038: when a source needs several calls, divide its material
-            # between them instead of sending the whole transcript every time —
-            # the same mismatch #1029 fixed in the briefing pipeline. The prompt
-            # tells every call to cover the beginning, middle and end of the
-            # material it is given, so N calls on the full transcript produce N
-            # passes over the same opening topics while the later half is paid
-            # for in input tokens and never used.
-            # Material that cannot be cut into as many pieces as there are calls
-            # (a short summary, one unbroken paragraph) keeps the old shape:
-            # repeating the source is worse coverage, but merging chunks to fit
-            # would risk one call overrunning the reply budget.
-            per_source_slices: list[list[dict]] = []
-            for source, chunks in zip(sources, per_source_chunks):
-                parts = (_split_text_into_parts(source.get("material") or "", len(chunks))
-                         if len(chunks) > 1 else [])
-                if len(parts) != len(chunks):
-                    if len(chunks) > 1:
-                        logger.info("story  knowledge: material of %r not divisible into "
-                                    "%d parts — every call gets the full source",
-                                    source.get("title"), len(chunks))
-                    per_source_slices.append([source] * len(chunks))
-                    continue
-                per_source_slices.append([
-                    {**source, "material": part,
-                     "section_label": f"·第{i + 1}/{len(parts)}段"}
-                    for i, part in enumerate(parts)])
-
-            sentences = []
-            chunk_prompts = []
-            for s_idx, (source, chunks, slices) in enumerate(
-                    zip(sources, per_source_chunks, per_source_slices)):
-                for c_idx, chunk in enumerate(chunks):
-                    if n_sources > 1:
-                        label = f" (素材 {s_idx + 1}/{n_sources}"
-                        if len(chunks) > 1:
-                            label += f" · {c_idx + 1}/{len(chunks)}"
-                        label += ")"
-                    elif len(chunks) > 1:
-                        label = f" ({c_idx + 1}/{len(chunks)})"
-                    else:
-                        label = ""
-                    chunk_sentences, chunk_prompt = ai.generate_podcast_sentences(
-                        chunk, slices[c_idx],
-                        model=model, max_hsk=max_hsk, progress_key=progress_key,
-                        attempt_label=label, lang=lang)
-                    sentences.extend(chunk_sentences)
-                    if chunk_prompt and total_calls > 1:
-                        heading = f"══ 素材 {s_idx + 1}/{n_sources}《{source.get('title') or '（无标题）'}》"
-                        if len(chunks) > 1:
-                            heading += f" · {c_idx + 1}/{len(chunks)}"
-                        heading += " ══"
-                        chunk_prompts.append(f"{heading}\n{chunk_prompt}")
-                    elif chunk_prompt:
-                        chunk_prompts.append(chunk_prompt)
-            # #697: this used to store a placeholder string, so knowledge stories —
-            # the mode being actively tuned — were the one mode whose prompt you
-            # couldn't go back and read.
-            prompt_text = "\n\n".join(chunk_prompts)
-            if mode == "book":
-                # Concept box (#865, Daniel's explicit ask): every sentence gets
-                # the chapter label so the review card can show "Chapter N: …"
-                # the same way kahneman shows its concept — only set when the
-                # model didn't already produce one, never overwritten.
-                chapter = sources[0]["chapter"]
-                chapter_label = f"第{chapter['number']}章：{chapter.get('title_zh') or chapter.get('ref_label') or ''}"
-                for s in sentences:
-                    if not s.get("concept_zh"):
-                        s["concept_zh"] = chapter_label
         else:
             sentences, prompt_text = _generate_story_sentences(
                 cards, topic=topic, max_hsk=max_hsk, model=model,
@@ -803,8 +446,7 @@ def _generate_and_store_body(deck_id: int, category: str, today: str, cards: lis
             topic=topic, max_hsk=max_hsk, model=model,
             grammar_focus=grammar_focus, grammar_pct=grammar_pct,
             mode=mode, chapter_ids=chapter_ids, articles=articles, lang=lang,
-            origin=origin, episode_ids=episode_ids, batch_size=batch_size, kind=kind,
-            book_chapter_id=book_chapter_id)
+            origin=origin, batch_size=batch_size)
         # Last checkpoint before the write (#828): everything above is throwaway
         # work, a stored story is not — cancelling and then finding a story you
         # did not want waiting for you is worse than no cancel button at all.
@@ -833,9 +475,8 @@ def _generate_and_store_body(deck_id: int, category: str, today: str, cards: lis
 def _start_background_generation(deck_id: int, category: str, today: str, cards: list, *,
                                  topic, max_hsk, model, grammar_focus, grammar_pct,
                                  mode, chapter_ids, articles=None, progress_key,
-                                 lang: str | None = None, episode_ids: list[int] | None = None,
-                                 batch_size: int | None = None,
-                                 book_chapter_id: int | None = None) -> None:
+                                 lang: str | None = None,
+                                 batch_size: int | None = None) -> None:
     """Spawn a daemon thread that generates+stores a story, recording a terminal
     progress state (done/error) the frontend can poll. De-duped by progress_key."""
     def _run() -> None:
@@ -846,8 +487,7 @@ def _start_background_generation(deck_id: int, category: str, today: str, cards:
                 topic=topic, max_hsk=max_hsk, model=model,
                 grammar_focus=grammar_focus, grammar_pct=grammar_pct,
                 mode=mode, chapter_ids=chapter_ids, articles=articles, progress_key=progress_key,
-                lang=lang, episode_ids=episode_ids, batch_size=batch_size,
-                book_chapter_id=book_chapter_id)
+                lang=lang, batch_size=batch_size)
             if isinstance(result, dict) and result.get("cancelled"):
                 # Leave no terminal state behind: the user is already gone, and
                 # a sticky done/error entry would keep the #821 task indicator
@@ -874,44 +514,32 @@ def _start_background_generation(deck_id: int, category: str, today: str, cards:
             # instant it starts, so it is cleared with the same guarantee.
             ai.clear_cancel(progress_key)
 
-    threading.Thread(target=_run, daemon=True).start()
+    account_context.spawn(_run)
 
 
 def _gen_params_dict(*, topic, max_hsk, model, grammar_focus, grammar_pct,
                      mode, chapter_ids, articles=None, lang="zh",
-                     origin=None, episode_ids=None, batch_size=None,
-                     kind=None, book_chapter_id=None) -> dict:
+                     origin=None, batch_size=None,
+                     kind=None) -> dict:
     """Bundle the story generation settings persisted on each story row, so the
     Again regeneration can reproduce the same style (see generate_sentence_for_word).
 
     articles: the briefing pipeline's source texts ({url, title, text}) —
-    pasted by the user (paste) or built from the selected knowledge items
-    (contextsummary, #1011), stored so single-word "Again" regenerations reuse
-    the same context.
+    pasted by the user (paste), stored so single-word "Again" regenerations
+    reuse the same context.
     origin: "pregen" when the story was created by the morning pregen —
     get_recent_story_keys skips those rows so pregen only ever reproduces
     user-initiated generations instead of feeding on its own output (issue #468).
-    episode_ids: knowledge mode's selected source item(s) (issue #482, renamed
-    from "podcast" mode in #654; lean pipeline since #561, transcript-first
-    material since #661; multi-source since #752) — Again-regen re-fetches
-    each item's transcript_zh (falling back to summary_de) by these ids rather
-    than reusing `articles` (knowledge stories don't store any). The legacy
-    singular `episode_id` key is also written (= episode_ids[0]) so old code
-    paths and old story rows reading that key keep working unchanged.
-    kind: the selected item's source kind (podcast/video/article, issue #654;
-    "mixed" when multiple sources were selected, #752) at generation time —
-    purely informational (regen re-derives it from the episode row(s) via
-    episode_ids), kept here so the frontend can show what kind of source a
-    knowledge story came from without an extra lookup.
-    batch_size: user-chosen words-per-AI-call (issue #563 podcast-only, #574 all
-    modes); None/0 = each mode's default chunking (knowledge: all at once; story
+    kind: the source kind at generation time — purely informational and no
+    longer set by any live mode. Old stories may carry values (book/podcast/
+    video/article/mixed) and episode_id/episode_ids/book_chapter_id keys from
+    the removed knowledge base and book reader; they are only read as plain
+    data, never resolved (#1748).
+    batch_size: user-chosen words-per-AI-call (#574 all
+    modes); None/0 = each mode's default chunking (story
     family: CHUNK_SIZE; kahneman: per-chapter split capped at MAX_KAHNEMAN_BATCH;
-    paste/contextsummary: MAX_NEWS_BATCH). Stored for handoff/reproducibility only —
+    paste: MAX_NEWS_BATCH). Stored for handoff/reproducibility only —
     Again-regen is single-card.
-    book_chapter_id: book mode's selected chapter (issue #865, book_chapters.id)
-    — Again-regen re-fetches the chapter (and re-derives its summary+text
-    material) by this id, same pattern as episode_ids for knowledge mode.
-    Always written (even None) so the key's shape is stable across modes.
     """
     return {
         "mode": mode,
@@ -924,11 +552,8 @@ def _gen_params_dict(*, topic, max_hsk, model, grammar_focus, grammar_pct,
         "articles": articles,
         "lang": lang,
         "origin": origin,
-        "episode_id": episode_ids[0] if episode_ids else None,
-        "episode_ids": episode_ids,
         "batch_size": batch_size,
         "kind": kind,
-        "book_chapter_id": book_chapter_id,
     }
 
 
@@ -938,7 +563,7 @@ def _pick_kahneman_chapter(chapter_ids) -> dict | None:
     chapter_ids: the chapters the story was generated from (list/comma-string).
     Picks one at random among them; falls back to a random chapter from the book.
     """
-    if not os.path.exists(KAHNEMAN_PATH):
+    if not _kahneman_available():
         return None
     with open(KAHNEMAN_PATH, encoding="utf-8") as f:
         all_chapters = json.load(f).get("chapters", [])
@@ -987,89 +612,25 @@ def generate_sentence_for_word(card: dict, gen_params: dict | None) -> dict | No
                     sentences = ai.generate_kahneman_sentences([card], chapter, model=model)
                 else:  # book data missing → fall back to a plain sentence
                     sentences, _ = ai.generate_story([card], model=model, lang=lang)
-            elif mode == "book":
-                # Book Again-regen (issue #865): same _book_source() the main
-                # generation uses, so a single regenerated sentence stays
-                # anchored to the same chapter's material. A chapter that's
-                # since been deleted or un-summarized falls back to a plain
-                # sentence rather than failing the whole Again click — the
-                # user just wanted one word regenerated, not a chapter status
-                # report.
-                try:
-                    source = _book_source(gp.get("book_chapter_id"))
-                except ValueError:
-                    source = None
-                if source:
-                    sentences, _ = ai.generate_podcast_sentences(
-                        [card], source,
-                        model=_validated_model(gp.get("model"), default=ai.DEFAULT_MODEL),
-                        max_hsk=gp.get("max_hsk", 3), lang=lang)
-                    if sentences and not sentences[0].get("concept_zh"):
-                        chapter = source["chapter"]
-                        sentences[0]["concept_zh"] = (
-                            f"第{chapter['number']}章：{chapter.get('title_zh') or chapter.get('ref_label') or ''}")
-                else:
-                    sentences, _ = ai.generate_story([card], model=model, lang=lang)
-            elif mode in ("knowledge", "podcast"):
-                # Knowledge Again-regen (issue #561, renamed from "podcast" in
-                # #654): same lean pipeline, one card + one source's material,
-                # honoring the story's stored user-picked model (old stories
-                # stored gpt-5.1, which is not whitelisted, so
-                # _validated_model falls back). mode="podcast" here means a
-                # *historical* story (new stories are generated with
-                # mode="knowledge" — #654 rejects "podcast" at generation
-                # time, but old stories must keep regenerating). Material is
-                # transcript_zh with a summary_de fallback (issue #661, see
-                # _knowledge_material()); no material at all → plain sentence.
-                #
-                # There is no reliable way to know which single source (of the
-                # story's several, #752) this particular card's earlier
-                # sentence came from, and since #776 removed the mechanism
-                # that let a call juggle several sources at once, this is a
-                # deliberate simplification rather than "let the model pick":
-                # just use the first stored source that still has material.
-                # Which exact source narrates one regenerated sentence barely
-                # matters — what matters is that the style/material stays
-                # consistent with the rest of the story.
-                episode_ids = gp.get("episode_ids") or ([gp["episode_id"]] if gp.get("episode_id") else [])
-                source = None
-                for eid in episode_ids:
-                    ep = database.get_episode(eid)
-                    if not ep:
-                        continue
-                    material = _knowledge_material(ep)
-                    if not material:
-                        continue
-                    ep_kind = ep.get("kind") or "podcast"
-                    source = {
-                        "title": ep.get("title") or "",
-                        "kind": ep_kind,
-                        "url": ep.get("youtube_url") or f"/#{ep_kind}-{ep['id']}",
-                        "material": material,
-                    }
-                    break
-                if source:
-                    sentences, _ = ai.generate_podcast_sentences(
-                        [card], source,
-                        model=_validated_model(gp.get("model"), default=ai.DEFAULT_MODEL),
-                        max_hsk=gp.get("max_hsk", 3), lang=lang)
-                else:
-                    sentences, _ = ai.generate_story([card], model=model, lang=lang)
-            elif mode in ("news", "paste", "briefing", "contextsummary"):
+            elif mode in ("knowledge", "podcast", "contextsummary", "book"):
+                # Modes of the removed knowledge base and book reader (#1748):
+                # the source items are gone, so a single regenerated word gets
+                # a plain sentence. The stored story itself still displays.
+                sentences, _ = ai.generate_story([card], model=model, lang=lang)
+            elif mode in ("news", "paste", "briefing"):
                 # Again-regen for every mode built on the briefing pipeline:
                 # one word gets one fresh sentence from the same source texts
                 # (no context chain). mode="news"/"briefing" here means a
-                # *historical* story — new stories use "contextsummary" (#1011
-                # rejects both identifiers at generation time), but old stories
-                # must keep regenerating.
+                # *historical* story (retired for new generation), but old
+                # stories must keep regenerating.
                 #
-                # Model: the story's stored pick (#910) for the live modes, so
+                # Model: the story's stored pick (#910) for paste, so
                 # the regenerated sentence comes from the same model as the rest
                 # of the story; historical briefing stories were generated on
                 # BRIEFING_MODEL, so they keep resolving it.
                 if mode == "briefing":
                     news_model = ai.resolve_briefing_model()
-                elif mode in ("paste", "contextsummary"):
+                elif mode == "paste":
                     news_model = _pipeline_model(gp.get("model"))
                 else:
                     news_model = model
@@ -1079,7 +640,7 @@ def generate_sentence_for_word(card: dict, gen_params: dict | None) -> dict | No
                     # stories that really were about news.
                     sentences = ai.generate_news_sentences(
                         [card], articles, model=news_model,
-                        generic=(mode in ("paste", "contextsummary")))
+                        generic=(mode == "paste"))
                 else:  # no articles context saved → fall back to a plain sentence
                     sentences, _ = ai.generate_story([card], model=news_model, lang=lang)
             else:
@@ -1088,7 +649,9 @@ def generate_sentence_for_word(card: dict, gen_params: dict | None) -> dict | No
                     model=model, grammar_focus=gp.get("grammar_focus"),
                     grammar_pct=gp.get("grammar_pct", 75), mode=mode, lang=lang)
     except Exception as e:
-        logger.warning("again-regen  generation error for word=%s: %s", card.get("word_zh"), e)
+        logger.warning("again-regen  generation error for word_id=%s: %s",
+                       card.get("word_id"), type(e).__name__)
+        logger.debug("again-regen  generation error detail for word=%s: %s", card.get("word_zh"), e)
         return None
     if not sentences:
         return None
@@ -1105,10 +668,7 @@ def get_story(deck_id: int, category: str,
               grammar_focus: str | None = None, grammar_pct: int = 75,
               mode: str = "story",
               chapter_ids: str | None = None,
-              episode_id: int | None = None,
-              episode_ids: str | None = None,
               batch_size: int | None = None,
-              book_chapter_id: int | None = None,
               no_generate: bool = False,
               background: bool = False,
               lang: str | None = None):
@@ -1126,9 +686,9 @@ def get_story(deck_id: int, category: str,
     `lang or database.get_deck_lang(deck_id)` everywhere — lets the frontend force
     a language on an aggregate deck (e.g. "All") that spans several languages.
     """
+    _reject_retired_mode(mode)
     today = database.anki_today().isoformat()
     lang = lang or database.get_deck_lang(deck_id)
-    parsed_episode_ids = _parse_episode_ids(episode_ids, episode_id)
     # progress_key includes lang: without it, a zh generation and a fr generation
     # started back-to-back for the same aggregate deck+category would collide in
     # the _generating set / ai._story_progress dict (only one runs at a time via
@@ -1186,14 +746,13 @@ def get_story(deck_id: int, category: str,
             topic=topic, max_hsk=max_hsk, model=chosen_model,
             grammar_focus=grammar_focus, grammar_pct=grammar_pct,
             mode=mode, chapter_ids=chapter_ids, progress_key=progress_key, lang=lang,
-            episode_ids=parsed_episode_ids, batch_size=batch_size,
-            book_chapter_id=book_chapter_id)
+            batch_size=batch_size)
         return {"generating": True}
 
     # ── Synchronous mode (default): generate now and return the story ─────────
     cards = _get_cards_for_story(deck_id, category, lang=lang)
-    logger.info("story  GENERATE deck=%d cat=%s lang=%s due_cards=%d topic=%r max_hsk=%d model=%s mode=%s",
-                deck_id, category, lang, len(cards), topic, max_hsk, chosen_model, mode)
+    logger.info("story  GENERATE deck=%d cat=%s lang=%s due_cards=%d topic_chars=%d max_hsk=%d model=%s mode=%s",
+                deck_id, category, lang, len(cards), len(topic or ""), max_hsk, chosen_model, mode)
     if not cards:
         return None
     result = _generate_and_store(
@@ -1201,8 +760,7 @@ def get_story(deck_id: int, category: str,
         topic=topic, max_hsk=max_hsk, model=chosen_model,
         grammar_focus=grammar_focus, grammar_pct=grammar_pct,
         mode=mode, chapter_ids=chapter_ids, progress_key=progress_key, lang=lang,
-        episode_ids=parsed_episode_ids, batch_size=batch_size,
-        book_chapter_id=book_chapter_id)
+        batch_size=batch_size)
     ai._story_progress.pop(progress_key, None)
     return result
 
@@ -1214,35 +772,27 @@ def regenerate_story(deck_id: int, category: str,
                      grammar_focus: str | None = None, grammar_pct: int = 75,
                      mode: str = "story",
                      chapter_ids: str | None = None,
-                     episode_id: int | None = None,
-                     episode_ids: str | None = None,
                      batch_size: int | None = None,
-                     book_chapter_id: int | None = None,
                      body: dict | None = None,
                      lang: str | None = None):
     """Regenerate today's story. body (optional JSON): {"articles": [{"url", "title", "text"}]}
     — pasted texts for mode="paste" (too long to fit in a query string).
-    mode="paste" with no articles is an error (issue #396);
-    mode="contextsummary" (issue #1011) builds its articles server-side from the
-    selected episode_ids, so it ignores the body;
-    mode="knowledge" (renamed from "podcast" in #654) uses the episode_id's
-    transcript_zh directly (falling back to summary_de for rows without one,
-    issue #661), no articles involved (lean pipeline since #561).
-    mode="news" (#512), mode="podcast" (#654) and mode="briefing" (#1011) have all
-    been retired — they are rejected for *new* generation, but stories already
-    stored with any of those identifiers still display and still support per-word
-    Again regeneration."""
+    mode="paste" with no articles is an error (issue #396).
+    mode="news" (#512), "podcast" (#654), "briefing" (#1011) and "knowledge" /
+    "contextsummary" / "book" (#1748) have all been retired — they are rejected with
+    HTTP 400 for *new* generation, but stories already stored with any of those
+    identifiers still display and still support per-word Again regeneration."""
+    _reject_retired_mode(mode)
     if ai_disabled():
         return None
     chosen_model = _requested_model(model, mode)
     today = database.anki_today().isoformat()
     lang = lang or database.get_deck_lang(deck_id)
-    parsed_episode_ids = _parse_episode_ids(episode_ids, episode_id)
     progress_key = f"{deck_id}/{category}/{lang}"
     articles = (body or {}).get("articles") or []
     cards = _get_cards_for_story(deck_id, category, lang=lang)
-    logger.info("regen  deck=%d cat=%s lang=%s due_cards=%d topic=%r max_hsk=%d model=%s mode=%s articles=%d",
-                deck_id, category, lang, len(cards), topic, max_hsk, chosen_model, mode, len(articles))
+    logger.info("regen  deck=%d cat=%s lang=%s due_cards=%d topic_chars=%d max_hsk=%d model=%s mode=%s articles=%d",
+                deck_id, category, lang, len(cards), len(topic or ""), max_hsk, chosen_model, mode, len(articles))
     if not cards:
         return None
     # Register in _generating so POST .../cancel can reach this run (#868). The
@@ -1261,8 +811,7 @@ def regenerate_story(deck_id: int, category: str,
             topic=topic, max_hsk=max_hsk, model=chosen_model,
             grammar_focus=grammar_focus, grammar_pct=grammar_pct,
             mode=mode, chapter_ids=chapter_ids, articles=articles, progress_key=progress_key, lang=lang,
-            episode_ids=parsed_episode_ids, batch_size=batch_size,
-            book_chapter_id=book_chapter_id)
+            batch_size=batch_size)
     finally:
         # finally: a leaked key makes every later cancel for this deck a silent
         # no-op ("nothing running") and blocks background generation outright.
@@ -1464,8 +1013,8 @@ _TOPUP_MIN_INTERVAL = 60      # seconds between top-up runs per story
 _TOPUP_MAX_CARDS = 40         # per run; the rest follows on the next run
 _TOPUP_PER_CARD_MAX = 10      # modes without a batch path: one call per card
 _TOPUP_BATCH_MODES = ("story", "qa", "expository")
-_topup_last: dict[str, float] = {}
-_topup_running: set[str] = set()
+_topup_last = account_state.ScopedDict()   # per account (#1748, T40)
+_topup_running = account_state.ScopedSet()  # per account (#1748, T40)
 _topup_lock = threading.Lock()
 
 
@@ -1571,8 +1120,7 @@ def _maybe_start_topup(story: dict, deck_id: int, category: str,
             return
         _topup_running.add(key)
         _topup_last[key] = now
-    threading.Thread(target=_run_topup, args=(key, story, deck_id, category, lang, today),
-                     daemon=True).start()
+    account_context.spawn(_run_topup, args=(key, story, deck_id, category, lang, today))
 
 
 @router.get("/api/sentence-for-word/{word_id}")
@@ -1603,7 +1151,7 @@ def sentence_for_word(word_id: int, card_id: int | None = None):
 @router.get("/api/kahneman/chapters")
 def kahneman_chapters():
     """Return all chapters from kahneman_chapters.json (without examples to reduce payload)."""
-    if not os.path.exists(KAHNEMAN_PATH):
+    if not _kahneman_available():
         return {"chapters": [], "available": False}
     with open(KAHNEMAN_PATH, encoding="utf-8") as f:
         data = json.load(f)
@@ -1624,7 +1172,7 @@ def kahneman_chapter(number: int):
 
 
 def _load_kahneman_chapter(chapter_id: int) -> dict | None:
-    if not os.path.exists(KAHNEMAN_PATH):
+    if not _kahneman_available():
         return None
     with open(KAHNEMAN_PATH, encoding="utf-8") as f:
         data = json.load(f)
@@ -1640,8 +1188,9 @@ def _generate_kahneman_story_sentences(
     batch_size: int | None = None,
 ) -> tuple[list, str]:
     """Distribute cards across selected chapters, call AI once per chapter, merge results."""
-    if not os.path.exists(KAHNEMAN_PATH):
-        raise RuntimeError("data/kahneman_chapters.json not found. Run python extract_kahneman.py first.")
+    if not _kahneman_available():
+        raise RuntimeError("The Kahneman chapters are not available for this account "
+                           "(data/kahneman_chapters.json missing or owner-only).")
 
     with open(KAHNEMAN_PATH, encoding="utf-8") as f:
         all_chapters = json.load(f).get("chapters", [])
@@ -1850,22 +1399,22 @@ def _generate_briefing_story_sentences(
     (target-word sentences + context sentences attached as context_de). Card
     order = batch order, and within a batch = order of appearance in the summary.
 
-    Callers are paste (#481) and contextsummary (#1011) — both feed it source
-    texts they already hold, so `generic=True` (plain content-summary framing
-    rather than the news-briefing wording) is now the only framing this
-    function uses; the news-briefing wording survives in ai.py solely for
-    per-word Again regeneration of historical news/briefing stories.
+    The caller is paste (#481), which feeds it source texts it already holds,
+    so `generic=True` (plain content-summary framing rather than the
+    news-briefing wording) is the only framing this function uses; the
+    news-briefing wording survives in ai.py solely for per-word Again
+    regeneration of historical news/briefing stories.
 
-    Neither caller auto-fetches anything, so the no-articles error below is the
+    Nothing is auto-fetched, so the no-articles error below is the
     only guard against an empty run.
 
-    include_context: kept as a parameter (default True) for callers — knowledge
-    mode moved to its own lean pipeline (ai.generate_podcast_sentences, issue
+    include_context: kept as a parameter (default True) for callers — book
+    mode has its own lean pipeline (ai.generate_podcast_sentences, issue
     #561) and never calls this one."""
     if not articles:
         raise RuntimeError(
             "This mode requires at least one source text. "
-            "Please pick a knowledge item (or paste content) in the setup modal.")
+            "Please paste content in the setup modal.")
 
     # batch_size (issue #574): user-chosen words-per-AI-call from the setup modal;
     # empty = the long-standing MAX_NEWS_BATCH default.
@@ -1970,10 +1519,21 @@ async def tts_file(text: str, lang: str = "zh"):
         # Offline with no cached audio — a plain 404 lets the frontend skip
         # this sentence silently instead of showing an error (issue #612).
         raise HTTPException(404, "No cached audio for this text (offline mode)")
+    except limits.TTSLimitExceeded as e:
+        # Daily new-speech limit of this account (#1748, T43): only uncached
+        # text gets here; cached audio is always served.
+        return limits.error_response(e)
+    except Exception:
+        # Speech provider unreachable or failing (#1748, scenario N): a clear
+        # 503 the player can skip, not a 500 traceback. The text itself is
+        # learning content and stays out of the log.
+        logger.warning("tts-file: provider failed (lang=%s, %d chars)", lang, len(text),
+                       exc_info=True)
+        raise HTTPException(503, "Speech is unavailable right now. Try again later.")
     # Content-addressed by (text, lang) — the file at this path never changes,
     # so it's safe to cache aggressively (issue #513).
     return FileResponse(path, media_type="audio/mpeg",
-                         headers={"Cache-Control": "public, max-age=31536000, immutable"})
+                         headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @router.post("/api/preload-session/{deck_id}/{category}")
@@ -2147,7 +1707,7 @@ async def pregen_today():
             "skipped_cached": skipped_cached, "skipped_no_due": skipped_no_due, "failed": failed}
 
 
-# contextsummary/knowledge/book are deliberately absent: picking the source
+# paste/book are deliberately absent: picking the source
 # material is a one-off act, there is nothing sensible to pre-generate at 06:00
 # (issue #1011 removed the news auto-fetch that made "briefing" pregen-able).
 _PREGEN_MODES = {"story", "qa", "expository", "kahneman"}

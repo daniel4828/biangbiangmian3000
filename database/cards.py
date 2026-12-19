@@ -249,8 +249,8 @@ def retire_tu_regular_imperative_cards() -> list[str]:
                      (IMP_TU_MARKER, str(len(retired))))
         conn.commit()
         if retired:
-            logger.info("#1706: retired %d Imperativo form cards: %s",
-                        len(retired), ", ".join(retired))
+            logger.info("#1706: retired %d Imperativo form cards", len(retired))
+            logger.debug("#1706: retired: %s", ", ".join(retired))
         return retired
     finally:
         conn.close()

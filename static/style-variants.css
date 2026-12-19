@@ -1,0 +1,180 @@
+/* Auswählbare Stile (Einstellungen → Appearance → Style). Gerätesetting wie das Theme.
+   `classic` hat bewusst keine Regeln: das ist das Aussehen von style.css.
+   Spezifität: style.css setzt Dunkel-Tokens auf :root[data-theme="dark"] (0,2,0).
+   Hier: hell = :not([data-theme="dark"]), dunkel = [data-theme="dark"], beide 0,3,0,
+   damit helle Werte nie in den Dunkelmodus rutschen. Keine externen Schriften/URLs. */
+
+/* ── Paper ─────────────────────────────────────────────── */
+:root[data-style="paper"]:not([data-theme="dark"]) {
+  --bg: #f6f1e7;
+  --card: #fffdf8;
+  --border: #e6dccb;
+  --text: #2b241c;
+  --muted: #7a6a58;
+  --hover-bg: #f1e9da;
+  --primary: #b3342a;
+  --primary-hover: #952a22;
+  --primary-soft: #f7e3df;
+  --primary-ring: rgba(179,52,42,.28);
+  --on-primary: #fff;
+  --font-ui: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Noto Serif SC", "Songti SC", serif;
+  --font-zh: "Noto Serif SC", "Songti SC", "STSong", serif;
+  --r-lg: 10px;
+  --radius: 10px;
+  --shadow: 0 1px 0 rgba(60,40,20,.08);
+  --good: #4d7c0f;
+  --easy: #0e7490;
+  --glass-header: rgba(255,253,248,.94);
+}
+:root[data-style="paper"][data-theme="dark"] {
+  --bg: #1c1814;
+  --card: #26201a;
+  --border: #3d342a;
+  --text: #efe6d8;
+  --muted: #b3a38f;
+  --hover-bg: #2f2820;
+  --primary: #e0786b;
+  --primary-hover: #ea9084;
+  --primary-soft: #45261f;
+  --primary-ring: rgba(224,120,107,.3);
+  --on-primary: #1c1814;
+  --font-ui: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Noto Serif SC", "Songti SC", serif;
+  --font-zh: "Noto Serif SC", "Songti SC", "STSong", serif;
+  --r-lg: 10px;
+  --radius: 10px;
+  --shadow: 0 1px 0 rgba(0,0,0,.35);
+  --glass-header: rgba(38,32,26,.94);
+  --surface-subtle: #2f2820;
+  --line-soft: #3d342a;
+  --ink: #efe6d8;
+  --ink-muted: #b3a38f;
+  --bg-alt: #2f2820;
+  --card-bg: #26201a;
+  --text-dim: #b3a38f;
+  --text-muted: #b3a38f;
+  --clr-muted: #b3a38f;
+  --hcal-empty: #2f2820;
+}
+:root[data-style="paper"]:not([data-theme="dark"]) header,
+:root[data-style="paper"][data-theme="dark"] header {
+  border-bottom: 1px solid var(--border);
+}
+
+/* ── Jade ──────────────────────────────────────────────── */
+:root[data-style="jade"]:not([data-theme="dark"]) {
+  --bg: #ffffff;
+  --card: #f6faf8;
+  --border: #e3ece7;
+  --text: #10241c;
+  --muted: #5b7068;
+  --hover-bg: #eaf3ef;
+  --primary: #0f766e;
+  --primary-hover: #115e59;
+  --primary-soft: #e0f2ee;
+  --primary-ring: rgba(15,118,110,.25);
+  --on-primary: #fff;
+  --r-lg: 14px;
+  --radius: 14px;
+  --shadow: none;
+  --shadow-lg: 0 8px 30px rgba(0,0,0,.08);
+  --glass-header: rgba(255,255,255,.94);
+}
+:root[data-style="jade"][data-theme="dark"] {
+  --bg: #0f1815;
+  --card: #16221e;
+  --border: #2a3a34;
+  --text: #e2eee9;
+  --muted: #9bb3aa;
+  --hover-bg: #1e2d28;
+  --primary: #4fd1c0;
+  --primary-hover: #74dccd;
+  --primary-soft: #163a35;
+  --primary-ring: rgba(79,209,192,.3);
+  --on-primary: #0f1815;
+  --r-lg: 14px;
+  --radius: 14px;
+  --shadow: none;
+  --glass-header: rgba(22,34,30,.94);
+  --surface-subtle: #1e2d28;
+  --line-soft: #2a3a34;
+  --ink: #e2eee9;
+  --ink-muted: #9bb3aa;
+  --bg-alt: #1e2d28;
+  --card-bg: #16221e;
+  --text-dim: #9bb3aa;
+  --text-muted: #9bb3aa;
+  --clr-muted: #9bb3aa;
+  --hcal-empty: #1e2d28;
+}
+:root[data-style="jade"]:not([data-theme="dark"]) header,
+:root[data-style="jade"][data-theme="dark"] header {
+  box-shadow: none;
+  border-bottom: 1px solid var(--border);
+}
+
+/* ── Bold ──────────────────────────────────────────────── */
+:root[data-style="bold"]:not([data-theme="dark"]) {
+  --bg: #f3f0ff;
+  --card: #ffffff;
+  --border: #e4defc;
+  --text: #1d1640;
+  --muted: #6b6391;
+  --hover-bg: #efeaff;
+  --primary: #7c3aed;
+  --primary-hover: #6d28d9;
+  --primary-soft: #ede9fe;
+  --primary-ring: rgba(124,58,237,.3);
+  --on-primary: #fff;
+  --r-lg: 22px;
+  --radius: 22px;
+  --shadow: 0 6px 24px rgba(76,29,149,.10);
+  --again: #e11d48;
+  --good: #059669;
+}
+:root[data-style="bold"][data-theme="dark"] {
+  --bg: #16122b;
+  --card: #211b3d;
+  --border: #3a3163;
+  --text: #ece8ff;
+  --muted: #aba3d1;
+  --hover-bg: #2a2350;
+  --primary: #b794f6;
+  --primary-hover: #c9aefa;
+  --primary-soft: #3b2a66;
+  --primary-ring: rgba(183,148,246,.3);
+  --on-primary: #16122b;
+  --r-lg: 22px;
+  --radius: 22px;
+  --glass-header: rgba(33,27,61,.94);
+  --surface-subtle: #2a2350;
+  --line-soft: #3a3163;
+  --ink: #ece8ff;
+  --ink-muted: #aba3d1;
+  --bg-alt: #2a2350;
+  --card-bg: #211b3d;
+  --text-dim: #aba3d1;
+  --text-muted: #aba3d1;
+  --clr-muted: #aba3d1;
+  --hcal-empty: #2a2350;
+}
+:root[data-style="bold"]:not([data-theme="dark"]) header {
+  border-bottom: 3px solid #db2777;
+}
+:root[data-style="bold"][data-theme="dark"] header {
+  border-bottom: 3px solid #f472b6;
+}
+:root[data-style="bold"]:not([data-theme="dark"]) .tree-card,
+:root[data-style="bold"]:not([data-theme="dark"]) .keymap-panel,
+:root[data-style="bold"][data-theme="dark"] .tree-card,
+:root[data-style="bold"][data-theme="dark"] .keymap-panel {
+  box-shadow: var(--shadow);
+}
+:root[data-style="bold"]:not([data-theme="dark"]) button.r-btn,
+:root[data-style="bold"][data-theme="dark"] button.r-btn {
+  border-radius: 16px;
+}
+
+/* Native Häkchen, Radio-Knöpfe und Regler in der Farbe des Stils (sonst immer Browser-Blau). */
+:root[data-style="paper"],
+:root[data-style="jade"],
+:root[data-style="bold"] { accent-color: var(--primary); }

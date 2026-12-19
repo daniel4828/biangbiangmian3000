@@ -1,13 +1,15 @@
 """
-Tests for zh_annotate.py — AI-free vocabulary annotation of podcast summaries
-(#638).
+Tests for zh_annotate.py — AI-free vocabulary extraction (#638, #650).
+
+The inline-annotation helpers (annotate_zh_summary, strip_chinese_annotations,
+strip_inline_glosses) went away with the podcast/knowledge summaries (#1748);
+what is left is extract_new_words / extract_all_words.
 
 No network and no real database: the HSK table, the collection lookup and
-Google Translate are all stubbed, so these tests assert the annotation *rules*
-(what counts as a new word, where the annotation lands, what happens when a
-piece fails) rather than the contents of the shipped word list. jieba does the
-real segmentation — it is a pure local dependency and its behavior is what the
-module actually relies on.
+Google Translate are all stubbed, so these tests assert the *rules* (what counts
+as a new word, what happens when a piece fails) rather than the contents of the
+shipped word list. jieba does the real segmentation — it is a pure local
+dependency and its behavior is what the module actually relies on.
 """
 
 import pytest
@@ -41,119 +43,6 @@ def stub_io(monkeypatch, collection):
                         lambda words: {w: f"DE:{w}" for w in words})
 
 
-def test_hsk5_word_outside_collection_is_annotated():
-    out = zh_annotate.annotate_zh_summary("这集讨论对就业的影响。")
-    assert "就业（jiùyè - DE:就业）" in out
-
-
-def test_word_in_collection_is_not_annotated(collection):
-    """就业 is HSK 5, but once it is in Daniel's collection he knows it."""
-    collection.add("就业")
-    assert zh_annotate.annotate_zh_summary("这集讨论对就业的影响。") == "这集讨论对就业的影响。"
-
-
-def test_hsk4_and_below_is_not_annotated():
-    out = zh_annotate.annotate_zh_summary("这对公司的影响很大。")
-    assert out == "这对公司的影响很大。"
-
-
-def test_unlisted_word_of_basic_characters_is_skipped():
-    """"十年" is missing from the word list, but every character of it appears
-    in an HSK 1-4 word — Daniel can read it, so it must stay clean. This is the
-    main noise filter (#638)."""
-    out = zh_annotate.annotate_zh_summary("过去十年的变化。")
-    assert out == "过去十年的变化。"
-
-
-def test_unlisted_word_with_advanced_characters_is_annotated():
-    """"硅谷" is in neither the word list nor the collection, and 硅 appears in
-    no basic word — exactly the case the annotation exists for."""
-    out = zh_annotate.annotate_zh_summary("他在硅谷工作。")
-    assert "硅谷（guīgǔ - DE:硅谷）" in out
-
-
-def test_only_first_occurrence_is_annotated():
-    out = zh_annotate.annotate_zh_summary("就业问题。就业问题。")
-    assert out.count("jiùyè") == 1
-
-
-def test_non_annotated_text_is_returned_unchanged():
-    """Everything jieba emits is concatenated back, so untouched text must
-    survive byte-for-byte, including punctuation and line breaks."""
-    text = "他说：“好的。”\n\n第二段，还有 AI 和 2026 年。"
-    assert zh_annotate.annotate_zh_summary(text) == text
-
-
-def test_annotation_falls_back_to_pinyin_when_translation_fails(monkeypatch):
-    """Google Translate being down must cost the gloss, not the annotation."""
-    monkeypatch.setattr(zh_annotate, "_gloss_de_many", lambda words: {})
-    out = zh_annotate.annotate_zh_summary("对就业的影响。")
-    assert "就业（jiùyè）" in out
-
-
-def test_segmentation_failure_returns_original_text(monkeypatch):
-    monkeypatch.setattr(zh_annotate, "_segment", lambda text: [])
-    assert zh_annotate.annotate_zh_summary("对就业的影响。") == "对就业的影响。"
-
-
-def test_person_and_place_names_are_annotated_in_chinese(monkeypatch):
-    """Names used to be dropped by their jieba POS tag (nr/ns); since #961 they
-    go through the same chain as any other word — Daniel needs the reading of a
-    province he cannot pronounce just as much. Stub the segmentation to pin the
-    rule down independently of the dictionary."""
-    monkeypatch.setattr(zh_annotate, "_segment",
-                        lambda text: [("浙江", "ns"), ("的", "uj"), ("瓶颈", "n")])
-    out = zh_annotate.annotate_zh_summary("浙江的瓶颈")
-    assert "浙江（zhèjiāng - DE:浙江）" in out
-    assert "瓶颈（píngjǐng - DE:瓶颈）" in out
-
-
-# --- German summary: strip every Chinese aside (#979) -----------------------
-
-def test_pinyin_annotation_is_stripped_from_german():
-    out = zh_annotate.strip_chinese_annotations(
-        "<p>Rezession (jīngjì shuāituì/经济衰退) trifft alle.</p>")
-    assert out == "<p>Rezession trifft alle.</p>"
-
-
-def test_chinese_company_name_is_stripped():
-    out = zh_annotate.strip_chinese_annotations("<p>Airbnb (爱彼迎) wächst.</p>")
-    assert out == "<p>Airbnb wächst.</p>"
-
-
-def test_mixed_aside_with_a_latin_name_goes_entirely():
-    """The whole group goes, not just its Chinese half: "(Björn Höcke, pinyin/
-    汉字)" is an annotation of a name already spelled out right before it."""
-    out = zh_annotate.strip_chinese_annotations(
-        "<p>AfD-Chef Björn Höcke (Björn Höcke, déguóxuǎnzédǎng/德国选择党) "
-        "will stürzen.</p>")
-    assert out == "<p>AfD-Chef Björn Höcke will stürzen.</p>"
-
-
-def test_parentheses_without_chinese_survive():
-    """Timestamps (#479) and ordinary German parentheses are not annotations."""
-    text = "<p>Das Thema beginnt (ca. 12:30) und dauert (etwa 20 Minuten).</p>"
-    assert zh_annotate.strip_chinese_annotations(text) == text
-
-
-def test_german_text_without_chinese_is_untouched():
-    text = "<p><b>Nur Deutsch.</b> Kein Chinesisch hier.</p>"
-    assert zh_annotate.strip_chinese_annotations(text) == text
-
-
-def test_full_width_parentheses_are_stripped_too():
-    """Models write both bracket shapes. This is also why the Chinese summary
-    must never be passed through here — those annotations are the material."""
-    out = zh_annotate.strip_chinese_annotations("<p>Ökologie（生态）zählt.</p>")
-    assert out == "<p>Ökologie zählt.</p>"
-
-
-def test_empty_input_is_passed_through():
-    assert zh_annotate.annotate_zh_summary("") == ""
-    assert zh_annotate.strip_chinese_annotations("") == ""
-    assert zh_annotate.annotate_zh_summary(None) is None
-
-
 # --- extract_new_words (#650) -----------------------------------------------
 
 def test_extract_new_words_picks_up_new_word():
@@ -178,10 +67,18 @@ def test_extract_new_words_excludes_hsk4_and_below():
 
 
 def test_extract_new_words_excludes_transparent_compounds():
-    """"十年" is built entirely from basic (HSK<=4) characters — same
-    transparent-compound filter as annotate_zh_summary."""
+    """"十年" is built entirely from basic (HSK<=4) characters — it is missing
+    from the word list but every character appears in an HSK 1-4 word, so it
+    must stay clean (#638, the main noise filter)."""
     out = zh_annotate.extract_new_words("过去十年的变化。")
     assert out == []
+
+
+def test_unlisted_word_with_advanced_characters_is_extracted():
+    """"硅谷" is in neither the word list nor the collection, and 硅 appears in
+    no basic word."""
+    out = zh_annotate.extract_new_words("他在硅谷工作。")
+    assert "硅谷" in [w["word"] for w in out]
 
 
 def test_extract_new_words_empty_input_returns_empty_list():
@@ -197,8 +94,8 @@ def test_extract_new_words_deduplicates_in_first_appearance_order():
 
 
 def test_extract_new_words_reads_chinese_embedded_in_html():
-    """extract_new_words must not need pre-stripped HTML — the German summary
-    ships raw HTML with embedded Chinese runs (#650)."""
+    """extract_new_words must not need pre-stripped HTML — German text ships raw
+    HTML with embedded Chinese runs (#650)."""
     out = zh_annotate.extract_new_words("<p>Beschäftigung (就业) ist wichtig.</p>")
     assert "就业" in [w["word"] for w in out]
 
@@ -208,35 +105,20 @@ def test_extract_new_words_segmentation_failure_returns_empty_list(monkeypatch):
     assert zh_annotate.extract_new_words("对就业的影响。") == []
 
 
-# ── #1001: inline glosses are stripped on the read path ─────────────────────
-
-def test_strip_inline_glosses_removes_our_own_annotations():
-    out = zh_annotate.strip_inline_glosses(
-        "而是在卖控制（kòngzhì - Kontrolle）感。用户（yònghù）赌的是焦虑（jiāolǜ/焦虑）。")
-    assert out == "而是在卖控制感。用户赌的是焦虑。"
-
-
-def test_strip_inline_glosses_keeps_the_authors_parentheses():
-    """A parenthetical that is part of the text must survive — only what this
-    module used to write into it goes."""
-    text = "预测市场（如Polymarket）在2024（2024）年，人工智能（AI）很热。"
-    assert zh_annotate.strip_inline_glosses(text) == text
-
-
-def test_strip_inline_glosses_is_idempotent_and_empty_safe():
-    once = zh_annotate.strip_inline_glosses("控制（kòngzhì - Kontrolle）感。")
-    assert zh_annotate.strip_inline_glosses(once) == once
-    assert zh_annotate.strip_inline_glosses("") == ""
-    assert zh_annotate.strip_inline_glosses(None) is None
+def test_person_and_place_names_are_extracted(monkeypatch):
+    """Names are not dropped by their jieba POS tag (nr/ns, #961). Stub the
+    segmentation to pin the rule down independently of the dictionary."""
+    monkeypatch.setattr(zh_annotate, "_segment",
+                        lambda text: [("浙江", "ns"), ("的", "uj"), ("瓶颈", "n")])
+    words = [w["word"] for w in zh_annotate.extract_new_words("浙江的瓶颈")]
+    assert "浙江" in words and "瓶颈" in words
 
 
 # --- one batched request, no negative caching (#1140) ------------------------
-# Regression: the read-along screen sends a FULL transcript to /api/new-words,
-# and the gloss lookup fired one Google request per new word. Hundreds of
-# sequential requests get throttled, every gloss comes back empty — and the ""
-# was cached for the life of the process, so the words stayed untranslated
-# until the next deploy. The whole-block 译 button, hitting the same endpoint
-# from the same IP right after, died with it.
+# Regression: a FULL text sent to /api/new-words fired one Google request per
+# new word. Hundreds of sequential requests get throttled, every gloss comes
+# back empty — and the "" was cached for the life of the process, so the words
+# stayed untranslated until the next deploy.
 
 def test_glosses_are_fetched_in_one_batched_request(monkeypatch):
     calls = []

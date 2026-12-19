@@ -150,7 +150,7 @@
 <div class="grip topleft" data-edge="topleft"></div>
 <div class="grip topright" data-edge="topright"></div>
 
-<script src="/static/shared.js?v=9"></script>
+<script src="/static/shared.js?v=13"></script>
 <script>
   // Quick dictionary chat (#1510). Stateless server: the history lives here
   // and is sent with every turn. All AI text goes in via textContent.
@@ -191,7 +191,7 @@
                  el('span', 'd', w.definition_de || w.definition || w.definition_zh || ''));
       return row;
     });
-    if (!rows.length) rows.push(el('div', 'none', 'Nicht im Wortschatz'));
+    if (!rows.length) rows.push(el('div', 'none', 'Not in your vocabulary'));
     const act = el('div', 'sact');
     act.append(el('span', 'lbl', `„${q}“ hinzufügen:`));
     for (const day of ['list', 'today', 'tomorrow']) {

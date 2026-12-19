@@ -1,10 +1,77 @@
 
+// The model dropdown's options, used by the header-search composer (review.js).
+// static/index.html already carries two copies of this list for the story
+// modals; this is deliberately a third *place* but the only one in JS — do not
+// add a fourth by copying it into a template string somewhere else.
+const KNOWLEDGE_CHAT_MODELS = [
+  ['gpt-6-luna', 'GPT-6 Luna — OpenAI, default'],
+  ['gpt-6-sol', 'GPT-6 Sol — OpenAI, balanced'],
+  ['gpt-6.2-sol', 'GPT-6.2 Sol — OpenAI, balanced + newest'],
+  ['gpt-6.1-sol', 'GPT-6.1 Sol — OpenAI, balanced'],
+  ['gpt-6-astra', 'GPT-6 Astra — OpenAI flagship'],
+  ['deepseek-v4-flash', 'DeepSeek V4 Flash — cheap, reliable'],
+  ['deepseek-v4-pro', 'DeepSeek V4 Pro — higher quality'],
+  ['glm-4.7', 'GLM-4.7 — Zhipu, best Chinese value'],
+  ['glm-5', 'GLM-5 — Zhipu flagship'],
+  ['glm-4.7-flash', 'GLM-4.7-Flash — Zhipu, free'],
+  ['qwen-turbo', 'Qwen Turbo — Alibaba, cheap'],
+  ['claude-haiku-4-5-20251001', 'Haiku — Anthropic fast'],
+  ['claude-sonnet-4-6', 'Sonnet — Anthropic balanced'],
+  ['claude-opus-4-6', 'Opus — Anthropic flagship'],
+  ['gpt-5-mini', 'GPT-5 Mini — OpenAI, cheap'],
+  ['gpt-5.6-luna', 'GPT-5.6 Luna — OpenAI, cheap + newest'],
+  ['gpt-5.6-terra', 'GPT-5.6 Terra — OpenAI, balanced'],
+  ['gpt-5.6-sol', 'GPT-5.6 Sol — OpenAI flagship'],
+];
+
+// Antwortfeld beim Tippen direkt über der Tastatur halten: iOS scrollt das
+// fokussierte Feld sonst weit nach oben, sodass der deutsche Satz und das
+// Zeit-/Personen-Etikett darüber verschwinden. Wir richten die Unterkante des
+// Feldes an der Unterkante des sichtbaren Bereichs (visualViewport) aus.
+// (Lag bis #1748 in books.js, das mit dem Buchleser entfernt wurde.)
+(function _keepAnswerInputAboveKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const IDS = new Set(['creating-input', 'word-bank-input']);
+  let active = null;
+  let timers = [];
+  function align() {
+    if (!active || document.activeElement !== active) return;
+    // Tastatur noch nicht offen → nichts tun (Desktop / Hardware-Tastatur).
+    if (vv.height >= window.innerHeight - 60) return;
+    // Unterkante = „Check Answer“ (liegt unter dem Feld), sonst das Feld selbst.
+    const btn = document.getElementById('reveal-btn');
+    const anchor = (btn && btn.offsetParent) ? btn : active;
+    const r = anchor.getBoundingClientRect();
+    const delta = r.bottom - vv.offsetTop - vv.height + 8;
+    if (Math.abs(delta) > 2) window.scrollBy(0, delta);
+  }
+  function schedule() {
+    timers.forEach(clearTimeout);
+    timers = [50, 200, 400, 700].map(ms => setTimeout(align, ms));
+  }
+  document.addEventListener('focusin', e => {
+    if (!e.target || !IDS.has(e.target.id)) return;
+    active = e.target;
+    schedule();
+  });
+  document.addEventListener('focusout', e => {
+    if (e.target === active) { active = null; timers.forEach(clearTimeout); }
+  });
+  vv.addEventListener('resize', () => { if (active) schedule(); });
+})();
+
 // ── Busy indicator while a deck opens (#1690) ───────────────────────────────
 // Clicking a deck first asks the server for today's due cards (which also tops
 // up the daily target and builds the queue) before the story-setup modal can
 // open. That can take several seconds with nothing on screen, so it looked
 // like the click did nothing. Shown after a short delay to avoid a flash on
 // fast responses; the overlay also swallows repeated clicks meanwhile.
+// Label above the creating-card input, named after the card's own language.
+function _creatingInputLabel(isSentence, lang) {
+  const name = { zh: 'Chinese', es: 'Spanish', fr: 'French' }[lang] || 'the target language';
+  return isSentence ? `Your translation in ${name}` : `Write the word in ${name}`;
+}
 let _deckOpenBusyCount = 0;
 let _deckOpenBusyTimer = null;
 async function _withDeckOpenBusy(fn) {
@@ -256,7 +323,7 @@ function _resumeBackgroundReview(ctx) {
     deckName   = ctx.deckName;
     rootDeckId = ctx.rootDeckId;
     quickMode  = false;
-    _doStartReviewMixed(ctx.topic, ctx.maxHsk, ctx.model, ctx.grammarFocus, ctx.grammarPct, ctx.mode, false, ctx.chapterIds, null, ctx.episodeIds, ctx.bookChapterId);
+    _doStartReviewMixed(ctx.topic, ctx.maxHsk, ctx.model, ctx.grammarFocus, ctx.grammarPct, ctx.mode, false, ctx.chapterIds, null, ctx.episodeIds);
     return;
   }
   deckId     = ctx.deckId;
@@ -264,10 +331,10 @@ function _resumeBackgroundReview(ctx) {
   deckName   = ctx.deckName;
   rootDeckId = ctx.rootDeckId;
   quickMode  = false;
-  _doStartReview(ctx.topic, ctx.maxHsk, ctx.model, ctx.grammarFocus, ctx.grammarPct, ctx.mode, ctx.chapterIds, null, ctx.episodeIds, ctx.bookChapterId);
+  _doStartReview(ctx.topic, ctx.maxHsk, ctx.model, ctx.grammarFocus, ctx.grammarPct, ctx.mode, ctx.chapterIds, null, ctx.episodeIds);
 }
 
-async function _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null, bookChapterId = null) {
+async function _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null) {
   if (quickMode) {
     setLoading('Loading audio…', true);
     try {
@@ -297,20 +364,20 @@ async function _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mo
     const resumeCtx = {
       key: `${storyDeckId}/${storyCategory}`,
       deckId, category, deckName, rootDeckId, storyDeckId, storyCategory,
-      topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId,
+      topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds,
       sources: _storyLoadingSources,   // #929: re-shown when this run is re-opened
     };
     _bgLeaveRequested = false;
     _bgActiveResume = resumeCtx;
     _showLoadingBgButton();
 
-    const storyUrl = `/api/story/${storyDeckId}/${storyCategory}` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId);
+    const storyUrl = `/api/story/${storyDeckId}/${storyCategory}` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds);
     const bgUrl = storyUrl + (storyUrl.includes('?') ? '&' : '?') + 'background=true';
     let todayData, storyData;
     try {
       todayData = await api('GET', `/api/today/${deckId}/${category}${_langQP('?')}`);
       storyData = await _fetchStoryOrNewsRegen(storyDeckId, storyCategory, topic, maxHsk, model,
-        grammarFocus, grammarPct, mode, chapterIds, articles, bgUrl, episodeIds, bookChapterId);
+        grammarFocus, grammarPct, mode, chapterIds, articles, bgUrl, episodeIds);
     } catch (e) {
       await _startQuickFallback(e.message);
       return;
@@ -388,10 +455,10 @@ async function _startQuickFallback(reason) {
 // a session).
 async function _fetchStoryOrNewsRegen(storyDeckId, storyCategory, topic, maxHsk, model,
                                       grammarFocus, grammarPct, mode, chapterIds, articles, bgUrl,
-                                      episodeIds, bookChapterId) {
+                                      episodeIds) {
   if (mode === 'paste' && articles && articles.length) {
     const url = `/api/story/${storyDeckId}/${storyCategory}/regenerate`
-      + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId);
+      + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds);
     return api('POST', url, { articles });
   }
   return _pollBackgroundStory(bgUrl);
@@ -401,7 +468,7 @@ async function _fetchStoryOrNewsRegen(storyDeckId, storyCategory, topic, maxHsk,
 // previously a single episodeId / `episode_id` param). Backend accepts the new
 // comma-joined `episode_ids` and still accepts the old singular `episode_id`,
 // but the frontend only ever sends the former now.
-function _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId) {
+function _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds) {
   const p = new URLSearchParams();
   if (topic)                              p.set('topic', topic);
   if (maxHsk !== 3)                       p.set('max_hsk', maxHsk);
@@ -411,7 +478,6 @@ function _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chap
   if (mode && mode !== 'story')           p.set('mode', mode);
   if (chapterIds && chapterIds.length)    p.set('chapter_ids', chapterIds.join(','));
   if (episodeIds && episodeIds.length)    p.set('episode_ids', episodeIds.join(','));
-  if (bookChapterId)                      p.set('book_chapter_id', bookChapterId);
   // Words per AI call (issue #563 podcast-only, #574 all modes) — persisted
   // per mode in localStorage (like setupModel) rather than yet another
   // positional parameter through every call chain. Unset = mode default.
@@ -593,7 +659,7 @@ function confirmAllStart(existing) {
   return startReviewMixed(_homeAllId, _LANG_TAB_LABELS[a.lang] || a.lang, false, false, existing);
 }
 
-async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', noStory = false, chapterIds = null, articles = null, episodeIds = null, bookChapterId = null) {
+async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', noStory = false, chapterIds = null, articles = null, episodeIds = null) {
   setLoading(noStory ? 'Loading…' : 'Generating stories…', !noStory);
   if (!noStory) {
     setLoadingStep(10, null, 'Sending request to AI…');
@@ -614,7 +680,7 @@ async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPc
       // Load a single unified story covering all categories (1 AI call instead of 3).
       // Same background mechanism as a single category: the loading screen gets
       // "Continue in background" / Cancel, so the user can browse, chat or leave.
-      const storyUrl = `/api/story/${rootDeckId}/unified` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId);
+      const storyUrl = `/api/story/${rootDeckId}/unified` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds);
       const bgUrl = storyUrl + (storyUrl.includes('?') ? '&' : '?') + 'background=true';
       _bgLeaveRequested = false;
       _bgActiveResume = {
@@ -622,14 +688,14 @@ async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPc
         langQ: _langQ(), multi: _multiLangSession, lang: activeLang(),
         deckId, category, deckName, rootDeckId,
         storyDeckId: rootDeckId, storyCategory: 'unified',
-        topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId,
+        topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds,
         sources: _storyLoadingSources,
       };
       _showLoadingBgButton();
       let storyData;
       try {
         storyData = await _fetchStoryOrNewsRegen(rootDeckId, 'unified', topic, maxHsk, model,
-          grammarFocus, grammarPct, mode, chapterIds, articles, bgUrl, episodeIds, bookChapterId);
+          grammarFocus, grammarPct, mode, chapterIds, articles, bgUrl, episodeIds);
       } catch (e) {
         await _startQuickFallback(e.message);
         return;
@@ -716,7 +782,7 @@ async function startReviewUnfinished() {
   }
 }
 
-async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null, bookChapterId = null) {
+async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null) {
   unfinishedMode = true;
   setLoading('Loading cards…');
   // In "existing" story mode, never trigger generation — fetch cached stories only.
@@ -737,13 +803,18 @@ async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, gram
     try {
       if (!noGen && mode === 'paste' && articles && articles.length) {
         story = await api('POST', `/api/story/${firstDeckId}/unified/regenerate`
-          + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId), { articles });
+          + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds), { articles });
       } else {
-        let url = `/api/story/${firstDeckId}/unified` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds, bookChapterId);
+        let url = `/api/story/${firstDeckId}/unified` + _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, episodeIds);
         if (noGen) url += (url.includes('?') ? '&' : '?') + 'no_generate=true';
         story = await api('GET', url);
       }
-    } catch (_) {}
+    } catch (e) {
+      // Without a story the session still runs; a used-up AI budget is said
+      // once by the "Daily limit reached" sheet (T62/T43).
+      if (e && e.code === 'ai_budget_exceeded' && typeof showLimitReached === 'function') showLimitReached();
+      else if (e && e.code === 'codex_quota' && typeof showCodexQuotaSheet === 'function') showCodexQuotaSheet();
+    }
     if (!noGen) fetch(`/api/preload-session/${firstDeckId}/unified${_langQP('?')}`, { method: 'POST' }).catch(() => {});
     showView('review');
     loadCard(todayData.card, todayData.counts);
@@ -766,6 +837,10 @@ function loadCard(c, counts) {
     category = c.category;
     deckId   = c.deck_id;
   }
+
+  _saveReviewPointer();   // T61: lets a reload or a phone wake-up resume this session
+  _armRevealGuard();      // T61: a double tap on a rating must not flip this card too
+  if (!_pendingOp) _setOfflineNote(false);
 
   // Update progress counts
   _lastCounts = counts;
@@ -809,8 +884,13 @@ function loadCard(c, counts) {
 
   // Set interval labels on rating buttons (e.g. "1m", "10m", "4d")
   const iv = card.intervals || {};
+  const _ratingNames = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' };
   [1, 2, 3, 4].forEach(r => {
-    document.getElementById(`int-${r}`).textContent = iv[r] || '';
+    const ivEl = document.getElementById(`int-${r}`);
+    ivEl.textContent = iv[r] || '';
+    // T61: the accessible name carries the interval ("Good, next in 3d").
+    const rb = ivEl.closest('.r-btn');
+    if (rb) rb.setAttribute('aria-label', iv[r] ? `${_ratingNames[r]}, next in ${iv[r]}` : _ratingNames[r]);
   });
 
   // Pre-fill the "note for next time" left on this card last time (if any)
@@ -1091,21 +1171,16 @@ function showFront() {
   if (!isListening && !isCreating) sentFront.innerHTML = renderSentence();
   _renderGrammarHint(sentence);  // always reset: no stale tag from the previous card
 
-  // Kontextsummary: the Chinese sentence is clickable — open the sentence's
-  // source article in a new tab (issue #444). Context + source line are rendered
-  // by _renderNewsFront (respects the news-flow display-language toggle, #452).
-  const _sourceUrl = sentence?.source_url || '';
+  // Paste / old news stories: the Chinese sentence is clickable — open the
+  // sentence's source article in a new tab (issue #444). Context + source line
+  // are rendered by _renderNewsFront (respects the news-flow display-language
+  // toggle, #452). In-app links of removed knowledge items are plain text
+  // (_externalSourceUrl returns '' for them, #1748).
+  const _sourceUrl = _externalSourceUrl(sentence?.source_url);
   const _sentClickable = !isListening && !isCreating && !!_sourceUrl;
   sentFront.classList.toggle('clickable-sentence', _sentClickable);
-  // Knowledge mode (#931): source_url has been an in-app hash link since #790,
-  // so window.open() here threw Daniel out of the review session into a second
-  // tab of the app. Same fix as the back side — pop the summary modal, which
-  // closes back onto the card.
-  const _frontEpId = _episodeIdFromSourceUrl(_sourceUrl);
   sentFront.onclick = !_sentClickable ? null
-    : _frontEpId !== null
-      ? () => openKnowledgeSummaryPopup(_frontEpId, sentence?.source_title || '')
-      : () => window.open(_sourceUrl, '_blank', 'noopener');
+    : () => window.open(_sourceUrl, '_blank', 'noopener');
   _renderNewsFront();
 
   // Creating: show translation row + appropriate input. The translation text
@@ -1176,7 +1251,7 @@ function showFront() {
         ? (card.source_sentence || card.definition || '')
         : (formCardHint(card) || card.definition_de || card.definition || '');
       document.getElementById('sentence-en-front').textContent = prompt;
-      document.getElementById('creating-input-label').textContent = isSentence ? 'Your translation in Chinese' : 'Write the word in Chinese';
+      document.getElementById('creating-input-label').textContent = _creatingInputLabel(isSentence, currentCardLang());
       document.getElementById('creating-input').placeholder = 'Type here…';
       const inp = document.getElementById('creating-input');
       inp.value = '';
@@ -1234,6 +1309,7 @@ function diffAnswer(userInput, correct, wordZh) {
 // ── Back of card ────────────────────────────────────────────────────────────
 function revealAnswer() {
   // Keep the timer running on the back side (it freezes at the 40s cap).
+  _armRatingGuard();   // T61: ignore touch taps on the ratings for a moment
   const isCreating = category === 'creating';
 
   // Capture user input before hiding front
@@ -1354,7 +1430,7 @@ function revealAnswer() {
     // a tap on a word he already has an entry for for the entry itself.
     // setWordTable([]) first: there is no word table on a card, and
     // _makeWordsTappable would otherwise wrap against whatever list the
-    // previous screen (a knowledge item, the listening hint) left behind.
+    // previous screen (a book page, the listening hint) left behind.
     setWordTable([], currentCardLang());
     _makeWordsTappable(document.getElementById('sentence-back'));
   }
@@ -1377,12 +1453,12 @@ function revealAnswer() {
   _syncCardToggleBar();
 
   // Kahneman concept box (compact: part + chapter title only) + reasoning light
-  // bulb — Kahneman mode only. Kontextsummary shows context + clickable source
+  // bulb — Kahneman mode only. Paste / old news stories show context + source
   // title/publisher above the target sentence instead (news-back-source, #452).
   const _conceptRow = document.getElementById('sentence-concept-row');
   const _conceptEl = document.getElementById('sentence-concept');
   const _reasonBtn = document.getElementById('sentence-reasoning-btn');
-  // Knowledge mode's front-side 💡 (#1197) — only that branch shows it.
+  // Old knowledge-mode stories' front-side 💡 (#1197) — only that branch shows it.
   const _reasonRowFront = document.getElementById('sentence-concept-row-front');
   const _chNum = (!isSentenceNote && sentence?.concept_en)
     ? parseInt(sentence.concept_en.match(/Chapter (\d+)/)?.[1]) : null;
@@ -1413,23 +1489,17 @@ function revealAnswer() {
     }
     // Light bulb opens the per-sentence reasoning popup (only if content exists)
     _currentReasoning = sentence.reasoning_zh || '';
-    _currentSourceUrl = sentence.source_url || '';
+    _currentSourceUrl = _externalSourceUrl(sentence.source_url);
     _currentReasoningIsNews = false;
     _reasonBtn.style.display = (_currentReasoning || _currentSourceUrl) ? '' : 'none';
     _currentReasoningIsKnowledge = false;
-    _currentReasoningEpisode = null;
     _conceptRow.style.display = '';
     if (_reasonRowFront) _reasonRowFront.style.display = 'none';
   } else if (_hidesInlineContext(sentence) && sentence?.reasoning_zh) {
-    // Knowledge mode (#931): same 💡 light bulb kahneman has, holding the
-    // model's "Fakt: … Warum: …" note about why it picked this passage. No
+    // Old knowledge-mode story (#931): same 💡 light bulb kahneman has, holding
+    // the model's "Fakt: … Warum: …" note about why it picked this passage. No
     // concept box — knowledge sentences have no chapter, concept_zh is empty.
-    //
-    // _currentSourceUrl stays EMPTY on purpose: since #790 source_url is an
-    // in-app hash link, and the popup's "open source" anchor is an <a href>
-    // meant for external pages — pointing it at /#knowledge-12 would navigate
-    // away mid-review. The 📄 button (in _renderNewsBackSource) is how the
-    // source gets opened here, in a modal that closes back onto the card.
+    // _currentSourceUrl stays EMPTY: the source item no longer exists (#1748).
     _conceptRow.style.display = '';
     _conceptEl.innerHTML = '';
     _conceptEl.style.display = 'none';
@@ -1437,12 +1507,6 @@ function revealAnswer() {
     _currentSourceUrl = '';
     _currentReasoningIsNews = false;
     _currentReasoningIsKnowledge = true;
-    // #1197: remember where the sentence came from so the popup can swap
-    // itself for the item's summary popup (in-app, no navigation).
-    _currentReasoningEpisode = {
-      id: _episodeIdFromSourceUrl(sentence.source_url),
-      title: sentence.source_title || '',
-    };
     _reasonBtn.style.display = '';
     // #1197: same 💡 on the front, before the flip.
     if (_reasonRowFront) _reasonRowFront.style.display = '';
@@ -1455,7 +1519,6 @@ function revealAnswer() {
     _currentSourceUrl = '';
     _currentReasoningIsNews = false;
     _currentReasoningIsKnowledge = false;
-    _currentReasoningEpisode = null;
     if (_reasonRowFront) _reasonRowFront.style.display = 'none';
   }
 
@@ -2588,16 +2651,46 @@ let _addWordLang = 'zh';
 // Placeholder + hint lead per language — the backend rejects the wrong script
 // outright, so the box has to say which one it wants.
 const _ADD_WORD_PROMPTS = {
-  zh: { placeholder: '新词…',     lead: 'Enter a Chinese word' },
-  fr: { placeholder: 'nouveau mot…', lead: 'Enter a French word' },
+  zh: { placeholder: '新词…' },
+  fr: { placeholder: 'Nouveau mot…' },
+  es: { placeholder: 'Nueva palabra…' },
 };
+
+// Where the next word goes (T63): 'today' (due in today's review) or 'list'
+// (★ List, suspended). Default: ★ List for the owner and in single-user mode
+// (#715, Daniel's workflow); "Study today" for members, who have no Browse
+// habit and must see added words in a review. The last choice is remembered in
+// localStorage 'addWordTarget' (account data, cleared by T42 on account change).
+const _ADD_WORD_HINTS = {
+  today: "AI writes the entry. The word is in today's review.",
+  list:  'AI writes the entry and saves it to your ★ List.',
+};
+function _defaultAddWordTarget(account, stored) {
+  if (stored === 'today' || stored === 'list') return stored;
+  return (account && !account.is_owner) ? 'today' : 'list';
+}
+let _addWordTarget = 'list';
+
+function setAddWordTarget(target, remember = true) {
+  if (target !== 'today' && target !== 'list') return;
+  _addWordTarget = target;
+  if (remember) {
+    try { localStorage.setItem('addWordTarget', target); } catch (_) { /* private mode */ }
+  }
+  document.querySelectorAll('#add-word-target .awt-btn').forEach(b => {
+    const on = b.dataset.target === target;
+    b.classList.toggle('awt-active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const hint = document.getElementById('add-word-hint');
+  if (hint) hint.textContent = _ADD_WORD_HINTS[target];
+}
 
 function setAddWordLang(lang) {
   _addWordLang = lang;
   const p = _ADD_WORD_PROMPTS[lang] || _ADD_WORD_PROMPTS.zh;
   const input = document.getElementById('add-word-input');
   input.placeholder = p.placeholder;
-  document.getElementById('add-word-hint-lead').textContent = p.lead;
   _renderAddWordLangs();
   input.focus();
 }
@@ -2700,6 +2793,10 @@ function _renderHsModel() {
   }
   sel.value = cur;
   label.textContent = _hsModelShort(cur);
+  // Members always get the server's allowed model (limits.effective_model):
+  // a picker that changes nothing would only confuse.
+  const pill = sel.closest('.hs-model-pill');
+  if (pill) pill.hidden = typeof _isOwnerAccount === 'function' && !_isOwnerAccount();
 }
 
 // Dictation: browser speech recognition in German (lookups are typed in
@@ -2990,8 +3087,7 @@ function initHeaderSearch() {
   });
   _renderHeaderSearchLang();
   _updateHeaderSearchClear();
-  // #1403: composer tool row. Deferred: KNOWLEDGE_CHAT_MODELS is declared
-  // further down in this file, after initHeaderSearch() runs.
+  // #1403: composer tool row.
   setTimeout(_renderHsModel, 0);
   const modelSel = document.getElementById('hs-model');
   if (modelSel) modelSel.addEventListener('change', () => {
@@ -3032,6 +3128,9 @@ function openAddWordModal(preferredLang) {
   // Follow the home page's language tab, but only for languages that exist —
   // a stale localStorage value must not send words into an unknown tree.
   const wanted = preferredLang || activeLang();
+  let stored = null;
+  try { stored = localStorage.getItem('addWordTarget'); } catch (_) { /* private mode */ }
+  setAddWordTarget(_defaultAddWordTarget(window.BBM_ACCOUNT, stored), false);
   setAddWordLang(_availableLangs.includes(wanted) ? wanted : 'zh');
   // Jobs that finished while the modal was closed already reported via banner.
   _addWordQueue = _addWordQueue.filter(item => item.state === 'running');
@@ -3097,9 +3196,10 @@ function submitAddWord() {
   _addWordQueue.unshift(item);
   _renderAddWordQueue();
 
-  // Always the ★ List (#715): every add-word entry point parks the word in
-  // Saved, suspended, and activating it is a separate step in Browse.
-  addWordViaAi(wordZh, 'list', (state, text, deckPath) => {
+  // The target follows the Add sheet's choice (T63). Default: ★ List for the
+  // owner / single-user (#715: parked in Saved, suspended, promoted in Browse),
+  // "Study today" for members. See _defaultAddWordTarget.
+  addWordViaAi(wordZh, _addWordTarget, (state, text, deckPath) => {
     // 'idle' (#888): the "already in your collection" confirmation was
     // cancelled — nothing happened, so drop the queued entry entirely rather
     // than leaving it stuck on "Generating…".
@@ -4135,6 +4235,75 @@ function setConjChoice(ok) {
   }
 }
 
+// ── Review operation identity (#1748, T21/T22) ──────────────────────────────
+// Every rating carries a client-made op_id so the server can recognise a retry
+// (lost response, double tap) and answer with the stored result instead of
+// reviewing twice. The same rating of the same card keeps its op_id until the
+// server answered it. client_session scopes Undo to this browser tab.
+const _CLIENT_SESSION_KEY = 'bbm.clientSession';
+let _clientSessionFallback = null;   // sessionStorage unavailable (private mode)
+let _pendingOp = null;               // {cardId, rating, opId} of the unanswered rating
+let _rateInFlight = null;            // card id whose rating request is running
+
+function _newOpId() {
+  if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+    return window.crypto.randomUUID();
+  }
+  let s = '';
+  for (let i = 0; i < 32; i++) s += Math.floor(Math.random() * 16).toString(16);
+  return s;
+}
+
+function _clientSession() {
+  try {
+    let s = sessionStorage.getItem(_CLIENT_SESSION_KEY);
+    if (!s) {
+      s = _newOpId();
+      sessionStorage.setItem(_CLIENT_SESSION_KEY, s);
+    }
+    return s;
+  } catch (e) {
+    // Storage blocked: a per-page-load id still scopes Undo to this tab.
+    if (!_clientSessionFallback) _clientSessionFallback = _newOpId();
+    return _clientSessionFallback;
+  }
+}
+
+function _opIdFor(cardId, rating) {
+  if (!_pendingOp || _pendingOp.cardId !== cardId || _pendingOp.rating !== rating) {
+    _pendingOp = { cardId, rating, opId: _newOpId() };
+  }
+  return _pendingOp.opId;
+}
+
+// POST /api/review. api() cannot be used: it drops the body of a 409, and the
+// stale_card answer carries the card to show instead.
+async function _postReview(url) {
+  let r;
+  try {
+    r = await fetch(url, { method: 'POST' });
+  } catch (netErr) {
+    // No response at all (offline, dead connection): rate() retries with the same op_id.
+    const err = new Error('Network unavailable');
+    err.network = true;
+    throw err;
+  }
+  if (r.status === 401) {
+    location.href = '/login';
+    throw new Error('POST /api/review → 401 (redirecting to login)');
+  }
+  let body = null;
+  try { body = await r.json(); } catch (e) { /* error without a JSON body */ }
+  if (r.status === 409 && body && body.detail === 'stale_card') {
+    return { stale: true, card: body.card || null };
+  }
+  if (!r.ok) {
+    const detail = body && typeof body.detail === 'string' ? body.detail : '';
+    throw new Error(detail || `POST /api/review → ${r.status}`);
+  }
+  return body;
+}
+
 // ── Submit rating ───────────────────────────────────────────────────────────
 async function rate(rating) {
   // The conjugation must be rated first: otherwise 1-4 rates the card and the
@@ -4147,7 +4316,13 @@ async function rate(rating) {
     _conjRowGate.classList.add('conj-need');
     return;
   }
+  // Double tap / key repeat: ignore a second rating while one is in flight.
+  if (_rateInFlight === card.id) return;
+  _rateInFlight = card.id;
+  _clearRateRetryTimer();
   document.querySelectorAll('.r-btn').forEach(b => b.disabled = true);
+  const _ratingRow = document.getElementById('rating-row');
+  if (_ratingRow) _ratingRow.setAttribute('aria-busy', 'true');   // CSS: pressed look while in flight
   let _cardMs = null;
   if (_timerStart) {
     // Cap at 40s: time spent past that likely isn't real study time.
@@ -4174,7 +4349,26 @@ async function rate(rating) {
     const _derived = _derivedConjOk(card, sentence, rating);
     if (_derived !== null) url += `&conj_ok=${_derived}&sentence_id=${sentence.id}`;
     const reviewedId = card.id;
-    const result = await api('POST', url);
+    url += `&op_id=${encodeURIComponent(_opIdFor(reviewedId, rating))}`;
+    url += `&client_session=${encodeURIComponent(_clientSession())}`;
+    if (card.version) url += `&card_version=${encodeURIComponent(card.version)}`;
+    const result = await _postReview(url);
+    if (result.stale) {
+      // The card was changed elsewhere (another tab or device): show its
+      // current state instead of advancing blindly.
+      _pendingOp = null;
+      showNotice('This card was changed elsewhere. Showing its current state.');
+      if (result.card) {
+        if (unfinishedMode || rootDeckId) category = result.card.category;
+        loadCard(result.card, _lastCounts);
+      }
+      document.querySelectorAll('.r-btn').forEach(b => b.disabled = false);
+      return;
+    }
+    _pendingOp = null;
+    _rateRetryAttempt = 0;
+    _setOfflineNote(false);
+    _flashUndoChip();
     _sessionReviewedCount++;
     if (reviewedId != null) _sessionReviewedIds.push(reviewedId);
     if (result.transition?.changed) showStateChangeAnim(result.transition);
@@ -4195,10 +4389,213 @@ async function rate(rating) {
     loadCard(result.next_card, result.counts);
     document.getElementById('undo-btn').disabled = false;
   } catch (e) {
-    showError('Submit failed: ' + e.message);
+    // _pendingOp stays: tapping the same rating again retries with the same
+    // op_id, so a response that was lost cannot rate the card twice.
     document.querySelectorAll('.r-btn').forEach(b => b.disabled = false);
+    if (e && e.network && _pendingOp) {
+      // Connection problem: a small notice and automatic retries, no error popup.
+      _setOfflineNote(true);
+      _scheduleRateRetry();
+    } else {
+      showError('Submit failed: ' + e.message);
+    }
+  } finally {
+    _rateInFlight = null;
+    if (_ratingRow) _ratingRow.removeAttribute('aria-busy');
   }
 }
+
+// ── Tap protection (T61, #1748) ─────────────────────────────────────────────
+// Show Answer and the four ratings share one spot at the bottom of a phone, so
+// a double tap on "Show answer" lands on "Good" and a double tap on "Good"
+// flips the next card. Real touch/pen taps are ignored for a short moment after
+// the card changes side. Keyboard activation (click.detail === 0) and mouse are
+// never delayed; the in-flight guard in rate() covers every input.
+const _RATING_GUARD_MS = 250;
+const _REVEAL_GUARD_MS = 300;
+let _ratingArmedAt = 0;
+let _revealArmedAt = 0;
+let _lastPointerType = 'mouse';
+let _ratingArmTimer = null;
+
+function _armRatingGuard() {
+  _ratingArmedAt = performance.now() + _RATING_GUARD_MS;
+  const row = document.getElementById('rating-row');
+  if (!row || _lastPointerType === 'mouse') return;
+  row.classList.add('r-arming');   // visible: the buttons fade in instead of silently ignoring taps
+  clearTimeout(_ratingArmTimer);
+  _ratingArmTimer = setTimeout(() => row.classList.remove('r-arming'), _RATING_GUARD_MS);
+}
+function _armRevealGuard() {
+  _revealArmedAt = performance.now() + _REVEAL_GUARD_MS;
+}
+function _installTapGuards() {
+  document.addEventListener('pointerdown', e => { _lastPointerType = e.pointerType || 'mouse'; }, true);
+  const swallowEarlyTap = (armedAt, e) => {
+    if (e.detail > 0 && _lastPointerType !== 'mouse' && performance.now() < armedAt()) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  };
+  const ratingRow = document.getElementById('rating-row');
+  if (ratingRow) ratingRow.addEventListener('click', e => swallowEarlyTap(() => _ratingArmedAt, e), true);
+  const revealBtn = document.getElementById('reveal-btn');
+  if (revealBtn) revealBtn.addEventListener('click', e => swallowEarlyTap(() => _revealArmedAt, e), true);
+}
+_installTapGuards();
+
+// ── Retry after a network failure (T61) ─────────────────────────────────────
+// rate() keeps _pendingOp when the request got no answer; retrying sends the
+// same op_id, so the server cannot rate the card twice.
+let _rateRetryTimer = null;
+let _rateRetryAttempt = 0;
+const _RATE_RETRY_DELAYS_MS = [1000, 3000, 8000];
+
+function _setOfflineNote(on) {
+  const el = document.getElementById('review-offline-note');
+  if (el) el.hidden = !on;
+}
+function _clearRateRetryTimer() {
+  if (_rateRetryTimer) { clearTimeout(_rateRetryTimer); _rateRetryTimer = null; }
+}
+function _scheduleRateRetry() {
+  _clearRateRetryTimer();
+  // After the last attempt wait for the `online` event or the page coming back.
+  if (_rateRetryAttempt >= _RATE_RETRY_DELAYS_MS.length) return;
+  const delay = _RATE_RETRY_DELAYS_MS[_rateRetryAttempt++];
+  _rateRetryTimer = setTimeout(_retryPendingRating, delay);
+}
+function _retryPendingRating() {
+  _rateRetryTimer = null;
+  if (!_pendingOp || _rateInFlight !== null || !card || card.id !== _pendingOp.cardId) return;
+  rate(_pendingOp.rating);
+}
+window.addEventListener('online', () => {
+  if (!_pendingOp) return;
+  _rateRetryAttempt = 0;
+  _retryPendingRating();
+});
+
+// ── Resume after an interruption (T61) ──────────────────────────────────────
+// iOS drops background tabs and phones sleep mid-session. The session's
+// coordinates live in sessionStorage (per tab, gone when the tab closes), so a
+// reload or a wake-up brings the user back to the current card, not to home.
+const _REVIEW_PTR_KEY = 'bbm.reviewResume';
+const _REVIEW_PTR_MAX_AGE_MS = 12 * 3600 * 1000;
+
+function _saveReviewPointer() {
+  try {
+    sessionStorage.setItem(_REVIEW_PTR_KEY, JSON.stringify({
+      deckId, category, deckName, rootDeckId,
+      unfinishedMode, unfinishedScope: _unfinishedScope,
+      quick: !!quickMode, multi: !!_multiLangSession, existing: !!_existingSentencesSession,
+      lang: activeLang(), ts: Date.now(),
+    }));
+  } catch (e) {
+    console.warn('review resume pointer not saved', e);   // storage blocked: resume simply is not offered
+  }
+}
+function _clearReviewPointer() {
+  try { sessionStorage.removeItem(_REVIEW_PTR_KEY); } catch (e) { /* storage blocked: nothing to clear */ }
+}
+function _readReviewPointer() {
+  try {
+    const raw = sessionStorage.getItem(_REVIEW_PTR_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (!p || typeof p.ts !== 'number' || Date.now() - p.ts > _REVIEW_PTR_MAX_AGE_MS) return null;
+    if (p.deckId == null && !p.unfinishedMode && p.rootDeckId == null) return null;
+    return p;
+  } catch (e) {
+    console.warn('review resume pointer unreadable', e);
+    return null;
+  }
+}
+// Read once at load: boot's showView('decks') clears the stored pointer.
+const _reviewResumeAtLoad = _readReviewPointer();
+
+// The card the server currently wants reviewed for this session.
+function _fetchCurrentCardData() {
+  if (unfinishedMode) return api('GET', `/api/today-unfinished?scope=${_unfinishedScope}${_langQP('&')}`);
+  if (rootDeckId) return api('GET', `/api/today-mixed/${rootDeckId}${_langQP('?')}`);
+  return api('GET', `/api/today/${deckId}/${category}${_langQP('?')}`);
+}
+
+// Called by boot.js after the deck list has loaded. Returns true when it
+// put the user back into the session.
+async function resumeReviewIfInterrupted() {
+  const p = _reviewResumeAtLoad;
+  if (!p) return false;
+  deckId = p.deckId;
+  category = p.category;
+  deckName = p.deckName || deckName;
+  rootDeckId = p.rootDeckId || null;
+  unfinishedMode = !!p.unfinishedMode;
+  if (p.unfinishedScope) _unfinishedScope = p.unfinishedScope;
+  quickMode = !!p.quick;
+  _multiLangSession = !!p.multi;
+  _existingSentencesSession = !!p.existing;
+  if (!p.multi) _setLangQuiet(p.lang);
+  story = null;
+  try {
+    const data = await _fetchCurrentCardData();
+    if (!data || !data.card) {
+      // Nothing left to review: the session ended while the page was away.
+      rootDeckId = null; unfinishedMode = false; quickMode = false; _multiLangSession = false;
+      _clearReviewPointer();
+      return false;
+    }
+    if (!unfinishedMode && !rootDeckId && !quickMode) {
+      // The sentence of today's story; without it the card still shows its word.
+      try {
+        story = await api('GET', `/api/story/${deckId}/${category}?no_generate=true${_langQP('&')}`);
+      } catch (e) { console.warn('resume: story not loaded', e); }
+    } else if (_existingSentencesSession && rootDeckId) {
+      try {
+        story = await api('GET', `/api/story/${rootDeckId}/unified/existing${_langQP('?')}`);
+      } catch (e) { console.warn('resume: existing sentences not loaded', e); }
+    }
+    if (unfinishedMode || rootDeckId) category = data.card.category;
+    navPush('review');
+    showView('review');
+    loadCard(data.card, data.counts);
+    return true;
+  } catch (e) {
+    rootDeckId = null; unfinishedMode = false; quickMode = false; _multiLangSession = false;
+    _clearReviewPointer();
+    showError('Could not resume your session: ' + e.message);
+    return false;
+  }
+}
+
+// Phone woke up or the tab came back: retry an unsent rating, and when the page
+// was away for a while, fetch the current card (it may have been answered on
+// another device).
+let _reviewHiddenAt = 0;
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'hidden') { _reviewHiddenAt = Date.now(); return; }
+  if (_currentView !== 'review') return;
+  if (_pendingOp) {
+    _rateRetryAttempt = 0;
+    _retryPendingRating();
+    return;
+  }
+  if (!_reviewHiddenAt || Date.now() - _reviewHiddenAt < 30000 || _rateInFlight !== null) return;
+  _reviewHiddenAt = 0;
+  const shownId = card && card.id;
+  try {
+    const data = await _fetchCurrentCardData();
+    if (_currentView !== 'review' || _rateInFlight !== null || !card || card.id !== shownId) return;
+    if (!data || !data.card) { rootDeckId = null; unfinishedMode = false; showView('done'); return; }
+    if (data.card.id !== shownId) {
+      if (unfinishedMode || rootDeckId) category = data.card.category;
+      showNotice('This card was already answered. Showing the next one.');
+      loadCard(data.card, data.counts);
+    }
+  } catch (e) {
+    console.warn('review refresh after wake-up failed', e);
+  }
+});
 
 // ── "New sentence" — re-show this card soon with a freshly generated sentence ──
 // Lives on the FRONT of the card: when the sentence reads badly, swap it before
@@ -4234,7 +4631,8 @@ async function requeueNewSentence() {
 // ── Undo last rating ─────────────────────────────────────────────────────────
 async function undoReview() {
   try {
-    const result = await api('POST', '/api/review/undo');
+    const result = await api('POST',
+      `/api/review/undo?client_session=${encodeURIComponent(_clientSession())}`);
     showView('review');
     loadCard(result.card, result.counts);
     // Show the back of the card so the user can re-rate
@@ -4242,7 +4640,11 @@ async function undoReview() {
     // Only disable when the stack is empty (allow multiple undos like Anki/Word)
     document.getElementById('undo-btn').disabled = result.stack_size === 0;
   } catch (e) {
-    showError('Nothing to undo');
+    if (e && e.message === 'card_changed') {
+      showError('Cannot undo: this card was reviewed again since.');
+    } else {
+      showError('Nothing to undo');
+    }
   }
 }
 
@@ -4746,4 +5148,15 @@ function setAlwaysWordDef(on) {
     if (hint) hint.style.display = 'block';
   }
   _syncWordDefEye();
+}
+
+
+// Phones (T61, #1748): the floating Undo chip would cover the card whenever it
+// scrolls, so it shows like a snackbar for a few seconds after each rating.
+// Undo stays reachable any time from the card menu and with the Z key.
+let _undoChipTimer = null;
+function _flashUndoChip() {
+  document.body.classList.add('undo-recent');
+  clearTimeout(_undoChipTimer);
+  _undoChipTimer = setTimeout(() => document.body.classList.remove('undo-recent'), 6000);
 }

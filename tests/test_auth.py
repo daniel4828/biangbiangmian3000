@@ -96,7 +96,7 @@ def test_valid_cookie_grants_access(auth_client):
     "9999999999.deadbeef",                                  # forged signature
     _sign(int(time.time()) - 10),                           # expired
     _sign("later", hashlib.sha256(b"other:creds").digest()),  # wrong key
-])
+], ids=["nonsense", "forged", "expired", "wrong-key"])  # feste IDs: xdist braucht gleiche Sammlung je Worker
 def test_bad_cookies_rejected(auth_client, cookie):
     auth_client.cookies.set("anki_session", cookie)
     assert auth_client.get("/api/version").status_code == 401

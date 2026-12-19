@@ -353,7 +353,8 @@ def irregular_card_plan(lemma: str, lang: str) -> list[dict]:
                         "persons": card_irregular_persons(lemma, tense, lang),
                         "note_de": pattern_note(lemma, tense, row, lang)})
     except Exception as e:
-        logger.warning("irregular_card_plan(%r) failed — %s", lemma, e)
+        logger.warning("irregular_card_plan failed — %s", type(e).__name__)
+        logger.debug("irregular_card_plan(%r) failure detail: %s", lemma, e)
     return out
 
 

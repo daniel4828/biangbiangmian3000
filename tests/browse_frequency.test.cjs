@@ -10,7 +10,9 @@ test('frequency sort puts unknown words last and preserves input', () => {
   assert.deepEqual(Array.from(ctx._sortWords(words), w => w.id), [3,2,1]);
   assert.deepEqual(words.map(w => w.id), [1,2,3]);
 });
-test('frequency option is scoped to Chinese saved words and resets on exit', () => {
+// #1386/#1717: zh, es and fr carry a frequency rank (see _hasFrequencyRanks in
+// static/js/browse.js); a language without a rank list ('de' here) does not.
+test('frequency option is scoped to ranked-language saved words and resets on exit', () => {
   const source = require('./frontend_source.cjs').appSource();
   const option = {};
   const ctx = vm.createContext({
@@ -18,10 +20,16 @@ test('frequency option is scoped to Chinese saved words and resets on exit', () 
     _browseCardStatus: 'saved', _browseMode: 'notes', activeLang: () => 'zh',
     document: {querySelector: () => null, querySelectorAll: selector => selector.includes('frequency') ? [option] : [], getElementById: () => ({})},
   });
-  vm.runInContext(source.slice(source.indexOf('function _syncSortOptions('), source.indexOf('function _leafDeckIds(')), ctx);
+  vm.runInContext(source.slice(source.indexOf('function _hasFrequencyRanks('), source.indexOf('function _leafDeckIds(')), ctx);
   ctx._syncSortOptions();
   assert.equal(option.hidden, false);
-  ctx.activeLang = () => 'fr';
+  for (const lang of ['es', 'fr']) {
+    ctx.activeLang = () => lang;
+    ctx._syncSortOptions();
+    assert.equal(option.hidden, false, lang);
+    assert.equal(ctx._browseSort, 'frequency', lang);
+  }
+  ctx.activeLang = () => 'de';
   ctx._syncSortOptions();
   assert.equal(option.hidden, true);
   assert.equal(ctx._browseSort, 'newest');
