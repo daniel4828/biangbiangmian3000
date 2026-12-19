@@ -88,6 +88,17 @@ def delete_conj_log(log_id: int) -> None:
     conn.close()
 
 
+def newest_conj_log_id(lang: str, pattern: str, mode: str) -> int | None:
+    """Id of the newest conj_review_log row of (lang, pattern, mode), or None."""
+    conn = get_db()
+    row = conn.execute(
+        "SELECT MAX(id) AS m FROM conj_review_log WHERE lang = ? AND pattern = ? AND mode = ?",
+        (lang, pattern, mode),
+    ).fetchone()
+    conn.close()
+    return row["m"]
+
+
 def conj_introduced_today(lang: str, mode: str, day: str) -> int:
     """Number of patterns whose FIRST rating in `mode` happened on `day`
     (= the new patterns already introduced today)."""

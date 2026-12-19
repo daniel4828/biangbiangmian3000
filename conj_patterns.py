@@ -485,14 +485,23 @@ def record(lang: str, pattern: str, mode: str, ok: bool, *, card_id=None,
     }
 
 
-def undo_record(undo: dict) -> None:
+def undo_record(undo: dict) -> bool:
     """Revert one record(): restore the previous state row (delete it if the
-    pattern was new) and drop the log row."""
+    pattern was new) and drop the log row. Returns True when reverted. If the
+    same (lang, pattern, mode) was rated again since (another tab), nothing is
+    touched and False is returned: restoring the old row would drop that newer
+    rating's effect from the state while its log row stays."""
+    newest = database.newest_conj_log_id(undo["lang"], undo["pattern"], undo["mode"])
+    if newest is not None and newest > undo["log_id"]:
+        logger.info("conj undo skipped: pattern rated again since (lang=%s mode=%s)",
+                    undo["lang"], undo["mode"])
+        return False
     if undo.get("row_before") is None:
         database.delete_conj_state(undo["lang"], undo["pattern"], undo["mode"])
     else:
         database.save_conj_state(undo["row_before"])
     database.delete_conj_log(undo["log_id"])
+    return True
 
 
 # ---------------------------------------------------------------------------

@@ -674,6 +674,11 @@ def _init_db_impl() -> None:
     if "last_interval" not in rl_cols:
         conn.execute("ALTER TABLE review_log ADD COLUMN last_interval INTEGER")
 
+    # review_operations.undo_outcome (#1748): how an operation was closed.
+    ro_cols = {r["name"] for r in conn.execute("PRAGMA table_info(review_operations)").fetchall()}
+    if ro_cols and "undo_outcome" not in ro_cols:
+        conn.execute("ALTER TABLE review_operations ADD COLUMN undo_outcome TEXT")
+
     preset_cols = {r["name"] for r in conn.execute("PRAGMA table_info(deck_presets)").fetchall()}
     if "new_gather_order" not in preset_cols:
         conn.execute("ALTER TABLE deck_presets ADD COLUMN new_gather_order TEXT NOT NULL DEFAULT 'ascending_position'")

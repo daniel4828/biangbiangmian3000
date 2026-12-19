@@ -686,7 +686,10 @@ CREATE TABLE IF NOT EXISTS review_operations (
     created_at     TEXT NOT NULL DEFAULT (datetime('now')),
     response_json  TEXT NOT NULL,
     undo_json      TEXT NOT NULL,
-    undone_at      TEXT
+    undone_at      TEXT,
+    -- how the operation was closed: 'undone' (reverted), 'skipped' (card changed
+    -- since, nothing reverted, the review stays stored), 'card_deleted'
+    undo_outcome   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_review_operations_session
     ON review_operations(client_session, created_at);

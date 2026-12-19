@@ -466,10 +466,12 @@ def test_undo_is_refused_after_a_newer_review_of_the_same_card(env):
     assert r.json()["detail"] == "card_changed"
     assert env.state(("cards", "review_log")) == state
 
-    # the newer review can be undone, and then the older one is possible again
+    # Review finding D4: the refused operation is closed ('skipped'), so it
+    # does not block older Undos of tab1. The newer review can still be undone;
+    # tab1's first review then stays (its Undo was refused once, on purpose).
     assert env.undo(client_session="tab2").status_code == 200
-    assert env.undo(client_session="tab1").status_code == 200
-    assert env.logs(cid) == []
+    assert env.undo(client_session="tab1").status_code == 404
+    assert len(env.logs(cid)) == 1
 
 
 def test_undo_is_scoped_per_client_session(env):
@@ -561,6 +563,119 @@ def test_undo_of_a_deleted_card_closes_the_operation_instead_of_blocking(env):
     r = env.undo()
     assert r.status_code == 409 and r.json()["detail"] == "card_deleted"
     assert env.undo().status_code == 200  # the older operation is reachable again
+
+
+def test_conj_undo_keeps_the_pattern_when_another_session_rated_it_later(env, monkeypatch):
+    import conj_patterns
+
+    def fake_record(card_before, ok, sentence_id):
+        return conj_patterns.record("es", "reg:test", "recog", ok, card_id=card_before["id"])
+
+    monkeypatch.setattr(routes.review, "_record_conjugation", fake_record)
+    a = env.add_card("变甲", "reading", "new")
+    b = env.add_card("变乙", "reading", "new")
+    before_a = env.card(a)
+    env.review(a, 3, conj_ok=1, sentence_id=1, op_id="op-conj-tab-01", client_session="tab1")
+    env.review(b, 1, conj_ok=0, sentence_id=1, op_id="op-conj-tab-02", client_session="tab2")
+    state_before = env.table("conj_patterns")
+    assert len(env.table("conj_review_log")) == 2 and len(state_before) == 1
+
+    r = env.undo(client_session="tab1")
+    assert r.status_code == 200, r.text
+    assert env.card(a) == before_a                       # card-level undo still done
+    assert env.table("conj_patterns") == state_before    # pattern state untouched
+    assert len(env.table("conj_review_log")) == 2        # both log rows kept
+
+
+def test_undo_after_suspend_is_refused_and_the_card_stays_suspended(env):
+    cid = env.add_card("停", "reading", "new")
+    env.review(cid, 3, op_id="op-susp-00001")
+    database.toggle_card_suspension(cid)
+    assert env.card(cid)["state"] == "suspended"
+
+    r = env.undo()
+    assert r.status_code == 409 and r.json()["detail"] == "card_changed"
+    assert env.card(cid)["state"] == "suspended"
+    assert len(env.logs(cid)) == 1
+
+
+def test_undo_after_reset_card_is_refused_and_the_reset_is_kept(env):
+    cid = env.review_card("置", "reading")
+    env.review(cid, 3, op_id="op-reset-0001")
+    database.reset_card(cid)
+    reset = env.card(cid)
+
+    r = env.undo()
+    assert r.status_code == 409 and r.json()["detail"] == "card_changed"
+    assert env.card(cid) == reset
+
+
+def test_after_card_changed_the_next_undo_reaches_the_older_operation(env):
+    a = env.add_card("旧操作", "reading", "new")
+    b = env.add_card("新操作", "reading", "new")
+    before_a = env.card(a)
+    env.review(a, 3, op_id="op-walk-on-001", client_session="tab1")
+    env.review(b, 3, op_id="op-walk-on-002", client_session="tab1")
+    database.toggle_card_suspension(b)
+
+    r = env.undo(client_session="tab1")
+    assert r.status_code == 409 and r.json()["detail"] == "card_changed"
+    ops = {o["op_id"]: o for o in env.ops()}
+    assert ops["op-walk-on-002"]["undone_at"] is not None
+    assert ops["op-walk-on-002"]["undo_outcome"] == "skipped"
+
+    r = env.undo(client_session="tab1")
+    assert r.status_code == 200, r.text
+    assert r.json()["card"]["id"] == a
+    assert env.card(a) == before_a
+    assert env.undo(client_session="tab1").status_code == 404
+
+
+def test_replay_of_an_undone_op_is_a_409_op_undone(env):
+    cid = env.add_card("撤", "reading", "new")
+    env.review(cid, 3, op_id="op-undone-001")
+    assert env.undo().status_code == 200
+    state = env.state()
+
+    r = env.post(cid, 3, op_id="op-undone-001")
+    assert r.status_code == 409 and r.json()["detail"] == "op_undone"
+    assert env.state() == state
+
+
+def test_replay_of_a_skipped_op_still_replays(env):
+    cid = env.add_card("跳", "reading", "new")
+    env.add_card("另跳", "reading", "new")
+    env.review(cid, 3, op_id="op-skipped-001")
+    database.toggle_card_suspension(cid)
+    assert env.undo().status_code == 409                 # closed as 'skipped'
+    assert env.ops()[0]["undo_outcome"] == "skipped"
+
+    r = env.post(cid, 3, op_id="op-skipped-001")
+    assert r.status_code == 200, r.text
+    assert r.json()["replayed"] is True
+
+
+def test_init_db_adds_undo_outcome_to_an_old_review_operations_table(tmp_path, monkeypatch):
+    import sqlite3
+    path = str(tmp_path / "old.db")
+    conn = sqlite3.connect(path)
+    conn.execute("""CREATE TABLE review_operations (
+        op_id TEXT PRIMARY KEY, card_id INTEGER NOT NULL, log_id INTEGER,
+        client_session TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        response_json TEXT NOT NULL, undo_json TEXT NOT NULL, undone_at TEXT)""")
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr(database.core, "DB_PATH", path)
+    database.init_db()
+    database.init_db()  # idempotent
+
+    conn = database.get_db()
+    try:
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(review_operations)")}
+    finally:
+        conn.close()
+    assert "undo_outcome" in cols
 
 
 def test_undo_invalidates_the_queue(env):

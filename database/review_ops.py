@@ -156,11 +156,15 @@ def count_undoable_operations(client_session: str | None = None) -> int:
     return row["n"]
 
 
-def mark_review_operation_undone(op_id: str) -> None:
+def mark_review_operation_undone(op_id: str, outcome: str = "undone") -> None:
+    """Close an operation. outcome: 'undone' (reverted), 'skipped' (card changed
+    since, nothing reverted) or 'card_deleted'."""
+    if outcome not in ("undone", "skipped", "card_deleted"):
+        raise ValueError(f"unknown undo outcome {outcome!r}")
     conn = get_db()
     cur = conn.execute(
-        "UPDATE review_operations SET undone_at = datetime('now') "
-        "WHERE op_id = ? AND undone_at IS NULL", (op_id,)
+        "UPDATE review_operations SET undone_at = datetime('now'), undo_outcome = ? "
+        "WHERE op_id = ? AND undone_at IS NULL", (outcome, op_id)
     )
     conn.commit()
     changed = cur.rowcount

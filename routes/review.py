@@ -503,6 +503,9 @@ def _review_writes(card_id: int, rating: int, card_before: dict, *,
             "log_id":      log_id,
             "conj_undo":   conj_undo,
             "siblings":    siblings_changed,
+            # state right after all writes to this card: Undo refuses when the
+            # card was changed since (suspend, reset, newer review)
+            "card_row_after": database.get_card_row(card_id),
         },
     }
 
@@ -561,6 +564,9 @@ def submit_review(card_id: int, rating: int, user_response: str | None = None,
         stored_undo = json.loads(replay["undo_json"])
         if replay["card_id"] != card_id or stored_undo.get("rating") != rating:
             raise HTTPException(status_code=409, detail="op_id_conflict")
+        if replay["undone_at"] and replay.get("undo_outcome") != "skipped":
+            # The review was reverted: no review is stored, so "replayed" would lie.
+            raise HTTPException(status_code=409, detail="op_undone")
         q = stored_undo.get("queue") or {}
         card_now = database.get_card(card_id)
         next_card, counts = _advance(
@@ -756,6 +762,7 @@ def undo_review(client_session: str | None = None):
     _check_client_ids(None, client_session)
 
     gone = False
+    changed = False
     with database.transaction():
         op = database.get_latest_undoable_operation(client_session)
         if op is None:
@@ -763,16 +770,24 @@ def undo_review(client_session: str | None = None):
         undo = json.loads(op["undo_json"])
         card_id = op["card_id"]
 
-        if database.get_card_row(card_id) is None:
+        card_now = database.get_card_row(card_id)
+        if card_now is None:
             # The card was deleted since: nothing to restore. Close the operation
             # so it cannot block the Undo of older ones, and tell the client.
-            database.mark_review_operation_undone(op["op_id"])
+            database.mark_review_operation_undone(op["op_id"], "card_deleted")
             gone = True
         else:
             newest = database.get_newest_review_log_id(card_id)
-            if newest is not None and op["log_id"] is not None and newest > op["log_id"]:
-                raise HTTPException(status_code=409, detail="card_changed")
-
+            after = undo.get("card_row_after")
+            if (newest is not None and op["log_id"] is not None and newest > op["log_id"]) or \
+               (after is not None and any(card_now.get(c) != after.get(c)
+                                          for c in database.REVIEW_CARD_COLUMNS if c in after)):
+                # Reviewed again, or changed by another action (suspend, reset)
+                # since: nothing is reverted. Close the operation without
+                # reverting so it cannot block older Undos forever.
+                database.mark_review_operation_undone(op["op_id"], "skipped")
+                changed = True
+        if not gone and not changed:
             # Restore the card to its pre-review state (incl. learning_again_count,
             # leech markers and the "note for next time")
             database.restore_card_fields(card_id, undo["card_row"])
@@ -797,6 +812,8 @@ def undo_review(client_session: str | None = None):
 
     if gone:
         raise HTTPException(status_code=409, detail="card_deleted")
+    if changed:
+        raise HTTPException(status_code=409, detail="card_changed")
 
     # Return the restored card so the frontend can show it
     restored = _serve_card(database.get_card(card_id))
