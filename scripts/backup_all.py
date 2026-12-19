@@ -15,8 +15,10 @@ Without the COMPLETE marker a set is incomplete and is refused by restore_set.py
 Every database is copied with the SQLite online backup API (safe while the app
 runs; each database is consistent on its own, the set is taken within seconds).
 The owner's file directories are all top-level directories of the owner's
-files_root except the regenerable TTS cache, the backup directory and
-data/users. With --compress (and a zstd binary) the databases are stored as .zst.
+files_root except the regenerable TTS cache, the backup directory, data/users and the
+archived-feature directories (ARCHIVED_FEATURE_DIRS; listed with their size in the manifest
+warnings). Unchanged media are hard-linked from the newest previous complete set (manifest
+field "linked_from"); BACKUP_MAX_NEW_MEDIA_MB (default 2048) caps what one set may copy. With --compress (and a zstd binary) the databases are stored as .zst.
 
 Usage (run from anywhere; relative paths in accounts.db are resolved against --base-dir,
 default the repository root):
@@ -49,6 +51,17 @@ COMPLETE = "COMPLETE"
 INCOMPLETE = "INCOMPLETE.txt"
 # Top-level entries of a files root that are not learning media.
 EXCLUDED_TOPLEVEL = {"backups", "users", "tts", "__pycache__"}
+# Top-level directories of the OWNER's files root that belong to features removed in the
+# multi-user release (#1748): podcast/audiobook/story audio (data/audio), e-books
+# (data/books, data/kahneman_chapters), knowledge base and transcription
+# (data/knowledge, data/podcast, data/podcasts), Signal inbox (data/signal).
+# Their data is archived on disk, never deleted, but may be many GB and would otherwise be
+# copied uncompressed into EVERY set (disk-full risk). They are NOT part of a set; each one
+# found is recorded with its size in the manifest warnings. Back them up once by hand.
+ARCHIVED_FEATURE_DIRS = {
+    "audio", "books", "kahneman_chapters", "knowledge", "podcast", "podcasts", "signal",
+}
+DEFAULT_MAX_NEW_MEDIA_MB = 2048
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
@@ -80,6 +93,59 @@ def _zstd(*args) -> None:
     subprocess.run(["zstd", "-q", *args], check=True)
 
 
+def _tree_size(path: str) -> int:
+    """Total bytes of the regular files below `path` (symbolic links not followed)."""
+    total = 0
+    for dirpath, _dirs, files in os.walk(path):
+        for fn in files:
+            fp = os.path.join(dirpath, fn)
+            try:
+                if not os.path.islink(fp):
+                    total += os.path.getsize(fp)
+            except OSError:
+                pass
+    return total
+
+
+def _human(n: float) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def _max_new_media_bytes() -> int:
+    raw = os.environ.get("BACKUP_MAX_NEW_MEDIA_MB", "").strip()
+    if not raw:
+        return DEFAULT_MAX_NEW_MEDIA_MB * 1024 * 1024
+    try:
+        mb = float(raw)
+    except ValueError:
+        raise SetBackupError(f"BACKUP_MAX_NEW_MEDIA_MB={raw!r} is not a number") from None
+    return int(mb * 1024 * 1024)
+
+
+def _previous_set(backup_dir: str, current: str):
+    """-> (set name, {logical path: manifest entry} of kind 'file') of the newest COMPLETE
+    set in backup_dir other than `current`, or (None, {})."""
+    try:
+        names = sorted((n for n in os.listdir(backup_dir)
+                        if n.startswith(SET_PREFIX) and n != current), reverse=True)
+    except OSError:
+        return None, {}
+    for name in names:
+        d = os.path.join(backup_dir, name)
+        if not os.path.isfile(os.path.join(d, COMPLETE)):
+            continue
+        try:
+            with open(os.path.join(d, MANIFEST)) as f:
+                files = json.load(f)["files"]
+            return name, {e["path"]: e for e in files if e.get("kind") == "file"}
+        except (OSError, ValueError, KeyError, TypeError):
+            return None, {}      # newest complete set unreadable: no linking, plain copies
+    return None, {}
+
+
 def _db_facts(path: str) -> tuple:
     """-> (integrity result list, per-table counts) of a database file, read-only."""
     conn = oa._ro(path)
@@ -99,12 +165,14 @@ class _Builder:
     def __init__(self, set_dir, base_dir, compress, log):
         self.set_dir, self.base_dir, self.compress, self.log = set_dir, base_dir, compress, log
         self.files, self.warnings = [], []
+        self.pending = []      # media files queued by add_file, written by flush_media
 
     def warn(self, text):
         self.warnings.append(text)
         self.log(f"  [WARN] {text}")
 
-    def add_db(self, src, logical, account_id, kind="db"):
+    def add_db(self, src, logical, account_id, kind="db", on_plain=None):
+        """`on_plain(path)` is called with the uncompressed copy (before zstd replaces it)."""
         dest = os.path.join(self.set_dir, logical)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         try:
@@ -121,6 +189,8 @@ class _Builder:
             raise SetBackupError(f"cannot back up {logical}: {e}") from e
         if integ != [("ok",)]:
             raise SetBackupError(f"integrity_check of the copy of {logical} failed: {integ[:3]}")
+        if on_plain is not None:
+            on_plain(dest)
         stored, compression = dest, None
         if self.compress and shutil.which("zstd"):
             stored, compression = dest + ".zst", "zstd"
@@ -136,14 +206,59 @@ class _Builder:
         })
 
     def add_file(self, src, logical, account_id):
-        dest = os.path.join(self.set_dir, logical)
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        shutil.copyfile(src, dest)
-        os.chmod(dest, 0o600)
-        self.files.append({
-            "path": logical, "kind": "file", "account_id": account_id, "compression": None,
-            "size": os.path.getsize(dest), "sha256": _sha256(dest),
-        })
+        """Queue a media file; flush_media() writes all queued files (link or copy)."""
+        self.pending.append((src, logical, account_id))
+
+    def flush_media(self, backup_dir):
+        """Write the queued media. A file that is unchanged (same logical path, size and
+        sha256) in the newest previous COMPLETE set is hard-linked from there instead of
+        copied (any OSError, e.g. another filesystem: plain copy). Before copying, the total
+        size of the files that really have to be copied is checked against
+        BACKUP_MAX_NEW_MEDIA_MB (default 2048)."""
+        prev_name, prev = _previous_set(backup_dir, os.path.basename(self.set_dir))
+        plan, to_copy = [], 0
+        for src, logical, account_id in self.pending:
+            try:
+                size = os.path.getsize(src)
+                old = prev.get(logical)
+                link_from, sha = None, None
+                if old is not None and old.get("size") == size:
+                    sha = _sha256(src)
+                    old_path = os.path.join(backup_dir, prev_name, logical)
+                    if sha == old.get("sha256") and os.path.isfile(old_path):
+                        link_from = old_path
+            except OSError as e:
+                raise SetBackupError(f"cannot read media file {src}: {e}") from e
+            if link_from is None:
+                to_copy += size
+            plan.append((src, logical, account_id, link_from, sha))
+        limit = _max_new_media_bytes()
+        if to_copy > limit:
+            raise SetBackupError(
+                f"{_human(to_copy)} of media would be copied into this set, more than "
+                f"BACKUP_MAX_NEW_MEDIA_MB ({_human(limit)}). Check `du -sh data/*` for "
+                f"directories that do not belong in a backup (set is incomplete)")
+        for src, logical, account_id, link_from, sha in plan:
+            dest = os.path.join(self.set_dir, logical)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            entry = {"path": logical, "kind": "file", "account_id": account_id,
+                     "compression": None}
+            linked = False
+            if link_from is not None:
+                try:
+                    os.link(link_from, dest)
+                    linked = True
+                except OSError:
+                    linked = False
+            if linked:
+                entry["linked_from"] = prev_name
+                entry["size"], entry["sha256"] = os.path.getsize(dest), sha
+            else:
+                shutil.copyfile(src, dest)
+                os.chmod(dest, 0o600)
+                entry["size"], entry["sha256"] = os.path.getsize(dest), _sha256(dest)
+            self.files.append(entry)
+        self.pending = []
 
     def add_tree(self, root, prefix, account_id, owner_dirs_only):
         """Copy the learning media below `root` to `<prefix>/...`. Returns the file count."""
@@ -156,6 +271,9 @@ class _Builder:
                 continue
             if os.path.islink(p):
                 self.warn(f"symbolic link skipped: {top} (account {account_id})")
+                continue
+            if owner_dirs_only and top in ARCHIVED_FEATURE_DIRS and os.path.isdir(p):
+                self.warn(f"not backed up: {top} ({_human(_tree_size(p))}), archived feature data")
                 continue
             if os.path.isfile(p):
                 if not owner_dirs_only:
@@ -200,9 +318,20 @@ def create_set(data_dir, backup_dir, *, accounts_db=None, base_dir=None, compres
     b = _Builder(set_dir, base_dir, compress, log)
     try:
         log("  accounts.db")
-        b.add_db(accounts_db, "accounts.db", None, kind="accounts_db")
-        with oa._accounts_at(accounts_db) as accounts:
-            rows = accounts.list_accounts()
+        # The account list is read from the COPY (on a throwaway duplicate of the
+        # uncompressed snapshot, taken before zstd replaces it), not from the live
+        # accounts.db: an account created meanwhile must not be listed without its files.
+        got = {}
+
+        def read_accounts(plain):
+            with tempfile.TemporaryDirectory() as tmp:
+                dup = os.path.join(tmp, "accounts.db")
+                shutil.copyfile(plain, dup)
+                with oa._accounts_at(dup) as accounts:
+                    got["rows"] = accounts.list_accounts()
+
+        b.add_db(accounts_db, "accounts.db", None, kind="accounts_db", on_plain=read_accounts)
+        rows = got["rows"]
         listed, account_info = set(), []
         for a in rows:
             aid = a["id"]
@@ -233,6 +362,7 @@ def create_set(data_dir, backup_dir, *, accounts_db=None, base_dir=None, compres
                         raise SetBackupError(f"directory name {name!r} is not safe")
                     b.warn(f"{cand} is not listed in accounts.db; saved under unlisted/{name}")
                     b.add_db(cand, f"unlisted/{name}/srs.db", None, kind="unlisted_db")
+        b.flush_media(backup_dir)
         manifest = {
             "format": FORMAT, "created_at": now.isoformat(timespec="seconds"),
             "sqlite_version": sqlite3.sqlite_version, "compress": bool(compress),

@@ -39,15 +39,18 @@ The run is repeatable. After an interruption at any step run the same command
 again: an existing owner is kept, `init_db()` is idempotent, and a new backup is
 taken each time.
 
-## Production commands (run from the repository root, app stopped)
+## Production commands (repository root, app stopped, as the service user with the venv)
+
+The full rollout order (merge, environment, adoption window, smoke checks) is in `OPERATIONS.md` §3.
+System `python3` lacks `argon2-cffi`; run as `biang` so the created files belong to the service.
 
 Dry run, changes nothing (no backup, no accounts.db):
 
-    python3 scripts/adopt_owner.py --username <owner-name>
+    sudo -u biang .venv/bin/python scripts/adopt_owner.py --username <owner-name>
 
 Apply (asks for the password twice; or set `BBM_OWNER_PASSWORD`):
 
-    python3 scripts/adopt_owner.py --username <owner-name> --display-name "<name>" --apply
+    sudo -u biang .venv/bin/python scripts/adopt_owner.py --username <owner-name> --display-name "<name>" --apply
 
 Defaults: `--db data/srs.db --accounts-db data/accounts.db --backup-dir data/backups`.
 Exit code is 0 only if every check passed.
@@ -62,22 +65,16 @@ data, not errors of the migration. Send the complete output back for review.
 - Log in as the owner; decks, due counts, history and statistics match the day before.
 - Rehearse a restore without touching live data:
 
-      python3 -c "import owner_adoption as o; print(o.verify_restore('data/backups/<file>.db', '/tmp/restore-check').render())"
+      sudo -u biang .venv/bin/python -c "import owner_adoption as o; print(o.verify_restore('data/backups/<file>.db', '/tmp/restore-check').render())"
 
   It restores the backup into a scratch directory, migrates it, counts due cards for
   every deck and computes interval previews for a sample of cards.
 
 ## Roll back
 
-All changes to `srs.db` are additive, so the previous code version keeps working on
-the migrated file. To return to single-user mode:
-
-1. Stop the app.
-2. Deploy the previous code version.
-3. Delete `data/accounts.db` (only if it was created by the adoption).
-4. Only if the exact pre-adoption bytes are needed: copy the backup over `data/srs.db`
-   and delete `data/srs.db-wal` and `data/srs.db-shm`. Reviews done after the
-   adoption are lost this way.
+See `OPERATIONS.md` §4 (one procedure for both documents). In short: `MULTI_USER=0` and restart returns to
+single-user mode on the same data in seconds; keep `AUTH_USERNAME`/`AUTH_PASSWORD` in `.env` for that, and
+keep `accounts.db` and `data/users/` while members may come back.
 
 ## What NOT to do
 

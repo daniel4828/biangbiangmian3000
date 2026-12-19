@@ -115,6 +115,9 @@ def world(tmp_path, monkeypatch, legacy_template):
     os.makedirs(os.path.join(ben["files_root"], "uploads"), exist_ok=True)
     with open(os.path.join(ben["files_root"], "uploads", "note.txt"), "w") as f:
         f.write("ben's file")
+    # Owner media that IS part of a set (data/audio is archived-feature data and is not).
+    os.makedirs(tmp_path / "data" / "media", exist_ok=True)
+    (tmp_path / "data" / "media" / "photo.bin").write_bytes(b"photo-bytes")
     # Regenerable cache that must NOT be part of a set.
     os.makedirs(tmp_path / "data" / "tts", exist_ok=True)
     (tmp_path / "data" / "tts" / "cache.mp3").write_bytes(b"cache")
@@ -147,7 +150,8 @@ def test_backup_restore_roundtrip(world, tmp_path, compress):
     assert any(p.startswith("accounts.db") for p in paths)
     assert any(p.startswith(f"accounts/{world.owner['id']}/srs.db") for p in paths)
     assert any(p.startswith(f"accounts/{world.ben['id']}/srs.db") for p in paths)
-    assert f"accounts/{world.owner['id']}/files/audio/present.mp3" in paths
+    assert f"accounts/{world.owner['id']}/files/media/photo.bin" in paths
+    assert not any("/audio/" in p for p in paths)                 # archived feature dir excluded
     assert f"accounts/{world.ben['id']}/files/uploads/note.txt" in paths
     assert not any("tts" in p.split("/") for p in paths)          # regenerable cache excluded
     assert not any("backups" in p.split("/") for p in paths)
@@ -173,7 +177,8 @@ def test_backup_restore_roundtrip(world, tmp_path, compress):
     ben_restored = str(target / "users" / world.ben["id"] / "srs.db")
     assert rows(ben_restored, "SELECT * FROM cards ORDER BY id") == ben_cards
     assert rows(ben_restored, "SELECT * FROM review_log ORDER BY id") == ben_reviews
-    assert (target / "audio" / "present.mp3").read_bytes() == b"ID3fake"
+    assert (target / "media" / "photo.bin").read_bytes() == b"photo-bytes"
+    assert not (target / "audio").exists()
     assert (target / "users" / world.ben["id"] / "files" / "uploads" / "note.txt").read_text() == "ben's file"
     assert not (target / "tts").exists()
 
@@ -186,6 +191,86 @@ def test_backup_restore_roundtrip(world, tmp_path, compress):
     assert accounts.get_account(world.ben["id"])["db_path"] == world.ben["db_path"]
     # The restored databases are exactly the set's contents (the functional check ran on copies).
     assert oa._counts(oa._ro(ben_restored)) == ben_entry["tables"]
+
+
+def test_archived_feature_dirs_are_excluded_with_a_sized_warning(world):
+    books = os.path.join(world.data, "books")
+    os.makedirs(books)
+    with open(os.path.join(books, "big.epub"), "wb") as f:
+        f.write(b"x" * 3000)
+    set_dir = world.backup()
+    manifest = json.load(open(os.path.join(set_dir, "manifest.json")))
+    paths = {e["path"] for e in manifest["files"]}
+    assert not any("/books/" in p or "/audio/" in p for p in paths)
+    assert any(w.startswith("not backed up: books (") and "archived feature data" in w
+               for w in manifest["warnings"])
+    assert any(w.startswith("not backed up: audio (") for w in manifest["warnings"])
+    assert os.path.exists(os.path.join(books, "big.epub"))      # nothing deleted
+    assert ba.verify_set(set_dir).ok
+
+
+def _media(set_dir, w, rel):
+    return os.path.join(set_dir, "accounts", w.owner["id"], "files", rel)
+
+
+def test_second_set_hard_links_unchanged_media_and_copies_changed(world, tmp_path):
+    changing = os.path.join(world.data, "media", "changing.bin")
+    with open(changing, "wb") as f:
+        f.write(b"version-1")
+    first = world.backup()
+    with open(changing, "wb") as f:
+        f.write(b"version-2!")
+    second = world.backup(now=NOW + timedelta(hours=6))
+    m2 = json.load(open(os.path.join(second, "manifest.json")))
+    by_path = {e["path"]: e for e in m2["files"]}
+    owner = world.owner["id"]
+    same = by_path[f"accounts/{owner}/files/media/photo.bin"]
+    assert same["linked_from"] == os.path.basename(first)
+    assert (os.stat(_media(first, world, "media/photo.bin")).st_ino
+            == os.stat(_media(second, world, "media/photo.bin")).st_ino)
+    assert "linked_from" not in by_path[f"accounts/{owner}/files/media/changing.bin"]
+    assert (os.stat(_media(first, world, "media/changing.bin")).st_ino
+            != os.stat(_media(second, world, "media/changing.bin")).st_ino)
+    assert ba.verify_set(second).ok
+
+    # Retention deleting the older set must not break the newer one.
+    shutil.rmtree(first)
+    assert ba.verify_set(second).ok
+    rep = world.restore(second, tmp_path / "restore", apply=True)
+    assert rep.ok, rep.render()
+    assert (tmp_path / "restore" / "media" / "photo.bin").read_bytes() == b"photo-bytes"
+    assert (tmp_path / "restore" / "media" / "changing.bin").read_bytes() == b"version-2!"
+
+
+def test_media_size_guard_fails_the_set(world, monkeypatch):
+    with open(os.path.join(world.data, "media", "huge.bin"), "wb") as f:
+        f.write(b"\0" * (2 * 1024 * 1024))
+    monkeypatch.setenv("BACKUP_MAX_NEW_MEDIA_MB", "1")
+    with pytest.raises(ba.SetBackupError, match="BACKUP_MAX_NEW_MEDIA_MB"):
+        world.backup()
+    set_dir = os.path.join(world.backups, "set_2026-12-19_10-00-00")
+    assert not os.path.exists(os.path.join(set_dir, "COMPLETE"))
+    assert os.path.exists(os.path.join(set_dir, "INCOMPLETE.txt"))
+    monkeypatch.setenv("BACKUP_MAX_NEW_MEDIA_MB", "100")
+    assert os.path.isfile(os.path.join(world.backup(now=NOW + timedelta(hours=1)), "COMPLETE"))
+
+
+def test_account_list_is_read_from_the_copy_not_the_live_database(world, monkeypatch):
+    original = ba._Builder.add_db
+
+    def add_db_then_new_account(self, src, logical, *a, **kw):
+        result = original(self, src, logical, *a, **kw)
+        if logical == "accounts.db":      # an account appears right after the copy was taken
+            _, tok = auth.create_invitation(created_by=world.owner["id"])
+            auth.accept_invitation(token=tok, username="carla", password=PW2)
+        return result
+
+    monkeypatch.setattr(ba._Builder, "add_db", add_db_then_new_account)
+    set_dir = world.backup()
+    manifest = json.load(open(os.path.join(set_dir, "manifest.json")))
+    assert {a["id"] for a in manifest["accounts"]} == {world.owner["id"], world.ben["id"]}
+    assert len(accounts.list_accounts()) == 3          # the live database does have her
+    assert ba.verify_set(set_dir).ok
 
 
 def test_unlisted_account_database_is_saved_with_a_warning(world):
@@ -224,7 +309,7 @@ def test_corrupt_database_is_refused(world, tmp_path):
 
 def test_missing_file_is_refused(world, tmp_path):
     set_dir = world.backup()
-    os.remove(os.path.join(set_dir, "accounts", world.owner["id"], "files", "audio", "present.mp3"))
+    os.remove(os.path.join(set_dir, "accounts", world.owner["id"], "files", "media", "photo.bin"))
     assert not world.restore(set_dir, tmp_path / "restore", apply=True).ok
 
 
