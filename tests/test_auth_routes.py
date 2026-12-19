@@ -345,6 +345,24 @@ def test_origin_null_uses_sec_fetch_site(world, alice):
     assert r.status_code == 303, r.text
 
 
+def test_review_findings_csrf_hardening(world, alice):
+    """Independent review (#1748): (1) a cross-site GET to the API is refused
+    (a link could start a story generation on the member's budget); (2) a
+    browser request authenticated with Basic gets the same origin check."""
+    r = alice.get("/api/decks", headers={"Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403 and r.json()["code"] == "csrf"
+    assert alice.get("/api/decks", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200
+    assert alice.get("/api/decks").status_code == 200           # scripts send no header
+    basic = new_client()
+    import base64
+    auth_h = {"Authorization": "Basic " + base64.b64encode(f"alice:{PW}".encode()).decode()}
+    r = basic.post("/api/admin/invitations", json={},
+                   headers={**auth_h, "Origin": "http://evil.example"})
+    assert r.status_code == 403 and r.json()["code"] == "csrf"
+    r = basic.post("/api/admin/invitations", json={}, headers=auth_h)   # cron / curl
+    assert r.status_code == 200, r.text
+
+
 def test_invite_and_recover_pages_keep_referrer_same_origin(world):
     for page in ("static/invite.html", "static/recover.html"):
         html = open(page, encoding="utf-8").read()

@@ -4,7 +4,7 @@ import re
 import threading
 import time
 from datetime import datetime, timedelta
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
@@ -15,6 +15,7 @@ import database
 import review_notify
 import srs
 import tts
+import web_auth
 from . import tasks
 from .utils import leaf_ids, queue_mgr as _queue_mgr, ai_disabled
 
@@ -845,7 +846,10 @@ def get_card_timeline(card_id: int):
     return database.get_card_timeline_data(card_id)
 
 
-@router.post("/api/review/due-notify-check")
+# Owner only (#1748, review finding): the reminder mail goes to the owner's
+# address (NOTIFY_EMAIL_TO); a member calling it with force=true could flood it.
+# The cron job (scripts/due_check.py) authenticates as the owner.
+@router.post("/api/review/due-notify-check", dependencies=[Depends(web_auth.require_owner)])
 def due_notify_check(force: bool = False):
     """Run one review-reminder check (issue #701). Called by cron every few
     minutes; sends the mail only when today's leftovers are all due at once and

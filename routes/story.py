@@ -1533,7 +1533,7 @@ async def tts_file(text: str, lang: str = "zh"):
     # Content-addressed by (text, lang) — the file at this path never changes,
     # so it's safe to cache aggressively (issue #513).
     return FileResponse(path, media_type="audio/mpeg",
-                         headers={"Cache-Control": "public, max-age=31536000, immutable"})
+                         headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @router.post("/api/preload-session/{deck_id}/{category}")

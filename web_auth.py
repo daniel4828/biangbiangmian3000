@@ -236,6 +236,14 @@ class WebAuthMiddleware:
         path = scope["path"]
         unsafe = scope["method"] not in SAFE_METHODS
 
+        # The API is never loaded by another site (#1748, review finding): a
+        # cross-site link to a GET that generates (e.g. /api/story/...) would
+        # otherwise spend the member's AI budget. Browsers mark it themselves.
+        if path.startswith("/api/") and headers.get("sec-fetch-site", "").casefold() in (
+                "cross-site", "same-site"):
+            await _json(403, "csrf", "Cross-origin request refused.")(scope, receive, send)
+            return
+
         if is_public(path):
             if unsafe and origin_state(headers) is False:
                 await _json(403, "csrf", "Cross-origin request refused.")(scope, receive, send)
@@ -270,7 +278,12 @@ class WebAuthMiddleware:
             await response(scope, receive, send)
             return
 
-        if via_cookie and unsafe and origin_state(headers) is not True:
+        # Browser requests (they carry Origin or Sec-Fetch-Site) are checked
+        # also when authenticated by Basic (#1748, review finding): a browser
+        # that cached Basic credentials from the old single-user login would
+        # send them cross-site. Scripts and cron send neither header.
+        from_browser = "origin" in headers or "sec-fetch-site" in headers
+        if (via_cookie or from_browser) and unsafe and origin_state(headers) is not True:
             await _json(403, "csrf", "Cross-origin request refused.")(scope, receive, send)
             return
 

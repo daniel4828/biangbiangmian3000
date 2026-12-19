@@ -293,10 +293,10 @@ def preload(text: str, lang: str = "zh") -> None:
     if is_offline():
         return
     voice = voice_for(lang)
-    # Raw thread on purpose (allow-listed in tests/test_no_raw_threads.py): the
-    # worker only synthesises a text-hash cache file and never touches account data.
-    threading.Thread(target=lambda: asyncio.run(_ensure_cached(text, voice)),
-                     daemon=True).start()
+    # With the caller's account (#1748, review finding): the per-account speech
+    # limit (limits.check_tts_chars) only applies when the account is known.
+    import account_context
+    account_context.spawn(lambda: asyncio.run(_ensure_cached(text, voice)))
 
 
 # Voices for languages that are NOT learning languages (issue #1017). German

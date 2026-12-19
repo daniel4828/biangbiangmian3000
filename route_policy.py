@@ -71,6 +71,9 @@ POLICY: dict[str, str] = {
     "/api/admin/accounts/{account_id}/recovery": ADMIN,
     "/api/admin/audit": ADMIN,
 
+    # --- routes/onboarding.py (T62): non-owner accounts only get "needed": true ------
+    "/api/onboarding": MEMBER,
+
     # --- routes/sync.py (only registered with LOCAL_MODE / OFFLINE_MODE) ------
     "/api/sync/start": OWNER,
     "/api/sync/progress": OWNER,
@@ -191,7 +194,7 @@ POLICY: dict[str, str] = {
     "/api/cards/{card_id}/unbury": MEMBER,
     "/api/cards/{card_id}/calendar": MEMBER,
     "/api/cards/{card_id}/timeline": MEMBER,
-    "/api/review/due-notify-check": MEMBER,
+    "/api/review/due-notify-check": OWNER,
     "/api/sessions": MEMBER,
     "/api/session-timelines": MEMBER,
     "/api/sentence-question": MEMBER,

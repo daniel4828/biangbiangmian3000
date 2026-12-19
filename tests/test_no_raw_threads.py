@@ -41,8 +41,6 @@ ALLOWED = {
         "process restart (os.execv) after 0.3 s; touches no account data",
     ("translator.py", "ex.submit(t.translate, text)"):
         "pure text translation with a deadline; shared language resource",
-    ("tts.py", "threading.Thread(target=lambda: asyncio.run(_ensure_cached"):
-        "synthesises one text-hash cache file (shared TTS cache); touches no account data",
 }
 
 
