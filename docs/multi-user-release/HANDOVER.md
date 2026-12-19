@@ -10,7 +10,7 @@ Invitation-only multi-user release for family and friends with private data, rel
 Branch `release/multi-user`, based on `main` 28421dac. Since 2026-12-18 evening a cloud Claude Code session continues the work on branch **`claude/gallant-ptolemy-envmog`** (the cloud session may only push there). It started from `origin/release/multi-user` 759ea3d; **the newest work is on `claude/gallant-ptolemy-envmog`**. Whoever continues: `git fetch origin && git log --oneline origin/release/multi-user..origin/claude/gallant-ptolemy-envmog`, then fast-forward `release/multi-user` to it (it is a strict descendant). Never merge either into `main` without the product owner's approval.
 
 ## Current milestone
-M7 closing: T64 visual sweep done, independent mobile review running (2026-12-19). Then M10 (T90 review and final report).
+M10: T90 review round 1 done (`FINAL-REVIEW.md`), its fixes committed except the mobile findings M1-M13 (implementer running). Then review round 2 on the fixes, then the final report.
 
 ## Completed and verified
 Baseline; T01; T02 (hermetic: `tests/conftest.py` blocks every non-loopback connect and unsets proxies); T05; T06/T07 removal; T09 e-book reader removal (D13, code gone, tables kept); T10; T11/T40; T20-T22; T30; T31 (+ fix: invitation/recovery POSTs sent `Origin: null`, now decided by `Sec-Fetch-Site`); T41; T42 browser state per account + logout + account page (Scenario J); T43 AI/TTS limits + members limited to `MEMBER_AI_MODELS` (default gpt-6-luna, `limits.effective_model`, review finding 5); T44 settings scope tags; T50; T51 (Scenario M: `tests/test_scenario_m.py`); T60; T61; T62 onboarding (walk at 320x568); T63 add-word sheet; T70 performance (`PERFORMANCE.md`); T71 private logs + `/api/health` + click logger sends no element text; T80 backup/restore (`OPERATIONS.md`). Security review findings 1-6 fixed (cross-site `/api/*` refused, browser Basic checked, due-notify owner-only, TTS cache private, tts.preload scoped, member models). Full suite 2026-12-19: 1915 passed, 4 skipped, 0 failed; Node 107 passed.
@@ -19,10 +19,10 @@ Baseline; T01; T02 (hermetic: `tests/conftest.py` blocks every non-loopback conn
 T64: sweep at 320/360/375/390/430/768/1280, light+dark, owner+member: 0 horizontal scroll, 0 console errors (script `scratchpad/vis2.js` style; touch targets fixed in `static/mobile.css` T64 block). Independent mobile review pending; real-device check not done.
 
 ## Work in progress
-T64 independent mobile review (general-purpose agent, Playwright against a scratch server on port 8013). Fix its findings, then T90.
+Mobile findings M1, M2, M3, M5, M7, M9, M11, M12, M13 (implementer, static/ only). Afterwards: browser re-check at 320/390, full suite, commit.
 
 ## Active subagent assignments
-Four read-only reviewers started 2026-12-19 (none edits files): mobile UX (Playwright on port 8013), T90 data integrity/scheduling/undo/migration, T90 isolation/privacy/auth, T90 docs/rollout/offline/dependencies. If they are gone, rerun the same four assignments (PROJECT §26 list) and collect findings into `FINAL-REVIEW.md`.
+One implementer for the mobile findings (started 2026-12-19, static/ and tests/ only). If gone: `git status` shows its uncommitted files; review them against the M-list in `FINAL-REVIEW.md`.
 
 ## Important architectural decisions
 `DECISIONS.md`: one database file per account; the owner keeps `data/srs.db` in place; identity in a ContextVar that fails closed.
@@ -34,9 +34,9 @@ None blocking. Documented limitations: `PERFORMANCE.md` (daily-target fill on ev
 See `TESTING.md`.
 
 ## Next actions
-1. Fix findings of the independent mobile review; mark T64 VERIFIED (real-device check stays listed as not done).
-2. T90: final independent review against PROJECT §27, then final report (15 sections + recommendation) in `FINAL-REPORT.md`.
-3. Known limitations to carry into the report: AI budget is checked before a call, not reserved (one call can overshoot slightly); `/api/logs` is admin-only, so promote only the owner during the pilot; login throttle needs correct proxy headers (`--proxy-headers`, `FORWARDED_ALLOW_IPS`) on the server; simulated viewports only; daily-target fill per request; whole word list in one response.
+1. Review and test the mobile fixes; browser check (no clipped deck pills at 320, Back from Settings → Account returns to Settings, Words tab opens on All).
+2. Review round 2 (PROJECT §26): one fresh reviewer on `git diff b75fd39~1..HEAD` (the fixes), plus a re-check of the critical/important items.
+3. Final report `FINAL-REPORT.md` (15 sections + recommendation), then report to the product owner.
 4. No merge/deploy/live migration without the product owner's approval.
 
 ## Safety and release constraints
