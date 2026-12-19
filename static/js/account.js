@@ -3,7 +3,7 @@
 // Device keys stay when the account changes; every other localStorage key and
 // all of sessionStorage / Cache Storage belongs to the account that wrote it.
 // Loaded before boot.js, which awaits initAccountState() first.
-const DEVICE_KEYS = new Set(['theme', 'sideMenuCollapsed', 'reviewKeymap',
+const DEVICE_KEYS = new Set(['theme', 'uiStyle', 'sideMenuCollapsed', 'reviewKeymap',
   'reviewKeymapConjER', 'sectionPeekMobile', 'searchComposerHidden']);
 const ACCOUNT_ID_KEY = 'bbm.accountId';
 

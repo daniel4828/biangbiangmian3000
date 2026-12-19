@@ -979,6 +979,7 @@ function renderSettings() {
   const msg = _settingsMsg ? `<div class="keymap-msg">${_settingsMsg}</div>` : '';
   const nfZh = _newsflowLang === 'zh';
   const themeChoice = window.getThemeChoice ? window.getThemeChoice() : 'system';
+  const styleChoice = window.getStyleChoice ? window.getStyleChoice() : 'paper';
   const pages = {};
   // Account first (T42): sign-in, password and devices are what a member looks for here.
   if (window.BBM_ACCOUNT) pages.account = _accountPage();
@@ -1104,7 +1105,7 @@ function renderSettings() {
       <p class="keymap-hint">Where GPT models run. <b>API</b> = OpenAI API, paid per token (default). <b>Codex subscription</b> = your ChatGPT/Codex plan, no API cost; falls back to the API if it fails. Other providers are not affected.</p>
       <div id="ai-backend-body">Loading…</div>
     </div>` : ''}` };
-  pages.appearance = { title: 'Appearance', icon: '🎨', desc: 'Theme, home page', html: `
+  pages.appearance = { title: 'Appearance', icon: '🎨', desc: 'Theme, style, home page', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Theme ${_scopeTag('device')}</h2>
       <p class="keymap-hint">System follows your device's light/dark setting.</p>
@@ -1113,6 +1114,13 @@ function renderSettings() {
         <select class="opt-input" id="theme-select" aria-label="Color theme" onchange="setThemeChoice(this.value)">
           ${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) =>
             `<option value="${v}" ${v === themeChoice ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
+      </div>
+      <div class="keymap-row">
+        <span class="keymap-label">Style</span>
+        <select class="opt-input" id="style-select" aria-label="Style" onchange="setStyleChoice(this.value)">
+          ${[['paper', 'Paper (default)'], ['classic', 'Classic'], ['jade', 'Jade'], ['bold', 'Bold']].map(([v, l]) =>
+            `<option value="${v}" ${v === styleChoice ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
       </div>
     </div>

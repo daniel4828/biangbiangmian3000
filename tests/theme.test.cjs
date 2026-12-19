@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-function boot({ saved, dark = false, blocked = false } = {}) {
+function boot({ saved, style, dark = false, blocked = false } = {}) {
   const writes = [];
   const root = { dataset: {}, style: {} };
   const media = { matches: dark, addEventListener: (_, fn) => { media.change = fn; } };
@@ -20,7 +20,10 @@ function boot({ saved, dark = false, blocked = false } = {}) {
   };
   const window = { matchMedia: () => media };
   const context = { document, window, localStorage: {
-    getItem() { if (blocked) throw new Error('blocked'); return saved ?? null; },
+    getItem(key) {
+      if (blocked) throw new Error('blocked');
+      return (key === 'uiStyle' ? style : saved) ?? null;
+    },
     setItem(key, value) { if (blocked) throw new Error('blocked'); writes.push([key, value]); }
   } };
   const file = path.join(__dirname, '../static/theme.js');
@@ -35,7 +38,7 @@ test('system theme applies immediately', () => {
   assert.equal(app.window.getThemeChoice(), 'system');
   assert.equal(app.metas.length, 1);
   assert.equal(app.metas[0].name, 'theme-color');
-  assert.equal(app.metas[0].content, '#141b24');
+  assert.equal(app.metas[0].content, '#1c1814');
 });
 test('saved manual light wins over OS dark', () => {
   const app = boot({ saved: 'light', dark: true });
@@ -43,7 +46,7 @@ test('saved manual light wins over OS dark', () => {
   assert.equal(app.window.getThemeChoice(), 'light');
   app.system(true); assert.equal(app.root.dataset.theme, 'light');
   assert.equal(app.metas.length, 1);
-  assert.equal(app.metas[0].content, '#f1f5f9');
+  assert.equal(app.metas[0].content, '#f6f1e7');
 });
 test('setThemeChoice persists and system choice resumes OS tracking', () => {
   const app = boot(); app.window.setThemeChoice('dark');
@@ -54,7 +57,36 @@ test('setThemeChoice persists and system choice resumes OS tracking', () => {
   assert.equal(app.window.getThemeChoice(), 'system');
   // The same meta tag is reused (found by querySelector), not duplicated.
   assert.equal(app.metas.length, 1);
-  assert.equal(app.metas[0].content, '#141b24');
+  assert.equal(app.metas[0].content, '#1c1814');
+});
+test('default style is paper', () => {
+  assert.equal(boot().root.dataset.style, 'paper');
+  assert.equal(boot().window.getStyleChoice(), 'paper');
+});
+test('saved style jade is respected', () => {
+  assert.equal(boot({ style: 'jade' }).root.dataset.style, 'jade');
+});
+test('invalid saved style falls back to paper', () => {
+  assert.equal(boot({ style: 'neon' }).root.dataset.style, 'paper');
+});
+test('blocked storage: style is paper and setStyleChoice does not throw', () => {
+  const app = boot({ blocked: true });
+  assert.equal(app.root.dataset.style, 'paper');
+  assert.doesNotThrow(() => app.window.setStyleChoice('jade'));
+  assert.equal(app.root.dataset.style, 'jade');
+});
+test('setStyleChoice persists and updates meta colour for current mode', () => {
+  const app = boot({ saved: 'dark' });
+  app.window.setStyleChoice('bold');
+  assert.equal(app.root.dataset.style, 'bold');
+  assert.deepEqual(app.writes.at(-1), ['uiStyle', 'bold']);
+  assert.equal(app.metas[0].content, '#16122b');
+  app.window.setThemeChoice('light');
+  assert.equal(app.metas[0].content, '#f3f0ff');
+});
+test('classic style keeps the original meta colours', () => {
+  assert.equal(boot({ style: 'classic', saved: 'dark' }).metas[0].content, '#141b24');
+  assert.equal(boot({ style: 'classic', saved: 'light' }).metas[0].content, '#f1f5f9');
 });
 test('invalid saved value uses system', () => {
   const app = boot({ saved: 'invalid', dark: true });
