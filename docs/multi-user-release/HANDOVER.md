@@ -10,36 +10,35 @@ Invitation-only multi-user release for family and friends with private data, rel
 Branch `release/multi-user`, based on `main` 28421dac. Since 2026-12-18 evening a cloud Claude Code session continues the work on branch **`claude/gallant-ptolemy-envmog`** (the cloud session may only push there). It started from `origin/release/multi-user` 759ea3d; **the newest work is on `claude/gallant-ptolemy-envmog`**. Whoever continues: `git fetch origin && git log --oneline origin/release/multi-user..origin/claude/gallant-ptolemy-envmog`, then fast-forward `release/multi-user` to it (it is a strict descendant). Never merge either into `main` without the product owner's approval.
 
 ## Current milestone
-M0, then M1 (behaviour protection).
+M7 (mobile UX: T62 onboarding running, T63/T64 next), then M10 (T90 review and final report).
 
 ## Completed and verified
-Baseline; T01; T02 Node part; T05; T06/T07 removal; T10; T11/T40 per-account memory and threads; T20-T22 review transaction, op_id retry, persistent Undo; T30; T31 multi-user auth; T41 route access classes (`route_policy.py`), per-account files, startup migration of all account DBs; T50 owner adoption. Full suite 1915 passed, 0 failed (2026-12-19).
+Baseline; T01; T02 (hermetic: `tests/conftest.py` blocks every non-loopback connect and unsets proxies); T05; T06/T07 removal; T09 e-book reader removal (D13, code gone, tables kept); T10; T11/T40; T20-T22; T30; T31 (+ fix 2026-12-19: invitation/recovery form POSTs sent `Origin: null` and were refused, now decided by `Sec-Fetch-Site`); T41; T42 browser state per account + logout + account page (Scenario J checked in Chromium, iPhone 13 profile); T43 AI/TTS limits; T44 settings scope tags + role visibility; T50; T60; T61 mobile review screen; T70 performance (`PERFORMANCE.md`, N+1 fixed); T71 private logs + `/api/health`; T80 multi-file backup/restore rehearsed (`OPERATIONS.md`). Full suite 2026-12-19: 1892+ passed, 0 failed; Node 93 passed.
 
 ## Implemented but unverified
-T60 mobile shell (rendered and measured, simulated viewports only). Commit 56699c8 `wip:` holds PARTIAL, UNREVIEWED work of T61 (mobile review screen: `static/js/review.js`, `static/mobile.css`, `static/index.html`, `static/app.js`, `static/js/boot.js`, `tasks/T61.md`) and T80 (backup/restore: `scripts/backup_all.py`, `scripts/restore_set.py`, `scripts/backup_db.sh`, `scripts/backup_retention.py`, `database/accounts.py`, `tests/test_backup_restore.py`). Both subagents stopped at a usage limit mid-task. Review the diff of 56699c8, finish, run the suites.
+T51: every sync route is owner-only (T41 test `test_sync_routes_are_owner_only`); Scenario M as an end-to-end offline test is still open.
 
 ## Work in progress
-T61, T80 (see above).
+T62 invitation texts, 3-step onboarding for new members, empty states (`tasks/T62.md`).
 
 ## Active subagent assignments
-None running (2026-12-19: T61 and T80 subagents were stopped by a usage limit; their partial work is in commit 56699c8).
+T62 implementer (started 2026-12-19). If it is not running any more, check `git status` for its uncommitted files and the Status line in `tasks/T62.md`.
 
 ## Important architectural decisions
 `DECISIONS.md`: one database file per account; the owner keeps `data/srs.db` in place; identity in a ContextVar that fails closed.
 
 ## Current technical problems
-19 Python tests attempt network access (`TESTING.md`). Six strict expected failures in `tests/test_review_characterization.py` mark real review defects that T20 to T22 must fix.
+None blocking. Documented limitations: `PERFORMANCE.md` (daily-target fill on every next-card request; whole word list in one response, 122 KB gzipped for 6,660 words). Real-device checks have not been done (simulated viewports only).
 
 ## Test status
 See `TESTING.md`.
 
 ## Next actions
-1. Finish/review/test T61 and T80 (commit 56699c8).
-2. T42 browser state per account (localStorage namespacing, clear on logout), logout button and account screen in the shell (T62), invitation/onboarding/empty states (T62), settings: hide Codex option for members.
-3. T43 AI/TTS cost limits per account; T44 settings scope shown in the UI.
-4. T63 mobile vocabulary entry; T64 visual verification at 320-430 px + independent mobile review.
-5. T51 offline sync owner-only check; T70 performance baseline; T71 health check and logs without learning content; T08 archive plan.
-6. T90 independent review, fixes, final report with recommendation. No merge/deploy/live migration without the product owner's approval.
+1. Review/test T62; browser walk: invitation -> onboarding -> add word -> first review at 320/390 px.
+2. T63: Add screen on the phone (keyboard never hides the action), unify mixed-language labels to English (D12 Q4).
+3. Leftovers: `static/js/misc.js` click logger sends element text to the server (stop); Again-regen/top-up have no visible error on a budget 429.
+4. T64 visual verification at 320/360/375/390/430/768/1280 + independent mobile review; T51 Scenario M test.
+5. T90 independent review, fixes, final report (15 sections + recommendation). No merge/deploy/live migration without the product owner's approval.
 
 ## Safety and release constraints
 No merge to `main`, deployment or live migration without explicit authorization from the product owner. This overrides R1/R3 in `CLAUDE.md`. Never use `data/srs.db` for tests.

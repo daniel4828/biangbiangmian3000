@@ -23,3 +23,11 @@ Concurrency, failure in the middle of a review, retries, Undo after restart, own
 | Headless smoke (Playwright, synthetic Alice DB, port 8011) | 0 console errors, 0 failed requests, 390/1280 px no horizontal scroll |
 Known intermittent: `test_api.py::TestGetStory::test_reuses_existing_story_without_calling_ai_again` failed once in a parallel run ("no such table: decks" from a background top-up thread outliving its test DB). Passed in isolation and in two further full runs. Root cause class: raw background threads; addressed by T11.
 Remaining network attempts in tests: translate.google.com, www.google.com, api.openai.com (blocked by the sandbox, tests still pass). To be made hermetic in T02 part 2.
+
+## 2026-12-19 (later)
+| Suite | Result |
+|---|---|
+| pytest `-n 8` | 1892 passed, 4 skipped, 0 failed (~100 s); network blocked in `conftest.py` |
+| Node | 93 passed |
+| Browser (Chromium, iPhone 13 profile, MULTI_USER=1, synthetic data) | invitation accept, Scenario J logout/switch, account page: 0 console errors |
+The `TestGetStory` flake is fixed (autouse fixture in `tests/test_api.py` disables the background top-up there).

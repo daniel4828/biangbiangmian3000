@@ -37,3 +37,10 @@
 - Started: T41 (route authorization), T61 (mobile review screen), T80 (backup/restore, rollout/rollback).
 - T41 verified: every route classified in `route_policy.py` (226 routes; the first test run only saw 15 because FastAPI 0.168 stores included routers lazily, enumerator fixed). Admin: logs, restart, account admin. Owner: laptop sync, server-side imports, Codex subscription, Kahneman file. Members get their own costs without provider balances. Full suite 1915 passed.
 - T61 and T80 subagents stopped at a usage limit; partial work checkpointed as `wip` commit 56699c8, not yet reviewed.
+- 2026-12-19 (cloud session, continued): T61 committed (Undo as 6 s snackbar + card menu item after an overlap at 320 px); T80 rehearsed end to end; T43 and T71 committed.
+- T09 / D13: e-book reader removed (code, routes, UI, `pypdf`; tables kept as archive; old book stories readable, Again falls back to a plain sentence; `tests/test_book_mode_retired.py`).
+- Browser walk-through found a real bug: accepting an invitation failed with 403 csrf (`Origin: null` because of `referrer: no-referrer`). Fixed and tested.
+- Tests hermetic (network blocked in `conftest.py`); flaky `TestGetStory` fixed (background top-up thread disabled in that file).
+- T70: `scripts/bench_journeys.py`; N+1 in daily-target fill fixed (3,108 -> 63 statements per next-card request); results in `PERFORMANCE.md`.
+- T42/T44: account page, sign out (Clear-Site-Data + JS fallback, `/api/*` no-store), scope tags, Codex/logs hidden for members. Scenario J verified in the browser.
+- Plan statuses corrected: commit 715af8d had marked T42/T44/T51/T63/T70 done by mistake.
