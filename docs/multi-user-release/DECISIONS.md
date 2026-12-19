@@ -56,3 +56,12 @@ Full text: `PROJECT.md`, part 4. Comfortable one-handed use at 320 to 430 px is 
 
 ## D13. Remove the e-book reader too (ACCEPTED, product owner, 2026-12-19)
 Answer to the open D11 question ("quitarlo por favor", meaning the e-reader). Remove the e-book reader with its upload, pages, chapters, chapter summaries and the `book` story mode, like D9: code goes, data stays (tables `books`, `book_pages`, chapters and stored files untouched; old book stories stay readable with plain-text sources). `pypdf` is dropped if nothing else uses it. Still kept as candidates: `paste` and `kahneman` modes.
+
+## D14. Members share the owner's Codex subscription, capped per day; more on request via Postbote (ACCEPTED, product owner, 2026-12-19)
+Product owner: everything runs over his Codex subscription; members are normal accounts that cannot change the
+Codex model or backend; each member may use at most a share of the subscription's 5-hour window per day (default
+10 %); when used up, a button "Ask Daniel for more" sends a message to his Postbote chat (Matrix, like the Lernapp
+chat); he answers "ok" and the member gets another 10 % for that day. Goal: token costs must not explode.
+Changes T41 ("members always use the paid API"): members now use the subscription when the owner allows it
+(setting, default on) and fall back to the paid API with the USD budget only when the subscription fails.
+Spec: `tasks/T66.md`.
