@@ -17,6 +17,15 @@ def test_no_wortschatz_in_visible_text():
     assert "<h2>Vocabulary</h2>" in (STATIC / "index.html").read_text(encoding="utf-8")
 
 
+def test_add_word_input_attributes_and_label():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    start = html.index('<input id="add-word-input"')
+    tag = html[start:html.index(">", start)]
+    for attr in ('autocapitalize="none"', 'autocorrect="off"', 'spellcheck="false"',
+                 'enterkeyhint="go"', 'aria-label="Word"'):
+        assert attr in tag, attr
+
+
 def test_add_sheet_has_no_provider_name_and_english_button():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     start = html.index('id="add-word-modal"')

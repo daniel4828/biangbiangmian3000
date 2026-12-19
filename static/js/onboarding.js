@@ -11,15 +11,17 @@
 const OB_TEXT = {
   next: "Next",
   back: "Back",
+  signout: "Sign out",
   step1: { title: "What do you want to learn?" },
   step2: {
     title: "How much time do you have each day?",
     note: "You can change this later in Me.",
   },
   step3: {
-    title: "Pick your first words",
+    title: "Add your first words",
     own: "I'll add my own",
-    hint: "Type a word you want to learn.",
+    hint: "A word to learn",
+    note: "Start with a few words. Each one becomes a card for today.",
   },
 };
 const OB_LANGS = [["zh", "Chinese"], ["es", "Spanish"], ["fr", "French"]];
@@ -76,7 +78,7 @@ function onboardingStepHtml(st) {
   } else {
     body =
       `<h1 id="ob-title" tabindex="-1">${_obEsc(OB_TEXT.step3.title)}</h1>` +
-      `<p class="ob-note">${_obEsc(OB_TEXT.step3.hint)}</p>`;
+      `<p class="ob-note">${_obEsc(OB_TEXT.step3.note)}</p>`;
     primary = OB_TEXT.step3.own;
     disabled = st.busy;
   }
@@ -91,7 +93,9 @@ function onboardingStepHtml(st) {
     `<div class="ob-foot">` +
     `<p class="ob-error" role="alert">${st.error ? _obEsc(st.error) : ''}</p>` +
     `<button type="button" class="ob-primary" data-ob-next${disabled ? ' disabled' : ''}>` +
-    `${_obEsc(primary)}</button>${back}</div></div>`;
+    `${_obEsc(primary)}</button>${back}` +
+    `<button type="button" class="ob-back ob-signout" data-ob-signout>${_obEsc(OB_TEXT.signout)}</button>` +
+    `</div></div>`;
 }
 
 function _obRender(focusSel) {
@@ -118,6 +122,7 @@ function _obClick(e) {
     _obRender(`[data-per-day="${_ob.newPerDay}"]`);
     return;
   }
+  if (e.target.closest('[data-ob-signout]')) { logout(); return; }
   if (e.target.closest('[data-ob-back]')) {
     _ob.step = Math.max(1, _ob.step - 1);
     _ob.error = '';

@@ -444,8 +444,11 @@ body.ra-fullscreen-open #error-banner {
 #view-decks { display: none; }
 
 .n-new { color: var(--primary); }
-.n-lrn  { color: var(--hard); }
-.n-rev  { color: var(--good); }
+/* Light mode: darker than --hard/--good for >= 4.5:1 text contrast; dark mode keeps the variables. */
+.n-lrn  { color: #9a4a08; }
+.n-rev  { color: #166534; }
+:root[data-theme="dark"] .n-lrn { color: var(--hard); }
+:root[data-theme="dark"] .n-rev { color: var(--good); }
 .n-zero { color: var(--border); }
 /* Learning cards whose step isn't due yet — pending, not reviewable now (#1032) */
 .n-soon { color: var(--muted); font-weight: 600; margin-left: 2px; }

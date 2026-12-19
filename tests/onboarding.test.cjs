@@ -56,9 +56,11 @@ test('step 2: radio group, 10 new words a day is the default', () => {
 test('step 3: only "I\'ll add my own" (no starter words in this release)', () => {
   const { ctx } = load();
   const html = ctx.onboardingStepHtml(state({ step: 3 }));
-  for (const t of ['Pick your first words', "I'll add my own", 'Type a word you want to learn.', '3 of 3', 'Back']) {
+  for (const t of ['Add your first words', "I'll add my own", '3 of 3', 'Back', 'Sign out', 'Start with a few words. Each one becomes a card for today.']) {
     assert.ok(html.includes(t), t);
   }
+  assert.ok(!html.includes('Pick your first words'));
+  assert.match(html, /data-ob-signout>Sign out</);
   assert.ok(!html.includes('Use the starter words'));
   assert.match(html, /data-ob-next>I'll add my own</);
   const busy = ctx.onboardingStepHtml(state({ step: 3, busy: true }));

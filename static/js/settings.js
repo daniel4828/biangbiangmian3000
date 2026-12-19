@@ -119,6 +119,8 @@ function settingsSearch(q) {
   if (box.querySelector('#ai-backend-body')) _loadAiBackend();
 }
 function openSettingsPage(key) {
+  // Record the screen being left (list or another page) so Back walks to it.
+  navPush(key ? `settings:${key}` : 'settings');
   _settingsPage = key;
   renderSettings();
   if (key === 'account') _loadAccountPage();  // fills its own containers, no re-render
@@ -1190,13 +1192,34 @@ function _acctTime(epoch) {
   return Number.isFinite(n) && n > 0 ? new Date(n * 1000).toLocaleString() : '–';
 }
 
+// Short device label from a user-agent string, e.g. "Chrome on Android".
+function _uaLabel(ua) {
+  const s = String(ua || '');
+  if (!s) return 'Unknown device';
+  // Order matters: Edge/Samsung/Opera UAs also contain "Chrome", Chrome's contains "Safari".
+  let browser = 'Other browser';
+  if (/SamsungBrowser/i.test(s)) browser = 'Samsung Internet';
+  else if (/Edg(e|A|iOS)?\//.test(s)) browser = 'Edge';
+  else if (/Firefox\/|FxiOS\//.test(s)) browser = 'Firefox';
+  else if (/Chrome\/|CriOS\//.test(s)) browser = 'Chrome';
+  else if (/Safari\//.test(s)) browser = 'Safari';
+  let os = 'other OS';
+  if (/Android/i.test(s)) os = 'Android';
+  else if (/iPad/.test(s)) os = 'iPadOS';
+  else if (/iPhone|iPod/.test(s)) os = 'iOS';
+  else if (/Windows/i.test(s)) os = 'Windows';
+  else if (/Macintosh|Mac OS X/.test(s)) os = 'macOS';
+  else if (/Linux|X11/.test(s)) os = 'Linux';
+  return `${browser} on ${os}`;
+}
+
 function _acctSessionsHtml() {
   if (_acctLoadError.sessions) return `<div class="keymap-label">${_escHtml(_acctLoadError.sessions)}</div>`;
   if (!_acctSessions) return '<div class="keymap-label">Loading…</div>';
   const rows = _acctSessions.map(s => `
     <div class="acct-session">
       <div class="acct-session-text">
-        <div>${_escHtml(String(s.user_agent || 'Unknown device').slice(0, 120))}${s.current ? ' <b>(this device)</b>' : ''}</div>
+        <div title="${_escAttr(String(s.user_agent || '').slice(0, 300))}">${_escHtml(_uaLabel(s.user_agent))}${s.current ? ' <b>(this device)</b>' : ''}</div>
         <div class="keymap-hint" style="margin:0">Last active ${_escHtml(_acctTime(s.last_seen_at))}</div>
       </div>
       ${s.current ? '' : `<button type="button" class="acct-btn" data-id="${_escAttr(s.id)}"

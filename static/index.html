@@ -10,13 +10,13 @@
   <link rel="manifest" href="/static/manifest.webmanifest">
   <meta name="theme-color" content="#f1f5f9">
   <script src="/static/theme.js?v=3"></script>
-  <link rel="stylesheet" href="/static/style.css?v=31">
+  <link rel="stylesheet" href="/static/style.css?v=32">
   <!-- Dictionary-result styling, shared with the standalone /dict page
        (#1055): the header search box renders lookups with shared.js's
        renderDictResult(), so both pages must load the same sheet. -->
   <link rel="stylesheet" href="/static/dict-result.css?v=1">
   <!-- Mobile shell: tokens, tab bar, More sheet (T60). After the other sheets so it wins. -->
-  <link rel="stylesheet" href="/static/mobile.css?v=6">
+  <link rel="stylesheet" href="/static/mobile.css?v=7">
 </head>
 <body>
 
@@ -990,18 +990,18 @@
 <script src="/static/app.js?v=41"></script>
 <script src="/static/js/word-tools.js?v=1"></script>
 <script src="/static/js/home.js?v=6"></script>
-<script src="/static/js/browse.js?v=2"></script>
-<script src="/static/js/settings.js?v=5"></script>
+<script src="/static/js/browse.js?v=3"></script>
+<script src="/static/js/settings.js?v=6"></script>
 <script src="/static/js/key-capture.js?v=1"></script>
-<script src="/static/js/tools.js?v=2"></script>
-<script src="/static/js/review.js?v=9"></script>
+<script src="/static/js/tools.js?v=3"></script>
+<script src="/static/js/review.js?v=10"></script>
 <script src="/static/js/story-setup.js?v=3"></script>
-<script src="/static/js/misc.js?v=5"></script>
+<script src="/static/js/misc.js?v=6"></script>
 <script src="/static/js/stats.js?v=1"></script>
 <script src="/static/js/archive.js?v=2"></script>
-<script src="/static/js/shell.js?v=2"></script>
+<script src="/static/js/shell.js?v=3"></script>
 <script src="/static/js/account.js?v=1"></script>
-<script src="/static/js/onboarding.js?v=2"></script>
+<script src="/static/js/onboarding.js?v=4"></script>
 <script src="/static/js/boot.js?v=5"></script>
 
 <!-- Edit card modal -->
@@ -1292,6 +1292,7 @@
     <div id="add-word-langs" class="lang-tabs"></div>
     <div id="add-word-row">
       <input id="add-word-input" type="text" placeholder="新词…" autocomplete="off"
+             autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Word"
              onkeydown="if (event.key === 'Enter') submitAddWord()">
       <button id="add-word-submit" type="button" aria-label="Add word" onclick="submitAddWord()">Add</button>
     </div>

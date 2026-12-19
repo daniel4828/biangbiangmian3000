@@ -93,7 +93,7 @@ function shellOpenTab(tab) {
       window.scrollTo(0, 0);
       document.querySelector('main').scrollTo(0, 0);
     } else goHome();
-  } else if (tab === 'words') openBrowse();
+  } else if (tab === 'words') openBrowse({ status: 'all' });
   else if (tab === 'add') openAddWordModal();
   else if (tab === 'progress') openStats();
   else if (tab === 'me') openSettings();

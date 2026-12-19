@@ -203,6 +203,11 @@ function renderBrowseChips() {
       onclick="setBrowseHanzi()"><span class="bc-icon">\u{5B57}</span><span class="bc-label">Hanzi</span>` +
       `<span class="bc-count">${_allHanzi.length}</span></button>`;
   }
+  // Keep the active filter visible when the chip row scrolls sideways.
+  const activeChip = box.querySelector('.browse-chip.bc-on');
+  if (activeChip && activeChip.scrollIntoView) {
+    activeChip.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }
   const sub = document.getElementById('wortschatz-sub');
   if (sub) {
     const NOUN = { all: 'entries', vocabulary: 'words', sentence: 'sentences', chengyu: 'chengyu' };

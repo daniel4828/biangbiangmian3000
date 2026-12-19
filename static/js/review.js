@@ -67,6 +67,11 @@ const KNOWLEDGE_CHAT_MODELS = [
 // open. That can take several seconds with nothing on screen, so it looked
 // like the click did nothing. Shown after a short delay to avoid a flash on
 // fast responses; the overlay also swallows repeated clicks meanwhile.
+// Label above the creating-card input, named after the card's own language.
+function _creatingInputLabel(isSentence, lang) {
+  const name = { zh: 'Chinese', es: 'Spanish', fr: 'French' }[lang] || 'the target language';
+  return isSentence ? `Your translation in ${name}` : `Write the word in ${name}`;
+}
 let _deckOpenBusyCount = 0;
 let _deckOpenBusyTimer = null;
 async function _withDeckOpenBusy(fn) {
@@ -1245,7 +1250,7 @@ function showFront() {
         ? (card.source_sentence || card.definition || '')
         : (formCardHint(card) || card.definition_de || card.definition || '');
       document.getElementById('sentence-en-front').textContent = prompt;
-      document.getElementById('creating-input-label').textContent = isSentence ? 'Your translation in Chinese' : 'Write the word in Chinese';
+      document.getElementById('creating-input-label').textContent = _creatingInputLabel(isSentence, currentCardLang());
       document.getElementById('creating-input').placeholder = 'Type here…';
       const inp = document.getElementById('creating-input');
       inp.value = '';

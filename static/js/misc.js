@@ -50,7 +50,13 @@ function _navHere() {
     return { key: `archive:${t}`, restore: () => openArchive(t) };
   }
   if (view === 'stats')         return { key: 'stats', restore: () => openStats() };
-  if (view === 'settings')      return { key: 'settings', restore: () => openSettings() };
+  if (view === 'settings') {
+    // A settings sub-page is its own history entry, so Back returns to the list.
+    const page = _settingsPage;
+    return page
+      ? { key: `settings:${page}`, restore: () => { openSettings(); openSettingsPage(page); } }
+      : { key: 'settings', restore: () => openSettings() };
+  }
   if (view === 'decks')         return { key: 'decks', restore: () => _goHomeNow() };
   return null;
 }

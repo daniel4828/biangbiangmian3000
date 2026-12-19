@@ -429,6 +429,12 @@ header .hs-model-pill[hidden] { display: none !important; }
   .browse-filters select, #browse-view select { min-height: 36px; }
 }
 
+/* Deck-tree pill groups wrap onto the next line instead of being clipped by
+   .tree-card (overflow-x: hidden): ⚡ ⚙ ↺ stay reachable at 320 px. */
+@media (max-width: 768px) {
+  .cat-pills-row { flex-wrap: wrap; row-gap: 4px; min-width: 0; }
+}
+
 /* T64 admin people page */
 .people-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border, #ccc); min-width: 0; }
 .people-row:first-child { border-top: 0; }

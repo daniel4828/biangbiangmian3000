@@ -179,7 +179,9 @@ function renderCostModal(data) {
     html += '</tbody></table>';
   }
 
-  html += `<div class="cost-footnote">Prices as of ${data.pricing_as_of} — edit database/stats.py when providers change pricing.</div>`;
+  // The "edit database/stats.py" hint is for the owner only; members just see the date.
+  const priceNote = _isOwnerAccount() ? ' — edit database/stats.py when providers change pricing.' : '.';
+  html += `<div class="cost-footnote">Prices as of ${data.pricing_as_of}${priceNote}</div>`;
 
   document.getElementById('cost-modal-body').innerHTML = html;
 }
