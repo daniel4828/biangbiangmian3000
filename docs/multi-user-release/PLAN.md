@@ -37,6 +37,6 @@ Implementation goes to the `implementer` agent (no shell); the orchestrator revi
 | T71 | M8 | Health check, error handling, private logs | T31 | Tests; no learning content in logs | VERIFIED |
 | T80 | M9 | Multi-file backup, restore, rollout and rollback procedure | T50 | Scenario L rehearsed | VERIFIED |
 | T66 | M10 | Members share the owner's Codex subscription: 10 %/day of the 5-h window, request more via Postbote Matrix (D14, `tasks/T66.md`) | T41, T43 | Quota enforced without paid fallback; request/approve via app and Matrix; tests | VERIFIED (Matrix with fakes) |
-| T90 | M10 | Independent review, fixes, final report | all | Definition of done | TODO |
+| T90 | M10 | Independent review, fixes, final report | all | Definition of done | VERIFIED (awaiting owner approval for rollout) |
 
 Note 2026-12-19: commit 715af8d had set T42, T44, T51, T63, T70 to done by mistake (shifted statuses). Corrected here; T51 is VERIFIED: T41 made every sync route owner-only, and the Scenario M test (`tests/test_scenario_m.py`) now exists.

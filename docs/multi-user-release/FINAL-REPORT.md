@@ -109,7 +109,8 @@ Bottom tab bar (Learn, Words, Add, Progress, Me); review with thumb-reach grade 
 snackbar, resume after interruption; invitation and recovery pages; three-step onboarding and empty states;
 add-word sheet with target toggle and language placeholders; account page (password, devices, limits, sign out);
 People page for admins; settings scope tags (device / account / language / deck); members see no owner-only
-controls. Visual sweep at 320/360/375/390/430/768/1280 px, light and dark, owner and member: no horizontal scroll,
+controls. Selectable style (Settings → Appearance → Style: Paper default, Classic, Jade, Bold; light and dark;
+per device), all eight combinations checked at 390 px. Visual sweep at 320/360/375/390/430/768/1280 px, light and dark, owner and member: no horizontal scroll,
 no console errors (emulated, `TESTING.md`). Independent mobile review findings: `FINAL-REVIEW.md` §Mobile.
 
 ## 9. Performance measurements (`PERFORMANCE.md`)
@@ -120,7 +121,7 @@ Word list 5.8 MB raw / 122 KB gzipped. Startup ≈1.5 s.
 
 ## 10. Test results
 
-Python (pytest, `-n 8`): 2034 passed, 4 skipped (need a live AI key), 0 failed. Node: 122 passed, 0 failed.
+Python (pytest, `-n 8`): 2050 passed, 4 skipped (need a live AI key), 0 failed. Node: 137 passed, 0 failed.
 No test reaches the network (`tests/conftest.py`). CI now installs `requirements.txt` (it lacked `argon2-cffi`).
 Baseline before the project: 2442 passed, 6 failed (sandbox), Node 18 failed — the drop in count comes from
 deleting the tests of removed features.
@@ -131,7 +132,9 @@ Round 1, four reviewers with separate assignments. Critical: 4 (rollout fights t
 cron, CI missing a dependency, backup sets copying archived media every 6 h) — all fixed. Important: 12 — all
 fixed (conjugation Undo across tabs, uncounted member AI costs ×2, operator commands without venv/user,
 environment checklist, stale docs, missing admin screen…). Minor: fixed or accepted with reasons in the table.
-Round 2 on the fixes: see the end of `FINAL-REVIEW.md`.
+Round 2 (one fresh reviewer on all fixes and T66): 3 important (self-approval by an admin, Matrix reply
+resolving the wrong request, calibration skewed by the owner's outside use) and 7 minor findings — all fixed with
+tests; one note left open (stream abort accounting on a real disconnect, not checkable here).
 
 ## 12. Remaining limitations
 
@@ -162,4 +165,18 @@ via PR after a final backup set; Level 3 restore the pre-migration backup or a s
 
 ## 15. Release recommendation
 
-Pending review round 2.
+**READY WITH DOCUMENTED LIMITATIONS** — for a controlled pilot with a few invited people.
+
+Reasons: every definition-of-done item in `PROJECT.md` §27 has evidence (tests, scenario runs, browser checks,
+two review rounds with all critical/important findings fixed); scheduling is unchanged; the owner's data is
+adopted in place with a verified backup and an instant rollback (`MULTI_USER=0`).
+
+Before or during the pilot, still to do (none blocks the merge itself):
+1. Rollout step A: rehearse the adoption on a copy of the real production database (`OPERATIONS.md` §3).
+2. Run `sudo bash deploy/bbm-chat-einrichten.sh` once on the server, then send one test request (Matrix path is
+   tested with fakes only).
+3. Check the app once on a real phone (iPhone and Android), especially safe-area insets and the bottom bar.
+4. Watch the Codex factor in Settings → People during the first days; adjust `CODEX_MIN_TOKENS_PER_PERCENT`
+   if members are blocked too early or too late.
+
+Nothing has been merged to `main`, deployed or migrated. That needs the product owner's explicit approval.

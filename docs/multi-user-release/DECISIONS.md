@@ -65,3 +65,9 @@ chat); he answers "ok" and the member gets another 10 % for that day. Goal: toke
 Changes T41 ("members always use the paid API"): members now use the subscription when the owner allows it
 (setting, default on) and fall back to the paid API with the USD budget only when the subscription fails.
 Spec: `tasks/T66.md`.
+
+## D15. Selectable visual style, default Paper (ACCEPTED, product owner, 2026-12-19)
+The product owner chose from four rendered proposals and asked for all of them to stay selectable, default B.
+Settings → Appearance → Style: `paper` (default), `classic` (the previous indigo look), `jade`, `bold`; each in
+light and dark. Device setting (`localStorage.uiStyle`, kept on logout). Implemented only as token overrides in
+`static/style-variants.css` (no layout changes), applied by `static/theme.js` before the stylesheets load.

@@ -54,19 +54,19 @@ tab bar, review screen (grade buttons ≈86×60 at the bottom, not covered), Und
 
 | # | Sev | Finding | Status |
 |---|---|---|---|
-| M1 | major | Deck pill controls clipped in `.tree-card` at 320/390 | OPEN |
-| M2 | major | Back from a Settings sub-page leaves Settings | OPEN |
-| M3 | major | Words tab opens on the (often empty) ★ List | OPEN |
+| M1 | major | Deck pill controls clipped in `.tree-card` at 320/390 | FIXED (mobile fixes commit, browser-checked) |
+| M2 | major | Back from a Settings sub-page leaves Settings | FIXED (mobile fixes commit, browser-checked) |
+| M3 | major | Words tab opens on the (often empty) ★ List | FIXED (mobile fixes commit, browser-checked) |
 | M4 | major | Floating search composer + header + tab bar take ~200 of 568 px at 320×568 | ACCEPTED (nothing unreachable; composer can be hidden in Settings) |
-| M5 | minor | Creating label says "in Chinese" for Spanish/French | OPEN |
+| M5 | minor | Creating label says "in Chinese" for Spanish/French | FIXED (mobile fixes commit, browser-checked) |
 | M6 | minor | Small tap targets on Home/Review | FIXED 38ff94b for Home/Words (invisible larger hit area); review icons remain |
-| M7 | minor | Light-mode contrast of learn/review counts ≈2.9:1 | OPEN |
+| M7 | minor | Light-mode contrast of learn/review counts ≈2.9:1 | FIXED (mobile fixes commit, browser-checked) |
 | M8 | minor | Header title truncated at 320 by language tabs | ACCEPTED |
-| M9 | minor | Add input: autocapitalize, enterkeyhint, label; onboarding placeholder cut | OPEN |
+| M9 | minor | Add input: autocapitalize, enterkeyhint, label; onboarding placeholder cut | FIXED (mobile fixes commit, browser-checked) |
 | M10 | minor | 苹/果 wraps in the Add error at 320 | ACCEPTED |
-| M11 | minor | Onboarding step 3 title promises a pick list; no sign-out during onboarding | OPEN |
-| M12 | minor | API Costs shows a developer note to members | OPEN |
-| M13 | minor | Devices list shows raw user-agent strings | OPEN |
+| M11 | minor | Onboarding step 3 title promises a pick list; no sign-out during onboarding | FIXED (mobile fixes commit, browser-checked) |
+| M12 | minor | API Costs shows a developer note to members | FIXED (mobile fixes commit, browser-checked) |
+| M13 | minor | Devices list shows raw user-agent strings | FIXED (mobile fixes commit, browser-checked) |
 
 Checked and not a regression: "Hard 1d / Good 10m" on a learning card comes from the unchanged scheduling code
 (`srs.preview_intervals`, `_learning_hard_delay`; srs.py/fsrs.py are identical to `main`). Google web translation
@@ -76,3 +76,20 @@ in `translator.py` is pre-existing behaviour of this repo (no rule against it he
 | # | Sev | Finding | Status |
 |---|---|---|---|
 | X1 | important | The admin API had no screen: invitations only via a server CLI | FIXED 09126bd (Settings → People, admins only) |
+
+## Round 2 (fixes since b75fd39 + T66 Codex share), one fresh reviewer, read-only
+| # | Sev | Finding | Status |
+|---|---|---|---|
+| I1 | important | A non-owner admin could approve their own quota request, repeatedly | FIXED cfdde99 (approve/deny OWNER only, buttons only for the owner, tests) |
+| I2 | important | Matrix reply to a no-longer-open request could decide another member's request | FIXED cfdde99 (unmatched reply decides nothing, answers "nicht mehr offen") |
+| I3 | important | Calibration counts the owner's outside Codex use, factor slides down, members blocked early | FIXED cfdde99 (samples < 0.5× factor ignored, floor `CODEX_MIN_TOKENS_PER_PERCENT` 20000, factor shown in People) |
+| m1 | minor | Aborted Codex stream priced as paid API | FIXED cfdde99 |
+| m2 | minor | Codex stream aborted/failed before first delta not counted | FIXED cfdde99 (input estimate recorded) |
+| m3 | minor | Empty usage counted as 0 | FIXED cfdde99 (chars/3 estimate) |
+| m4 | minor | Streaming dictionary did not show the quota sheet | FIXED cfdde99 (SSE error carries `code`) |
+| m5 | minor | Requests possible while the share is off; unlimited repeats | FIXED cfdde99 (400 `codex_quota_off`, max 3/day 409) |
+| m6 | minor | Matrix message showed the default allowed % after a grant | FIXED cfdde99 |
+| m7 | minor | Setup script: temp .env copy in /tmp, exit before last step if service still activating | FIXED cfdde99 |
+| n1 | note | Real client disconnect: does the stream `finally` run inside the account context? | OPEN (not verifiable without a live server; worst case an aborted stream is not counted) |
+
+Round-1 fixes re-checked by the round-2 reviewer: D1/D3/D4/D5 undo, backup_all, ai_slot, fail-closed limits, translator context, dictionary caps, log privacy — no regressions found.
