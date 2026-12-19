@@ -5,11 +5,8 @@
 0 */6 * * * /bin/bash @REPO_DIR@/scripts/backup_db.sh >> @REPO_DIR@/data/backup.log 2>&1
 * * * * * /bin/bash @REPO_DIR@/deploy/deploy.sh >> $HOME/deploy.log 2>&1
 # [停用 #1741] 0 * * * * [ "$(TZ=Europe/Berlin date +\%H)" = "06" ] && cd @REPO_DIR@ && set -a && . ./.env && set +a && /usr/bin/python3 scripts/morning_pregen.py >> @REPO_DIR@/data/morning-pregen.log 2>&1
-# 2026-12-15 停用（#1741，Daniel 不再需要）：播客检查、Signal 收件、whisper 转录 worker、邮件收件、复习收尾提醒、早晨预生成。
-# 只是注释掉，代码和数据都在；恢复 = 去掉行首的「# [停用 #1741] 」再合并。
+# 2026-12-15 停用（#1741，Daniel 不再需要）：复习收尾提醒、早晨预生成。
+# 只是注释掉；恢复 = 去掉行首的「# [停用 #1741] 」再合并。
+# （播客检查、Signal 收件、whisper 转录 worker、邮件收件的行已随功能一起删除，#1748。）
 # 轮询任务（以前是 anki crontab 里的手工行，#1730 起由仓库管理）。
-# [停用 #1741] */15 * * * * cd @REPO_DIR@ && set -a && . ./.env && set +a && /usr/bin/python3 scripts/podcast_check.py >> @REPO_DIR@/data/podcast-check.log 2>&1
-# [停用 #1741] */5 * * * * cd @REPO_DIR@ && set -a && . ./.env && set +a && .venv/bin/python scripts/knowledge_mail_check.py >> @REPO_DIR@/data/knowledge-mail.log 2>&1
 # [停用 #1741] */5 * * * * cd @REPO_DIR@ && set -a && . ./.env && set +a && /usr/bin/python3 scripts/due_check.py >> @REPO_DIR@/data/due-check.log 2>&1
-# [停用 #1741] */5 * * * * cd @REPO_DIR@ && set -a && . ./.env && set +a && .venv/bin/python scripts/signal_check.py >> @REPO_DIR@/data/signal-check.log 2>&1
-# [停用 #1741] */5 * * * * cd @REPO_DIR@ && set -a && . ./.env && set +a && .venv/bin/python scripts/audio_worker.py >> @REPO_DIR@/data/audio-worker.log 2>&1

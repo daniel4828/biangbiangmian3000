@@ -22,27 +22,6 @@ let _navSuppress = false;  // true while a restore closure replays a screen
 // that are not a place you can come back to (loading, done).
 function _navHere() {
   const view = _currentView;
-  if (view === 'knowledge') {
-    if (_knowledgeDetailId != null) {
-      const id = _knowledgeDetailId;
-      return { key: `knowledge:item:${id}`, restore: () => openKnowledgeItem(id) };
-    }
-    if (_knowledgeScreen === 'feed') {
-      const f = _podcastCurrentFeedId;
-      return { key: `knowledge:feed:${f}`, restore: () => openPodcastFeed(f) };
-    }
-    // The subs screen's two tabs are one location: flipping between them must
-    // not pile up history entries.
-    if (_knowledgeScreen === 'subs') {
-      const t = _subsTab;
-      return { key: 'knowledge:subs', restore: () => openKnowledgeSubs(t) };
-    }
-    if (_knowledgeScreen === 'tags')    return { key: 'knowledge:tags', restore: () => openKnowledgeTags() };
-    if (_knowledgeScreen === 'mailbox') return { key: 'knowledge:mailbox', restore: () => openMailbox() };
-    // No argument: an argument would reset the filter bar (see
-    // closeKnowledgeDetail).
-    return { key: 'knowledge:list', restore: () => openKnowledge() };
-  }
   if (view === 'books') {
     const id = _bookState.bookId, page = _bookState.pageNo, lang = _bookState.lang;
     if (id) return { key: `books:${id}`, restore: () => openBook(id, page, lang) };
@@ -74,9 +53,6 @@ function _navHere() {
     if (id != null) return { key: `archive:story:${id}`, restore: () => openArchiveStory(id) };
     const t = _archiveState.tab;
     return { key: `archive:${t}`, restore: () => openArchive(t) };
-  }
-  if (view === 'listening') {
-    return { key: `listening:${_listeningState.status}`, restore: () => openListeningShelf(_listeningState.status) };
   }
   if (view === 'stats')         return { key: 'stats', restore: () => openStats() };
   if (view === 'settings')      return { key: 'settings', restore: () => openSettings() };
@@ -148,7 +124,6 @@ function _goHomeNow() {
   rootDeckId = null; unfinishedMode = false; _sessionReviewedCount = 0;
   _multiLangSession = false;
   browseWords = []; _browseSelected.clear();
-  _knowledgeDetailId = null;
   _bookState.bookId = null;
   loadDecks();
 }

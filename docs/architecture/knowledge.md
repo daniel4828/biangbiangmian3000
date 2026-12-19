@@ -2,6 +2,8 @@
 
 > 从 `CLAUDE.md` 原文搬来（#1739）。改这一块之前先读完本文件；改完的架构决策写回这里。
 
+> 🔴 **已于 #1748 移除**：知识库、播客、信箱、Signal/邮件入口及其摘要/rendition 代码已全部删除（表和数据留在库里不动）。仍然保留的只有生词标注（`annotate/`、`zh_annotate.py`）和书籍阅读器（`books/`）。下面的文字仅作历史参考。
+
 ## 知识库（Knowledge Base，#650–#655）
 
 - **Spotify 单集分享（#1238）**：网页加链接、Signal Note to Self、邮件 URL 都走 `knowledge.ingest.ingest_url` → `knowledge/spotify.py`。支持普通、国际化、embed 单集地址及 `spotify.link`（只允许跳转到 Spotify）；节目/歌曲地址明确拒绝。

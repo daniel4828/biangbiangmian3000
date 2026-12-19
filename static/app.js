@@ -57,10 +57,8 @@ function renderMarkdown(text) {
   return out.join('');
 }
 
-// #1109: the full-screen player's rate control (see _raFsRateInput) is a
-// continuous slider, not a preset list — these are the two bounds it's
-// clamped to. Moved here from player.js (#1748, T07): the review speed
-// picker in story-setup.js uses them too, and they are read at load time.
+// Playback-rate bounds of the review speed picker (story-setup.js); read at
+// load time. (Moved here from the removed player.js, #1748.)
 const RATE_MIN = 0.5, RATE_MAX = 2;
 
 // ── State ──────────────────────────────────────────────────────────────────
@@ -70,7 +68,10 @@ let _existingSentencesSession = false;  // All → "Use existing sentences" (#17
 let unfinishedMode  = false;  // set when studying the "Unfinished Cards" virtual deck
 // Unfinished-deck options. Scope persists; story mode is re-chosen each session.
 let _unfinishedScope     = localStorage.getItem('unfinishedScope') || 'unfinished'; // 'unfinished' | 'all'
-let _unfinishedStoryMode = localStorage.getItem('unfinishedStoryMode') || 'existing'; // 'existing' | 'new'
+// A stored value that is not one of the two valid choices (e.g. a removed story
+// mode name from an older build, #1748) falls back to the default.
+let _unfinishedStoryMode = ['existing', 'new'].includes(localStorage.getItem('unfinishedStoryMode'))
+  ? localStorage.getItem('unfinishedStoryMode') : 'existing'; // 'existing' | 'new'
 let quickMode       = false;  // set when reviewing without AI story generation
 let deckName    = '';
 let category    = '';
@@ -164,11 +165,6 @@ function setActiveLang(lang) {
   localStorage.setItem('activeLang', lang);
   _applyLangTheme();  // recolour immediately, don't wait for the reload (#824)
   invalidateHomeEvolution();
-  // #804: a knowledge-base item detail view open at the moment of the switch
-  // shows a per-language rendition of the summary — re-fetch it in the new
-  // language instead of leaving the old language's text on screen under the
-  // now-active tab. Only re-renders; doesn't change which view is showing.
-  if (_knowledgeDetailId != null) openKnowledgeItem(_knowledgeDetailId);
   // #819: switching tabs while browsing reloads Browse in the new language
   // instead of dropping the user back on the deck list. loadDecks still runs,
   // because Browse reads _deckLangById / _cachedDecks for its sidebar — but it
@@ -268,8 +264,7 @@ const KEYMAP_DEFAULTS = {
   undo:           'z',
   'hint-minus':   'a',
   'hint-plus':    's',
-  // #1206: the two keys right of L on a US layout — one pair for review AND
-  // the read-along full-screen player (_raBindFsKeys reads these too).
+  // #1206: the two keys right of L on a US layout (review playback speed).
   'rate-minus':   ';',
   'rate-plus':    "'",
   'story-modal':  'x',
@@ -325,8 +320,8 @@ const KEYMAP_ACTIONS = [
   { id: 'undo',         label: 'Undo last review',             scope: 'review' },
   { id: 'hint-minus',   label: 'Listening hint −',             scope: 'review' },
   { id: 'hint-plus',    label: 'Listening hint +',             scope: 'review' },
-  { id: 'rate-minus',   label: 'Audio speed − (review + read-along)', scope: 'review' },
-  { id: 'rate-plus',    label: 'Audio speed + (review + read-along)', scope: 'review' },
+  { id: 'rate-minus',   label: 'Audio speed −', scope: 'review' },
+  { id: 'rate-plus',    label: 'Audio speed +', scope: 'review' },
   { id: 'story-modal',  label: 'Open summary (full story)',    scope: 'review' },
 
   { id: 'examples',       label: 'Toggle examples',            scope: 'shared' },
@@ -989,10 +984,10 @@ function _updateStoryInfoRow() {
   const row = document.getElementById('story-info-row');
   if (sentence && story?.sentences?.length) {
     const pos = `Sentence ${sentence.position + 1} / ${story.sentences.length}`;
-    // Kontextsummary / paste / kahneman / …: show the mode name + story date to the
+    // paste / kahneman / …: show the mode name + story date to the
     // right of the counter (issue #452). Plain stories keep the topic.
-    // podcast kept alongside knowledge (issue #654 renamed the mode identifier
-    // going forward, but historical mode='podcast' stories still display fine).
+    // Historical stories from removed modes (podcast / knowledge / contextsummary)
+    // keep a plain label so old stories still display (#1748).
     const modeName = { kahneman: 'Kahneman', news: 'News', briefing: 'News flow', contextsummary: 'Kontextsummary', paste: 'Paste', podcast: 'Podcast', knowledge: 'Knowledge', book: 'Book' }[_activeStoryMode()];
     const parts = [pos];
     if (modeName) {
@@ -1131,21 +1126,16 @@ function showView(name) {
   _currentView = name;
   if (name === 'decks') _multiLangSession = false;  // the 🌐 session ends back home (#1378)
   if (name !== 'loading') _loadingContextToken = null;
-  if (name === 'decks' && typeof initHomeDiscovery === 'function') initHomeDiscovery();
   // #1137: the calendar/evolution tooltip is a direct child of <body>, so it
   // survives every view switch on its own. Clear it on any navigation.
   hcalHideTip();
   if (name === 'done') _renderDoneHint();
   if (name === 'done' && _sessionReviewedCount > 0) _triggerClapAnimation();
-  // Leaving the knowledge view (#502, generalized #653): stop the episode-list
-  // "processing" poll loop — it has no reason to keep firing once the view
-  // isn't visible.
-  if (name !== 'knowledge' && typeof _clearPodcastPoll === 'function') _clearPodcastPoll();
   // #929: the source buttons belong to one story generation. Leaving the
   // loading screen ends that run, so they must not survive into the next
-  // unrelated setLoading() ("Loading audio…", opening a knowledge item, …).
+  // unrelated setLoading().
   if (name !== 'loading') _storyLoadingSources = [];
-  ['loading', 'decks', 'review', 'done', 'browse', 'word-detail', 'hanzi-detail', 'stats', 'settings', 'knowledge', 'books', 'archive', 'listening'].forEach(v => {
+  ['loading', 'decks', 'review', 'done', 'browse', 'word-detail', 'hanzi-detail', 'stats', 'settings', 'books', 'archive'].forEach(v => {
     document.getElementById(`view-${v}`).style.display = 'none';
   });
   document.getElementById(`view-${name}`).style.display =
@@ -1163,10 +1153,8 @@ function showView(name) {
     name === 'hanzi-detail' ? 'Hanzi Detail' :
     name === 'stats'        ? 'Stats' :
     name === 'settings'     ? 'Settings' :
-    name === 'knowledge'    ? 'Knowledge' :
     name === 'books'        ? 'Books' :
-    name === 'archive'      ? 'Archive' :
-    name === 'listening'    ? 'Listening' : 'biangbiangmian3000';
+    name === 'archive'      ? 'Archive' : 'biangbiangmian3000';
   if (name === 'decks') quickMode = false;
   // #1055 replaced the header ＋ with the search box, which needs no per-view
   // handling: it shows in every view, offline included — searching the local
@@ -1207,96 +1195,38 @@ function setLoading(msg, useProgress = false, contextToken = null) {
 }
 
 // ── Source buttons on the story loading screen (#929) ───────────────────────
-// Knowledge mode can generate from several source items at once (#752), and the
-// generation takes minutes. Reading the material Daniel is about to be quizzed
-// on is exactly what that wait is good for — so each selected item gets a button
-// here, opening its summary in a popup and dropping the user right back on this
-// screen when it closes.
+// A Kahneman run shows one button per chapter it generates from; the generation
+// takes minutes, so the chapter can be read while waiting.
 //
 // Set once in confirmStorySetup() (and restored from the resume context when a
 // background story is re-opened); every _doStartReview*/regenerate variant goes
 // through there, so there is no per-flow plumbing. [{id, title, kind}].
+// Sources of removed kinds (podcast/video/article/newsletter, #1748) are not
+// rendered: they have no screen to open any more.
 let _storyLoadingSources = [];
-
-const _KNOWLEDGE_KIND_ICON = { podcast: '\u{1F399}\uFE0F', video: '\u{1F4FA}', article: '\u{1F4C4}', newsletter: '\u{1F4F0}', kahneman: '\u{1F4A1}', audiobook: '\u{1F3A7}' };
 
 function _renderLoadingSources() {
   const el = document.getElementById('loading-sources');
   if (!el) return;
   el.innerHTML = '';
-  if (!_storyLoadingSources.length) { el.style.display = 'none'; return; }
+  const shown = _storyLoadingSources.filter(src => src && src.kind === 'kahneman');
+  if (!shown.length) { el.style.display = 'none'; return; }
   const label = document.createElement('div');
   label.className = 'loading-sources-label';
   label.textContent = 'Material — tap to read it while you wait:';
   el.appendChild(label);
-  for (const src of _storyLoadingSources) {
+  for (const src of shown) {
     const btn = document.createElement('button');
     btn.className = 'loading-source-btn';
-    // textContent, never innerHTML: these titles come from podcast feeds,
-    // YouTube and arbitrary web pages.
-    btn.textContent = `${_KNOWLEDGE_KIND_ICON[src.kind] || '\u{1F4C4}'} ${src.title || '(untitled)'}`;
+    // textContent, never innerHTML
+    btn.textContent = `\u{1F4A1} ${src.title || '(untitled)'}`;
     btn.title = src.title || '';
     // Kahneman chapters (#980) open the chapter modal that the concept box
-    // opens during review — the same shared modal knowledge items use, so
-    // closing it lands back on this loading screen either way.
-    btn.onclick = src.kind === 'kahneman'
-      ? () => openKahnemanExamples(src.id, src.title)
-      : () => openKnowledgeSummaryPopup(src.id, src.title);
+    // opens during review; closing it lands back on this loading screen.
+    btn.onclick = () => openKahnemanExamples(src.id, src.title);
     el.appendChild(btn);
   }
   el.style.display = 'block';
-}
-
-// id -> fetched episode, keyed by language too (a non-zh rendition is a
-// different payload). Keeps re-opening a summary instant, and re-opening it is
-// the point — Daniel reads one, closes it, reads the next.
-let _knowledgeSummaryCache = {};
-
-// Popup showing one knowledge item's summary, reusing the kahneman modal (Esc,
-// ✕ and the overlay all already close it, and closing leaves the loading
-// screen exactly as it was — the generation never stopped).
-async function openKnowledgeSummaryPopup(id, title) {
-  const overlay = document.getElementById('kahneman-examples-overlay');
-  const modal   = document.getElementById('kahneman-examples-modal');
-  const titleEl = document.getElementById('kahneman-examples-title');
-  const bodyEl  = document.getElementById('kahneman-examples-body');
-  titleEl.textContent = title || '';
-  bodyEl.innerHTML = '<div class="kahneman-examples-loading">Loading\u2026</div>';
-  overlay.style.display = '';
-  modal.style.display = '';
-
-  const lang = activeLang();
-  const key = `${id}:${lang}`;
-  let ep = _knowledgeSummaryCache[key];
-  if (!ep) {
-    try {
-      ep = await api('GET', `/api/podcast/episodes/${id}?lang=${encodeURIComponent(lang)}`);
-      _knowledgeSummaryCache[key] = ep;
-    } catch (e) {
-      bodyEl.innerHTML = '';
-      bodyEl.appendChild(document.createTextNode('Failed to load: ' + (e.message || 'error')));
-      return;
-    }
-  }
-  if (modal.style.display === 'none') return;   // closed while loading
-  titleEl.textContent = ep.title || title || '';
-  const summary = _knowledgeSummaryHtml(ep);
-  bodyEl.innerHTML = summary.trim()
-    ? summary
-    : `<p class="keymap-hint">${_escHtml('No summary yet for this item.')}</p>`;
-  // #1191: this popup only ever shows the summary (no fulltext branch here),
-  // so it follows the same isZh rule as the summary view in
-  // openKnowledgeDetail. Without setting the word table first, tapping a
-  // word in the summary would silently wrap against whatever list the
-  // previous screen left behind (see the comment above _makeWordsTappable).
-  const isZh = lang === 'zh';
-  setWordTable(isZh ? (ep.hsk_words || []) : ((ep.rendition && ep.rendition.new_words) || []), lang);
-  // The word action panel (.word-actions, z-index 1200) sits above this
-  // popup (z-index 201), so tapping still works inside the modal.
-  // Scoped to bodyEl, not document.getElementById — the knowledge detail
-  // page can have elements with these same ids elsewhere in the DOM.
-  ['knowledge-tldr', 'podcast-summary-zh', 'podcast-summary-de', 'podcast-summary-rendition']
-    .forEach(id => _makeWordsTappable(bodyEl.querySelector('#' + id)));
 }
 
 // Update progress bar and status text during a multi-step loading operation.
@@ -1658,13 +1588,6 @@ document.addEventListener('click', (e) => {
   if (!_tasksPanelOpen) return;
   const wrap = document.getElementById('tasks-wrap');
   if (wrap && !wrap.contains(e.target)) toggleTasksPanel();
-});
-
-// #1084: same dismiss-on-outside-click idiom as the tasks panel above.
-document.addEventListener('click', (e) => {
-  if (!_raQueuePanelOpen) return;
-  const wrap = document.getElementById('mini-player');
-  if (wrap && !wrap.contains(e.target)) _raToggleQueuePanel();
 });
 
 

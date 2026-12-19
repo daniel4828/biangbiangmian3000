@@ -731,59 +731,17 @@ def _init_db_impl() -> None:
 
     # pregen_config seeding (issue #473) was removed with the news auto-fetch
     # (issue #1011): it seeded mode='briefing' (News flow) for the aggregate
-    # "All" deck, and that mode no longer exists — its successor
-    # (contextsummary) needs a hand-picked knowledge item and is deliberately
-    # not pre-generatable. A fresh install now starts with no explicit pregen
-    # rows and falls back to database.get_recent_story_keys(), i.e. whatever
-    # was actually reviewed most recently.
+    # "All" deck, and that mode no longer exists. A fresh install starts with
+    # no explicit pregen rows and falls back to database.get_recent_story_keys(),
+    # i.e. whatever was actually reviewed most recently.
 
-    # podcast_config seeding (issue #479): when the table is first created,
-    # seed the settings Daniel asked for so the crawler works out of the box
-    # without a settings UI (that's a follow-up issue). channel_url was the
-    # original (now-retired, #497) YouTube source.
-    if "podcast_config" not in existing:
-        seed = {
-            "email_to": "",
-            "detail_level": "detailed",
-            "enabled": "1",
-        }
-        for k, v in seed.items():
-            conn.execute(
-                "INSERT OR IGNORE INTO podcast_config (key, value) VALUES (?, ?)", (k, v))
-        conn.commit()
-
-    # whisper_fallback seeding (issue #485): added after podcast_config already
-    # existed in production, so it can't rely on the "table just created"
-    # branch above — INSERT OR IGNORE unconditionally on every startup so
-    # existing installs (including production) pick it up without a migration.
-    conn.execute(
-        "INSERT OR IGNORE INTO podcast_config (key, value) VALUES ('whisper_fallback', '1')")
-    conn.commit()
-
-    # transcriber (#486) / whisper_max_minutes (#495) seeding: same pattern as
-    # whisper_fallback above — unconditional INSERT OR IGNORE so existing
-    # installs pick the new keys up without a migration. 'auto' means
-    # NotebookLM (free) first, then Whisper (paid) as fallback; see
-    # podcast._resolve_transcriber. whisper_max_minutes gates the paid
-    # Whisper path to short episodes (Daniel only pays for the 10-15min
-    # 早咖啡-style dailies; it replaced the never-matching title filter).
-    conn.execute(
-        "INSERT OR IGNORE INTO podcast_config (key, value) VALUES ('transcriber', 'auto')")
-    conn.execute(
-        "INSERT OR IGNORE INTO podcast_config (key, value) VALUES ('whisper_max_minutes', '30')")
-    conn.commit()
-
-    # summarizer (#510) seeding: same unconditional INSERT OR IGNORE pattern.
-    # 'auto' means the free NotebookLM chat.ask summary is tried first (when
-    # credentials are present), falling back to the gpt/DeepSeek API chain;
-    # see podcast.summarize.
-    conn.execute(
-        "INSERT OR IGNORE INTO podcast_config (key, value) VALUES ('summarizer', 'auto')")
-    conn.commit()
+    # The podcast_config seeding (#479, #485, #486, #495, #510, #497) and the
+    # podcast_feeds migration (#502) were removed (#1748): the podcast feature
+    # is gone, its tables and rows stay untouched.
 
     # pregen_enabled seeding (issue #528): the master switch for morning
-    # pre-generation. Unconditional INSERT OR IGNORE (same pattern as the
-    # podcast_config keys above) so existing installs — including production —
+    # pre-generation. Unconditional INSERT OR IGNORE so existing
+    # installs — including production —
     # pick the default '1' (enabled) up without a migration.
     conn.execute(
         "INSERT OR IGNORE INTO app_settings (key, value) VALUES ('pregen_enabled', '1')")
@@ -797,46 +755,10 @@ def _init_db_impl() -> None:
         "INSERT OR IGNORE INTO app_settings (key, value) VALUES ('day_cutoff_hour', '5')")
     conn.commit()
 
-    # feeds (#497) seeding: RSS direct-link sources replacing the dead
-    # YouTube channel_url (YouTube started bot-verifying the server's IP with
-    # no Cookie fix that stuck, #491/#497). Same unconditional INSERT OR
-    # IGNORE pattern as the keys above, seeded once with Daniel's two
-    # subscriptions; existing installs pick it up on next startup without a
-    # data migration.
-    conn.execute(
-        "INSERT OR IGNORE INTO podcast_config (key, value) VALUES ('feeds', ?)",
-        (json.dumps([
-            "https://www.ximalaya.com/album/51076156.xml",
-            "https://feeds.fireside.fm/shengdongjixi/rss",
-        ]),),
-    )
-    conn.commit()
-
-    # podcast_feeds migration (issue #502): one-time move of the JSON array
-    # in podcast_config.feeds into the new per-feed table (per-feed
-    # auto_process toggle). Idempotent: only runs while podcast_feeds is
-    # still empty, so it never re-inserts/duplicates on later startups (and
-    # never overwrites feeds added/edited via the UI afterwards). Daniel's
-    # existing 声动早咖啡 subscription (ximalaya) keeps its current
-    # fully-automatic behavior; any other legacy feed defaults to manual.
-    # title is left NULL here (no network request at startup) — the next
-    # crawl (fetch_new_videos) backfills it from the RSS channel <title>.
-    feeds_row_count = conn.execute("SELECT COUNT(*) FROM podcast_feeds").fetchone()[0]
-    if feeds_row_count == 0:
-        try:
-            legacy_feeds = json.loads(conn.execute(
-                "SELECT value FROM podcast_config WHERE key = 'feeds'"
-            ).fetchone()[0])
-        except (TypeError, ValueError, AttributeError):
-            legacy_feeds = []
-        for url in legacy_feeds:
-            auto_process = 1 if "ximalaya" in url else 0
-            conn.execute(
-                "INSERT OR IGNORE INTO podcast_feeds (url, auto_process) VALUES (?, ?)",
-                (url, auto_process),
-            )
-        conn.commit()
-
+    # -- archiviert (#1748): Funktion entfernt, Daten bleiben --
+    # Structure-only migrations (ALTER TABLE ADD COLUMN / CREATE INDEX) of the
+    # archived podcast/mailbox tables stay so that an existing database and a
+    # fresh one end up with the same schema. No data is written here.
     # podcast_episodes column migrations (issue #486 transcript_source; #497
     # audio_url/duration_seconds for the RSS-direct pipeline).
     if "podcast_episodes" in existing:
@@ -892,25 +814,7 @@ def _init_db_impl() -> None:
             conn.execute("ALTER TABLE mail_senders ADD COLUMN auto_since TEXT")
             conn.commit()
 
-    # #960: seed the sender switch table from knowledge/newsletter.py's
-    # registry, so retiring KNOWLEDGE_MAIL_ALLOWED_SENDERS doesn't silently
-    # stop the F.A.Z. Frühdenker mail Daniel gets every morning (#925).
-    # INSERT OR IGNORE, not an update: once he flips a switch off in the UI,
-    # every restart afterwards (production restarts every ~2 minutes, see
-    # deploy/deploy.sh) must not turn it back on.
-    try:
-        import knowledge.newsletter
-        for _addr in knowledge.newsletter.known_sender_addresses():
-            conn.execute(
-                "INSERT OR IGNORE INTO mail_senders (address, name, auto_process) "
-                "VALUES (?, ?, 1)",
-                (_addr, knowledge.newsletter.source_name(_addr)),
-            )
-        conn.commit()
-    except Exception as e:
-        # A seeding failure must not take the whole app down at startup —
-        # the mailbox UI still works, that sender just starts out manual.
-        logger.warning("mail_senders seeding failed: %s", e)
+    # The mail_senders seeding (#960) was removed (#1748) with the mailbox.
 
     # The processed_at index lives here, not in schema.sql: schema.sql runs in
     # phase 2, before the ALTER TABLE above, so on a pre-existing database the
@@ -921,33 +825,9 @@ def _init_db_impl() -> None:
     # The #935 backfill of processed_at/platform was removed (#1748): archived
     # data must never be modified by startup.
 
-    # One-time full index build (#939). Marker-guarded, not idempotent-by-
-    # construction: this reads every transcript in the library, and production
-    # re-runs init_db() on every restart — every ~2 minutes (deploy/deploy.sh).
-    # From here on the index is maintained incrementally by
-    # database.search.reindex_episode() at each point that changes an
-    # episode's text.
-    already_indexed = conn.execute(
-        "SELECT value FROM app_settings WHERE key = 'knowledge_fts_built'").fetchone()
-    if not already_indexed:
-        conn.execute(
-            "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('knowledge_fts_built', '1')")
-        conn.commit()
-        # Imported here, not at module scope: database.search imports from
-        # .core, and a top-level import would be circular.
-        from .search import reindex_all
-        n = reindex_all()
-        logger.info("init_db: built the knowledge search index over %d items", n)
-
-    # The one built-in list (#940). Guarded on "a built-in list already exists"
-    # rather than on the name: if Daniel renames it, that rename must stick
-    # instead of a second 'Read Later' reappearing on the next restart.
-    if not conn.execute("SELECT 1 FROM knowledge_lists WHERE is_builtin = 1").fetchone():
-        conn.execute(
-            "INSERT OR IGNORE INTO knowledge_lists (name, icon, is_builtin, position) "
-            "VALUES ('Read Later', ?, 1, 0)", ("\N{OPEN BOOK}",))
+    # The one-time knowledge search index build (#939) and the 'Read Later'
+    # list seeding (#940) were removed (#1748) with the knowledge base.
     conn.commit()
-
 
     # The marker-guarded purge of legacy YouTube rows (#497, #688) was removed
     # (#1748): archived material must never be modified by startup.
@@ -1026,17 +906,11 @@ def _init_db_impl() -> None:
         )
     conn.commit()
 
-    # One-time migration (issue #654): the story mode identifier "podcast" was
-    # renamed to "knowledge" (episodes now cover podcast/video/article sources).
-    # Rename any saved prompt_presets rows so Daniel's custom podcast-mode
-    # templates keep applying under the new mode name. Idempotent: after the
-    # first run there are no more mode='podcast' rows left to rename, so this
-    # is a no-op on every subsequent init_db() call (deploy.sh runs it every
-    # ~2 minutes on the server).
-    conn.execute("UPDATE prompt_presets SET mode = 'knowledge' WHERE mode = 'podcast'")
-    conn.commit()
+    # The rename of prompt_presets.mode 'podcast' -> 'knowledge' (#654) was
+    # removed (#1748): both modes are gone, existing preset rows stay as they are.
 
-    # One-time migration (#1049, phase 2 of the #1047 read-along umbrella):
+    # Structure-only migration (archiviert, #1748: audio_tracks is kept data).
+    # (#1049, phase 2 of the #1047 read-along umbrella):
     # audio_tracks needs the plain source text used as the alignment anchor
     # so the frontend can map cue char_start/char_end onto the rendered,
     # annotated HTML it actually displays. Idempotent (PRAGMA table_info

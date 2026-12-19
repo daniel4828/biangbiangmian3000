@@ -5,7 +5,7 @@ const vm = require('node:vm');
 function setup(saved = {}) {
   const c = {localStorage: {getItem: k => saved[k] ?? null, setItem: (k, v) => saved[k] = String(v)},
     currentCardLang: () => 'zh', document: {getElementById: () => null},
-    _sharedAudio: null, _raPlayer: {playing: false}, _kTts: {playing: false}};
+    _sharedAudio: null};
   vm.createContext(c);
   vm.runInContext('var RATE_MIN = 0.5, RATE_MAX = 2;', c);
   const src = require('./frontend_source.cjs').appSource();

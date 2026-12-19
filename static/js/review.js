@@ -1091,21 +1091,16 @@ function showFront() {
   if (!isListening && !isCreating) sentFront.innerHTML = renderSentence();
   _renderGrammarHint(sentence);  // always reset: no stale tag from the previous card
 
-  // Kontextsummary: the Chinese sentence is clickable — open the sentence's
-  // source article in a new tab (issue #444). Context + source line are rendered
-  // by _renderNewsFront (respects the news-flow display-language toggle, #452).
-  const _sourceUrl = sentence?.source_url || '';
+  // Paste / old news stories: the Chinese sentence is clickable — open the
+  // sentence's source article in a new tab (issue #444). Context + source line
+  // are rendered by _renderNewsFront (respects the news-flow display-language
+  // toggle, #452). In-app links of removed knowledge items are plain text
+  // (_externalSourceUrl returns '' for them, #1748).
+  const _sourceUrl = _externalSourceUrl(sentence?.source_url);
   const _sentClickable = !isListening && !isCreating && !!_sourceUrl;
   sentFront.classList.toggle('clickable-sentence', _sentClickable);
-  // Knowledge mode (#931): source_url has been an in-app hash link since #790,
-  // so window.open() here threw Daniel out of the review session into a second
-  // tab of the app. Same fix as the back side — pop the summary modal, which
-  // closes back onto the card.
-  const _frontEpId = _episodeIdFromSourceUrl(_sourceUrl);
   sentFront.onclick = !_sentClickable ? null
-    : _frontEpId !== null
-      ? () => openKnowledgeSummaryPopup(_frontEpId, sentence?.source_title || '')
-      : () => window.open(_sourceUrl, '_blank', 'noopener');
+    : () => window.open(_sourceUrl, '_blank', 'noopener');
   _renderNewsFront();
 
   // Creating: show translation row + appropriate input. The translation text
@@ -1354,7 +1349,7 @@ function revealAnswer() {
     // a tap on a word he already has an entry for for the entry itself.
     // setWordTable([]) first: there is no word table on a card, and
     // _makeWordsTappable would otherwise wrap against whatever list the
-    // previous screen (a knowledge item, the listening hint) left behind.
+    // previous screen (a book page, the listening hint) left behind.
     setWordTable([], currentCardLang());
     _makeWordsTappable(document.getElementById('sentence-back'));
   }
@@ -1377,12 +1372,12 @@ function revealAnswer() {
   _syncCardToggleBar();
 
   // Kahneman concept box (compact: part + chapter title only) + reasoning light
-  // bulb — Kahneman mode only. Kontextsummary shows context + clickable source
+  // bulb — Kahneman mode only. Paste / old news stories show context + source
   // title/publisher above the target sentence instead (news-back-source, #452).
   const _conceptRow = document.getElementById('sentence-concept-row');
   const _conceptEl = document.getElementById('sentence-concept');
   const _reasonBtn = document.getElementById('sentence-reasoning-btn');
-  // Knowledge mode's front-side 💡 (#1197) — only that branch shows it.
+  // Old knowledge-mode stories' front-side 💡 (#1197) — only that branch shows it.
   const _reasonRowFront = document.getElementById('sentence-concept-row-front');
   const _chNum = (!isSentenceNote && sentence?.concept_en)
     ? parseInt(sentence.concept_en.match(/Chapter (\d+)/)?.[1]) : null;
@@ -1413,23 +1408,17 @@ function revealAnswer() {
     }
     // Light bulb opens the per-sentence reasoning popup (only if content exists)
     _currentReasoning = sentence.reasoning_zh || '';
-    _currentSourceUrl = sentence.source_url || '';
+    _currentSourceUrl = _externalSourceUrl(sentence.source_url);
     _currentReasoningIsNews = false;
     _reasonBtn.style.display = (_currentReasoning || _currentSourceUrl) ? '' : 'none';
     _currentReasoningIsKnowledge = false;
-    _currentReasoningEpisode = null;
     _conceptRow.style.display = '';
     if (_reasonRowFront) _reasonRowFront.style.display = 'none';
   } else if (_hidesInlineContext(sentence) && sentence?.reasoning_zh) {
-    // Knowledge mode (#931): same 💡 light bulb kahneman has, holding the
-    // model's "Fakt: … Warum: …" note about why it picked this passage. No
+    // Old knowledge-mode story (#931): same 💡 light bulb kahneman has, holding
+    // the model's "Fakt: … Warum: …" note about why it picked this passage. No
     // concept box — knowledge sentences have no chapter, concept_zh is empty.
-    //
-    // _currentSourceUrl stays EMPTY on purpose: since #790 source_url is an
-    // in-app hash link, and the popup's "open source" anchor is an <a href>
-    // meant for external pages — pointing it at /#knowledge-12 would navigate
-    // away mid-review. The 📄 button (in _renderNewsBackSource) is how the
-    // source gets opened here, in a modal that closes back onto the card.
+    // _currentSourceUrl stays EMPTY: the source item no longer exists (#1748).
     _conceptRow.style.display = '';
     _conceptEl.innerHTML = '';
     _conceptEl.style.display = 'none';
@@ -1437,12 +1426,6 @@ function revealAnswer() {
     _currentSourceUrl = '';
     _currentReasoningIsNews = false;
     _currentReasoningIsKnowledge = true;
-    // #1197: remember where the sentence came from so the popup can swap
-    // itself for the item's summary popup (in-app, no navigation).
-    _currentReasoningEpisode = {
-      id: _episodeIdFromSourceUrl(sentence.source_url),
-      title: sentence.source_title || '',
-    };
     _reasonBtn.style.display = '';
     // #1197: same 💡 on the front, before the flip.
     if (_reasonRowFront) _reasonRowFront.style.display = '';
@@ -1455,7 +1438,6 @@ function revealAnswer() {
     _currentSourceUrl = '';
     _currentReasoningIsNews = false;
     _currentReasoningIsKnowledge = false;
-    _currentReasoningEpisode = null;
     if (_reasonRowFront) _reasonRowFront.style.display = 'none';
   }
 

@@ -4,13 +4,11 @@ studying.
 
 Extraction is per format (epub.py / pdf.py); everything downstream is shared.
 `ingest_file()` below is the single entry point — routes/books.py does not
-call the format modules directly, for the same reason knowledge/ingest.py is
-the only way into the knowledge base: two parallel paths mean a bug fixed on
+call the format modules directly: two parallel paths mean a bug fixed on
 one of them comes back on the other (#643).
 
 Translating and annotating a page is deliberately *not* done here. That is
-knowledge/rendition.py's render_html(), the same pipeline the knowledge base
-uses, so a book page and an episode summary are annotated by identical rules.
+html_render.py's render_html() (moved from the removed knowledge base, #1748).
 """
 import logging
 import os

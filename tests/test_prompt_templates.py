@@ -87,28 +87,6 @@ def test_knowledge_template_keeps_json_example_braces():
         assert "{" + var + "}" not in rendered
 
 
-def test_podcast_prompt_presets_migrate_to_knowledge(db):
-    """issue #654: prompt_presets 里 mode='podcast' 的自定义版本要迁移到
-    'knowledge'，且迁移必须幂等（生产库每 2 分钟自动跑一次 init_db）。"""
-    conn = database.get_db()
-    conn.execute(
-        """INSERT INTO prompt_presets (mode, name, template, is_active, updated_at)
-           VALUES ('podcast', 'Saved', 'MY PODCAST TEMPLATE {words}', 1, datetime('now'))"""
-    )
-    conn.commit()
-    conn.close()
-
-    database.init_db()  # re-run the migration (simulates deploy.sh's 2-minute cron)
-
-    assert database.get_prompt_template("podcast") is None
-    assert database.get_prompt_template("knowledge") == "MY PODCAST TEMPLATE {words}"
-
-    # Idempotent: running init_db() again must not error or duplicate rows.
-    database.init_db()
-    presets = database.list_prompt_presets("knowledge")
-    assert len(presets) == 1
-
-
 def test_custom_template_roundtrip(db):
     """创建一个 preset 就地生效；重命名/改内容不改变生效状态；删除后回落默认。"""
     assert database.get_prompt_template("story") is None

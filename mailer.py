@@ -1,6 +1,5 @@
-"""Plain SMTP sender shared by the review reminder (#701) and, until it is
-removed, the podcast/knowledge notifications. Moved out of podcast.py (#1748)
-so the learning core no longer imports the discontinued podcast module."""
+"""Plain SMTP sender used by the review reminder (#701). Moved out of
+podcast.py (#1748); the podcast/knowledge notifications are gone."""
 
 from __future__ import annotations
 
@@ -16,16 +15,13 @@ logger = logging.getLogger(__name__)
 
 
 def _recipient() -> str:
-    """Env NOTIFY_EMAIL_TO first, then the legacy podcast_config 'email_to'
-    (read through getattr so this keeps working once that function is gone).
-    Empty string if nothing is configured."""
+    """Env NOTIFY_EMAIL_TO first, then the archived podcast_config 'email_to'
+    row (read only, via database.get_legacy_notify_email). Empty string if
+    nothing is configured."""
     to_addr = (os.environ.get("NOTIFY_EMAIL_TO") or "").strip()
     if to_addr:
         return to_addr
-    get_cfg = getattr(database, "get_podcast_config", None)
-    if get_cfg is not None:
-        return (get_cfg().get("email_to") or "").strip()
-    return ""
+    return database.get_legacy_notify_email()
 
 
 def send_mail(subject: str, body_html: str, *, context: str = "mail") -> bool:
@@ -34,8 +30,7 @@ def send_mail(subject: str, body_html: str, *, context: str = "mail") -> bool:
     is not an error, callers just don't record a send. `context` only labels
     the log line.
 
-    Shared by the podcast/knowledge notifications and the review reminder
-    (#701) so there is one place that knows how this mailbox is reached."""
+    One place that knows how this mailbox is reached (review reminder, #701)."""
     host = os.environ.get("SMTP_HOST")
     username = os.environ.get("SMTP_USERNAME")
     password = os.environ.get("SMTP_PASSWORD")

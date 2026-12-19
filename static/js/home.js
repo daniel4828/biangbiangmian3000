@@ -368,9 +368,7 @@ const _SIDE_MENU_ITEMS = `
       <button class="nav-btn" onclick="openBrowse()" title="Shortcut: B">Browse Cards</button>
       <button class="nav-btn" onclick="openStats()">Stats</button>
       <button class="nav-btn" onclick="openArchive()" title="Every generated story and every study session">📜 Archive</button>
-      <button class="nav-btn" onclick="openKnowledge()">🧠 Knowledge</button>
       <button class="nav-btn" onclick="openBooks()" title="Read an uploaded book">📚 Books</button>
-      <button class="nav-btn" onclick="openListeningShelf()" title="Everything you can listen to">🎧 Listening</button>
       <button class="nav-btn" onclick="openSettings()" title="Customize shortcuts">⚙ Settings</button>
       <button class="nav-btn" onclick="openCostModal()">API Costs</button>
       <button class="nav-btn" onclick="openImportModal()" title="Shortcut: Command+I">Import</button>
@@ -420,7 +418,7 @@ function _ensureSideMenu() {
 // gesture stays phone-only (< 1000px). State per browser in
 // localStorage.searchComposerHidden.
 // A touch starting in the right-edge strip belongs to the search-composer
-// swipe on phones; the other left-swipes (gloss mode, knowledge rows) skip it.
+// swipe on phones; the other left-swipes (gloss mode) skip it.
 function _isRightEdgeTouch(t) {
   return _isNarrow() && t.clientX > window.innerWidth - 28;
 }
@@ -464,13 +462,6 @@ function toggleSideMenuCollapsed() {
   try { localStorage.setItem('sideMenuCollapsed', collapsed ? '1' : '0'); } catch {}
 }
 
-// Home suggestions (podcast + knowledge picks) are off unless switched on (#1393).
-function homeDiscoveryEnabled() {
-  try { return localStorage.getItem('homeDiscovery') === '1'; } catch { return false; }
-}
-function setHomeDiscoveryEnabled(on) {
-  try { localStorage.setItem('homeDiscovery', on ? '1' : '0'); } catch {}
-}
 // "Unfinished Cards" row on the home page: off unless switched on.
 function homeUnfinishedEnabled() {
   try { return localStorage.getItem('homeUnfinished') === '1'; } catch { return false; }
@@ -525,11 +516,10 @@ function renderDecks(decks) {
   }
 
   document.getElementById('view-decks').innerHTML =
-    (homeDiscoveryEnabled() ? '<section id="home-discovery" aria-label="Today’s listening and reading"></section>' : '') + filteredSection +
+    filteredSection +
     '<div id="home-calendar" class="hcal-card"></div>' +
     '<div id="home-evolution" class="hcal-card"></div>' + regularSection;
   _renderHeaderLangTabs();
-  if (typeof initHomeDiscovery === 'function') initHomeDiscovery();
   if (typeof initHomeCalendar === 'function') initHomeCalendar();
   if (typeof initHomeEvolution === 'function') initHomeEvolution();
 }

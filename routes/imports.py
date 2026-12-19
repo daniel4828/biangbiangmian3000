@@ -311,8 +311,8 @@ def _validate_word_for_lang(word: str, lang: str) -> None:
 def _generate_and_import_word(word_zh: str, lang: str, deck_id: int,
                               due_offset_days: int, to_list: bool) -> dict:
     """Generate a full AI entry for word_zh and import it — the one code path
-    behind both the /api/add-word-ai background job and the Signal word inbox
-    (#1041, knowledge/signal_inbox.py). Raises on failure; never writes a
+    behind the /api/add-word-ai background job (the Signal word inbox, #1041,
+    was removed in #1748). Raises on failure; never writes a
     partial/garbage entry.
     """
     yaml_text = ai.generate_word_entry_yaml(word_zh, lang=lang)

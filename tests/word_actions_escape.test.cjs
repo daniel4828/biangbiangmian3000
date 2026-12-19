@@ -20,20 +20,23 @@ function setup() {
     body: { appendChild(node) { nodes.set(node.id, node); } },
   };
   const word = {word: '促销', definition_de: 'Werbung'};
-  const ctx = vm.createContext({document, _raFsOpen: true, _raFsKeysBound: false,
+  const ctx = vm.createContext({document, _pageOpen: true,
     _wordTableWords: [word], _glossWordIndex: new Map([['word', word]]),
     _escHtml: s => s, _placeWordActions() {}, setTimeout() {},
-    _raCloseFullscreen() { ctx._raFsOpen = false; },
   });
   // _wordGrammarHtml, _tapDayButtonsHtml and _bindTapDayButtons are helpers the
   // two openers call while building the panel; load the real ones.
-  for (const name of ['_raBindFsKeys', '_wordGrammarHtml', '_tapDayButtonsHtml', '_bindTapDayButtons',
+  for (const name of ['_wordGrammarHtml', '_tapDayButtonsHtml', '_bindTapDayButtons',
     '_openWordActions', '_openKnownWordActions', '_wordActionsOutside', '_wordActionsEscape', 'closeWordActions']) {
     const start = source.indexOf(`function ${name}(`);
     const end = source.indexOf('\n}', start) + 2;
     vm.runInContext(source.slice(start, end), ctx);
   }
-  ctx._raBindFsKeys();
+  // Stand-in for a page-level bubble Escape handler (a screen that closes on
+  // Escape): the popup must consume the first Escape before it runs.
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && ctx._pageOpen) { ctx._pageOpen = false; e.preventDefault(); }
+  });
   function press(key) {
     const event = {key, target: {}, stopped: false, defaultPrevented: false,
       preventDefault() { this.defaultPrevented = true; },
@@ -50,15 +53,15 @@ function setup() {
 }
 
 for (const opener of ['_openWordActions', '_openKnownWordActions']) {
-  test(`${opener}: Escape closes popup before player, and removes its listener`, () => {
+  test(`${opener}: Escape closes popup before the page, and removes its listener`, () => {
     const {ctx, nodes, press} = setup();
     ctx[opener](opener === '_openWordActions' ? 0 : 'word', {});
     const event = press('Escape');
     assert.equal(nodes.has('word-actions'), false);
-    assert.equal(ctx._raFsOpen, true);
+    assert.equal(ctx._pageOpen, true);
     assert.equal(event.defaultPrevented, true);
     press('Escape');
-    assert.equal(ctx._raFsOpen, false);
+    assert.equal(ctx._pageOpen, false);
   });
 }
 
@@ -72,7 +75,7 @@ test('non-Escape leaves popup open; closing and reopening keeps Escape working',
   ctx._openKnownWordActions('word', {});
   press('Escape');
   assert.equal(nodes.has('word-actions'), false);
-  assert.equal(ctx._raFsOpen, true);
+  assert.equal(ctx._pageOpen, true);
   press('Escape');
-  assert.equal(ctx._raFsOpen, false);
+  assert.equal(ctx._pageOpen, false);
 });

@@ -1,10 +1,10 @@
 """
-Code-based (AI-free) vocabulary annotation for podcast summaries (#638).
+Code-based (AI-free) new-word detection for Chinese text (#638); used by the
+book reader and the review cards' word table. (The podcast summary annotation
+that this module once also did was removed in #1748.)
 
-#631 asked the summarizing model to mark HSK5+ vocabulary with "pinyin/汉字".
-Models forget: the German summary regularly ships bare Chinese like "(浙江)",
-and the Chinese summary got no annotations at all. Everything needed to do it
-deterministically is already in the repo, so no AI call is involved here:
+Everything needed to do it deterministically is already in the repo, so no AI
+call is involved here (except the optional German gloss via translator.py):
 
   * `static/hsk_levels.json` — 4991 words with their HSK 1-6 level
   * `entries.word_zh`        — the words Daniel already studies (his collection)
@@ -16,20 +16,8 @@ A word is "new" when it is NOT in Daniel's collection AND is either HSK 5+ or
 absent from the HSK list entirely (per #638: annotate generously, a redundant
 annotation costs nothing, a missing one costs him a lookup).
 
-Two entry points, deliberately opposite because the two texts serve different
-purposes:
-
-  annotate_zh_summary()  Chinese summary -> inline "词（pīnyīn - Gloss）",
-                         first occurrence only, skips person/place names.
-  strip_chinese_annotations()
-                         German summary -> the opposite operation (#979):
-                         removes every parenthetical containing Chinese. The
-                         German summary is prose Daniel reads to understand the
-                         content, and the annotations #631 asked for buried it.
-
-annotate_zh_summary() is best-effort: any failure returns the original text
-unchanged, because losing a whole episode over a missing pinyin table would be
-absurd.
+Entry points: extract_new_words() and extract_all_words(). Both are
+best-effort: any failure returns an empty list rather than breaking the page.
 """
 import json
 import logging
@@ -319,126 +307,8 @@ def extract_all_words(text: str) -> list[dict]:
         return []
 
 
-def annotate_zh_summary(text: str) -> str:
-    """Annotate the first occurrence of every new word inline:
-    "对就业的影响" -> "对就业（jiùyè - Beschäftigung）的影响".
-
-    The text is rebuilt from the segmentation instead of being string-replaced:
-    jieba's tokens concatenate back to the exact input, and a token boundary is
-    the only place an annotation may go. Replacing by string would let a short
-    word ("模型") match inside a longer one already annotated ("大语言模型（…）")
-    and mangle it."""
-    if not text or not text.strip():
-        return text
-    try:
-        pairs = _segment(text)
-        if not pairs:
-            return text
-        new_words = set(_new_words_from_pairs(pairs))
-        if not new_words:
-            return text
-        # Every gloss in one request before the loop (#1140) — the loop used
-        # to call _gloss_de() per word, i.e. one HTTP request per word.
-        glosses = _gloss_de_many(sorted(new_words))
-        out, done = [], set()
-        for word, _pos in pairs:
-            out.append(word)
-            if word not in new_words or word in done:
-                continue
-            done.add(word)
-            py = pinyin_of(word)
-            gloss = glosses.get(word, "")
-            if not py and not gloss:
-                continue
-            note = f"{py} - {gloss}" if py and gloss else (py or gloss)
-            out.append(f"（{note}）")
-        return "".join(out)
-    except Exception as e:
-        logger.warning("zh_annotate: Chinese annotation failed — %s", e)
-        return text
-
-
-# A parenthesis group holding any Chinese at all: "(爱彼迎)",
-# "(jīngjì shuāituì/经济衰退)", "(Björn Höcke, déguó…/德国选择党图林根州主席)".
-# Nesting is not handled on purpose — the summaries never nest these.
-_CJK_PAREN_RE = re.compile(r" *[(（][^()（）]*[一-鿿][^()（）]*[)）]")
-
-
-def strip_chinese_annotations(text: str) -> str:
-    """Drop every parenthetical that contains Chinese from a German text (#979).
-
-    Until #979 the summary prompt asked for "pinyin/汉字" after any HSK5+
-    concept and for the Chinese name of every company, and annotate_de_summary()
-    added pinyin to whatever the model left bare — which buried the German prose
-    under annotations Daniel does not want to read. New summaries no longer
-    carry them, but every summary already in the database does, so this runs on
-    the READ path (database.podcast._hydrate) and cleans them all at once
-    instead of demanding a re-summarize of the whole knowledge base.
-
-    Only groups containing CJK are removed, so timestamps like "(ca. 12:30)" and
-    ordinary German parentheses survive. The Chinese summary is never passed
-    through here — its annotations are the learning material."""
-    if not text:
-        return text
-
-    def _drop(m: re.Match) -> str:
-        # Full-width brackets ("Ökologie（生态）zählt") carry no space of their
-        # own, so removing the group would glue the two words together.
-        after = m.string[m.end():m.end() + 1]
-        before = m.string[:m.start()][-1:]
-        glued = before and after and not before.isspace() and not after.isspace()
-        return " " if glued and after not in ".,;:!?)»" else ""
-
-    return _CJK_PAREN_RE.sub(_drop, text)
-
-
-# An inline gloss this module wrote into a Chinese text: a bracket group right
-# after a Chinese character holding "pīnyīn - Gloss", bare pinyin, or the older
-# model-written "pīnyīn/汉字" form. Content is required to look like one of
-# those — a plain German or Latin parenthetical ("（如Polymarket）", "（AI）",
-# "（2024）") is ordinary content and must survive.
-_TONE_MARKS = "āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜüńňǹḿ"
-_INLINE_GLOSS_RE = re.compile(
-    rf"(?<=[一-鿿])\s*[（(]\s*(?P<body>[^()（）]{{1,120}}?)\s*[)）]"
-)
-_LOOKS_LIKE_GLOSS_RE = re.compile(
-    rf"^[A-Za-z{_TONE_MARKS}][^()（）]*?(?: - |/)"
-)
-# Pinyin with no gloss behind it (the word had no translation). Latin letters
-# only AND at least one tone mark — without that second condition "（AI）" and
-# "（GmbH）" would go too.
-_BARE_PINYIN_RE = re.compile(rf"^[A-Za-z{_TONE_MARKS}\s]+$")
-_HAS_TONE_RE = re.compile(rf"[{_TONE_MARKS}]")
-
-
-def strip_inline_glosses(text: str) -> str:
-    """Drop the inline "词（pīnyīn - Gloss）" annotations from a Chinese text
-    (#1001).
-
-    Until #1001 zh_annotate wrote the pinyin and the German gloss of every new
-    word into the summary itself. Every word in the reader is now tappable
-    (#967) and holding Cmd / swiping left glosses all of them at once (#996),
-    so the parentheses are noise that breaks up the prose. New summaries carry
-    none, but every summary already in the database does — hence the READ path
-    (database.podcast._hydrate), which cleans them all at once and, being
-    read-only, is reversible by deleting this call.
-
-    Deliberately narrow: only a group that follows a Chinese character AND
-    whose content reads like one of our annotations ("pīnyīn - Gloss",
-    "pīnyīn/汉字") is removed. Ordinary parentheses — "（如Polymarket）",
-    "（AI）", "（2024）" — are the author's, not ours."""
-    if not text:
-        return text
-
-    def _drop(m: re.Match) -> str:
-        body = m.group("body")
-        if _LOOKS_LIKE_GLOSS_RE.match(body):
-            return ""
-        if _BARE_PINYIN_RE.match(body) and _HAS_TONE_RE.search(body):
-            return ""
-        return m.group(0)
-
-    return _INLINE_GLOSS_RE.sub(_drop, text)
+# (annotate_zh_summary / strip_chinese_annotations / strip_inline_glosses served
+# only the removed podcast summaries and were removed with them, #1748.)
 
 
 # ---------------------------------------------------------------------------
@@ -458,9 +328,7 @@ NON_CHINESE_TEXT_MAX_CJK = 0.10
 def cjk_ratio(text: str) -> float:
     """Fraction of `text`'s non-whitespace characters that are CJK (0.0 for
     empty text). The shared primitive behind every "which script is this
-    written in?" check in the app — podcast.py picks a translation direction
-    with it, ai.py and knowledge/rendition.py use it to catch a summary_de
-    that isn't German (#904)."""
+    written in?" check in the app (ai.py, lang_detect.py, books)."""
     stripped = re.sub(r"\s+", "", text or "")
     if not stripped:
         return 0.0

@@ -47,25 +47,3 @@ def test_german_audio_gets_its_own_cache_key():
     """The zh key formula stays bare so the existing cache survives (#1017
     reuses _cache_path's voice prefixing) — but German must not collide."""
     assert tts._cache_path("Ökologie", tts.GLOSS_VOICES["de"]) != tts._cache_path("Ökologie")
-
-
-def _app_js():
-    from frontend_source import app_js_source
-    return app_js_source()
-
-
-def test_playback_reads_each_part_in_its_own_language():
-    """A chunk is {text, lang} now: the gloss parts are German while the rest
-    of the sentence is the reading language, so playback may not fall back to
-    one language for the whole list."""
-    js = _app_js()
-    assert "_ttsUrl(_kTts.chunks[idx].text, _kTts.chunks[idx].lang)" in js
-    assert re.search(r"function _kTtsPlayAt[^}]*?const lang = activeLang\(\)", js) is None
-
-
-def test_mode_is_part_of_the_playback_cache_key():
-    """Switching mode changes what the parts are — reusing the old list would
-    resume in the middle of a different sentence."""
-    js = _app_js()
-    m = re.search(r"const key = `\$\{ep\.id\}[^`]*`", js)
-    assert m and "_kTtsMode" in m.group(0)

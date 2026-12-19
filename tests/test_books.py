@@ -2,7 +2,7 @@
 
 An uploaded German/English EPUB/PDF is cut into fixed-size pages once, then
 each page is translated and annotated on demand by the same pipeline the
-knowledge base uses (knowledge/rendition.render_html) and cached.
+book reader uses (books/html_render.render_html) and cached.
 
 What is worth pinning down here:
 
@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 import ai
 import books
 import database
-import knowledge.rendition
+import books.html_render
 import main
 from books.epub import BookExtractionError
 from books.paginate import paginate
@@ -51,7 +51,7 @@ def fake_render(monkeypatch):
     """Stand in for translate-then-annotate, counting how often it ran.
 
     Patched on routes.books, which is where the page endpoint looks it up —
-    the module-level import there means patching knowledge.rendition alone
+    the module-level import there means patching books.html_render alone
     would silently miss (#615's lesson about patching the name the caller
     actually reads).
     """
@@ -455,7 +455,7 @@ def test_translation_failure_is_reported_and_writes_nothing(tmp_db, tmp_path, mo
     book = _make_book(tmp_path)
 
     def _boom(html, lang, source="de"):
-        raise knowledge.rendition.RenditionError("translator unavailable")
+        raise books.html_render.RenditionError("translator unavailable")
 
     monkeypatch.setattr(book_routes, "render_html", _boom)
     resp = client.get(f"/api/books/{book['book_id']}/page/1?lang=zh")
@@ -528,17 +528,17 @@ def test_deleting_a_missing_book_is_a_404(tmp_db):
 # --- render_html (the shared pipeline) --------------------------------------
 
 def test_render_html_refuses_an_unknown_language():
-    with pytest.raises(knowledge.rendition.RenditionError):
-        knowledge.rendition.render_html("<p>Hallo</p>", "ru")
+    with pytest.raises(books.html_render.RenditionError):
+        books.html_render.render_html("<p>Hallo</p>", "ru")
 
 
 def test_render_html_raises_when_the_translator_fails(monkeypatch):
     def _boom(*a, **kw):
         raise RuntimeError("no network")
 
-    monkeypatch.setattr(knowledge.rendition, "_translate_html_strict", _boom)
-    with pytest.raises(knowledge.rendition.RenditionError):
-        knowledge.rendition.render_html("<p>Hallo</p>", "zh")
+    monkeypatch.setattr(books.html_render, "_translate_html_strict", _boom)
+    with pytest.raises(books.html_render.RenditionError):
+        books.html_render.render_html("<p>Hallo</p>", "zh")
 
 
 # --- PDF --------------------------------------------------------------------

@@ -3,8 +3,7 @@
 Upload an EPUB/PDF once (parsed and paginated in a background thread — a
 400-page book takes tens of seconds), then read it one page at a time in
 whichever language Daniel is studying. A page is translated and annotated on
-first view by knowledge/rendition.py's render_html() — the same pipeline the
-knowledge base uses — and cached, so re-reading and paging back are instant.
+first view by books/html_render.py's render_html() and cached, so re-reading and paging back are instant.
 
 Reading position is stored per (book, language): the same book read in
 Chinese and in French are two independent progressions through it.
@@ -23,7 +22,7 @@ from fastapi import APIRouter, Form, HTTPException, UploadFile
 import books
 from books.paginate import paginate as paginate_book
 from books.rendition import ChapterRenditionError, get_or_create_chapter_rendition
-from knowledge.rendition import RenditionError, render_html
+from books.html_render import RenditionError, render_html
 from languages import DEFAULT_LANG, is_valid_lang
 from routes.utils import ai_disabled
 
@@ -37,9 +36,8 @@ _SOURCE_LANGS = ("de", "en", "zh")
 
 # render_html() decides whether to skip translation by comparing its `source`
 # argument against languages.get_lang_config(lang)["translator_source"]
-# (knowledge/rendition.py's "already in the target language" branch). That
-# table spells Chinese "zh-CN" (the same convention knowledge/rendition.py's
-# _source_lang_of() uses), so a book stored with source_lang='zh' has to be
+# (books/html_render.py's "already in the target language" branch). That
+# table spells Chinese "zh-CN", so a book stored with source_lang='zh' has to be
 # translated to that code before being handed to render_html() — otherwise
 # "zh" != "zh-CN" and a Chinese book would get round-tripped through Google
 # Translate for no reason on every uncached page (#1050).
@@ -206,20 +204,14 @@ def patch_book(book_id: int, body: dict):
 
 @router.delete("/api/books/{book_id}")
 def delete_book(book_id: int):
-    """Delete a book, its pages, its cached renditions, its read-along audio
-    tracks (#1050) and the uploaded file.
+    """Delete a book, its pages, its cached renditions and the uploaded file.
 
-    An unwatched leak here is exactly the kind of bug #1054 (uploaded
-    audiobooks, hundreds of MB per mp3) would turn into a full disk instead
-    of a cosmetic one — so read-along audio is cleaned up with the same
-    care as the uploaded file it sits next to.
+    Archived read-along audio rows/files of an earlier version (#1050) are
+    left alone: that feature was removed in #1748, its data stays.
     """
     book = database.get_book(book_id)
     if not book:
         raise HTTPException(status_code=404, detail="Book not found")
-    # Must run before delete_book() — it looks pages up by book_id, and
-    # book_pages cascades away the moment the book row does.
-    audio_paths = database.delete_audio_tracks_for_book(book_id)
     database.delete_book(book_id)
     path = book.get("file_path")
     if path and os.path.isfile(path):
@@ -227,11 +219,6 @@ def delete_book(book_id: int):
             os.remove(path)
         except OSError as e:  # the row is gone either way; say so in the log
             logger.warning("books: could not delete %s — %s", path, e)
-    for audio_path in audio_paths:
-        try:
-            os.remove(audio_path)
-        except OSError:
-            pass  # already gone (or never written) — not a failure worth reporting
     return {"deleted": True}
 
 
@@ -239,11 +226,8 @@ def render_book_page(book: dict, page: dict, lang: str) -> tuple[str, list[dict]
     """(text, new_words, cached) for one page of `book` in `lang`, generating
     and caching it on a miss.
 
-    Shared by GET .../page (the reading view) and routes/audio.py's
-    book_page track builder (#1050) — one implementation of "check the
-    rendition cache, else render_html() and save it", not two copies that
-    drift the way #643 warns about. Raises RenditionError on failure;
-    nothing is written to the database in that case.
+    "Check the rendition cache, else render_html() and save it". Raises
+    RenditionError on failure; nothing is written to the database in that case.
     """
     cached = database.get_book_rendition(book["id"], page["page_no"], lang)
     if cached:

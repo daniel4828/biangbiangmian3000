@@ -199,7 +199,7 @@ try:
     import uvicorn
 
     from offline import LOCAL_MODE, OFFLINE_MODE
-    from routes import decks, review, story, browse, imports, podcast as podcast_routes, knowledge as knowledge_routes, dictionary as dictionary_routes, tasks as tasks_routes, books as books_routes, mailbox as mailbox_routes, audio as audio_routes, ai_settings as ai_settings_routes, words as words_routes
+    from routes import decks, review, story, browse, imports, dictionary as dictionary_routes, tasks as tasks_routes, books as books_routes, ai_settings as ai_settings_routes, words as words_routes
 
     @asynccontextmanager
     async def lifespan(app):
@@ -350,82 +350,8 @@ try:
             return await call_next(request)
         return _unauthorized(request)
 
-    # Last-activity timestamp (#1053): scripts/audio_worker.py must only run
-    # whisper.cpp while Daniel is not using the server (it pins 3/4 CPU cores
-    # for hours), so something has to record "when did a human last actually
-    # do something here" for the worker to check against.
-    #
-# Two independent filters, because there are two different ways a request
-    # can arrive without a human behind it:
-    #
-    # 1. A BROWSER POLLING BY ITSELF. The header task indicator (#821) hits
-    #    /api/tasks every few seconds from every open tab, /api/mode is polled
-    #    every 60s in LOCAL_MODE, and every *-progress endpoint is polled while
-    #    something loads. A tab merely left open would otherwise look like
-    #    Daniel is at the keyboard forever. Prefix-matched, so a progress
-    #    endpoint with a path parameter (".../progress/{job_id}") is caught too.
-    #
-    # 2. THIS SERVER'S OWN CRON JOBS (#1071). scripts/due_check.py (every 5
-    #    minutes) and scripts/podcast_check.py (every 15) don't touch the
-    #    database directly the way knowledge_mail_check.py does — they make an
-    #    HTTP request to this very app. That 5-minute heartbeat kept the
-    #    timestamp permanently fresh, so audio_worker.py's "30 minutes idle"
-    #    gate NEVER opened and the queue never moved — while the log calmly
-    #    reported "1 分钟前还有动作", which looks completely normal.
-    #
-    #    The fix is NOT to add those two paths to the list below: the next cron
-    #    written against the HTTP API would silently bring the bug back. The
-    #    real dividing line is WHO is calling — a human is a browser holding
-    #    the signed session cookie (#666), while a script authenticates with
-    #    Basic Auth (curl/requests). So activity is only recorded for
-    #    cookie-authenticated requests. (iOS shortcuts open /add in a browser,
-    #    so they carry the cookie and still count.)
-    _ACTIVITY_EXCLUDED_PREFIXES = (
-        "/api/tasks",
-        "/api/mode",
-        "/api/sync/progress",
-        "/api/story-progress",
-        "/api/tts-progress",
-        "/api/add-word-ai/progress",
-        "/api/books/upload-progress",
-    )
-    _last_activity_write = [0.0]  # single-element list so the closure below can mutate it
-
-    @app.middleware("http")
-    async def record_activity(request: Request, call_next):
-        response = await call_next(request)
-        path = request.url.path
-        # A 401 means the request was never actually authenticated (or auth
-        # is on and the cookie/Basic check failed) — that must not count as
-        # activity, or a bot hammering the login page would keep the worker
-        # locked out forever.
-        if response.status_code == 401:
-            return response
-        if any(path.startswith(p) for p in _ACTIVITY_EXCLUDED_PREFIXES):
-            return response
-        # Filter 2 (#1071): a valid session cookie means a browser, i.e. a
-        # person. Basic Auth means a script — including this server's own cron
-        # jobs, whose heartbeat is what broke the worker in the first place.
-        # With auth switched off entirely (run.dev.sh, LOCAL_MODE) there is no
-        # cookie to check, so every non-polling request counts, as before —
-        # those instances don't run the worker anyway.
-        if _AUTH_ENABLED:
-            cookie = request.cookies.get(_SESSION_COOKIE, "")
-            if not (cookie and _session_cookie_valid(cookie)):
-                return response
-        now = time.time()
-        # Throttled to once/minute — this fires on nearly every request, and
-        # writing app_settings on every single one would wear a hole in the
-        # table for no benefit: the worker only ever checks "within the last
-        # 30 minutes" (scripts/audio_worker.py), so minute-level resolution
-        # is more than enough.
-        if now - _last_activity_write[0] >= 60:
-            _last_activity_write[0] = now
-            try:
-                database.set_app_setting("last_user_activity", str(now))
-            except Exception as e:
-                logger.warning("record_activity: failed to write last_user_activity: %s", e)
-        return response
+    # The "last_user_activity" middleware (#1053) only served the idle gate of
+    # scripts/audio_worker.py; it was removed with the audio queue (#1748).
 
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
@@ -513,20 +439,10 @@ try:
             "Expires": "0",
         })
 
-    # Standalone knowledge-base page (#681): the /add counterpart for material —
-    # paste a link or an article body from the phone without loading the app.
-    @app.get("/save")
-    def save_material_page():
-        return FileResponse("static/save.html", headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        })
-
     # Standalone AI dictionary page (#746): the /add counterpart for lookups —
     # type a word/phrase/sentence and get a structured, option-by-option
     # translation with a one-tap add into ★ List. Same "no app.js" reasoning
-    # as /add and /save: bookmarkable/home-screen, opens fast.
+    # as /add: bookmarkable/home-screen, opens fast.
     @app.get("/dict")
     def dictionary_page():
         return FileResponse("static/dict.html", headers={
@@ -544,31 +460,6 @@ try:
             "Pragma": "no-cache",
             "Expires": "0",
         })
-
-    # Bookmarkable knowledge-base tab links (#704): /knowledge/videos is the
-    # browsing counterpart to /add and /save — a clean URL for the iPhone home
-    # screen that lands on one sub-tab. Unlike those two this is *not* a
-    # standalone page: browsing needs the full app (detail view, new-word
-    # table, process buttons), so it just redirects into the app's hash route.
-    # Plural and singular both work, and an unrecognized kind falls back to
-    # podcasts rather than 404ing — same reasoning as the `day` parameter in
-    # #686: getting to the knowledge base is the point, don't fail over a typo.
-    _KNOWLEDGE_TAB_KINDS = {
-        "podcast": "podcast", "podcasts": "podcast",
-        "video": "video", "videos": "video",
-        # Reels are a frontend-only split of kind='video' (#764), but the
-        # bookmarkable URL has to exist all the same — /knowledge/reels is
-        # exactly the link Daniel wants on his home screen.
-        "reel": "reel", "reels": "reel", "instagram": "reel",
-        "article": "article", "articles": "article",
-        "newsletter": "newsletter", "newsletters": "newsletter",
-        "audiobook": "audiobook", "audiobooks": "audiobook",
-    }
-
-    @app.get("/knowledge/{kind}")
-    def knowledge_tab_page(kind: str):
-        tab = _KNOWLEDGE_TAB_KINDS.get(kind.lower(), "podcast")
-        return RedirectResponse(f"/#knowledge-{tab}", status_code=303)
 
     # Running-version info (issue #450): read the current commit once at
     # startup — deploy.sh restarts the process on every deploy, so process
@@ -609,14 +500,10 @@ try:
     app.include_router(story.router)
     app.include_router(browse.router)
     app.include_router(imports.router)
-    app.include_router(podcast_routes.router)
-    app.include_router(knowledge_routes.router)
     app.include_router(words_routes.router)
     app.include_router(dictionary_routes.router)
     app.include_router(tasks_routes.router)
     app.include_router(books_routes.router)
-    app.include_router(mailbox_routes.router)
-    app.include_router(audio_routes.router)
     app.include_router(ai_settings_routes.router)
     # Sync only makes sense on a laptop copy — on the server these routes must
     # not exist at all, or a stray call would overwrite production (#625).

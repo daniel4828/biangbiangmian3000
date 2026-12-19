@@ -32,12 +32,6 @@ import pytest
 
 
 def pytest_configure(config):
-    # #1054: test_youtube_audiobook.py's autouse "no real metadata/download"
-    # fixture stubs knowledge.youtube.fetch_duration/download_audio as
-    # tripwires — but the tests exercising those two functions directly need
-    # to opt out of that tripwire (they stub subprocess.run instead, one
-    # level lower). Registering the marker here avoids a
-    # PytestUnknownMarkWarning on every one of those tests.
     config.addinivalue_line(
         "markers",
         "tense_focus: test exercises tense_focus itself (the autouse fixture that "
@@ -47,12 +41,6 @@ def pytest_configure(config):
         "markers",
         "weighted_persons: Zeit-des-Tages test of the frequency-weighted person "
         "rotation (#1479); the other tense_focus tests pin the even rotation",
-    )
-    config.addinivalue_line(
-        "markers",
-        "real_youtube_calls: test exercises knowledge.youtube's own "
-        "fetch_duration/download_audio (stubs subprocess.run instead) and "
-        "must skip the autouse tripwire that stubs those functions themselves",
     )
 
 

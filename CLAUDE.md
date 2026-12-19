@@ -228,7 +228,7 @@ decks → stories → story_sentences → entries（外键）
 
 - 所有数据库访问通过 `database/` 包——其他文件不写原始 SQL（`import database` 仍然有效）
 - 保持 `ai.py` 简洁——每种提示词类型对应一个函数；AI 返回的格式错误 JSON 始终用 try/except + 回退处理
-- 允许的外部依赖：`fastapi`、`uvicorn`、`anthropic`、`openai`、`edge-tts`、`pyyaml`、`python-multipart`、`jieba`、`pypinyin`、`alibabacloud_tingwu20230930`、`zhconv`（NotebookLM 转录繁转简，#500）（播客通义听悟转录主力，#498，官方 SDK）、`notebooklm-py`（播客 NotebookLM 可选转录，#486，非官方库，凭据文件一次性从本地拷到服务器，见 `scripts/README.md`）、`youtube-transcript-api`（知识库 YouTube 字幕摄取，#651）、`trafilatura`（知识库文章正文抽取，#652）、`pypdf` + `python-docx`（知识库文件上传，#835；`pypdf` 同时供书籍阅读器读 PDF，#836）。**EPUB 走标准库解析，不加 `ebooklib`/`beautifulsoup4`**（#836）。新增依赖必须同步更新 `requirements.txt`。播客转录链的 Whisper/NotebookLM 两条路径（听悟提交直链不需要）需要系统级 `ffmpeg`（`apt install ffmpeg`，不是 Python 依赖，缺失时该功能自动跳过）
+- 允许的外部依赖：`fastapi`、`uvicorn`、`anthropic`、`openai`、`edge-tts`、`pyyaml`、`python-multipart`、`jieba`、`pypinyin`、`pypdf`（书籍阅读器读 PDF，#836）、`argon2-cffi`（账号密码哈希）。播客/知识库/转录相关依赖（`alibabacloud_tingwu20230930`、`zhconv`、`notebooklm-py`、`youtube-transcript-api`、`trafilatura`、`python-docx`）已于 #1748 随功能移除。**EPUB 走标准库解析，不加 `ebooklib`/`beautifulsoup4`**（#836）。新增依赖必须同步更新 `requirements.txt`
 - 前端无构建步骤——直接编辑 `static/` 下的文件
 - API 密钥只从环境变量读取，绝不写入代码或仓库
 - **不要在 8000 端口跑测试服务器**——Daniel 的浏览器连着它

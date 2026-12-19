@@ -4,8 +4,7 @@
 //
 // Upload a German/English EPUB or PDF, then read it page by page in whichever
 // language is being studied. Each page is translated and annotated server-side
-// on first view (knowledge/rendition.py's render_html — the same pipeline the
-// knowledge base uses) and cached, so paging back is instant and paging
+// on first view and cached, so paging back is instant and paging
 // forward is only slow the first time through.
 //
 // The reader deliberately prefetches the next page as soon as one is shown:
@@ -14,7 +13,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 const _bookState = { bookId: null, pageNo: 1, pageId: null, pageCount: 0, lang: 'zh', loading: false,
-                     title: '', author: '' };  // #1082: for _raOwnerForBookPage's mini-player label
+                     title: '', author: '' };
 let _bookLangs = null;   // [{code, name}] from /api/langs?available=1
 
 // Every registered language, not just the ones already in use: a book is a new
@@ -230,17 +229,6 @@ async function _showBookPage(pageNo) {
   const id = _bookState.bookId;
   if (!id || _bookState.loading) return;
   _bookState.loading = true;
-  // #1082: turning the page no longer stops audio that's actually playing —
-  // same reasoning as closeKnowledgeDetail: a page turn just means THIS
-  // container's DOM is about to be replaced, not that Daniel wants the
-  // reading to stop (if the page currently playing is a different one than
-  // the one being turned to, _raBarHtml renders a "Play this instead"
-  // affordance for the new page rather than silently taking over). Only the
-  // DOM-bound highlight is torn down here; _raAfterRender rebuilds it
-  // against whichever page's container next becomes the active player's.
-  if (window.CSS && CSS.highlights) CSS.highlights.delete('readalong');
-  _raPlayer.map = null;
-  _raPlayer.mapReason = '';
   document.getElementById('view-books-content').innerHTML =
     '<p class="keymap-hint">Translating this page…</p>';
   let page;
@@ -269,27 +257,10 @@ async function _showBookPage(pageNo) {
 
 // Render the page after this one into the server-side cache while Daniel
 // reads. The response is thrown away — the point is the cached rendition.
-// #1050: also warms next page's read-along audio track, but ONLY if this
-// page already has a ready one — otherwise every page turn in a book Daniel
-// isn't using read-along for would silently start paying for a TTS run
-// nobody asked for.
 function _prefetchBookPage(pageNo) {
   const id = _bookState.bookId;
   if (!id || pageNo > _bookState.pageCount) return;
-  const wantAudio = !!_raTrackFor(_raOwnerForBookPage(_bookState.pageId, _bookState.lang));
   fetch(`/api/books/${id}/page/${pageNo}?lang=${encodeURIComponent(_bookState.lang)}`)
-    .then(r => wantAudio && r.ok ? r.json() : null)
-    .then(page => { if (page && page.page_id) _prefetchBookAudio(page.page_id, _bookState.lang); })
-    .catch(() => {});
-}
-
-// Never synthesizes more than this one page ahead — a whole book is hours
-// of server CPU. Failure is silent: this only saves Daniel a wait, it isn't
-// the feature itself.
-function _prefetchBookAudio(pageId, lang) {
-  const owner = _raOwnerForBookPage(pageId, lang);
-  api('POST', `/api/audio/track?owner_kind=${owner.kind}&owner_id=${owner.id}` +
-    `&lang=${encodeURIComponent(owner.lang)}&variant=${encodeURIComponent(owner.variant)}`)
     .catch(() => {});
 }
 
@@ -299,8 +270,6 @@ function _renderBookPage(page) {
   const atStart = page.page_no <= 1;
   const atEnd = page.page_no >= page.page_count;
   _bookState.pageId = page.page_id;
-  // #1082: so _raOwnerForBookPage can label the mini player without having
-  // to thread title/author through every call site that builds an owner.
   _bookState.title = page.title;
   _bookState.author = page.author || '';
   document.getElementById('view-books-content').innerHTML = `
@@ -312,7 +281,6 @@ function _renderBookPage(page) {
         ${_bookLangOptions(page.lang)}
       </select>
     </div>
-    <div id="book-readalong-bar">${_raBarHtml(_raOwnerForBookPage(page.page_id, page.lang))}</div>
     <div class="keymap-panel book-page" id="book-page-text">${_summaryZhHtml(page.text || '')}</div>
     <div class="book-reader-nav">
       <button class="btn-secondary" onclick="turnBookPage(-1)" ${atStart ? 'disabled' : ''}>← Prev</button>
@@ -327,12 +295,6 @@ function _renderBookPage(page) {
       ${wordTableHtml('Nothing above your level on this page.')}
     </div>`;
   _makeWordsTappable(document.querySelector('#view-books-content .book-page'));
-  // #1050: must run AFTER _makeWordsTappable() — same ordering requirement
-  // _renderKnowledgeDetail follows for the episode case (see its comment):
-  // it inserts the .tap-word spans the read-along map has to walk around,
-  // and the container needs to already be live DOM for the TreeWalker to
-  // find anything.
-  _raAfterRender(_raOwnerForBookPage(page.page_id, page.lang));
 }
 
 function turnBookPage(delta) {
@@ -348,20 +310,6 @@ function jumpToBookPage(value) {
     return;
   }
   _showBookPage(page);
-}
-
-// Refreshes just the read-along bar (and its highlight map) inside the
-// currently displayed book page, without rebuilding the whole page — a full
-// _renderBookPage() re-render on every track-generation callback would cost
-// scroll position for nothing, same reasoning as _raUpdateBar() vs a full
-// _renderKnowledgeDetail() on every playback tick.
-function _refreshBookReadalongBar(pageId) {
-  if (_bookState.pageId !== pageId) return;   // navigated away already
-  const el = document.getElementById('book-readalong-bar');
-  if (!el) return;
-  const owner = _raOwnerForBookPage(pageId, _bookState.lang);
-  el.innerHTML = _raBarHtml(owner);
-  _raAfterRender(owner);
 }
 
 // Switching language re-reads the same page in the new one; each language
@@ -603,16 +551,10 @@ async function openBookChapterSummary(bookId, number) {
   }
 }
 
-// ── Chat about a knowledge item (#945) ──────────────────────────────────────
-// Follow-up questions about the material, saved server-side so they are still
-// there on the next visit. Every message is rendered with textContent — the
-// answers are model-written text and never touch innerHTML (same rule /dict
-// follows, #746).
-
-// The model dropdown's options. static/index.html already carries two copies
-// of this list for the story modals; this is deliberately a third *place* but
-// the only one in JS — do not add a fourth by copying it into a template
-// string somewhere else.
+// The model dropdown's options, used by the header-search composer (review.js).
+// static/index.html already carries two copies of this list for the story
+// modals; this is deliberately a third *place* but the only one in JS — do not
+// add a fourth by copying it into a template string somewhere else.
 const KNOWLEDGE_CHAT_MODELS = [
   ['gpt-6-luna', 'GPT-6 Luna — OpenAI, default'],
   ['gpt-6-sol', 'GPT-6 Sol — OpenAI, balanced'],
@@ -633,629 +575,6 @@ const KNOWLEDGE_CHAT_MODELS = [
   ['gpt-5.6-terra', 'GPT-5.6 Terra — OpenAI, balanced'],
   ['gpt-5.6-sol', 'GPT-5.6 Sol — OpenAI flagship'],
 ];
-
-function _knowledgeChatModel() {
-  const saved = localStorage.getItem('knowledgeChatModel');
-  return KNOWLEDGE_CHAT_MODELS.some(m => m[0] === saved) ? saved : KNOWLEDGE_CHAT_MODELS[0][0];
-}
-
-// The chat panel's markup. Rendered only when the item actually has material
-// to talk about — an input box that could only ever produce a 400 is worse
-// than no box at all.
-function _knowledgeChatHtml(ep) {
-  const hasMaterial = !!((ep.transcript_zh || '').trim() || (ep.summary_de || '').trim());
-  if (!hasMaterial) return '';
-  const current = _knowledgeChatModel();
-  const options = KNOWLEDGE_CHAT_MODELS
-    .map(([value, label]) => `<option value="${_escHtml(value)}"${value === current ? ' selected' : ''}>${_escHtml(label)}</option>`)
-    .join('');
-  return `
-    <div class="keymap-panel">
-      <h2 class="keymap-heading">💬 Chat</h2>
-      <div id="knowledge-chat-log" class="knowledge-chat-log"></div>
-      <div class="knowledge-chat-input">
-        <textarea id="knowledge-chat-text" class="edit-input" rows="2"
-                  placeholder="Ask about this text… (Ctrl/⌘+Enter to send)"
-                  onkeydown="_knowledgeChatKey(event)"></textarea>
-        <div class="knowledge-chat-controls">
-          <select id="knowledge-chat-model" class="edit-input" onchange="_knowledgeChatModelChanged(this)">${options}</select>
-          <button id="knowledge-chat-send" class="btn-secondary" onclick="doKnowledgeChatSend()">Send</button>
-          <button id="knowledge-chat-clear" class="btn-secondary" onclick="doKnowledgeChatClear()">🗑 Clear chat</button>
-        </div>
-      </div>
-    </div>`;
-}
-
-function _knowledgeChatModelChanged(sel) {
-  localStorage.setItem('knowledgeChatModel', sel.value);
-}
-
-function _knowledgeChatKey(ev) {
-  if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
-    ev.preventDefault();
-    doKnowledgeChatSend();
-  }
-}
-
-// Append one message bubble. textContent only, so a model that writes markup
-// gets displayed, not executed.
-function _appendKnowledgeChatMessage(msg) {
-  const log = document.getElementById('knowledge-chat-log');
-  if (!log) return;
-  const empty = log.querySelector('.knowledge-chat-empty');
-  if (empty) empty.remove();
-  const row = document.createElement('div');
-  row.className = 'knowledge-chat-msg knowledge-chat-' + (msg.role === 'assistant' ? 'ai' : 'me');
-  const who = document.createElement('div');
-  who.className = 'knowledge-chat-who';
-  who.textContent = msg.role === 'assistant' ? (msg.model || 'AI') : 'You';
-  const body = document.createElement('div');
-  body.className = 'knowledge-chat-body';
-  body.textContent = msg.content || '';
-  row.appendChild(who);
-  row.appendChild(body);
-  log.appendChild(row);
-  log.scrollTop = log.scrollHeight;
-}
-
-function _renderKnowledgeChatLog(messages) {
-  const log = document.getElementById('knowledge-chat-log');
-  if (!log) return;
-  log.textContent = '';
-  if (!messages.length) {
-    const hint = document.createElement('p');
-    hint.className = 'keymap-hint knowledge-chat-empty';
-    hint.textContent = 'No questions asked about this item yet.';
-    log.appendChild(hint);
-    return;
-  }
-  messages.forEach(_appendKnowledgeChatMessage);
-}
-
-// Loaded after the detail view renders. A failed load shows why instead of an
-// empty log that looks like "you never asked anything".
-async function _loadKnowledgeChat(episodeId) {
-  if (!document.getElementById('knowledge-chat-log')) return;
-  try {
-    const data = await api('GET', `/api/knowledge/${episodeId}/chat`);
-    if (_podcastDetailEpisodeId !== episodeId) return; // navigated away
-    _renderKnowledgeChatLog(data.messages || []);
-  } catch (e) {
-    const log = document.getElementById('knowledge-chat-log');
-    if (log) log.textContent = 'Could not load the chat: ' + (e.message || 'error');
-  }
-}
-
-async function doKnowledgeChatSend() {
-  const box = document.getElementById('knowledge-chat-text');
-  const btn = document.getElementById('knowledge-chat-send');
-  const id = _podcastDetailEpisodeId;
-  if (!box || !btn || !id) return;
-  const message = box.value.trim();
-  if (!message) return;
-  const model = document.getElementById('knowledge-chat-model')?.value || undefined;
-  btn.disabled = true;
-  btn.textContent = 'Thinking…';
-  try {
-    const data = await api('POST', `/api/knowledge/${id}/chat`, { message, model });
-    if (_podcastDetailEpisodeId !== id) return; // navigated away mid-answer
-    (data.messages || []).forEach(_appendKnowledgeChatMessage);
-    // Only clear the box once the turn is safely stored — a failed call must
-    // leave his question where he can just press Send again.
-    box.value = '';
-  } catch (e) {
-    showError(e.message || 'Chat failed');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Send';
-  }
-}
-
-async function doKnowledgeChatClear() {
-  const id = _podcastDetailEpisodeId;
-  const log = document.getElementById('knowledge-chat-log');
-  if (!id || !log) return;
-  // Nothing stored yet: the DELETE would honestly 404 (the route refuses to
-  // pretend), which as an error popup would just be confusing noise here.
-  if (!log.querySelector('.knowledge-chat-msg')) return;
-  if (!await showConfirm('Delete this conversation? This cannot be undone.')) return;
-  try {
-    await api('DELETE', `/api/knowledge/${id}/chat`);
-  } catch (e) {
-    showError(e.message || 'Could not clear the chat');
-    return;
-  }
-  _renderKnowledgeChatLog([]);
-}
-
-// ---------------------------------------------------------------------------
-// 📬 Mailbox (#960)
-//
-// Daniel subscribes to newsletters with his Gmail address and picks what is
-// worth reading here — the same "process" button a podcast episode has. The
-// list is a live IMAP view, never a mirror: every render re-fetches, so it
-// can't go stale against the real inbox, and nothing about his mail is
-// stored on the server unless he presses Process on it.
-// ---------------------------------------------------------------------------
-
-const _MAILBOX_PAGE = 50;
-
-const _mailboxState = {
-  offset: 0,
-  query: '',
-  total: 0,
-  uidvalidity: '',
-  messages: [],
-  busy: null,     // uid currently being processed — one at a time, see below
-  notice: null,   // {text, error} shown under the toolbar
-  range: 'week',  // 'week' | 'month' | 'all' (#968) — this week by default
-  hidden: 0,      // mails from blocked senders left out of this page
-  senders: null,  // aggregated sender list, loaded on first switch
-  sendersBusy: null,
-};
-
-// This page has no toast mechanism to borrow (the rest of the app reports
-// per-row results in the button itself), so results land in one line under
-// the toolbar. Cleared on every navigation so a stale "Processing…" can't
-// outlive the page it belonged to.
-function _mailboxNotice(text, error) {
-  _mailboxState.notice = text ? { text, error: !!error } : null;
-  // The same senders are reachable from two screens (#988): the ⚡ button on
-  // an inbox row and the Subscriptions list. Re-render whichever is on screen
-  // — repainting the inbox over the Subscriptions screen would swap the page
-  // out from under the click that caused it.
-  if (_knowledgeScreen === 'subs') _renderKnowledgeSubs();
-  else _renderMailbox();
-}
-
-async function openMailbox() {
-  navPush('knowledge:mailbox');
-  _mailboxState.offset = 0;
-  _mailboxState.query = '';
-  _mailboxState.notice = null;
-  _clearPodcastPoll();
-  _podcastCurrentFeedId = null;
-  _knowledgeScreen = 'mailbox';
-  showView('knowledge');
-  await _loadMailbox();
-}
-
-async function _loadMailbox() {
-  _mailboxState.notice = null;
-  const el = document.getElementById('view-knowledge-content');
-  if (!el) return;
-  // Keep the chrome around the placeholder: a slow or failing mailbox must
-  // still say which screen it is.
-  el.innerHTML = `${_mailboxTabs()}<p class="keymap-hint">Loading inbox…</p>`;
-  try {
-    const params = new URLSearchParams({
-      offset: _mailboxState.offset,
-      limit: _MAILBOX_PAGE,
-      range: _mailboxState.range,
-    });
-    if (_mailboxState.query) params.set('q', _mailboxState.query);
-    const data = await api('GET', `/api/mailbox?${params}`);
-    _mailboxState.total = data.total || 0;
-    _mailboxState.uidvalidity = data.uidvalidity || '';
-    _mailboxState.messages = data.messages || [];
-    _mailboxState.hidden = data.hidden || 0;
-    _renderMailbox();
-  } catch (e) {
-    // The server's message says which of the two it is — mailbox
-    // unreachable vs. credentials missing — so it is shown verbatim
-    // rather than replaced by a generic "could not load".
-    el.innerHTML = `${_mailboxTabs()}<p class="keymap-hint">Could not load the inbox: ${_escHtml(e.message || 'error')}</p>`;
-  }
-}
-
-function _mailboxDate(raw) {
-  const d = new Date(raw);
-  if (isNaN(d)) return _escHtml(raw || '');
-  return d.toLocaleDateString(undefined, { day: '2-digit', month: '2-digit', year: '2-digit' });
-}
-
-const _MAILBOX_RANGES = [['week', 'This week'], ['month', '4 weeks'], ['all', 'All']];
-
-function _mailboxRangePicker() {
-  return `<select class="opt-input mailbox-range" onchange="setMailboxRange(this.value)">
-    ${_MAILBOX_RANGES.map(([v, label]) =>
-      `<option value="${v}"${_mailboxState.range === v ? ' selected' : ''}>${label}</option>`).join('')}
-  </select>`;
-}
-
-function setMailboxRange(range) {
-  _mailboxState.range = range;
-  _mailboxState.offset = 0;
-  // The sender counts are per range, so a cached scan for the old range
-  // must not be shown under the new one's label.
-  _mailboxState.senders = null;
-  if (_knowledgeScreen === 'subs') _loadMailboxSenders();
-  else _loadMailbox();
-}
-
-// The inbox screen's chrome. Subscribing/unsubscribing is deliberately NOT a
-// tab here any more (#988) — it lives on the Subscriptions screen, so that
-// "where do I manage what I get" has exactly one answer.
-function _mailboxTabs() {
-  return `
-    <div class="knowledge-header">
-      <h2 class="keymap-heading" style="margin:0">Inbox</h2>
-      <span style="flex:1"></span>
-      <button class="btn-secondary" onclick="openKnowledgeSubs('newsletters')"
-              title="Manage which senders are processed automatically">📡 Subscriptions</button>
-    </div>`;
-}
-
-async function _loadMailboxSenders(refresh) {
-  const el = document.getElementById('view-knowledge-content');
-  if (el) el.innerHTML = `${_subsTabsHtml()}<p class="keymap-hint">Scanning the mailbox…</p>`;
-  try {
-    const data = await api('GET',
-      `/api/mailbox/senders?range=${_mailboxState.range}${refresh ? '&refresh=1' : ''}`);
-    _mailboxState.senders = data.senders || [];
-    // A scan failure still returns the configured senders, so unsubscribing
-    // works even while IMAP is down — but say so rather than showing a list
-    // that silently lost everyone Daniel never subscribed to.
-    _mailboxState.notice = data.error
-      ? { text: `Could not read the mailbox (${data.error}) — showing subscribed senders only.`, error: true }
-      : null;
-    _renderMailboxSenders();
-  } catch (e) {
-    if (el) el.innerHTML = `${_subsTabsHtml()}<p class="keymap-hint">Could not load senders: ${_escHtml(e.message || 'error')}</p>`;
-  }
-}
-
-function _renderMailboxSenders() {
-  if (_knowledgeScreen !== 'subs') return;
-  _renderKnowledgeSubs();
-}
-
-function _mailboxSendersBodyHtml() {
-  const st = _mailboxState;
-  const rows = (st.senders || []).map(sn => {
-    const busy = st.sendersBusy === sn.address;
-    return `
-      <div class="mailbox-row${sn.auto_process ? ' mailbox-row-sub' : ''}${sn.blocked ? ' mailbox-row-blocked' : ''}">
-        <div class="mailbox-meta">
-          <span class="mailbox-from" title="${_escHtml(sn.address)}">${_escHtml(sn.address)}</span>
-          <span class="mailbox-date">${sn.count} mail${sn.count === 1 ? '' : 's'}${sn.last_date ? ' · ' + _mailboxDate(sn.last_date) : ''}</span>
-        </div>
-        <div class="mailbox-subject">${_escHtml(sn.name)}</div>
-        <div class="mailbox-actions">
-          <button class="btn-secondary mailbox-btn" onclick="filterMailboxBySender('${_escHtml(sn.address)}')" title="Show this sender's mail">📥</button>
-          <button class="mailbox-auto${sn.auto_process ? ' on' : ''}"${busy || sn.blocked ? ' disabled' : ''}
-                  onclick="toggleMailSender('${_escHtml(sn.address)}', ${sn.auto_process ? 'false' : 'true'}, '${_escHtml(sn.name)}')">
-            ${sn.auto_process ? '⚡ Subscribed' : 'Subscribe'}
-          </button>
-          <button class="mailbox-block${sn.blocked ? ' on' : ''}"
-                  title="${sn.blocked ? 'Show this sender again' : 'Hide this sender from the list and never process it'}"
-                  onclick="blockMailSender('${_escHtml(sn.address)}', ${sn.blocked ? 'false' : 'true'}, '${_escHtml(sn.name)}')">
-            ${sn.blocked ? 'Unblock' : '🚫'}
-          </button>
-        </div>
-      </div>`;
-  }).join('');
-
-  return `
-    <div class="mailbox-toolbar">
-      <span class="keymap-hint" style="flex:1">
-        Counts are for the selected period. Subscribing processes every <em>future</em>
-        mail from that sender automatically — it does not go back over old ones.
-      </span>
-      ${_mailboxRangePicker()}
-      <button class="btn-secondary" onclick="_loadMailboxSenders(true)" title="Rescan the mailbox">⟳</button>
-    </div>
-    ${st.notice ? `<p class="mailbox-notice${st.notice.error ? ' error' : ''}">${_escHtml(st.notice.text)}</p>` : ''}
-    ${rows || '<p class="keymap-hint">No senders found.</p>'}`;
-}
-
-function filterMailboxBySender(address) {
-  _mailboxState.query = address;
-  _mailboxState.offset = 0;
-  _knowledgeScreen = 'mailbox';
-  _loadMailbox();
-}
-
-function _renderMailbox() {
-  if (_knowledgeScreen !== 'mailbox') return;
-  const st = _mailboxState;
-  const from = st.total === 0 ? 0 : st.offset + 1;
-  const to = Math.min(st.offset + _MAILBOX_PAGE, st.total);
-
-  const rows = st.messages.map(m => {
-    const busy = st.busy === m.uid;
-    // An already-processed mail links to its entry instead of offering to
-    // spend the AI call a second time.
-    const action = m.processed
-      ? `<a class="btn-secondary mailbox-btn" href="#knowledge-${m.episode_id}" onclick="openKnowledgeItem(${m.episode_id});return false;">✓ Open</a>`
-      : `<button class="btn-secondary mailbox-btn" onclick="processMail('${_escHtml(m.uid)}')"${busy ? ' disabled' : ''}>${busy ? '…' : 'Process'}</button>`;
-    const autoTitle = m.auto_process
-      ? 'Every new mail from this sender is processed automatically — click to stop that'
-      : 'Process every future mail from this sender automatically';
-    return `
-      <div class="mailbox-row${m.processed ? ' mailbox-row-done' : ''}">
-        <div class="mailbox-meta">
-          <span class="mailbox-from" title="${_escHtml(m.from)}">${_escHtml(m.from_name)}</span>
-          <span class="mailbox-date">${_mailboxDate(m.date)}</span>
-        </div>
-        <div class="mailbox-subject">${_escHtml(m.subject)}</div>
-        <div class="mailbox-actions">
-          <button class="mailbox-auto${m.auto_process ? ' on' : ''}"
-                  title="${autoTitle}"
-                  onclick="toggleMailSender('${_escHtml(m.from)}', ${m.auto_process ? 'false' : 'true'}, '${_escHtml(m.from_name)}')">
-            ${m.auto_process ? '⚡ Auto' : '⚡'}
-          </button>
-          ${action}
-          <button class="mailbox-del" title="Move to the Gmail trash"
-                  onclick="deleteMail('${_escHtml(m.uid)}')">🗑</button>
-        </div>
-      </div>`;
-  }).join('');
-
-  document.getElementById('view-knowledge-content').innerHTML = `
-    ${_mailboxTabs()}
-    <div class="mailbox-toolbar">
-      <input id="mailbox-search" class="opt-input" placeholder="Search sender or subject…"
-             value="${_escHtml(st.query)}" onkeydown="if(event.key==='Enter')searchMailbox()">
-      <button class="btn-secondary" onclick="searchMailbox()">Search</button>
-      ${_mailboxRangePicker()}
-      <button class="btn-secondary" onclick="_loadMailbox()" title="Refetch from Gmail">⟳</button>
-    </div>
-    <p class="keymap-hint" style="margin:8px 0 12px">
-      ${st.total ? `${from}–${to} of ${st.total}` : 'No mail found'}
-      ${st.hidden ? `· ${st.hidden} hidden (blocked sender)` : ''}
-      · ⚡ = process every future mail from that sender automatically
-    </p>
-    ${st.notice ? `<p class="mailbox-notice${st.notice.error ? ' error' : ''}">${_escHtml(st.notice.text)}</p>` : ''}
-    ${rows || ''}
-    <div class="mailbox-pager">
-      <button class="btn-secondary" onclick="pageMailbox(-1)"${st.offset === 0 ? ' disabled' : ''}>← Newer</button>
-      <button class="btn-secondary" onclick="pageMailbox(1)"${to >= st.total ? ' disabled' : ''}>Older →</button>
-    </div>`;
-}
-
-function searchMailbox() {
-  _mailboxState.query = (document.getElementById('mailbox-search').value || '').trim();
-  _mailboxState.offset = 0;
-  _loadMailbox();
-}
-
-function pageMailbox(direction) {
-  const next = _mailboxState.offset + direction * _MAILBOX_PAGE;
-  if (next < 0 || next >= _mailboxState.total) return;
-  _mailboxState.offset = next;
-  _loadMailbox();
-}
-
-async function processMail(uid) {
-  // One at a time: each Process is an AI call, and a double tap on a phone
-  // would otherwise fire two of them before the first response lands.
-  if (_mailboxState.busy) return;
-  _mailboxState.busy = uid;
-  _renderMailbox();
-  try {
-    const params = _mailboxState.uidvalidity
-      ? `?uidvalidity=${encodeURIComponent(_mailboxState.uidvalidity)}` : '';
-    const res = await api('POST', `/api/mailbox/${encodeURIComponent(uid)}/process${params}`);
-    const msg = _mailboxState.messages.find(m => m.uid === uid);
-    if (msg) {
-      msg.processed = true;
-      msg.episode_id = res.episode_id;
-    }
-    _mailboxState.notice = res.status === 'already_exists'
-      ? { text: 'Already in the knowledge base — opened from the ✓ button.', error: false }
-      // Summarising runs in the background (it can take minutes); the entry
-      // exists already, so the row turns into a link right away and the
-      // top-bar task indicator reports the rest.
-      : { text: 'Processing — the summary will appear under 🧠 Knowledge.', error: false };
-  } catch (e) {
-    _mailboxState.notice = { text: `Could not process: ${e.message || 'error'}`, error: true };
-  } finally {
-    _mailboxState.busy = null;
-    _renderMailbox();
-  }
-}
-
-async function toggleMailSender(address, auto, name) {
-  try {
-    await api('PUT', '/api/mailbox/senders', { address, auto, name });
-    // Every row from this sender flips, not just the one clicked — the
-    // switch is per sender, and showing two rows of the same sender in
-    // different states would be a lie.
-    _mailboxState.messages.forEach(m => {
-      if (m.from === address) m.auto_process = auto;
-    });
-    (_mailboxState.senders || []).forEach(sn => {
-      if (sn.address === address) {
-        sn.auto_process = auto;
-        // Subscribing lifts a block server-side (#968) — the row must say so.
-        if (auto) sn.blocked = false;
-      }
-    });
-    _mailboxNotice(auto
-      ? `Mail from ${address} is now processed automatically.`
-      : `Automatic processing for ${address} is off.`);
-  } catch (e) {
-    _mailboxNotice(`Could not change the setting: ${e.message || 'error'}`, true);
-  }
-}
-
-async function deleteMail(uid) {
-  const msg = _mailboxState.messages.find(m => m.uid === uid);
-  const what = msg ? `“${msg.subject}”` : 'this mail';
-  // Recoverable for 30 days in Gmail — the confirmation says so, because a
-  // dialog that reads like a permanent deletion trains people to hesitate
-  // over something that is in fact undoable.
-  if (!await showConfirm(`Move ${what} to the Gmail trash? You can restore it there for 30 days.`)) return;
-  try {
-    const params = _mailboxState.uidvalidity
-      ? `?uidvalidity=${encodeURIComponent(_mailboxState.uidvalidity)}` : '';
-    await api('DELETE', `/api/mailbox/${encodeURIComponent(uid)}${params}`);
-    _mailboxState.messages = _mailboxState.messages.filter(m => m.uid !== uid);
-    _mailboxState.total = Math.max(0, _mailboxState.total - 1);
-    _mailboxState.notice = { text: 'Moved to the Gmail trash.', error: false };
-    _renderMailbox();
-  } catch (e) {
-    _mailboxNotice(`Could not delete: ${e.message || 'error'}`, true);
-  }
-}
-
-async function blockMailSender(address, blocked, name) {
-  if (blocked && !await showConfirm(
-      `Block ${address}? Their mail disappears from this list and is never processed. No mail is deleted.`)) return;
-  try {
-    await api('PUT', '/api/mailbox/senders/block', { address, blocked, name });
-    (_mailboxState.senders || []).forEach(sn => {
-      if (sn.address === address) {
-        sn.blocked = blocked;
-        // Blocking clears the subscription server-side; showing it still on
-        // here would be the client telling a different story than the row.
-        if (blocked) sn.auto_process = false;
-      }
-    });
-    _mailboxState.notice = { text: blocked
-      ? `${address} is blocked — their mail is hidden and never processed.`
-      : `${address} is unblocked.`, error: false };
-    _renderMailboxSenders();
-  } catch (e) {
-    _mailboxNotice(`Could not change the setting: ${e.message || 'error'}`, true);
-  }
-}
-
-// ── Listening shelf (#1085) ──────────────────────────────────────────────────
-// "What am I listening to right now" — every item with a read-along track,
-// in one screen, instead of buried inside the several-hundred-row knowledge
-// list. Deliberately thin: the actual playback (and the navigation to reach
-// it) is 100% reused from the existing read-along machinery (_raOpenOwner) —
-// this view's only job is to list rows and point at them.
-let _listeningInitialSort = 'recent';
-try { _listeningInitialSort = localStorage.getItem('listeningSort') || 'recent'; } catch (e) {}
-const _listeningState = { status: 'listening', sort: _listeningInitialSort, items: null, error: null };
-const _LISTENING_TABS = [
-  { key: 'listening', label: 'Listening' },
-  { key: 'finished',  label: 'Finished' },
-  { key: 'all',       label: 'All' },
-];
-// Sort options shared by all three tabs above (#1157) — Daniel wants to
-// browse the whole shelf by publish date, not just "recently listened".
-const _LISTENING_SORTS = [
-  { key: 'recent', label: 'Recent' },
-  { key: 'date',   label: 'Date' },
-  { key: 'title',  label: 'Title' },
-];
-
-async function openListeningShelf(status) {
-  if (status) _listeningState.status = status;
-  navPush(`listening:${_listeningState.status}`);
-  showView('listening');
-  _listeningState.items = null;
-  _listeningState.error = null;
-  _renderListeningShelf();
-  try {
-    const r = await api('GET', `/api/audio/library?status=${_listeningState.status}&sort=${_listeningState.sort}`);
-    _listeningState.items = r.items;
-  } catch (e) {
-    _listeningState.error = e.message;
-  }
-  if (_currentView === 'listening') _renderListeningShelf();
-}
-
-// Sort choice is shared across all three tabs, so switching it just
-// re-opens the current tab rather than resetting to 'listening'.
-function setListeningSort(key) {
-  _listeningState.sort = key;
-  try { localStorage.setItem('listeningSort', key); } catch (e) {}
-  openListeningShelf();
-}
-
-// mm:ss under an hour, h:mm:ss past it — "已听 42:13 / 1:47:20".
-function _fmtHMS(ms) {
-  const total = Math.max(0, Math.round((ms || 0) / 1000));
-  const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
-  const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
-  const ss = String(s).padStart(2, '0');
-  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
-}
-
-function _renderListeningShelf() {
-  const box = document.getElementById('view-listening-content');
-  if (!box) return;
-  const tabs = _LISTENING_TABS.map(t =>
-    `<button class="arch-tab${_listeningState.status === t.key ? ' arch-tab-on' : ''}"
-             onclick="openListeningShelf('${t.key}')">${t.label}</button>`).join('');
-  const sortOptions = _LISTENING_SORTS.map(s =>
-    `<option value="${s.key}"${_listeningState.sort === s.key ? ' selected' : ''}>${s.label}</option>`).join('');
-  const head = `<div class="arch-head">
-      <div class="arch-title"><h2>\u{1F3A7} Listening</h2>
-        <span class="arch-sub">Everything with a read-along track</span></div>
-      <div class="arch-tabs">${tabs}
-        <select class="listening-sort" onchange="setListeningSort(this.value)">${sortOptions}</select>
-      </div>
-    </div>`;
-  if (_listeningState.error) {
-    box.innerHTML = head + `<div class="browse-empty">Could not load: ${_escHtml(_listeningState.error)}</div>`;
-    _listeningState.error = null;
-    return;
-  }
-  const items = _listeningState.items;
-  if (!items) { box.innerHTML = head + '<div class="browse-empty">Loading…</div>'; return; }
-  if (!items.length) {
-    box.innerHTML = head + `<div class="browse-empty">
-      Nothing here yet. Generate a read-along version from a knowledge item or
-      a book page ("Generate read-along" / "\u{1F3A7} Listen") and it will show up here.
-    </div>`;
-    return;
-  }
-  const rows = items.map((item, idx) => _listeningRowHtml(item, idx)).join('');
-  box.innerHTML = head + `<div class="bw-list">${rows}</div>`;
-}
-
-function _listeningRowHtml(item, idx) {
-  const owner = _raShelfOwner(item);
-  const playing = _raIsActive(owner) && _raPlayer.playing;
-  const glyph = playing ? '⏸' : (item.finished ? '✓' : '▶');
-  const playTitle = playing ? 'Pause'
-    : item.finished ? 'Play again from the start'
-    : `Continue from ${_fmtHMS(item.position_ms)}`;
-  const pct = item.duration_ms > 0
-    ? Math.min(100, Math.max(0, item.position_ms / item.duration_ms * 100)) : 0;
-  const time = item.duration_ms > 0
-    ? `${_fmtHMS(item.position_ms)} / ${_fmtHMS(item.duration_ms)}`
-    : _fmtHMS(item.position_ms);
-  const dateSpan = item.published_at
-    ? `<span>${_escHtml(String(item.published_at).slice(0, 10))}</span>` : '';
-  // The variant rides along for episodes (#1085): a 'fulltext' track opened
-  // on the summary tab would show a "generate read-along" button for a track
-  // that already exists — a click that looks like it did nothing.
-  const nav = item.owner_kind === 'book_page'
-    ? `'book_page',${item.owner_id},${item.book_id},${item.page_no},'${item.lang}'`
-    : `'episode',${item.owner_id},null,null,'${item.lang}','${item.variant}'`;
-  return `<div class="bw-row arch-row${item.finished ? ' listening-row-done' : ''}"
-               onclick="_openListeningItem(${nav})">
-    <button class="btn-secondary listening-row-play-btn" title="${_escHtml(playTitle)}"
-            onclick="event.stopPropagation(); raPlayFromShelf(${idx})">${glyph}</button>
-    <div class="ss-main">
-      <div class="arch-row-title">${_escHtml(item.title)}</div>
-      <div class="listening-row-bar"><div class="listening-row-fill" style="width:${pct}%"></div></div>
-      <div class="ss-meta"><span>${_escHtml(time)}</span>${dateSpan}</div>
-    </div>
-    <button class="btn-secondary listening-row-queue-btn"
-            onclick="event.stopPropagation(); raQueueAddFromShelf(${idx})"
-            title="Add to play queue">+ Queue</button>
-  </div>`;
-}
-
-// The only bit of navigation logic this view owns: turning one /api/audio/library
-// row back into the `nav` shape _raOpenOwner already knows how to open — the
-// exact same descriptor the mini player's "jump back to it" button uses.
-// No second copy of "how do I get to an episode / book page" is written here.
-function _openListeningItem(ownerKind, ownerId, bookId, pageNo, lang, variant) {
-  if (ownerKind === 'episode') {
-    _raOpenOwner({ kind: 'episode', id: ownerId, variant });
-  } else if (ownerKind === 'book_page' && bookId != null) {
-    _raOpenOwner({ kind: 'book_page', bookId, pageNo, lang });
-  }
-}
 
 // Antwortfeld beim Tippen direkt über der Tastatur halten: iOS scrollt das
 // fokussierte Feld sonst weit nach oben, sodass der deutsche Satz und das

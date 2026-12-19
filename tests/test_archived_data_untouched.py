@@ -86,8 +86,21 @@ def test_init_db_leaves_archived_rows_unchanged(db):
     assert after == before
 
 
-def test_podcast_config_seeds_no_recipient(db):
+def test_podcast_config_is_not_seeded_and_gives_no_recipient(db):
+    """#1748: init_db no longer writes podcast_config; on a fresh DB the legacy
+    notify recipient is simply empty."""
+    import database
     conn = db.get_db()
-    row = conn.execute("SELECT value FROM podcast_config WHERE key = 'email_to'").fetchone()
+    rows = conn.execute("SELECT * FROM podcast_config").fetchall()
     conn.close()
-    assert row is not None and row["value"] == ""
+    assert rows == []
+    assert database.get_legacy_notify_email() == ""
+
+
+def test_legacy_notify_email_is_read_from_archived_config(db):
+    import database
+    conn = db.get_db()
+    conn.execute("INSERT OR REPLACE INTO podcast_config (key, value) VALUES ('email_to', ' me@example.org ')")
+    conn.commit()
+    conn.close()
+    assert database.get_legacy_notify_email() == "me@example.org"

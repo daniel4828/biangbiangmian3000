@@ -103,13 +103,8 @@ function openStorySetup(sentenceCount, { isMixed = false, isUnfinished = false, 
   _renderSetupVoice();
   document.getElementById('setup-grammar').value = '';
   document.getElementById('setup-grammar-pct').value = 50;
-  // Knowledge-item multi-select (issue #752): each fresh open of the modal starts
-  // with nothing picked, same as topic/grammar being cleared above — a leftover
-  // selection from a previous session would silently reuse the wrong sources.
-  _setupSelectedEpisodes.clear();
-  _renderSetupSelectedEpisodes();
   // In-session regenerate: prefill mode + HSK from the active story's gen_params
-  // so a quick regenerate keeps Kontextsummary / kahneman / … instead of silently
+  // so a quick regenerate keeps paste / kahneman / … instead of silently
   // downgrading to mode=story (issue #468 — a briefing was overwritten exactly
   // this way). Other entry points (fresh session, unfinished mode) keep the
   // 'story' default so another deck's mode is never carried over by accident.
@@ -128,9 +123,12 @@ function openStorySetup(sentenceCount, { isMixed = false, isUnfinished = false, 
   // Remembered mode (#972): Daniel almost always regenerates with the same mode
   // he used last time, so re-defaulting to 'story' on every open means picking
   // it again by hand each day. Stored per language because the zh-only modes
-  // (kahneman/contextsummary/paste) don't exist for fr/es — a fr deck must not
-  // inherit 'contextsummary' from the zh tab. gen_params still wins for regenerate.
-  _modeSel.value = _prefillGp?.mode || localStorage.getItem('setupMode:' + _setupLang) || 'story';
+  // (kahneman/paste) don't exist for fr/es — a fr deck must not inherit
+  // 'kahneman' from the zh tab. gen_params still wins for regenerate.
+  // A stored/old mode that was removed (#1748: knowledge, contextsummary,
+  // podcast) falls back to the default mode.
+  const _storedMode = localStorage.getItem('setupMode:' + _setupLang);
+  _modeSel.value = _validSetupMode(_prefillGp?.mode) || _validSetupMode(_storedMode) || 'story';
   if (_modeSel.selectedIndex < 0) _modeSel.value = 'story'; // unknown/stale mode
   updateHskLabel();
   _applySetupLangRestrictions();
@@ -141,12 +139,18 @@ function openStorySetup(sentenceCount, { isMixed = false, isUnfinished = false, 
   return new Promise(resolve => { _setupResolve = resolve; });
 }
 
-// Story setup modal: kahneman/contextsummary/paste and grammar-focus are
+// Story modes that were removed (#1748). A stored value naming one of them
+// (localStorage setupMode:<lang>, unfinishedStoryMode, an old story's
+// gen_params) must never select anything.
+const _REMOVED_STORY_MODES = ['knowledge', 'contextsummary', 'podcast'];
+function _validSetupMode(mode) {
+  if (!mode || _REMOVED_STORY_MODES.includes(mode)) return '';
+  return mode;
+}
+
+// Story setup modal: kahneman/paste and grammar-focus are
 // Chinese-only server features (backend rejects those modes, and grammar
 // patterns like 把字句 don't apply to French) — hide them for non-zh decks.
-// Knowledge mode is deliberately NOT in this list (issue #806): it's
-// language-agnostic (the source material's language doesn't matter, the AI
-// writes in the deck's target language), so it stays visible for every deck.
 function _applySetupLangRestrictions() {
   const lang = setupLang();
   const modeSelect = document.getElementById('setup-mode');
@@ -196,10 +200,8 @@ function updateSetupMode() {
   const btn = document.getElementById('setup-generate-btn');
   const kahnemanSection = document.getElementById('setup-kahneman-section');
   const pasteSection = document.getElementById('setup-paste-section');
-  const podcastSection = document.getElementById('setup-podcast-section');
   const bookSection = document.getElementById('setup-book-section');
   pasteSection.style.display = 'none';
-  if (podcastSection) podcastSection.style.display = 'none';
   if (bookSection) bookSection.style.display = 'none';
   _autoSwitchModelForMode(mode);
 
@@ -223,7 +225,7 @@ function updateSetupMode() {
   // zh decks only (fr uses the built-in language-neutral prompt path).
   const editPromptBtn = document.getElementById('setup-edit-prompt-btn');
   if (editPromptBtn) {
-    const editable = ['story', 'qa', 'expository', 'knowledge'].includes(mode)
+    const editable = ['story', 'qa', 'expository'].includes(mode)
       && setupLang() === 'zh';
     editPromptBtn.style.display = editable ? '' : 'none';
   }
@@ -251,27 +253,12 @@ function updateSetupMode() {
     kahnemanSection.style.display = 'block';
     btn.textContent = 'Generate Kahneman';
     _loadKahnemanChapters();
-  } else if (mode === 'contextsummary') {
-    // Kontextsummary (issue #1011): the renamed News flow, now sourced from the
-    // knowledge base — it reuses knowledge mode's item multi-select rather than
-    // getting a second copy of the same picker.
-    topicLabel.style.display = 'none';
-    kahnemanSection.style.display = 'none';
-    if (podcastSection) podcastSection.style.display = 'block';
-    btn.textContent = 'Generate Kontextsummary';
-    _loadPodcastEpisodesForSetup();
   } else if (mode === 'paste') {
     topicLabel.style.display = 'none';
     kahnemanSection.style.display = 'none';
     pasteSection.style.display = 'block';
     btn.textContent = 'Generate summary';
     if (!document.getElementById('setup-paste-blocks').children.length) addPasteBlock();
-  } else if (mode === 'knowledge') {
-    topicLabel.style.display = 'none';
-    kahnemanSection.style.display = 'none';
-    if (podcastSection) podcastSection.style.display = 'block';
-    btn.textContent = 'Generate from source';
-    _loadPodcastEpisodesForSetup();
   } else if (mode === 'book') {
     topicLabel.style.display = 'none';
     kahnemanSection.style.display = 'none';
@@ -298,29 +285,23 @@ function updateSetupMode() {
 const SERVER_MODEL_VALUE = 'briefing-server';
 
 // ── Modes that default to the server-resolved model ─────────────────────────
-// paste (#910) and contextsummary (#1011) share the server-side briefing
-// pipeline. Neither locks the dropdown: the OpenAI lock only ever existed
-// because DeepSeek censors *news*, and #1011 removed the news auto-fetch
-// entirely — pasted text and knowledge-base items are not news. Both merely
-// *default* to the server placeholder, the only configuration this pipeline is
-// verified on. knowledge mode made the same move earlier (#561/#640).
+// paste (#910) shares the server-side briefing pipeline. It does not lock the
+// dropdown; it merely *defaults* to the server placeholder, the only
+// configuration this pipeline is verified on.
 
 // Per-mode remembered model (issue #561): first use follows ai.DEFAULT_MODEL;
 // later visits keep the user's explicit selection.
-// paste/contextsummary default to the server placeholder itself.
+// paste defaults to the server placeholder itself.
 const MODE_MODEL_DEFAULTS = {
   story: 'gpt-6-luna',
   kahneman: 'gpt-6-luna',
-  podcast: 'gpt-6-luna',
-  knowledge: 'gpt-6-luna',
   book: 'gpt-6-luna',
   paste: SERVER_MODEL_VALUE,
-  contextsummary: SERVER_MODEL_VALUE,
 };
 // The previous default was also saved as a per-mode choice. Migrate it once
 // so existing browsers receive the new default, while later manual picks stay.
 if (!localStorage.getItem('gpt6LunaDefaultApplied')) {
-  for (const mode of ['story', 'knowledge', 'book', 'kahneman', 'podcast']) {
+  for (const mode of ['story', 'book', 'kahneman']) {
     if (localStorage.getItem('setupModel:' + mode) === 'deepseek-v4-flash')
       localStorage.setItem('setupModel:' + mode, 'gpt-6-luna');
   }
@@ -331,7 +312,7 @@ if (!localStorage.getItem('gpt6LunaDefaultApplied')) {
 let _modelSelMode = 'story';   // mode the model dropdown's current value belongs to
 
 // Modes whose dropdown carries the "let the server decide" option.
-const SERVER_MODEL_MODES = ['paste', 'contextsummary'];
+const SERVER_MODEL_MODES = ['paste'];
 
 function _autoSwitchModelForMode(mode) {
   const modelSel = document.getElementById('setup-model');
@@ -363,7 +344,7 @@ function _autoSwitchModelForMode(mode) {
   // Every mode remembers its own model selection (issue #561) — save the
   // outgoing mode's value, then restore the incoming mode's last pick (or its
   // hardcoded default, or just leave the current value untouched).
-  // paste/contextsummary may persist the server placeholder: for them it is a
+  // paste may persist the server placeholder: for it it is a
   // real choice ("let the server decide"), not a locked-in stand-in (#910).
   if (_modelSelMode
       && (modelSel.value !== SERVER_MODEL_VALUE || SERVER_MODEL_MODES.includes(_modelSelMode)))
@@ -468,40 +449,34 @@ function closeKahnemanExamples() {
 let _currentReasoning = '';
 let _currentSourceUrl = '';
 let _currentReasoningIsNews = false;
-// Knowledge mode (#931) is the third kind of reasoning popup, next to
-// kahneman's and news flow's — the title is picked from this rather than from
-// another boolean, because "which of N" stops being expressible as a flag the
-// moment there are three of them.
+// Historical knowledge-mode stories (#931) keep their reasoning in the 💡
+// popup; the title is picked from this rather than from another boolean.
 let _currentReasoningIsKnowledge = false;
-// Knowledge mode (#1197): {id, title} of the item the current sentence came
-// from, for the popup's "open source" button. null in every other mode.
-let _currentReasoningEpisode = null;
 
 // Episode id encoded in a sentence's source_url, or null.
 //
-// Since #790 knowledge mode stores the IN-APP detail page as source_url
-// ("/#podcast-12" for podcasts, "/#knowledge-12" for everything else), never
-// the external article/video URL. So the episode id a sentence came from is
-// already carried per sentence — no gen_params lookup (which only knows the
-// story's FIRST source, wrong as soon as several were selected, #752/#776)
-// and no new column. Returns null for kahneman, briefing/news flow, book mode
-// and any external URL. Kontextsummary (#1011) DOES match — its material comes
-// from the knowledge base — so ask _hidesInlineContext() below, not this
-// function, whenever the question is "does this mode use the light bulb".
+// Old stories made from the (removed, #1748) knowledge base carry an in-app
+// link as source_url ("/#podcast-12" or "/#knowledge-12"). Those targets no
+// longer exist: the link is only used to recognise such sentences and must
+// never be rendered as a click target (see _externalSourceUrl). Returns null
+// for kahneman, book mode and any external URL.
 function _episodeIdFromSourceUrl(url) {
   const m = /^\/#(?:podcast|knowledge)-(\d+)$/.exec(url || '');
   return m ? parseInt(m[1], 10) : null;
 }
 
-// Whether this sentence's explanation belongs in the 💡 popup (knowledge/book,
-// #931) instead of an inline context block above the sentence.
+// source_url without links into removed screens: '' for the in-app hash links
+// above, the URL itself otherwise. Everything that makes a sentence's source a
+// click target goes through this, so old stories degrade to plain text.
+function _externalSourceUrl(url) {
+  return _episodeIdFromSourceUrl(url) !== null ? '' : (url || '');
+}
+
+// Whether this sentence's explanation belongs in the 💡 popup (old knowledge
+// mode, #931) instead of an inline context block above the sentence.
 //
-// The episode id alone is NOT enough since #1011: Kontextsummary sources its
-// material from the knowledge base too, so its sentences carry the same in-app
-// source_url — but it IS the inline-context mode (context_de / reasoning_zh are
-// the whole point of it), so it must not be swept into the knowledge branch by
-// URL shape. Navigation stays URL-based (an in-app hash link must pop the modal
-// rather than open a tab) — only the context/light-bulb split is mode-based.
+// Old Kontextsummary stories (#1011) carry the same in-app source_url but are
+// the inline-context mode, so the split is mode-based as well as URL-based.
 function _hidesInlineContext(s) {
   return _episodeIdFromSourceUrl(s?.source_url) !== null
       && _activeStoryMode() !== 'contextsummary';
@@ -560,35 +535,13 @@ function _newsSourceHtml(s) {
   const label = [title, s.source_name || ''].filter(Boolean).join(' · ');
   if (!label) return '';
   const inner = `${_escHtml(label)} ↗`;
-  if (s.source_url) {
+  // Links into removed screens (old knowledge/podcast stories) stay plain
+  // text; book chapter links (/#book-N-chapter-M) are wired by the caller.
+  if (s.source_url && _episodeIdFromSourceUrl(s.source_url) === null) {
     const href = _escHtml(s.source_url).replace(/"/g, '&quot;');
     return `<a class="news-source-line" href="${href}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${inner}</a>`;
   }
   return `<span class="news-source-line">${_escHtml(label)}</span>`;
-}
-
-// Knowledge mode's 📄 source button (#931), used on both card faces.
-//
-// Same idea as book mode's chapter link (#865): the source title points at an
-// in-app page (#790), so letting the <a> navigate would throw Daniel out of
-// the review session. Clicking pops the item's summary in the shared modal
-// (#930) and closing it lands back on the card, mid-review.
-//
-// Applies to every sentence whose source_url is an in-app hash link, which
-// since #1011 includes Kontextsummary — that mode keeps its inline context but
-// its source title is an in-app page just the same, so it must pop the modal
-// rather than open a tab. Historical news/briefing stories carry real external
-// article links and keep opening in a new tab.
-function _wireKnowledgeSourceLink(container, s) {
-  const epId = _episodeIdFromSourceUrl(s?.source_url);
-  if (epId === null || !container) return;
-  const link = container.querySelector('a.news-source-line');
-  if (!link) return;
-  link.onclick = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    openKnowledgeSummaryPopup(epId, s?.source_title || '');
-  };
 }
 
 // Verb slot tag (#1295): "Indefinido · 3. Sg." on front and back of the card.
@@ -668,11 +621,12 @@ function _patternOnly(label) {
 // Front side: context (above the Chinese sentence) + source line (below it).
 function _renderNewsFront() {
   const ctxDe = document.getElementById('sentence-context-de');
-  const url = sentence?.source_url || '';
-  // Knowledge mode (#931): the reasoning lives in the 💡 popup now, not printed
-  // above the sentence. On the front it was worse than clutter — reasoning_zh
-  // starts with the very fact the sentence retells, so a reading card showed
-  // the answer before it was flipped. Kontextsummary keeps its context (#452).
+  const url = _externalSourceUrl(sentence?.source_url);
+  // Old knowledge-mode stories (#931): the reasoning lives in the 💡 popup, not
+  // printed above the sentence. On the front it was worse than clutter —
+  // reasoning_zh starts with the very fact the sentence retells, so a reading
+  // card showed the answer before it was flipped. Kontextsummary keeps its
+  // context (#452).
   const ctxText = _hidesInlineContext(sentence) ? '' : _newsContextText(sentence);
   ctxDe.textContent = ctxText;
   ctxDe.style.display = ctxText ? 'block' : 'none';
@@ -687,7 +641,6 @@ function _renderNewsFront() {
     const html = _newsSourceHtml(sentence);
     srcEl.innerHTML = html;
     srcEl.style.display = html ? 'block' : 'none';
-    _wireKnowledgeSourceLink(srcEl, sentence);
   }
 }
 
@@ -699,31 +652,23 @@ function _renderNewsBackSource(s) {
   const ctx = _newsContextText(s);
   const srcHtml = _newsSourceHtml(s);
   if (!ctx && !srcHtml) { el.style.display = 'none'; el.innerHTML = ''; return; }
-  const url = s?.source_url || '';
-  // Knowledge mode (#931): the reasoning moves into the 💡 popup (wired up in
-  // the card renderer) and the source title becomes the 📄 button below, so
-  // the inline context block is NOT rendered here — Daniel asked for the two
-  // clean kahneman-style buttons instead of a wall of text above the sentence.
-  // Kontextsummary keeps its inline context: that block is what #452/#454/#464
-  // deliberately built, and its cards have no light bulb to move it into.
-  const knowledgeEpId = _hidesInlineContext(s) ? _episodeIdFromSourceUrl(url) : null;
+  const url = _externalSourceUrl(s?.source_url);
+  // Old knowledge-mode stories (#931): the reasoning is in the 💡 popup, so the
+  // inline context block is NOT rendered here. Old Kontextsummary stories keep
+  // their inline context (#452/#454/#464). The source title of both is plain
+  // text now (the in-app item pages were removed, #1748).
+  const hidesCtx = _hidesInlineContext(s);
   // Title · publisher above the context (issue #454).
   let html = srcHtml;
-  if (ctx && knowledgeEpId === null) html += `<div class="news-back-context${url ? ' clickable-sentence' : ''}">${_escHtml(ctx)}</div>`;
+  if (ctx && !hidesCtx) html += `<div class="news-back-context${url ? ' clickable-sentence' : ''}">${_escHtml(ctx)}</div>`;
   el.innerHTML = html;
   el.style.display = 'block';
-  if (ctx && url && knowledgeEpId === null) {
+  if (ctx && url && !hidesCtx) {
     const c = el.querySelector('.news-back-context');
     if (c) c.onclick = () => window.open(url, '_blank', 'noopener');
   }
-  // Knowledge mode's 📄 button (#931): same idea as book mode's chapter link
-  // below — the source title is an in-app page, so opening it in a new tab
-  // would throw Daniel out of the review session. Clicking pops the item's
-  // summary in the shared modal (openKnowledgeSummaryPopup, #930) and closing
-  // it lands back on the card, mid-review, exactly where he was.
-  _wireKnowledgeSourceLink(el, s);
-  // Book mode's clickable source title (issue #865): the same news-back-source
-  // slot knowledge mode uses, but a book chapter isn't an external page to open
+  // Book mode's clickable source title (issue #865): the news-back-source
+  // slot, but a book chapter isn't an external page to open
   // in a new tab — clicking it pops the chapter's own summary modal (#864's
   // kahneman-style concept + summary), which is what Daniel actually asked for
   // ("quick summary of this chapter while reviewing").
@@ -783,21 +728,8 @@ function openReasoning() {
   } else {
     linkEl.style.display = 'none';
   }
-  // Knowledge mode (#1197): the source is an in-app page — a button that
-  // swaps this popup for the item's summary popup, never an <a href>.
-  const kBtn = document.getElementById('reasoning-knowledge-btn');
-  if (kBtn) kBtn.style.display = (_currentReasoningIsKnowledge && _currentReasoningEpisode?.id != null) ? '' : 'none';
   document.getElementById('reasoning-overlay').style.display = '';
   document.getElementById('reasoning-modal').style.display = '';
-}
-
-// Knowledge mode (#1197): from the 💡 popup straight to the item's summary
-// (the tappable-word popup of #930/#1191), closing back onto the card.
-function openReasoningSource() {
-  const ep = _currentReasoningEpisode;
-  if (!ep || ep.id == null) return;
-  closeReasoning();
-  openKnowledgeSummaryPopup(ep.id, ep.title);
 }
 
 function closeReasoning() {
@@ -887,194 +819,10 @@ function randomKahnemanChapters() {
   _updateKahnemanCount();
 }
 
-// ── Knowledge item picker (issue #482, feed filter #561, kind filter #654) —
-// single-select, template copied from the kahneman chapter selector above
-// but radio-style (one item per story). Renamed from podcast-only to
-// knowledge (podcast/video/article) in #654 — element ids kept as
-// setup-podcast-* to minimize churn (they're internal, not user-facing).
-let _setupPodcastFeeds = null;              // null = not loaded yet
-// key `${kind}|${feedId}` ('' feedId = all podcasts, only meaningful for kind=podcast) → episodes array
-let _setupPodcastEpisodesByFeed = {};
-let _setupKnowledgeKind = localStorage.getItem('setupKnowledgeKind') || 'podcast';
-// Multi-select of knowledge-base items (issue #752): id -> {id, title, kind}. This
-// Map — not the checkbox DOM — is the single source of truth, because switching
-// Source type or podcast feed re-renders #setup-podcast-episodes from scratch and
-// would otherwise wipe out any selection made under a different kind/feed.
-// Modes that source their material from the knowledge base and therefore share
-// this multi-select: knowledge (#752) and contextsummary (#1011).
-const KNOWLEDGE_SOURCE_MODES = ['knowledge', 'contextsummary'];
-let _setupSelectedEpisodes = new Map();
-// Words per AI call (issue #563 podcast-only, #574 all modes): persisted per
-// mode like setupModel. null = the mode's default chunking. Read by
-// _storyParams for every generation URL.
+// Words per AI call (issue #574): persisted per mode like setupModel. null =
+// the mode's default chunking. Read by _storyParams for every generation URL.
 function _savedBatchSize(mode) {
   return parseInt(localStorage.getItem('setupBatch:' + mode), 10) || null;
-}
-// One-time migrations: the podcast-only #563 key, then the #654 mode rename
-// (podcast -> knowledge) so an existing per-mode batch size still applies.
-(() => {
-  const old = localStorage.getItem('podcastBatchSize');
-  if (old) {
-    localStorage.setItem('setupBatch:podcast', old);
-    localStorage.removeItem('podcastBatchSize');
-  }
-  const oldPodcastBatch = localStorage.getItem('setupBatch:podcast');
-  if (oldPodcastBatch && !localStorage.getItem('setupBatch:knowledge')) {
-    localStorage.setItem('setupBatch:knowledge', oldPodcastBatch);
-  }
-  const oldPodcastModel = localStorage.getItem('setupModel:podcast');
-  if (oldPodcastModel && !localStorage.getItem('setupModel:knowledge')) {
-    localStorage.setItem('setupModel:knowledge', oldPodcastModel);
-  }
-})();
-
-async function _loadPodcastEpisodesForSetup() {
-  const container = document.getElementById('setup-podcast-episodes');
-  const loading = document.getElementById('setup-podcast-loading');
-  const feedSel = document.getElementById('setup-podcast-feed');
-  const kindSel = document.getElementById('setup-knowledge-kind');
-  if (!container) return;
-  if (kindSel) {
-    kindSel.value = _setupKnowledgeKind;
-    kindSel.onchange = _onKnowledgeKindChange;
-  }
-  // The feed filter dropdown only makes sense for the podcast kind — videos
-  // and articles aren't grouped by RSS feed (issue #654).
-  if (feedSel) feedSel.style.display = _setupKnowledgeKind === 'podcast' ? '' : 'none';
-  if (_setupPodcastFeeds === null) {
-    try {
-      const feeds = await api('GET', '/api/podcast/feeds');
-      _setupPodcastFeeds = feeds || [];
-      if (feedSel) {
-        const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        feedSel.innerHTML = '<option value="">All podcasts</option>' +
-          _setupPodcastFeeds.map(f => `<option value="${f.id}">${esc(f.title || f.url)}</option>`).join('');
-        feedSel.onchange = _onPodcastFeedFilterChange;
-      }
-    } catch (e) {
-      _setupPodcastFeeds = [];
-    }
-  }
-  await _loadPodcastEpisodesForCurrentFeed();
-}
-
-// Source-type switch (🎙️ podcast | 📺 video | 📄 article |
-// 📰 newsletter, issues #654/#925) —
-// re-renders the episode list for the newly selected kind.
-function _onKnowledgeKindChange() {
-  const kindSel = document.getElementById('setup-knowledge-kind');
-  _setupKnowledgeKind = (kindSel && kindSel.value) || 'podcast';
-  localStorage.setItem('setupKnowledgeKind', _setupKnowledgeKind);
-  const feedSel = document.getElementById('setup-podcast-feed');
-  if (feedSel) feedSel.style.display = _setupKnowledgeKind === 'podcast' ? '' : 'none';
-  // The list is re-rendered from scratch for the new kind, but the selection
-  // itself survives (issue #752) — _setupSelectedEpisodes, not the DOM, is
-  // the source of truth, and _renderPodcastEpisodes re-checks boxes from it.
-  _loadPodcastEpisodesForCurrentFeed();
-}
-
-function _onPodcastFeedFilterChange() {
-  _loadPodcastEpisodesForCurrentFeed();
-}
-
-async function _loadPodcastEpisodesForCurrentFeed() {
-  const container = document.getElementById('setup-podcast-episodes');
-  const loading = document.getElementById('setup-podcast-loading');
-  const feedSel = document.getElementById('setup-podcast-feed');
-  if (!container) return;
-  const kind = _setupKnowledgeKind || 'podcast';
-  const feedId = (kind === 'podcast' && feedSel) ? feedSel.value : '';
-  const cacheKey = `${kind}|${feedId}`;
-  if (_setupPodcastEpisodesByFeed[cacheKey]) { _renderPodcastEpisodes(cacheKey); return; }
-  container.style.display = 'none';
-  if (loading) loading.style.display = 'block';
-  try {
-    // kind=podcast keeps the existing feed_id filter; video/article ignore it
-    // and just list every item of that kind (issue #654 — /api/podcast/episodes
-    // already supports ?kind= since #651).
-    const url = '/api/podcast/episodes?limit=1000&kind=' + encodeURIComponent(kind) +
-      (feedId ? `&feed_id=${feedId}` : '');
-    const data = await api('GET', url);
-    // Only items with a finished summary can seed a story (issue #482).
-    _setupPodcastEpisodesByFeed[cacheKey] = (data || []).filter(ep => ep.status === 'summarized');
-    if (loading) loading.style.display = 'none';
-    container.style.display = 'block';
-    _renderPodcastEpisodes(cacheKey);
-  } catch (e) {
-    if (loading) loading.textContent = 'Failed to load items.';
-  }
-}
-
-function _renderPodcastEpisodes(cacheKey) {
-  const container = document.getElementById('setup-podcast-episodes');
-  const episodes = _setupPodcastEpisodesByFeed[cacheKey];
-  if (!container || !episodes) return;
-  if (!episodes.length) {
-    container.innerHTML = '<div style="padding:12px;text-align:center;color:var(--muted,#888);font-size:13px">No summarized items yet.</div>';
-    return;
-  }
-  const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  // Checkboxes, not radios (issue #752 — multiple items can seed one story).
-  // `checked` is driven by _setupSelectedEpisodes, not by what was checked
-  // before the list was re-rendered (e.g. after switching Source type).
-  container.innerHTML = episodes.map(ep => `
-    <label class="kahneman-chapter-row">
-      <input type="checkbox" class="podcast-episode-cb" value="${ep.id}"
-        ${_setupSelectedEpisodes.has(ep.id) ? 'checked' : ''}
-        onchange="_onEpisodeCheckboxChange(this, ${ep.id}, '${_setupKnowledgeKind}')">
-      <div class="kahneman-chapter-info">
-        <span class="kahneman-chapter-title">${esc(ep.title || '(untitled)')}</span>
-        <span class="kahneman-chapter-concept">${esc(_localDate(ep.published_at || ''))}</span>
-      </div>
-    </label>`).join('');
-}
-
-// Checkbox change handler for the knowledge-item list (issue #752). Keeps
-// _setupSelectedEpisodes (the source of truth) in sync and re-renders the
-// "Selected: N" chip list above it. Title/kind are captured from the row at
-// check-time so the chip list still shows a name after the underlying list
-// is re-rendered for a different kind/feed.
-function _onEpisodeCheckboxChange(cb, id, kind) {
-  if (cb.checked) {
-    // Pull the title straight from the row rather than re-searching the
-    // cached lists — the row that fired this event always has it.
-    const title = cb.closest('.kahneman-chapter-row')
-      ?.querySelector('.kahneman-chapter-title')?.textContent || `#${id}`;
-    _setupSelectedEpisodes.set(id, { id, title, kind });
-  } else {
-    _setupSelectedEpisodes.delete(id);
-  }
-  _renderSetupSelectedEpisodes();
-}
-
-// Renders the "Selected: N" chip list above the item picker (issue #752).
-// Hidden entirely when nothing is selected — an empty chip bar is just noise.
-function _renderSetupSelectedEpisodes() {
-  const box = document.getElementById('setup-podcast-selected');
-  if (!box) return;
-  const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const items = Array.from(_setupSelectedEpisodes.values());
-  if (!items.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
-  box.style.display = 'block';
-  const kindIcon = { podcast: '🎙️', video: '📺', article: '📄', newsletter: '📰' };
-  box.innerHTML = `<div style="font-size:12px;color:var(--muted,#888);margin-bottom:4px">Selected: ${items.length}</div>` +
-    items.map(it => `
-      <span style="display:inline-flex;align-items:center;gap:4px;background:var(--hover-bg,#f0f0f0);
-        border-radius:12px;padding:2px 8px 2px 10px;margin:0 4px 4px 0;font-size:12px;max-width:100%">
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px">${kindIcon[it.kind] || ''} ${esc(it.title)}</span>
-        <span role="button" aria-label="Remove" onclick="_setupRemoveEpisode(${it.id})"
-          style="cursor:pointer;color:var(--muted,#888);font-weight:700;padding:0 2px">×</span>
-      </span>`).join('');
-}
-
-// Removing via the chip's × (issue #752): drop from the selection map, then
-// uncheck the corresponding checkbox if it's currently visible in the list
-// (it won't be if the user is looking at a different kind/feed right now).
-function _setupRemoveEpisode(id) {
-  _setupSelectedEpisodes.delete(id);
-  const cb = document.querySelector(`.podcast-episode-cb[value="${id}"]`);
-  if (cb) cb.checked = false;
-  _renderSetupSelectedEpisodes();
 }
 
 function _getSelectedChapterIds() {
@@ -1172,13 +920,6 @@ function _getSelectedBookChapterId() {
   return v ? parseInt(v, 10) : null;
 }
 
-// Podcast/video/article item picker (issue #482, multi-select since #752).
-// Reads from _setupSelectedEpisodes (not the DOM) so a selection made under
-// a different Source type/feed — currently not rendered — still counts.
-function _getSelectedEpisodeIds() {
-  return Array.from(_setupSelectedEpisodes.keys());
-}
-
 function confirmStorySetup() {
   const topic       = document.getElementById('setup-topic').value.trim() || null;
   const maxHsk      = parseInt(document.getElementById('setup-hsk-slider').value, 10);
@@ -1187,42 +928,32 @@ function confirmStorySetup() {
   const grammarPct  = parseInt(document.getElementById('setup-grammar-pct').value, 10) || 75;
   const mode        = document.getElementById('setup-mode').value;
   // Remember this mode's model choice (issue #561). The server placeholder is
-  // a real selection for paste/contextsummary — "let the server decide" is what
-  // those modes default to and the user may deliberately keep it (#910/#1011);
-  // for every other mode it is not a model and must not be persisted.
+  // a real selection for paste — "let the server decide" is what that mode
+  // defaults to and the user may deliberately keep it (#910); for every other
+  // mode it is not a model and must not be persisted.
   if (model && (model !== SERVER_MODEL_VALUE || SERVER_MODEL_MODES.includes(mode)))
     localStorage.setItem('setupModel:' + mode, model);
   // Remember the mode itself, per language (#972) — see openStorySetup().
   localStorage.setItem('setupMode:' + setupLang(), mode);
   const chapterIds  = mode === 'kahneman' ? _getSelectedChapterIds() : null;
   const articles    = mode === 'paste' ? _collectPastedContents() : null;
-  // Kontextsummary shares knowledge mode's item picker (issue #1011).
-  const episodeIds  = KNOWLEDGE_SOURCE_MODES.includes(mode) ? _getSelectedEpisodeIds() : null;
-  // #929: snapshot the picked items (title + kind) for the loading screen's
-  // source buttons. A snapshot, not a live read of _setupSelectedEpisodes —
-  // that Map is cleared the next time the setup modal opens.
-  // Kahneman (#980) gets the same buttons for its chapters. Seeded here so they
-  // appear the instant the loading screen does; the server then reports the
-  // chapters it actually used through /api/story-progress (authoritative — an
-  // empty selection means "random 5", which only the server knows).
-  _storyLoadingSources = KNOWLEDGE_SOURCE_MODES.includes(mode)
-    ? Array.from(_setupSelectedEpisodes.values()).map(e => ({ id: e.id, title: e.title, kind: e.kind }))
-    : mode === 'kahneman'
+  // No story mode takes knowledge-base items any more (#1748); the episodeIds
+  // slot is kept in the call chain below only so the signatures stay stable.
+  const episodeIds  = null;
+  // Kahneman (#980) gets a button per chapter on the loading screen. Seeded here
+  // so they appear the instant the loading screen does; the server then reports
+  // the chapters it actually used through /api/story-progress (authoritative —
+  // an empty selection means "random 5", which only the server knows).
+  _storyLoadingSources = mode === 'kahneman'
     ? (chapterIds || []).map(n => {
         const ch = _kahnemanChapters?.find(c => c.number === n);
         return { id: n, kind: 'kahneman', title: `第${n}章 ${ch?.title_zh || ''}`.trim() };
       })
     : [];
   const bookChapterId = mode === 'book' ? _getSelectedBookChapterId() : null;
-  // Kontextsummary never sends articles: the server builds them from the picked
-  // knowledge items (#1011). Paste needs at least one non-empty text (#396).
+  // Paste needs at least one non-empty text (#396).
   if (mode === 'paste' && !articles.length) {
     showError('Paste mode needs at least one text — paste some content first.');
-    return;
-  }
-  // Knowledge and Kontextsummary require at least one source item (#482/#654/#752/#1011).
-  if (KNOWLEDGE_SOURCE_MODES.includes(mode) && !episodeIds.length) {
-    showError('This mode needs a source — select at least one knowledge item first.');
     return;
   }
   // Book mode requires picking a chapter (issue #865).
@@ -1306,7 +1037,7 @@ function _articleHeaderHtml(s, escAttr) {
     : (s.source_title || '');
   const label = [title, s.source_name || ''].filter(Boolean).join(' · ');
   if (!label) return '';
-  const url = s.source_url || '';
+  const url = _externalSourceUrl(s.source_url);
   return `<div class="story-article-header"${url ? ` data-url="${escAttr(url)}"` : ''}>📰 ${escAttr(label)}</div>`;
 }
 
@@ -1318,12 +1049,15 @@ function openStoryModal() {
   let prevUrl = null;
   for (const s of story.sentences) {
     const isCurrent = s.position === currentPos;
-    const url = s.source_url || '';
+    // Links into removed in-app pages (#1748) are not click targets: `url` is ''
+    // for them, `rawUrl` still groups the sentences of one source.
+    const rawUrl = s.source_url || '';
+    const url = _externalSourceUrl(rawUrl);
     // Kontextsummary: source section header, inserted once whenever a new source
     // article starts (issue #454; replaces the old per-sentence source line).
-    if (url && url !== prevUrl) {
+    if (rawUrl && rawUrl !== prevUrl) {
       parts.push(_articleHeaderHtml(s, escAttr));
-      prevUrl = url;
+      prevUrl = rawUrl;
     }
     // Kontextsummary: context sentence(s) preceding this target — shown between the
     // target sentences (Chinese + German), clickable to the source (issue #452).
@@ -1410,27 +1144,10 @@ function _getAudioEl() {
 
 // Stop whatever the shared element is doing and invalidate pending chain callbacks.
 //
-// #1082: this is the single choke point every other player on the page (the
-// chunked #993/#1017 reader, full-story playback, review's sentence replay,
-// and the read-along player's own _raStop) routes through before taking the
-// element for themselves. Three of those four are short, one-off replays —
-// losing their place is meaningless. The read-along player is the odd one
-// out: it's long-running background listening (a 90-minute podcast, a book
-// chapter), and Daniel flipping a review card or tapping a word must never
-// make it vanish. So if IT was the one actually holding the element when
-// something else came to take it, save exactly where it got to and mark it
-// paused — never silently stopped — before the takeover proceeds. The mini
-// player then reads back as "⏸ paused, tap ▶ to continue" instead of
-// disappearing, and toggleReadalong's own preemption branch (see its
-// comment) resumes from this exact position rather than the cue's start.
+// #1082: this is the single choke point every player on the page (full-story
+// playback, review's sentence replay, tappable-word playback) routes through
+// before taking the element for themselves.
 function _stopSharedPlayback() {
-  if (_raPlayer.playing) {
-    const a0 = _sharedAudio;
-    if (a0) _raPlayer.lastMs = Math.max(0, Math.round((a0.currentTime || 0) * 1000));
-    _raPlayer.playing = false;
-    _raSaveProgress(false);
-    _raUpdateBar();   // repaints the mini player (and, if visible, the detail bar) as paused
-  }
   _playSeq++;
   const a = _sharedAudio;
   if (a) { a.onended = null; a.onerror = null; try { a.pause(); } catch (_) {} }
@@ -1809,8 +1526,7 @@ async function enrichCard() {
 // ── TTS ─────────────────────────────────────────────────────────────────────
 let _listenCount = 0;
 
-// 复习的语速和知识库/听读的语速是两个独立设置（#1121）：听一小时播客的
-// 速度和逐句学新词的速度不是一回事，共用一个值会让两边互相打架。
+// 复习的语速（逐句学新词）。
 // 走浏览器的 audio.playbackRate，不用 edge-tts 的 rate —— 后者会让同一段
 // 文字按每个速度各存一份 mp3（缓存键是文本），改速度还要重新生成（#993）。
 //
@@ -1841,9 +1557,7 @@ function setReviewTtsRate(value) {
   if (!Number.isFinite(rate)) return;
   const clamped = Math.round(Math.min(RATE_MAX, Math.max(RATE_MIN, rate)) * 100) / 100;
   _reviewTtsRate = clamped;   // 只改内存，不写 localStorage —— 只对这张卡生效
-  // 共享的 <audio> 元素可能正被听读播放器或分块朗读占着（它们各有各的
-  // 速度设置），那时候绝不能顺手改掉它们的速度。
-  if (_sharedAudio && !_raPlayer.playing && !_kTts.playing) {
+  if (_sharedAudio) {
     _sharedAudio.playbackRate = clamped;   // 正在播的这句立刻生效
   }
   _syncReviewRateUI();
@@ -2267,10 +1981,6 @@ async function regenerateStoryFromList(deckId, category = 'unified') {
   document.getElementById('setup-grammar').value = '';
   document.getElementById('setup-grammar-pct').value = 50;
   document.getElementById('setup-hsk-slider').value = 3;
-  // Knowledge-item multi-select (issue #752) — reset on every fresh open, same
-  // reasoning as openStorySetup above.
-  _setupSelectedEpisodes.clear();
-  _renderSetupSelectedEpisodes();
   updateHskLabel();
   // Sync the per-mode control visibility to the current dropdown value (e.g. hide
   // story-only controls when Words-only is selected, #547).
