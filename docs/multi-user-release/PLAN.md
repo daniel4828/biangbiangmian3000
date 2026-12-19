@@ -26,13 +26,13 @@ Implementation goes to the `implementer` agent (no shell); the orchestrator revi
 | T43 | M5 | AI and audio cost limits per account | T40 | Scenario N, limit tests | VERIFIED |
 | T44 | M5 | Settings precedence and scope shown in the UI | T40 | Scenario H | VERIFIED |
 | T50 | M6 | Owner adoption command: preflight, backup, verify, repeatable | T30 | Scenarios K, P | VERIFIED |
-| T51 | M6 | Offline sync bound to the owner account | T50 | Scenario M | IMPLEMENTED |
+| T51 | M6 | Offline sync bound to the owner account | T50 | Scenario M | VERIFIED |
 | T59 | M7 | Mobile UX audit and interaction design (`MOBILE-UX.md`) | T05 | Covers PROJECT part 4; reviewed by the orchestrator | VERIFIED |
 | T60 | M7 | Mobile-first shell: navigation, safe areas, viewport and keyboard handling, design tokens | T07, T59 | No horizontal scrolling at 320 to 430 px; desktop intact | VERIFIED |
 | T61 | M7 | Mobile review screen: thumb-reach ratings, stable buttons, double-tap protection, Undo, resume after interruption | T21, T22, T60 | Two-minute session with one thumb; keyboard shortcuts intact | VERIFIED |
-| T62 | M7 | Login, invitation, onboarding, empty states | T31, T60 | Scenario A on a phone | IN_PROGRESS |
-| T63 | M7 | Mobile vocabulary entry, decks, progress, settings, account; accessibility | T60 | Keyboard never hides essential actions | TODO |
-| T64 | M7 | Visual verification at 320, 360, 375, 390, 430 px, tablet and desktop; independent mobile review; usability script | T61, T62, T63 | Findings fixed; simulated and real-device checks listed separately | TODO |
+| T62 | M7 | Login, invitation, onboarding, empty states | T31, T60 | Scenario A on a phone | VERIFIED |
+| T63 | M7 | Mobile vocabulary entry, decks, progress, settings, account; accessibility | T60 | Keyboard never hides essential actions | VERIFIED |
+| T64 | M7 | Visual verification at 320, 360, 375, 390, 430 px, tablet and desktop; independent mobile review; usability script | T61, T62, T63 | Findings fixed; simulated and real-device checks listed separately | IN_PROGRESS |
 | T70 | M8 | Performance baseline and fixes | T40 | Before/after under equal conditions | VERIFIED |
 | T71 | M8 | Health check, error handling, private logs | T31 | Tests; no learning content in logs | VERIFIED |
 | T80 | M9 | Multi-file backup, restore, rollout and rollback procedure | T50 | Scenario L rehearsed | VERIFIED |

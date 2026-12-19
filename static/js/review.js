@@ -804,7 +804,11 @@ async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, gram
         if (noGen) url += (url.includes('?') ? '&' : '?') + 'no_generate=true';
         story = await api('GET', url);
       }
-    } catch (_) {}
+    } catch (e) {
+      // Without a story the session still runs; a used-up AI budget is said
+      // once by the "Daily limit reached" sheet (T62/T43).
+      if (e && e.code === 'ai_budget_exceeded' && typeof showLimitReached === 'function') showLimitReached();
+    }
     if (!noGen) fetch(`/api/preload-session/${firstDeckId}/unified${_langQP('?')}`, { method: 'POST' }).catch(() => {});
     showView('review');
     loadCard(todayData.card, todayData.counts);

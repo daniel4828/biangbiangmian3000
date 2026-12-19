@@ -310,7 +310,7 @@ function showLimitReached() {
   scrim.innerHTML =
     '<section class="sheet" role="dialog" aria-modal="true" aria-labelledby="limit-reached-title">' +
     '<div class="sheet-head"><h2 id="limit-reached-title" tabindex="-1">Daily limit reached</h2></div>' +
-    '<div class="sheet-body"><p class="limit-text">Adding words with AI is paused until tomorrow. ' +
+    '<div class="sheet-body"><p class="limit-text">AI features (adding words, stories) are paused until tomorrow. ' +
     'You can still study.</p>' +
     '<button type="button" class="empty-btn empty-btn-primary limit-ok">OK</button></div></section>';
   const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey, true); };

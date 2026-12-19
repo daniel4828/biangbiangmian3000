@@ -31,6 +31,7 @@ python main.py status [--deck X]     # 显示每个牌组/类别的到期数量
 | `AUTH_USERNAME` / `AUTH_PASSWORD` | 可选 | 两者都设置时启用登录保护（保护所有路径，`/login` 除外）。主流程是 HTML 表单登录 + 一年期签名 Cookie（#666），Basic Auth 保留作 curl/脚本的回退 |
 | `MULTI_USER` | 空 | 设为 `1` 启用多用户（#1748）：账号来自 `ACCOUNTS_DB`，`AUTH_USERNAME/PASSWORD` 被忽略（设了会在启动日志里警告）；登录用 Cookie `bbm_session`（不透明令牌，服务端存哈希），Basic Auth 用账号用户名+密码（限流，不建会话）。未设置时行为与以前完全一致 |
 | `AI_DAILY_BUDGET_USD` | `0.50` | 多用户（#1748，T43）：每个**非 owner** 账号每天的 AI 预算（美元）。按德国时间的日历日（午夜到午夜，不是 `anki_today()` 的凌晨 5 点分界）累计该账号自己 `api_call_log` 的费用；用完后 `ai._call_api`/`_stream_api` 在联系任何提供商前抛 `BudgetExceeded`，HTTP 返回 429 `{code: "ai_budget_exceeded", detail}`。owner 与单用户模式不限 |
+| `MEMBER_AI_MODELS` | `gpt-6-luna` | 多用户（#1748，审查发现 5）：**非 owner** 账号可用的模型，逗号分隔。请求其他模型时 `limits.effective_model` 换成列表第一个（`_call_api`/`_stream_api` 都经过它），因为预算是调用前检查的，一次贵模型调用就能大幅超支。前端对成员隐藏搜索框的模型选择。owner 与单用户模式不受限 |
 | `TTS_DAILY_NEW_CHARS` | `20000` | 同上：每个非 owner 账号每天**新合成**（未缓存）语音的字符数；超出后 `/api/tts-file` 对未缓存文本返回 429 `tts_limit_exceeded`，已缓存音频照常提供。用量查询 `GET /api/account/limits`（`limits.py`） |
 | `ACCOUNTS_DB` | `data/accounts.db` | 多用户控制数据库（账号、邀请、会话、审计） |
 | `USERS_ROOT` | `data/users` | 新账号的数据目录：`<USERS_ROOT>/<账号 id>/srs.db` 与 `files/` |

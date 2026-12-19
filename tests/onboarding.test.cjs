@@ -132,7 +132,7 @@ test('every implemented 5.2 text appears in the static files', () => {
     'No words yet', 'Words you add live here, grouped in decks.',
     'No match for "', 'Look up "',
     'Nothing to show yet', 'Your progress appears after your first session.', 'Start studying',
-    'Daily limit reached', 'Adding words with AI is paused until tomorrow. You can still study.',
+    'Daily limit reached', 'AI features (adding words, stories) are paused until tomorrow. You can still study.',
     'Your first session:',
   ];
   for (const t of texts) assert.ok(files.includes(t) || files.replace(/'\s*\+\s*\n\s*'/g, '').includes(t), t);
