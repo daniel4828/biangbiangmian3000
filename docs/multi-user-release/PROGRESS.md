@@ -21,3 +21,11 @@
 - T06/T07 step A verified: mail sender, known words, word routes, word tools, key capture and Archive moved out of the discontinued modules. Frontend move checked line by line (only comments differ), Node 104/104.
 - Startup no longer changes archived rows: purge, cache flush, transcript rewrite, job reset, status recovery and `processed_at`/`platform` backfill removed; tests that pinned them removed, `tests/test_archived_data_untouched.py` added.
 - A hardcoded recipient address was removed from the code (it remains in the public Git history). The reminder mail now needs `NOTIFY_EMAIL_TO` or the existing database setting.
+
+## 2026-12-18/19 (cloud Claude Code session, branch `claude/gallant-ptolemy-envmog`)
+- Took over from the interrupted session; repository matched the documents (7 commits, clean tree). Full suite green.
+- Fixed the "Different tests were collected" xdist flake: `test_bad_cookies_rejected` built parametrize ids from `time.time()`.
+- T06/T07 step B verified: discontinued backend (podcast, knowledge, audio, mailbox, search, home), scripts, 6 dependencies, frontend screens and 41 test files removed; 135 files, -34,586 lines. No table dropped, startup no longer writes archived tables. Retired story modes answer 400; old stories still display with plain-text sources. Suite 1782 passed / 6 xfailed; Node 80/80; headless smoke at 390 px and 1280 px: no console errors, no failed requests, no calls to removed endpoints, no horizontal scroll.
+- T50 owner adoption tool (preflight, online backup with manifest, semantic fingerprint, idempotent apply, restore check): 18/18 tests on a synthetic "Alice" legacy DB (270 cards in all states, 1,186 reviews).
+- Kept on purpose (D11): e-book reader, `paste`/`kahneman` modes. `mailer` falls back to the stored legacy reminder address (read-only).
+- Started in parallel: T20-T22, T31, T60.

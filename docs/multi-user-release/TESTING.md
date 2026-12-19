@@ -14,3 +14,12 @@ Network attempts (all Google Translate, 19 tests): 8 in `test_podcast_sentences`
 
 ## Coverage gaps
 Concurrency, failure in the middle of a review, retries, Undo after restart, ownership, restore.
+
+## After T06/T07 step B (2026-12-19, Python 3.13, cloud container)
+| Suite | Result |
+|---|---|
+| pytest `-n 8` | 1782 passed, 6 skipped, 6 xfailed, ~90 s (twice) |
+| Node | 80 passed |
+| Headless smoke (Playwright, synthetic Alice DB, port 8011) | 0 console errors, 0 failed requests, 390/1280 px no horizontal scroll |
+Known intermittent: `test_api.py::TestGetStory::test_reuses_existing_story_without_calling_ai_again` failed once in a parallel run ("no such table: decks" from a background top-up thread outliving its test DB). Passed in isolation and in two further full runs. Root cause class: raw background threads; addressed by T11.
+Remaining network attempts in tests: translate.google.com, www.google.com, api.openai.com (blocked by the sandbox, tests still pass). To be made hermetic in T02 part 2.

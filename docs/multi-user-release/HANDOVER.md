@@ -13,16 +13,16 @@ Branch `release/multi-user`, based on `main` 28421dac. Since 2026-12-18 evening 
 M0, then M1 (behaviour protection).
 
 ## Completed and verified
-Baseline (`TESTING.md`); T01 review characterization tests; T02 Node harnesses (103/103).
+Baseline; T01; T02 Node part; T05; T06/T07 (removal, verified 2026-12-19); T10; T30; T50 (18 tests).
 
 ## Implemented but unverified
 Nothing.
 
 ## Work in progress
-T01, T02, T30; next T10 (`database/core.py`, account context).
+T20-T22, T31, T60, T11+T40 (see below).
 
 ## Active subagent assignments
-(2026-12-18, cloud session) Running: T06 step B backend removal, T07 step B frontend removal, T50 owner adoption. Implementers cannot delete files: they blank them and list paths in `tasks/T06-delete.txt` / `T07-delete.txt`; the orchestrator runs `git rm`. Specs written and waiting: `tasks/T20.md` (T20-T22), `tasks/T31.md`. Done earlier: T01, T02 (Node part), T05, T10, T30, T59.
+(2026-12-19, cloud session) Running in parallel with disjoint files: T20-T22 (`routes/review.py`, `database/core.py`, `schema.sql`, `static/js/review.js`; spec `tasks/T20.md`), T31 (`web_auth.py`, `routes/account.py`, `main.py`, `scripts/accounts.py`, `static/invite.html`/`recover.html`; spec `tasks/T31.md`), T60 (`static/index.html`, `style.css`, `app.js`, `home.js`, `misc.js`, `nozoom.js`), T11+T40 (`account_context` use in `routes/{books,imports,story,sync,tasks,utils}.py`, `ai.py`, `tts.py`, `codex_sub.py`, `queue_manager.py`). If the session ends before they report, their edits are uncommitted in the worktree: run the suites, review `git diff`, and either finish or commit per task. Done: T01, T02 (Node), T05, T06, T07, T10, T30, T50, T59.
 
 ## Important architectural decisions
 `DECISIONS.md`: one database file per account; the owner keeps `data/srs.db` in place; identity in a ContextVar that fails closed.
@@ -34,7 +34,7 @@ T01, T02, T30; next T10 (`database/core.py`, account context).
 See `TESTING.md`.
 
 ## Next actions
-1. Collect T06/T07 step B and T50, review, `git rm` listed files, run suites. 2. T20-T22 (spec `tasks/T20.md`) and T31 (spec `tasks/T31.md`). 3. T11/T40 account-scoped memory, then T41-T44, T60-T64.
+1. Review/test/commit T20-T22, T31, T60, T11+T40 one by one. 2. Apply the `routes/review.py` follow-ups from T40. 3. T41 (route authorization matrix, owner-only/admin-only), T42 (browser state per account), T43 (AI limits), T44 (settings scope). 4. T61-T64 mobile review, onboarding, entry; visual verification. 5. T51, T70, T71, T80, T08, T90 final review and report.
 
 ## Safety and release constraints
 No merge to `main`, deployment or live migration without explicit authorization from the product owner. This overrides R1/R3 in `CLAUDE.md`. Never use `data/srs.db` for tests.
