@@ -428,3 +428,16 @@ header .hs-model-pill[hidden] { display: none !important; }
   .browse-chip { min-height: 36px; }
   .browse-filters select, #browse-view select { min-height: 36px; }
 }
+
+/* T64 admin people page */
+.people-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border, #ccc); min-width: 0; }
+.people-row:first-child { border-top: 0; }
+.people-text { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.people-actions { display: flex; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+.people-badge { display: inline-block; margin-left: 4px; padding: 1px 6px; border: 1px solid var(--border, #ccc); border-radius: 10px; font-size: 12px; }
+.people-link { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; min-width: 0; }
+.people-link input, .people-note { flex: 1 1 160px; min-width: 0; width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 8px 10px; }
+.people-err { color: var(--danger, #e06c5a); font-size: 13px; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .people-row .acct-btn, .people-link .acct-btn { min-height: 44px; min-width: 44px; }
+}
