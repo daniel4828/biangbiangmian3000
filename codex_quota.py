@@ -46,8 +46,11 @@ from database import accounts as accounts_db
 logger = logging.getLogger(__name__)
 
 DEFAULT_TOKENS_PER_PERCENT = 50000.0
-MIN_TOKENS_PER_PERCENT = 5000.0
+DEFAULT_MIN_TOKENS_PER_PERCENT = 20000.0   # lower clamp, CODEX_MIN_TOKENS_PER_PERCENT
+MIN_TOKENS_PER_PERCENT = DEFAULT_MIN_TOKENS_PER_PERCENT   # kept as the default's name
 MAX_TOKENS_PER_PERCENT = 5_000_000.0
+OUTSIDE_USE_RATIO = 0.5   # a sample below this share of the current factor is outside use
+MAX_REQUESTS_PER_DAY = 3
 DEFAULT_DAILY_PCT = 10.0
 DEFAULT_GRANT_PCT = 10.0
 CACHED_WEIGHT = 0.1
@@ -75,8 +78,14 @@ def grant_pct() -> float:
     return limits._env_number("MEMBER_CODEX_GRANT_PCT", DEFAULT_GRANT_PCT, float)
 
 
+def min_tokens_per_percent() -> float:
+    value = limits._env_number("CODEX_MIN_TOKENS_PER_PERCENT",
+                               DEFAULT_MIN_TOKENS_PER_PERCENT, float)
+    return value if value > 0 else DEFAULT_MIN_TOKENS_PER_PERCENT
+
+
 def _clamp(value: float) -> float:
-    return max(MIN_TOKENS_PER_PERCENT, min(MAX_TOKENS_PER_PERCENT, value))
+    return max(min_tokens_per_percent(), min(MAX_TOKENS_PER_PERCENT, value))
 
 
 def tokens_per_percent() -> float:
@@ -180,9 +189,11 @@ def account_status() -> dict:
 # Recording and calibration
 # ---------------------------------------------------------------------------
 
-def record_call(usage: dict) -> None:
+def record_call(usage: dict, estimate: dict | None = None) -> None:
     """Count one finished Codex call (any account, owner included) for the quota
     and the calibration, then schedule a rate-limit read. Multi-user mode only.
+    `estimate` (same keys as usage, chars/3 by the caller) is used when the
+    provider reported no counts at all, so such a call is not free.
     A failure here must not lose the answer that was already produced: it is
     logged with the traceback, not raised."""
     if not account_context.multi_user_enabled():
@@ -191,6 +202,8 @@ def record_call(usage: dict) -> None:
     if account is None:
         return
     tokens = weighted_tokens(usage)
+    if tokens <= 0 and estimate:
+        tokens = weighted_tokens(estimate)
     try:
         if tokens > 0:
             accounts_db.add_codex_tokens(account_id=account.id, day=limits.today_key(),
@@ -264,11 +277,18 @@ def _calibrate(used: float, resets) -> float | None:
     new = None
     if counter > 0:
         sample = counter / delta
-        new = _clamp(0.7 * tokens_per_percent() + 0.3 * sample)
-        accounts_db.set_control_setting(KEY_TOKENS_PER_PERCENT, repr(new))
+        current = tokens_per_percent()
+        if sample < OUTSIDE_USE_RATIO * current:
+            # usedPercent also counts the owner's use elsewhere (CLI, other apps);
+            # such a rise would push the factor down and shrink the members' share
+            logger.info("calibration sample ignored (outside use): sample=%.0f current=%.0f",
+                        sample, current)
+        else:
+            new = _clamp(0.7 * current + 0.3 * sample)
+            accounts_db.set_control_setting(KEY_TOKENS_PER_PERCENT, repr(new))
+            logger.info("codex calibration: %.0f tokens over +%.0f points -> tokens_per_percent=%.0f",
+                        counter, delta, new)
         accounts_db.add_control_number(KEY_COUNTER, -counter)
-        logger.info("codex calibration: %.0f tokens over +%.0f points -> tokens_per_percent=%.0f",
-                    counter, delta, new)
     accounts_db.set_control_setting(
         KEY_SNAPSHOT, json.dumps({"resets_at": resets, "used": used}))
     return new
@@ -306,9 +326,21 @@ def _read_and_note() -> None:
 # Requests
 # ---------------------------------------------------------------------------
 
+class QuotaRequestLimit(Exception):
+    """The account already made MAX_REQUESTS_PER_DAY requests today."""
+
+    def __init__(self, message: str = "Too many requests today."):
+        super().__init__(message)
+
+
 def create_request(account_id: str) -> tuple[dict, bool]:
-    """Today's pending request of the account (created or the existing one)."""
+    """Today's pending request of the account (created or the existing one).
+    Raises QuotaRequestLimit when a NEW one would be the 4th of the day."""
     day = limits.today_key()
+    pending = accounts_db.latest_quota_request(account_id, day)
+    if ((pending is None or pending["status"] != "pending")
+            and accounts_db.count_quota_requests(account_id, day) >= MAX_REQUESTS_PER_DAY):
+        raise QuotaRequestLimit()
     return accounts_db.create_quota_request(
         request_id=uuid.uuid4().hex, account_id=account_id, day=day,
         share_at_request=round(share_pct(account_id, day), 1))
@@ -344,6 +376,9 @@ def send_notification(req: dict, account: dict) -> None:
                        req.get("id"))
         return
     try:
+        # the real figures (a grant raises the allowed share), not the env defaults
+        req = {**req, "allowed_pct": allowed_pct(req["account_id"], req.get("day")),
+               "share_pct": share_pct(req["account_id"], req.get("day"))}
         event_id = matrix_bridge.send_quota_request(req, account)
         if event_id:
             set_matrix_event(req["id"], event_id)

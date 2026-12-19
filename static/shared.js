@@ -649,6 +649,11 @@ async function _dictSseStream(path, body, onPartial, pickFinal) {
       } else if (ev.type === 'done') {
         record = pickFinal(ev);
       } else if (ev.type === 'error') {
+        // T66: the daily share of the Codex subscription is used up -> the same sheet as elsewhere
+        if (ev.code === 'codex_quota') {
+          if (typeof showCodexQuotaSheet === 'function') showCodexQuotaSheet();
+          throw new Error("Today's AI share is used up.");
+        }
         throw new Error(ev.detail || 'Lookup failed');
       }
     }

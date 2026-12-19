@@ -307,7 +307,15 @@ def _log_codex_call(model: str, messages: list, purpose: str, usage: dict,
         response=text,
     )
     # T66: weighted tokens for the member's share and the calibration (never raises)
-    codex_quota.record_call(usage)
+    # (when the provider reported no counts at all, chars/3 stands in: not free)
+    codex_quota.record_call(usage, estimate={
+        "input_tokens": _estimate_tokens(_messages_chars(messages)),
+        "output_tokens": _estimate_tokens(len(text or "")),
+    })
+
+
+def _messages_chars(messages: list) -> int:
+    return sum(len(str(m.get("content", ""))) for m in messages)
 
 
 def _call_api(model: str, messages: list, max_tokens: int, purpose: str,
@@ -477,25 +485,27 @@ def _stream_api(model: str, messages: list, max_tokens: int, purpose: str,
         with limits.ai_slot():
             yield from _stream_api_inner(acct, model, messages, max_tokens, purpose, thinking)
     finally:
-        if acct.get("started") and not acct["logged"]:
+        if (acct.get("started") or acct.get("codex")) and not acct["logged"]:
             acct["logged"] = True
             in_tok = acct.get("input_tokens") or 0
             out_tok = acct.get("output_tokens") or 0
             text = "".join(acct["parts"]).strip()
             if not (in_tok or out_tok):
-                in_tok = _estimate_tokens(sum(len(str(m.get("content", ""))) for m in messages))
+                in_tok = _estimate_tokens(_messages_chars(messages))
                 out_tok = _estimate_tokens(len(text))
+            # a Codex stream is logged like _log_codex_call does (not priced as the paid API)
+            log_model = f"codex:{acct['model']}" if acct.get("codex") else acct["model"]
             logger.warning("[%s] stream aborted — logging an estimate in=%d out=%d purpose=%s",
-                           acct["model"], in_tok, out_tok, log_privacy.safe_purpose(purpose))
+                           log_model, in_tok, out_tok, log_privacy.safe_purpose(purpose))
             try:
                 database.log_api_call(
-                    model=acct["model"], input_tokens=in_tok, output_tokens=out_tok,
+                    model=log_model, input_tokens=in_tok, output_tokens=out_tok,
                     purpose=purpose, cached_input_tokens=acct.get("cached_tokens") or 0,
                     prompt=_extract_prompt(messages), response=text,
                 )
             except Exception:  # noqa: BLE001 — never mask the original exit; the failure is logged
                 logger.exception("[%s] could not log the aborted stream (purpose=%s)",
-                                 acct["model"], log_privacy.safe_purpose(purpose))
+                                 log_model, log_privacy.safe_purpose(purpose))
             if acct.get("codex"):
                 # T66: an aborted Codex stream still used the subscription
                 codex_quota.record_call({"input_tokens": in_tok, "output_tokens": out_tok})
@@ -515,16 +525,23 @@ def _stream_api_inner(acct: dict, model: str, messages: list, max_tokens: int, p
         # The rate-limit callback is only passed in multi-user mode (calibration, T66).
         stream_kwargs = ({"on_rate_limits": codex_quota.note_rate_limits}
                          if account_context.multi_user_enabled() else {})
+        # From here on the subscription may be used up even if no delta ever arrives:
+        # the wrapper counts an abort (at least the input estimate).
+        acct["codex"] = True
         try:
             for delta in codex_sub.stream(model, messages, thinking, usage_out=usage,
                                           **stream_kwargs):
                 acct["started"] = True
-                acct["codex"] = True
                 codex_parts.append(delta)
                 yield delta
         except (codex_sub.CodexError, ValueError) as e:
             if codex_parts:
                 raise  # Antwort schon halb ausgeliefert: nicht mit der API zusammenflicken
+            # Fails before the first delta -> paid API (by design), but the Codex
+            # input was sent: count the estimate, then the paid path owns the logging.
+            acct["codex"] = False
+            codex_quota.record_call({}, estimate={
+                "input_tokens": _estimate_tokens(_messages_chars(messages))})
             logger.warning("[codex:%s] subscription stream failed (%s) — falling back to API (purpose=%s)",
                            model, e, log_privacy.safe_purpose(purpose))
         else:

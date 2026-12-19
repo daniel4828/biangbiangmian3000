@@ -36,7 +36,8 @@ python main.py status [--deck X]     # 显示每个牌组/类别的到期数量
 | `TTS_DAILY_NEW_CHARS` | `20000` | 同上：每个非 owner 账号每天**新合成**（未缓存）语音的字符数；超出后 `/api/tts-file` 对未缓存文本返回 429 `tts_limit_exceeded`，已缓存音频照常提供。用量查询 `GET /api/account/limits`（`limits.py`） |
 | `MEMBER_CODEX_DAILY_PCT` | `10` | 多用户（T66，D14）：每个**非 owner** 账号每天可用的 owner Codex 订阅 5 小时窗口的百分比。成员的 GPT 调用走订阅（`ai.gpt_backend()`：owner 开关 `members_use_subscription` 开且 Codex CLI 存在），每次调用前 `codex_quota.check_quota()`，用完抛 `CodexQuotaExceeded`（429 `{code: "codex_quota", detail: "Today's AI share is used up."}`），**不回退到付费 API**；订阅调用本身失败（`CodexError`）才回退付费 API 并受美元预算约束。owner 与单用户不限 |
 | `MEMBER_CODEX_GRANT_PCT` | `10` | 同上：owner 批准一次「再要一点」请求后，该成员当天额外获得的百分比（每个已批准请求叠加一次） |
-| `CODEX_TOKENS_PER_PERCENT` | `50000` | 同上：加权 token → 订阅窗口 1 % 的初始换算系数（加权 token = 输入−缓存 + 0.1×缓存 + 输出）。运行中由速率限制快照校准（`codex_quota.note_rate_limits`：同一窗口 `usedPercent` 上升 ≥2 点时 `新 = 0.7×旧 + 0.3×(期间所有账号 token / 上升点数)`，限制在 5000–5000000），学到的值存在控制库 `control_settings.codex_tokens_per_percent`，优先于本环境变量 |
+| `CODEX_TOKENS_PER_PERCENT` | `50000` | 同上：加权 token → 订阅窗口 1 % 的初始换算系数（加权 token = 输入−缓存 + 0.1×缓存 + 输出）。运行中由速率限制快照校准（`codex_quota.note_rate_limits`：同一窗口 `usedPercent` 上升 ≥2 点时 `新 = 0.7×旧 + 0.3×(期间所有账号 token / 上升点数)`，限制在 `CODEX_MIN_TOKENS_PER_PERCENT`–5000000；样本小于当前系数的 0.5 倍视为 owner 在别处（CLI/其他应用）的用量，忽略但仍重置计数器与快照），学到的值存在控制库 `control_settings.codex_tokens_per_percent`，优先于本环境变量 |
+| `CODEX_MIN_TOKENS_PER_PERCENT` | `20000` | 换算系数的下限（防止 owner 在别处的用量把系数一路压低、缩小成员的每日份额）；上限固定 5000000 |
 | `BBM_MATRIX_TOKEN` | （空） | 多用户（T66）：Postbote 的 Matrix 机器人 `@bbm` 的访问令牌。为空时 `matrix_bridge` 完全关闭（成员仍可请求，owner 只能在 设置 → People 里批准）。由 `deploy/bbm-chat-einrichten.sh` 写入 `.env`，**不入库** |
 | `BBM_MATRIX_ROOM` | （空） | 同上：房间「🀄 BBM」的 room id。请求发到这里；Daniel 在该房间回复 `ok`/`nein`（回复原消息，或房间里只有一个待定请求时直接写）即批准/拒绝。轮询约每 60 秒一次，进度存于控制库 `control_settings.matrix_since_ts` |
 | `BBM_MATRIX_URL` | `http://127.0.0.1:8008` | 同上：Synapse 地址（同一台服务器） |

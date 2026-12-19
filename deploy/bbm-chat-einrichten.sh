@@ -150,7 +150,10 @@ PY
 )
 
 echo "== 步骤 4/6：写入 BBM_MATRIX_TOKEN 和 BBM_MATRIX_ROOM（替换旧行，其余不动）=="
-TMP=$(mktemp)
+# Temporäre Kopie im selben Ordner (gleiches Dateisystem: mv ist atomar, nichts liegt in /tmp);
+# bei einem Fehler wird sie beim Beenden gelöscht (nach dem mv gibt es sie nicht mehr).
+TMP=$(mktemp "$ENVF.XXXXXX")
+trap 'rm -f "$TMP"' EXIT
 grep -v -E '^(BBM_MATRIX_TOKEN|BBM_MATRIX_ROOM)=' "$ENVF" > "$TMP" || true
 # letzte Zeile ohne Zeilenumbruch? dann einen ergänzen, damit die neuen Zeilen nicht anhängen
 if [ -s "$TMP" ] && [ -n "$(tail -c1 "$TMP")" ]; then echo >> "$TMP"; fi
@@ -164,10 +167,18 @@ chown --reference="$ENVF" "$TMP"
 chmod --reference="$ENVF" "$TMP"
 mv "$TMP" "$ENVF"
 
-echo "== 步骤 5/6：重启服务，让它读取新值（约 3 秒中断）=="
+echo "== 步骤 5/6：重启服务，让它读取新值（最多等 20 秒）=="
 systemctl restart "$SERVICE"
-sleep 3
-systemctl is-active "$SERVICE"
+ACTIVE=no
+for _ in $(seq 1 20); do
+  if systemctl is-active --quiet "$SERVICE"; then ACTIVE=yes; break; fi
+  sleep 1
+done
+if [ "$ACTIVE" = "yes" ]; then
+  echo "Dienst $SERVICE läuft."
+else
+  echo "ACHTUNG: Dienst $SERVICE ist nach 20 Sekunden nicht aktiv. Prüfen: systemctl status $SERVICE" >&2
+fi
 
 echo "== 步骤 6/6：结果 =="
 if [ "$NEU" = "True" ]; then echo "Neuer Chat „🀄 BBM“ angelegt: $ROOM"; else echo "War schon eingerichtet: $ROOM"; fi

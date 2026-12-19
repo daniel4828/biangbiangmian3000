@@ -130,7 +130,7 @@ def chat_stream(body: DictChatRequest):
         except Exception as e:  # noqa: BLE001 — every failure must reach the client as an error event
             logger.error("dict chat (stream) failed: %s", type(e).__name__)
             logger.debug("dict chat (stream) failure detail: %s", e)
-            yield _sse({"type": "error", "detail": str(e)})
+            yield _sse(_error_event(e))
             return
         yield _sse({"type": "done", "data": result})
 
@@ -178,6 +178,14 @@ def _validate_request(body: DictLookupRequest) -> str:
     return query
 
 
+def _error_event(e: Exception) -> dict:
+    """SSE error event; carries `code` only for coded errors (codex_quota, ai_budget_exceeded…)."""
+    event = {"type": "error", "detail": str(e)}
+    code = getattr(e, "code", None)
+    if code:
+        event["code"] = code
+    return event
+
 def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
@@ -205,7 +213,7 @@ def lookup_stream(body: DictLookupRequest):
             logger.error("dict lookup (stream) failed (%d chars, lang=%s): %s",
                          len(query), body.lang, type(e).__name__)
             logger.debug("dict lookup (stream) failure detail for %r: %s", query, e)
-            yield _sse({"type": "error", "detail": str(e)})
+            yield _sse(_error_event(e))
             return
         yield _sse({"type": "done", "record": record})
 

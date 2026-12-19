@@ -51,7 +51,8 @@ def _usage(tokens):
 @pytest.fixture(autouse=True)
 def ctl(tmp_path, monkeypatch):
     """Own control database, Codex 'installed', no real background reads."""
-    for name in ("MEMBER_CODEX_DAILY_PCT", "MEMBER_CODEX_GRANT_PCT", "CODEX_TOKENS_PER_PERCENT"):
+    for name in ("MEMBER_CODEX_DAILY_PCT", "MEMBER_CODEX_GRANT_PCT", "CODEX_TOKENS_PER_PERCENT",
+                 "CODEX_MIN_TOKENS_PER_PERCENT"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(accounts, "ACCOUNTS_DB_PATH", str(tmp_path / "ctl-accounts.db"))
     monkeypatch.setattr(codex_sub, "codex_bin", lambda: "/fake/codex")
@@ -146,13 +147,35 @@ def test_new_window_only_resets_the_counter(accts):
 
 
 def test_calibration_is_clamped(accts):
-    accounts.set_control_setting(codex_quota.KEY_TOKENS_PER_PERCENT, "5000")
+    accounts.set_control_setting(codex_quota.KEY_TOKENS_PER_PERCENT, "20000")
     codex_quota.note_rate_limits(_snap(10))
-    _record(accts.m1, 1)
-    assert codex_quota.note_rate_limits(_snap(60)) == codex_quota.MIN_TOKENS_PER_PERCENT   # tiny sample
+    _record(accts.m1, 500_000)                         # sample 10000 = exactly 0.5 x factor: accepted
+    assert codex_quota.note_rate_limits(_snap(60)) == codex_quota.MIN_TOKENS_PER_PERCENT   # 17000 -> 20000
+    assert codex_quota.MIN_TOKENS_PER_PERCENT == 20000
     accounts.set_control_setting(codex_quota.KEY_TOKENS_PER_PERCENT, "5000000")
     _record(accts.m1, 10**12)
     assert codex_quota.note_rate_limits(_snap(62)) == codex_quota.MAX_TOKENS_PER_PERCENT
+
+
+def test_sample_from_outside_use_is_ignored_but_resets_the_counter(accts, caplog):
+    import logging
+    codex_quota.note_rate_limits(_snap(10))
+    _record(accts.m1, 20_000)                          # +4 points, but only 5000 tokens/point
+    with caplog.at_level(logging.INFO, logger="codex_quota"):
+        assert codex_quota.note_rate_limits(_snap(14)) is None
+    assert "calibration sample ignored (outside use)" in caplog.text
+    assert codex_quota.tokens_per_percent() == 50000               # unchanged
+    assert float(accounts.get_control_setting(codex_quota.KEY_COUNTER)) == pytest.approx(0)
+    assert '"used": 14' in accounts.get_control_setting(codex_quota.KEY_SNAPSHOT)
+
+
+def test_factor_never_falls_below_the_env_minimum(accts, monkeypatch):
+    monkeypatch.setenv("CODEX_MIN_TOKENS_PER_PERCENT", "45000")
+    assert codex_quota.tokens_per_percent() == 50000
+    accounts.set_control_setting(codex_quota.KEY_TOKENS_PER_PERCENT, "30000")
+    assert codex_quota.tokens_per_percent() == 45000
+    monkeypatch.delenv("CODEX_MIN_TOKENS_PER_PERCENT")
+    assert codex_quota.tokens_per_percent() == 30000
 
 
 def test_unusable_snapshots_are_ignored():
@@ -412,6 +435,76 @@ def test_aborted_codex_stream_still_counts(accts, monkeypatch):
         next(gen)
         gen.close()
         assert accounts.get_codex_tokens(accts.m1.id, limits.today_key()) > 0
+
+
+def _capture_api_log(monkeypatch):
+    rows = []
+    monkeypatch.setattr(database, "log_api_call", lambda **kw: rows.append(kw))
+    return rows
+
+
+def test_aborted_codex_stream_is_logged_as_a_codex_model_not_the_paid_api(accts, monkeypatch):
+    rows = _capture_api_log(monkeypatch)
+
+    def fake_stream(*a, **k):
+        yield "abcdef" * 100
+        raise AssertionError("not reached")
+
+    monkeypatch.setattr(codex_sub, "stream", fake_stream)
+    with account_context.use(accts.m1):
+        gen = ai._stream_api("gpt-6-luna", MSGS, 50, "test")
+        next(gen)
+        gen.close()
+    assert [r["model"] for r in rows] == ["codex:gpt-6-luna"]
+
+
+def test_codex_stream_failing_before_the_first_delta_is_counted(accts, monkeypatch):
+    rows = _capture_api_log(monkeypatch)
+
+    def fake_stream(*a, **k):
+        raise RuntimeError("cancelled before any text")
+        yield  # pragma: no cover - makes this a generator
+
+    monkeypatch.setattr(codex_sub, "stream", fake_stream)
+    with account_context.use(accts.m1):
+        with pytest.raises(RuntimeError):
+            list(ai._stream_api("gpt-6-luna", MSGS, 50, "test"))
+        assert accounts.get_codex_tokens(accts.m1.id, limits.today_key()) > 0
+    assert [r["model"] for r in rows] == ["codex:gpt-6-luna"]
+
+
+def test_codex_error_before_the_first_delta_counts_the_input_then_falls_back(accts, monkeypatch):
+    def fake_stream(*a, **k):
+        raise codex_sub.CodexError("down")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(codex_sub, "stream", fake_stream)
+    monkeypatch.setattr(ai, "_openai_client", _boom)   # the paid fallback is reached (and stopped here)
+    with account_context.use(accts.m1):
+        with pytest.raises(Exception):
+            list(ai._stream_api("gpt-6-luna", MSGS, 50, "test"))
+        assert accounts.get_codex_tokens(accts.m1.id, limits.today_key()) > 0
+
+
+def test_record_call_falls_back_to_the_estimate_when_usage_is_empty(accts):
+    day = limits.today_key()
+    with account_context.use(accts.m1):
+        codex_quota.record_call({"input_tokens": 0, "output_tokens": None})
+        assert accounts.get_codex_tokens(accts.m1.id, day) == 0
+        codex_quota.record_call({}, estimate={"input_tokens": 300, "output_tokens": 100})
+        assert accounts.get_codex_tokens(accts.m1.id, day) == pytest.approx(400)
+        codex_quota.record_call(_usage(1000), estimate={"input_tokens": 300})   # real counts win
+        assert accounts.get_codex_tokens(accts.m1.id, day) == pytest.approx(1400)
+
+
+def test_codex_call_without_usage_counts_the_chars_estimate(accts, monkeypatch):
+    def complete(model, messages, thinking=False, timeout=300):
+        return "x" * 300, {}
+
+    monkeypatch.setattr(codex_sub, "complete", complete)
+    with account_context.use(accts.m1):
+        assert ai._call_api("gpt-6-luna", MSGS, 50, "test") == "x" * 300
+        assert accounts.get_codex_tokens(accts.m1.id, limits.today_key()) >= 100   # output 300 chars / 3
 
 
 def test_http_429_with_code_codex_quota(accts, monkeypatch):

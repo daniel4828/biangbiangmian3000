@@ -938,6 +938,16 @@ def list_pending_quota_requests(day: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def count_quota_requests(account_id: str, day: str) -> int:
+    """All requests the account created on `day` (any status, expired ones included)."""
+    with reader() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM quota_requests WHERE account_id=? AND day=?",
+            (account_id, day),
+        ).fetchone()
+    return int(row[0])
+
+
 def latest_quota_request(account_id: str, day: str) -> dict | None:
     """The account's newest non-expired request of `day`."""
     with reader() as conn:

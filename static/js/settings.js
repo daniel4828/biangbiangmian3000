@@ -1423,7 +1423,8 @@ function _peopleQuotaHtml() {
   const rows = members.length ? members.map(m => {
     const req = m.request;
     const pending = req && req.status === 'pending';
-    const acts = pending ? `<div class="people-actions">
+    // approve/deny is owner-only on the server (an admin must not grant themselves more)
+    const acts = pending && isOwner ? `<div class="people-actions">
         <button type="button" class="acct-btn" data-id="${_escAttr(req.id)}" onclick="decidePeopleQuota(this.dataset.id, 'approve')">Approve</button>
         <button type="button" class="acct-btn" data-id="${_escAttr(req.id)}" onclick="decidePeopleQuota(this.dataset.id, 'deny')">Deny</button>
       </div>` : '';
@@ -1435,7 +1436,11 @@ function _peopleQuotaHtml() {
       </div>${acts}
     </div>`;
   }).join('') : '<div class="keymap-label">No members yet.</div>';
-  return sw + rows;
+  const factor = Number(q.tokens_per_percent);
+  const factorLine = factor > 0
+    ? `<div class="keymap-hint quota-factor" style="margin:0">1 % ≈ ${_escHtml(Math.round(factor).toLocaleString('en-US'))} tokens</div>`
+    : '';
+  return sw + factorLine + rows;
 }
 
 async function _loadPeopleQuota() {

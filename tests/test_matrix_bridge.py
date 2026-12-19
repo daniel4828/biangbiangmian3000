@@ -227,6 +227,28 @@ def test_reply_to_request_message(fake):
     assert fake.decisions == [("2", "denied")]
 
 
+def test_resolve_reply_to_unknown_event_never_falls_back():
+    a, b = req("1", "anna", "Anna", "$ea"), req("2", "bob", "Bob", "$eb")
+    assert mb.resolve_request([a], "", "$old") == ("none", None)       # single pending, but not this one
+    assert mb.resolve_request([a, b], "anna", "$old") == ("none", None)  # name does not rescue it
+    assert mb.resolve_request([a], "", None) == ("ok", a)              # non-replies keep the old rules
+
+
+def test_reply_to_a_decided_request_decides_nobody(fake):
+    fake.marker = 1
+    fake.pending = [req("2", "bob", "Bob", "$eb")]
+    fake.msg(5, "> <@bbm:x> 🔑 Anna ...\n\nok", reply_to="$ea", event_id="$r1")
+    assert mb.poll_once(fake.decide) == 0
+    assert fake.decisions == []
+    assert fake.sent == [("bbm-ask-$r1", "Diese Anfrage ist nicht mehr offen.")]
+
+
+def test_request_text_uses_the_real_allowed_percent_after_a_grant():
+    text = mb.request_text(req("1", "anna", "Anna", share_at_request=19.2, allowed_pct=20.0),
+                           {"display_name": "Anna", "username": "anna"})
+    assert "erlaubt 20 %" in text and "erlaubt 10 %" not in text
+
+
 def test_plain_ok_without_pending_is_silent(fake):
     fake.marker = 1
     fake.msg(5, "ok")

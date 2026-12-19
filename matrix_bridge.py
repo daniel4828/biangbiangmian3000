@@ -220,6 +220,10 @@ def resolve_request(pending: list[dict], name: str, reply_to: str | None):
         for r in pending:
             if r.get("matrix_event_id") and r["matrix_event_id"] == reply_to:
                 return "ok", r
+        # A reply to something that is no open request (decided, expired, other
+        # message): never fall back to name / single-pending, that could decide
+        # the wrong person.
+        return "none", None
     if name:
         hits = [r for r in pending
                 if name in ((r.get("username") or "").lower(), (r.get("display_name") or "").lower())]
@@ -270,6 +274,8 @@ def _handle_message(event: dict, decide) -> int:
     pending = _pending_requests()
     kind, req = resolve_request(pending, name, reply_to)
     if kind == "none":
+        if reply_to:
+            _send_text(ask_txn(event.get("event_id", "")), "Diese Anfrage ist nicht mehr offen.")
         return 0
     if kind == "ambiguous":
         _send_text(ask_txn(event.get("event_id", "")), clarification_text([_name(r) for r in pending]))

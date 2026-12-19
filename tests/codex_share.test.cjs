@@ -126,6 +126,22 @@ test('owner switch and decisions call the API', async () => {
   assert.deepEqual(posts, ['/api/admin/quota-requests/r1/approve', '/api/admin/quota-requests/r2/deny']);
 });
 
+test('non-owner admin sees no Approve/Deny buttons, owner does; factor label shown', () => {
+  const quota = `_people.quota = { members_use_subscription: true, tokens_per_percent: 42500, members: [
+    { account_id: 'u2', username: 'bob', display_name: 'Bob', share_pct: 4, allowed_pct: 10,
+      request: { id: 'r1', status: 'pending' } } ] };`;
+  const admin = loadSettings({ id: 'a2', username: 'adm', is_owner: false, is_admin: true });
+  vm.runInContext(quota, admin);
+  const adminHtml = vm.runInContext('_peopleQuotaHtml()', admin);
+  assert.ok(!adminHtml.includes('>Approve<') && !adminHtml.includes('>Deny<'));
+  assert.ok(adminHtml.includes('Asking'));
+  const owner = loadSettings({ id: 'a1', username: 'boss', is_owner: true, is_admin: true });
+  vm.runInContext(quota, owner);
+  const ownerHtml = vm.runInContext('_peopleQuotaHtml()', owner);
+  assert.ok(ownerHtml.includes('>Approve<') && ownerHtml.includes('>Deny<'));
+  assert.ok(ownerHtml.includes('1 % ≈ 42,500 tokens'));
+});
+
 test('non-owner admin sees the switch disabled', () => {
   const ctx = loadSettings({ id: 'a2', username: 'adm', is_owner: false, is_admin: true });
   vm.runInContext(`_people.quota = { members_use_subscription: true, members: [] };`, ctx);

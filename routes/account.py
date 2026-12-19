@@ -17,7 +17,7 @@ import time
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 import account_context
@@ -379,7 +379,14 @@ def quota_request(request: Request):
     me = _me(request)
     if not limits.is_limited():
         raise HTTPException(400, "This account has no AI share limit.")
-    req, created = codex_quota.create_request(me["id"])
+    if not codex_quota.members_can_use_subscription():
+        return JSONResponse(status_code=400, content={
+            "code": "codex_quota_off", "detail": "Members do not use the subscription."})
+    try:
+        req, created = codex_quota.create_request(me["id"])
+    except codex_quota.QuotaRequestLimit as e:
+        return JSONResponse(status_code=409, content={
+            "code": "quota_request_limit", "detail": str(e)})
     if created:
         codex_quota.notify_owner(req, _public_account(me))
     return {"request": req}
@@ -531,12 +538,16 @@ def _decide_quota(request_id: str, status: str, request: Request):
     return {"request": req}
 
 
-@admin_router.post("/quota-requests/{request_id}/approve")
+# Owner only: the share is the owner's subscription, an admin must not grant
+# themselves (or anybody) more of it.
+@admin_router.post("/quota-requests/{request_id}/approve",
+                   dependencies=[Depends(web_auth.require_owner)])
 def admin_quota_approve(request_id: str, request: Request):
     return _decide_quota(request_id, "approved", request)
 
 
-@admin_router.post("/quota-requests/{request_id}/deny")
+@admin_router.post("/quota-requests/{request_id}/deny",
+                   dependencies=[Depends(web_auth.require_owner)])
 def admin_quota_deny(request_id: str, request: Request):
     return _decide_quota(request_id, "denied", request)
 
