@@ -22,6 +22,7 @@ def _load_env(path: str = ".env") -> None:
 
 _load_env()
 
+import account_context
 import database
 import importer
 
@@ -200,6 +201,8 @@ try:
 
     from offline import LOCAL_MODE, OFFLINE_MODE
     from routes import decks, review, story, browse, imports, dictionary as dictionary_routes, tasks as tasks_routes, books as books_routes, ai_settings as ai_settings_routes, words as words_routes
+    from routes import account as account_routes
+    import web_auth
 
     @asynccontextmanager
     async def lifespan(app):
@@ -292,6 +295,11 @@ try:
             )
         return RedirectResponse("/login", status_code=303)
 
+    if account_context.multi_user_enabled() and _AUTH_ENABLED:
+        logger.warning(
+            "MULTI_USER is on: AUTH_USERNAME/AUTH_PASSWORD are ignored "
+            "(accounts come from the control database)")
+
     def _login_page(error: bool) -> HTMLResponse:
         html = pathlib.Path("static/login.html").read_text(encoding="utf-8")
         banner = '<p class="error">Wrong username or password.</p>' if error else ""
@@ -301,13 +309,18 @@ try:
         )
 
     @app.get("/login")
-    def login_form(request: Request, error: int = 0):
+    def login_form(request: Request, error: str = "0", reset: int = 0):
+        if account_context.multi_user_enabled():
+            return account_routes.login_form(
+                request, error if error not in ("", "0") else "", reset)
         if not _AUTH_ENABLED:
             return RedirectResponse("/", status_code=303)
-        return _login_page(bool(error))
+        return _login_page(error not in ("", "0"))
 
     @app.post("/login")
     def login_submit(request: Request, username: str = Form(""), password: str = Form("")):
+        if account_context.multi_user_enabled():
+            return account_routes.login_submit(request, username, password)
         if not _AUTH_ENABLED:
             return RedirectResponse("/", status_code=303)
         if not _credentials_ok(username, password):
@@ -341,7 +354,9 @@ try:
 
     @app.middleware("http")
     async def require_auth(request: Request, call_next):
-        if not _AUTH_ENABLED or request.url.path in _PUBLIC_PATHS:
+        # Multi-user mode: web_auth.WebAuthMiddleware (below) does the work.
+        if (not _AUTH_ENABLED or request.url.path in _PUBLIC_PATHS
+                or account_context.multi_user_enabled()):
             return await call_next(request)
         cookie = request.cookies.get(_SESSION_COOKIE, "")
         if cookie and _session_cookie_valid(cookie):
@@ -349,6 +364,17 @@ try:
         if _basic_auth_ok(request):
             return await call_next(request)
         return _unauthorized(request)
+
+    # Multi-user authentication (T31): inert unless MULTI_USER is on (checked per
+    # request). Pure ASGI, so the account context reaches every endpoint.
+    app.add_middleware(web_auth.WebAuthMiddleware)
+
+    def _loggable_path(path: str) -> str:
+        # Invitation and recovery tokens live in the URL path: never log them.
+        for prefix in web_auth.PUBLIC_PREFIXES:
+            if path.startswith(prefix):
+                return prefix + "…"
+        return path
 
     # The "last_user_activity" middleware (#1053) only served the idle gate of
     # scripts/audio_worker.py; it was removed with the audio queue (#1748).
@@ -365,7 +391,7 @@ try:
             readable = {k: (v[:30] + "…" if len(v) > 30 else v) for k, v in params.items()}
             param_str = f"  {readable}" if readable else ""
             logger.info("%s %s%s → %d  (%dms)",
-                        request.method, request.url.path, param_str,
+                        request.method, _loggable_path(request.url.path), param_str,
                         response.status_code, ms)
         return response
 
@@ -495,6 +521,10 @@ try:
     def get_version():
         return _version_info
 
+    # Accounts (T31): every route answers 404 unless MULTI_USER is on.
+    app.add_exception_handler(account_routes.AuthError, account_routes.auth_error_handler)
+    app.include_router(account_routes.router)
+    app.include_router(account_routes.admin_router)
     app.include_router(decks.router)
     app.include_router(review.router)
     app.include_router(story.router)
@@ -549,8 +579,13 @@ if __name__ == "__main__":
         main()
     elif app:
         import uvicorn
-        database.init_db()
-        database.purge_old_trash()
+        if account_context.multi_user_enabled():
+            # No account at startup: each account's database is created and
+            # migrated in its own context (adoption / first login).
+            logger.info("MULTI_USER on: skipping global init_db()/purge_old_trash()")
+        else:
+            database.init_db()
+            database.purge_old_trash()
         # PORT lets the offline instance (run.offline.sh) run alongside
         # anything already on 8000 — issue #612.
         uvicorn.run(app, host=os.getenv("HOST", "0.0.0.0"), port=int(os.getenv("PORT", "8000")),

@@ -29,9 +29,13 @@ python main.py status [--deck X]     # 显示每个牌组/类别的到期数量
 | `LOG_LEVEL` | `INFO` | 日志级别（`DEBUG` 输出详细日志） |
 | `DEV_CLEAR_DB` | `` | 设为任意值启动时清空数据库——生产环境绝不要设置 |
 | `AUTH_USERNAME` / `AUTH_PASSWORD` | 可选 | 两者都设置时启用登录保护（保护所有路径，`/login` 除外）。主流程是 HTML 表单登录 + 一年期签名 Cookie（#666），Basic Auth 保留作 curl/脚本的回退 |
+| `MULTI_USER` | 空 | 设为 `1` 启用多用户（#1748）：账号来自 `ACCOUNTS_DB`，`AUTH_USERNAME/PASSWORD` 被忽略（设了会在启动日志里警告）；登录用 Cookie `bbm_session`（不透明令牌，服务端存哈希），Basic Auth 用账号用户名+密码（限流，不建会话）。未设置时行为与以前完全一致 |
+| `ACCOUNTS_DB` | `data/accounts.db` | 多用户控制数据库（账号、邀请、会话、审计） |
+| `USERS_ROOT` | `data/users` | 新账号的数据目录：`<USERS_ROOT>/<账号 id>/srs.db` 与 `files/` |
+| `TRUST_PROXY` | 空 | 设为 `1` 时登录限流的客户端键取 `X-Forwarded-For` 最后一项（Caddy 追加的真实地址）；否则用连接地址 |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | 可选 | 播客爬虫（#479）邮件通知用；`SMTP_PORT` 默认 587（STARTTLS）；未配置时跳过发信，记日志，不算失败 |
 | `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | 可选 | 播客爬虫用 Spotify Web API 搜索单集链接；未配置时退化为 Spotify 搜索链接 |
-| `PUBLIC_BASE_URL` | `https://biangbiangmian3000.danielschreiber.eu` | 播客邮件/Signal 通知里转录页链接的域名前缀 |
+| `PUBLIC_BASE_URL` | 空 | 邀请/找回链接的域名前缀（`scripts/accounts.py` 与管理接口；管理接口未设置时用请求的域名）。旧的播客通知用法已随功能移除 |
 | `SIGNAL_ACCOUNT` / `SIGNAL_CLI_PATH` | 可选 | 播客爬虫（#521）Signal 通知用，**以及**知识库 Signal 分享入口（#749）的收件用；`SIGNAL_ACCOUNT` 是 Daniel 关联设备所属号码（如 `+49…`），`SIGNAL_CLI_PATH` 默认 `signal-cli`；`SIGNAL_ACCOUNT` 未配置时发送/收件都跳过，记日志，不算失败。一次性 signal-cli 安装/扫码关联步骤见 `scripts/README.md`（两个用途共用同一次关联，不用配两遍） |
 | `ALIBABA_CLOUD_ACCESS_KEY_ID` / `ALIBABA_CLOUD_ACCESS_KEY_SECRET` | 可选 | 播客爬虫（#498）通义听悟（转录主力）用的阿里云 AccessKey；未配置时自动跳过，落到 Whisper/NotebookLM |
 | `TINGWU_APP_KEY` | 可选 | 播客爬虫（#498）通义听悟控制台创建的应用 AppKey；与上面两个 AccessKey 变量任一缺失都会跳过听悟。一次性开通步骤见 `scripts/README.md` |

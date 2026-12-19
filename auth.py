@@ -271,6 +271,36 @@ def login(*, username: str, password: str, client_key: str = "",
     return account, token
 
 
+def verify_credentials(*, username: str, password: str, client_key: str = "",
+                       now: int | None = None) -> dict:
+    """Check username and password with login()'s throttle but WITHOUT creating
+    a session (HTTP Basic fallback for scripts). Returns the public account or
+    raises AuthError."""
+    now = _now(now)
+    if not _encodable(username) or len(username) > PASSWORD_MAX:
+        username = ""
+    ukey = "user:" + username_key(username)
+    ckey = _client_throttle_key(client_key)
+    since = now - THROTTLE_WINDOW
+    if (accounts.count_failures(ukey, since) >= MAX_FAILURES_PER_USERNAME
+            or (ckey and accounts.count_failures(ckey, since) >= MAX_FAILURES_PER_CLIENT)):
+        raise AuthError("too_many_attempts")
+    found = accounts.get_account_for_login(username_key(username))
+    password = password if isinstance(password, str) else ""
+    ok = False
+    if found is None:
+        _dummy_verify(password)
+    else:
+        ok = _verify(found[1], password)
+    if not ok:
+        accounts.record_failures([ukey] + ([ckey] if ckey else []), now)
+        raise AuthError("invalid_credentials")
+    account = found[0]
+    if account["disabled_at"] is not None:
+        raise AuthError("account_disabled")
+    return account
+
+
 def resolve_session(*, token: str | None, now: int | None = None) -> dict | None:
     """Return the public account for a valid session token, else None."""
     if not token:
