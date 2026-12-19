@@ -35,3 +35,5 @@
 - T20-T22: one transaction per review, op_id replay, 409 for stale cards, persistent per-session Undo; the 6 strict xfails now pass. Full suite 1887 passed. Browser check on a simulated iPhone 13: 3 double-tapped ratings produced exactly 3 POSTs with op_ids; Undo 200.
 - Scenario N: `/api/tts-file` answers 503 when the speech provider fails (was a 500 traceback); found while testing in the sandbox without network.
 - Started: T41 (route authorization), T61 (mobile review screen), T80 (backup/restore, rollout/rollback).
+- T41 verified: every route classified in `route_policy.py` (226 routes; the first test run only saw 15 because FastAPI 0.168 stores included routers lazily, enumerator fixed). Admin: logs, restart, account admin. Owner: laptop sync, server-side imports, Codex subscription, Kahneman file. Members get their own costs without provider balances. Full suite 1915 passed.
+- T61 and T80 subagents stopped at a usage limit; partial work checkpointed as `wip` commit 56699c8, not yet reviewed.

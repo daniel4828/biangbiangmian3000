@@ -20,7 +20,7 @@ Implementation goes to the `implementer` agent (no shell); the orchestrator revi
 | T30 | M4 | Control DB: accounts, invitations, sessions, recovery | T10 | Scenario O | VERIFIED |
 | T31 | M4 | Auth routes and middleware, admin functions, script access | T30 | Scenarios A, B, O | VERIFIED |
 | T40 | M5 | Move every in-memory registry to account scope | T11 | Scenarios C, I | VERIFIED |
-| T41 | M5 | Per-account files; owner-only and admin-only routes | T31 | Route-by-route authorization test | IN_PROGRESS |
+| T41 | M5 | Per-account files; owner-only and admin-only routes | T31 | Route-by-route authorization test | VERIFIED |
 | T42 | M5 | Browser state per account | T31 | Scenario J | VERIFIED |
 | T43 | M5 | AI and audio cost limits per account | T40 | Scenario N, limit tests | VERIFIED |
 | T44 | M5 | Settings precedence and scope shown in the UI | T40 | Scenario H | VERIFIED |
@@ -34,5 +34,5 @@ Implementation goes to the `implementer` agent (no shell); the orchestrator revi
 | T64 | M7 | Visual verification at 320, 360, 375, 390, 430 px, tablet and desktop; independent mobile review; usability script | T61, T62, T63 | Findings fixed; simulated and real-device checks listed separately | TODO |
 | T70 | M8 | Performance baseline and fixes | T40 | Before/after under equal conditions | VERIFIED |
 | T71 | M8 | Health check, error handling, private logs | T31 | Tests; no learning content in logs | VERIFIED |
-| T80 | M9 | Multi-file backup, restore, rollout and rollback procedure | T50 | Scenario L rehearsed | VERIFIED |
+| T80 | M9 | Multi-file backup, restore, rollout and rollback procedure | T50 | Scenario L rehearsed | IN_PROGRESS |
 | T90 | M10 | Independent review, fixes, final report | all | Definition of done | TODO |

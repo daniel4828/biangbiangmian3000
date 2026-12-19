@@ -13,16 +13,16 @@ Branch `release/multi-user`, based on `main` 28421dac. Since 2026-12-18 evening 
 M0, then M1 (behaviour protection).
 
 ## Completed and verified
-Baseline; T01; T02 Node part; T05; T06/T07 (removal, verified 2026-12-19); T10; T30; T50 (18 tests).
+Baseline; T01; T02 Node part; T05; T06/T07 removal; T10; T11/T40 per-account memory and threads; T20-T22 review transaction, op_id retry, persistent Undo; T30; T31 multi-user auth; T41 route access classes (`route_policy.py`), per-account files, startup migration of all account DBs; T50 owner adoption. Full suite 1915 passed, 0 failed (2026-12-19).
 
 ## Implemented but unverified
-Nothing.
+T60 mobile shell (rendered and measured, simulated viewports only). Commit 56699c8 `wip:` holds PARTIAL, UNREVIEWED work of T61 (mobile review screen: `static/js/review.js`, `static/mobile.css`, `static/index.html`, `static/app.js`, `static/js/boot.js`, `tasks/T61.md`) and T80 (backup/restore: `scripts/backup_all.py`, `scripts/restore_set.py`, `scripts/backup_db.sh`, `scripts/backup_retention.py`, `database/accounts.py`, `tests/test_backup_restore.py`). Both subagents stopped at a usage limit mid-task. Review the diff of 56699c8, finish, run the suites.
 
 ## Work in progress
-T20-T22, T31, T60, T11+T40 (see below).
+T61, T80 (see above).
 
 ## Active subagent assignments
-(2026-12-19, cloud session) Running in parallel with disjoint files: T20-T22 (`routes/review.py`, `database/core.py`, `schema.sql`, `static/js/review.js`; spec `tasks/T20.md`), T31 (`web_auth.py`, `routes/account.py`, `main.py`, `scripts/accounts.py`, `static/invite.html`/`recover.html`; spec `tasks/T31.md`), T60 (`static/index.html`, `style.css`, `app.js`, `home.js`, `misc.js`, `nozoom.js`), T11+T40 (`account_context` use in `routes/{books,imports,story,sync,tasks,utils}.py`, `ai.py`, `tts.py`, `codex_sub.py`, `queue_manager.py`). If the session ends before they report, their edits are uncommitted in the worktree: run the suites, review `git diff`, and either finish or commit per task. Done: T01, T02 (Node), T05, T06, T07, T10, T30, T50, T59.
+None running (2026-12-19: T61 and T80 subagents were stopped by a usage limit; their partial work is in commit 56699c8).
 
 ## Important architectural decisions
 `DECISIONS.md`: one database file per account; the owner keeps `data/srs.db` in place; identity in a ContextVar that fails closed.
@@ -34,7 +34,12 @@ T20-T22, T31, T60, T11+T40 (see below).
 See `TESTING.md`.
 
 ## Next actions
-1. Review/test/commit T20-T22, T31, T60, T11+T40 one by one. 2. Apply the `routes/review.py` follow-ups from T40. 3. T41 (route authorization matrix, owner-only/admin-only), T42 (browser state per account), T43 (AI limits), T44 (settings scope). 4. T61-T64 mobile review, onboarding, entry; visual verification. 5. T51, T70, T71, T80, T08, T90 final review and report.
+1. Finish/review/test T61 and T80 (commit 56699c8).
+2. T42 browser state per account (localStorage namespacing, clear on logout), logout button and account screen in the shell (T62), invitation/onboarding/empty states (T62), settings: hide Codex option for members.
+3. T43 AI/TTS cost limits per account; T44 settings scope shown in the UI.
+4. T63 mobile vocabulary entry; T64 visual verification at 320-430 px + independent mobile review.
+5. T51 offline sync owner-only check; T70 performance baseline; T71 health check and logs without learning content; T08 archive plan.
+6. T90 independent review, fixes, final report with recommendation. No merge/deploy/live migration without the product owner's approval.
 
 ## Safety and release constraints
 No merge to `main`, deployment or live migration without explicit authorization from the product owner. This overrides R1/R3 in `CLAUDE.md`. Never use `data/srs.db` for tests.
