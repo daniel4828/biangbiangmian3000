@@ -22,7 +22,7 @@ T64: sweep at 320/360/375/390/430/768/1280, light+dark, owner+member: 0 horizont
 T64 independent mobile review (general-purpose agent, Playwright against a scratch server on port 8013). Fix its findings, then T90.
 
 ## Active subagent assignments
-Mobile reviewer (read-only, started 2026-12-19). If it is gone: rerun a review with Playwright yourself (see TESTING.md).
+Four read-only reviewers started 2026-12-19 (none edits files): mobile UX (Playwright on port 8013), T90 data integrity/scheduling/undo/migration, T90 isolation/privacy/auth, T90 docs/rollout/offline/dependencies. If they are gone, rerun the same four assignments (PROJECT §26 list) and collect findings into `FINAL-REVIEW.md`.
 
 ## Important architectural decisions
 `DECISIONS.md`: one database file per account; the owner keeps `data/srs.db` in place; identity in a ContextVar that fails closed.
