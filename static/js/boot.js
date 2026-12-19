@@ -11,7 +11,8 @@ _updateBackBtn();
 if (/^#(?:podcast|knowledge)-/.test(location.hash)) {
   history.replaceState(history.state, '', location.pathname + location.search);
 }
-loadDecks();
+// T61: after a reload or a phone wake-up, go back into the interrupted review session.
+loadDecks().then(() => resumeReviewIfInterrupted());
 _startTasksPolling();
 _syncShortcutTitles();
 initHeaderSearch();

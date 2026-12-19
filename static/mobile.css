@@ -179,3 +179,134 @@ body.tabbar-on.hs-hidden:not(.ra-fullscreen-open) #gloss-toggle-btn { bottom: ca
   .sheet { animation: none; }
 }
 /* Dark theme: --muted and --primary pairs come from style.css. */
+
+/* ── Review screen (T61, #1748) ──────────────────────────
+   Phones (< 600px): compact one-line header, a dock pinned to the bottom with
+   the rating row and, before the reveal, the Show answer button in the SAME
+   slot, Undo just above it. Tablet and desktop keep today's layout; keyboard
+   shortcuts are untouched (nothing here changes behaviour). */
+:root {
+  --tap-action: 60px;
+  --review-dock-h: calc(var(--tap-action) + 2 * var(--tap-gap) + var(--safe-bottom));
+}
+
+/* "Offline - retrying" notice: small, never blocks a button. */
+.review-offline-note {
+  position: fixed; right: calc(12px + var(--safe-right));
+  bottom: calc(var(--review-dock-h) + var(--kb-offset, 0px) + 8px);
+  z-index: var(--z-toast);
+  max-width: calc(100vw - 24px);
+  padding: 8px 14px; border-radius: 999px;
+  background: #92400e; color: #fff;
+  font-size: 13px; font-weight: 600; line-height: 1.3;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+}
+.review-offline-note[hidden] { display: none; }
+
+.review-phone-only { display: none; }
+
+@media (max-width: 599.98px) {
+  .review-phone-only { display: block; }
+
+  /* Rating colours: white text needs 4.5:1 (the dark theme keeps its pastels with dark text). */
+  :root:not([data-theme="dark"]) .r-again { background: #b91c1c; }
+  :root:not([data-theme="dark"]) .r-hard  { background: #b45309; }
+  :root:not([data-theme="dark"]) .r-good  { background: #15803d; }
+  :root:not([data-theme="dark"]) .r-easy  { background: #0e7490; }
+
+  /* Compact header: back, deck name, remaining counts, (regen / tasks) on one line. */
+  body.review-open header {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "left counts right";
+    column-gap: 6px; row-gap: 0;
+    padding: 4px 8px;
+  }
+  body.review-open #side-menu-btn,
+  body.review-open #header-logo,
+  body.review-open #header-lang-tabs { display: none !important; }
+  /* The floating search composer would cover the card and the dock. */
+  body.review-open header #header-search-wrap { display: none; }
+  body.review-open #back-btn { min-height: var(--tap-min, 44px); min-width: var(--tap-min, 44px); font-size: 24px; }
+  body.review-open .counts-row { flex-wrap: nowrap; justify-content: flex-end; gap: 2px; }
+  body.review-open .cnt-item { position: relative; min-width: 32px; padding: 2px 4px; }
+  body.review-open .cnt-item b { font-size: 17px; }
+  /* Labels stay for screen readers ("5 new"); sighted users read the colours. */
+  body.review-open .cnt-label {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  body.review-open #cnt-by-cat,
+  body.review-open #review-rr-badge,
+  body.review-open #avg-time-badge,
+  body.review-open #session-graph-btn { display: none !important; }   /* Session: in the card menu */
+  body.review-open .wd-menu-btn { min-height: var(--tap-min, 44px); min-width: var(--tap-min, 44px); font-size: 20px; }
+  body.review-open .wd-menu-item { min-height: var(--tap-min, 44px); font-size: 15px; }
+
+  /* Stage: room for the dock and the Undo chip; the dock never covers content. */
+  body.review-open main.review-open {
+    padding: 8px 8px calc(var(--review-dock-h) + 72px);
+  }
+  body.review-open .review-card { padding: 14px 16px 16px; }
+  body.review-open .sentence {
+    font-size: clamp(22px, 6.8vw, 30px);   /* Chinese stays >= 20px; long sentences wrap */
+    min-width: 0; overflow-wrap: anywhere; word-break: normal;
+  }
+  body.review-open .word-big { font-size: clamp(28px, 9vw, 40px); overflow-wrap: anywhere; }
+  body.review-open .review-card, body.review-open .review-card > * { min-width: 0; }
+  body.review-open .review-card img { max-width: 100%; height: auto; }
+  body.review-open .review-card table { display: block; max-width: 100%; overflow-x: auto; }
+  body.review-open .review-card pre { max-width: 100%; overflow-x: auto; }
+
+  /* Dock: Show answer and the ratings occupy exactly the same box. */
+  body.review-open #view-review .rating-row,
+  body.review-open #view-review .front-actions-row {
+    position: fixed; left: 0; right: 0; bottom: var(--kb-offset, 0px);
+    z-index: var(--z-sticky);
+    box-sizing: border-box;
+    height: var(--review-dock-h);
+    margin: 0;
+    padding: var(--tap-gap) calc(12px + var(--safe-right)) calc(var(--tap-gap) + var(--safe-bottom)) calc(12px + var(--safe-left));
+    gap: var(--tap-gap);
+    background: var(--card);
+    border-top: 1px solid var(--border);
+  }
+  body.review-open .r-btn {
+    min-height: var(--tap-action); min-width: 0; padding: 4px 2px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    border-radius: 12px; font-size: 16px; line-height: 1.2;
+    transition: opacity .25s, transform var(--dur-fast);
+  }
+  body.review-open .r-btn small {
+    min-height: 1.2em; margin-top: 2px;
+    font-size: 12px; font-weight: 500; opacity: 1; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  body.review-open .r-btn:active:not(:disabled) { transform: scale(.97); }
+  body.review-open .r-btn:focus-visible,
+  body.review-open .reveal-btn:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+  body.review-open .rating-row.r-arming .r-btn,           /* guard window after the reveal */
+  body.review-open .rating-row[aria-busy="true"] .r-btn { opacity: .55; }   /* rating in flight */
+  body.review-open .reveal-btn {
+    min-height: var(--tap-action); font-size: 18px; font-weight: 700; border-radius: 12px;
+    background: var(--primary); border-color: var(--primary); color: var(--on-primary);
+  }
+  body.review-open .reveal-btn:hover { color: var(--on-primary); }
+  body.review-open .front-newsentence-btn {
+    flex: 0 0 52px; min-height: var(--tap-action); padding: 0; margin-right: 8px; border-radius: 12px;
+  }
+
+  /* Undo: bottom-left, directly above the dock, thumb reach. */
+  body.review-open #undo-btn {
+    position: fixed; left: calc(12px + var(--safe-left));
+    bottom: calc(var(--review-dock-h) + var(--kb-offset, 0px) + 8px);
+    z-index: var(--z-sticky);
+    min-height: 44px; min-width: 44px; margin: 0; padding: 0 16px;
+    border-radius: 999px; background: var(--card); color: var(--text);
+    font-size: 15px; box-shadow: var(--shadow);
+  }
+  body.review-open.kb-open #undo-btn { display: none; }
+}
+@media (max-width: 599.98px) and (hover: none) {
+  body.review-open .r-btn:hover { opacity: 1; }
+  body.review-open .r-btn:disabled:hover { opacity: .4; }
+}

@@ -1124,6 +1124,8 @@ function showView(name) {
   // also puts that element's display back under this function's control.
   if (document.body.classList.contains('wd-popup')) closeWordDetailPopup();
   _currentView = name;
+  // T61: leaving review for anything but the loading screen ends the resumable session.
+  if (name !== 'review' && name !== 'loading' && typeof _clearReviewPointer === 'function') _clearReviewPointer();
   if (name === 'decks') _multiLangSession = false;  // the 🌐 session ends back home (#1378)
   if (name !== 'loading') _loadingContextToken = null;
   // #1137: the calendar/evolution tooltip is a direct child of <body>, so it

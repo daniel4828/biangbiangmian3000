@@ -11,6 +11,8 @@
 - 最新的一份永远保留（哪怕时钟出了问题）
 
 只认 `srs_YYYY-MM-DD_HH-MM-SS.db`（以及压缩后的 `.db.zst` / `.db.gz`）。
+多用户安装（#1748）还有整套备份目录 `set_YYYY-MM-DD_HH-MM-SS/`（scripts/backup_all.py）：
+规则相同，整个目录一起保留/删除；没有 COMPLETE 标记的目录（失败的备份）2 天后删除。
 手工做的一次性备份（`pre-728-*.db`、`audio_track_*_before_srt.sql` 等）
 名字对不上，一律不碰——那些由 Daniel 自己决定。
 
@@ -38,11 +40,14 @@ WEEKLY_DAYS = 60
 
 _NAME_RE = re.compile(
     r"^srs_(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})\.db(\.zst|\.gz)?$")
+# 多用户整套备份（scripts/backup_all.py，#1748）：目录 set_<时间>，整个目录一起保留/删除
+_SET_RE = re.compile(r"^set_(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})$")
+SET_COMPLETE = "COMPLETE"
 
 
 def parse_timestamp(name: str) -> datetime | None:
-    """快照文件名里的时间戳；不是自动快照的文件返回 None。"""
-    m = _NAME_RE.match(name)
+    """快照文件名/备份集目录名里的时间戳；不是自动备份的返回 None。"""
+    m = _NAME_RE.match(name) or _SET_RE.match(name)
     if not m:
         return None
     try:
@@ -65,7 +70,23 @@ def plan_retention(names: list[str], now: datetime, *,
     """纯函数：给定文件名列表和当前时间，决定哪些留、哪些删。
 
     同一时间戳的多个文件（例如压缩中断留下的 .db 和 .db.zst）作为一组处理。
+    单文件快照（srs_*）和整套备份目录（set_*）各自独立计划：互不影响"最新一份永远保留"。
     """
+    plan = Plan()
+    singles = [n for n in names if _NAME_RE.match(n)]
+    sets = [n for n in names if _SET_RE.match(n)]
+    others = [n for n in names if not _NAME_RE.match(n) and not _SET_RE.match(n)]
+    plan.ignored.extend(others)
+    for group in (singles, sets):
+        sub = _plan_group(group, now, keep_all_days, daily_days, weekly_days)
+        plan.keep.extend(sub.keep)
+        plan.delete.extend(sub.delete)
+        plan.ignored.extend(sub.ignored)
+    return plan
+
+
+def _plan_group(names: list[str], now: datetime, keep_all_days: int,
+                daily_days: int, weekly_days: int) -> Plan:
     plan = Plan()
     by_ts: dict[datetime, list[str]] = {}
     for name in names:
@@ -104,9 +125,19 @@ def plan_retention(names: list[str], now: datetime, *,
 
 def _size(path: str) -> int:
     try:
+        if os.path.isdir(path):
+            return sum(os.path.getsize(os.path.join(p, f))
+                       for p, _, fs in os.walk(path) for f in fs)
         return os.path.getsize(path)
     except OSError:
         return 0
+
+
+def _remove(path: str) -> None:
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    else:
+        os.remove(path)
 
 
 def _fmt(n: int) -> str:
@@ -129,9 +160,18 @@ def run(backup_dir: str, *, apply: bool, compress: bool, now: datetime | None = 
         out=None) -> Plan:
     out = out or sys.stdout
     now = now or datetime.now()
-    names = sorted(n for n in os.listdir(backup_dir)
-                   if os.path.isfile(os.path.join(backup_dir, n)))
+    names, stale_incomplete = [], []
+    for n in sorted(os.listdir(backup_dir)):
+        p = os.path.join(backup_dir, n)
+        if os.path.isfile(p):
+            names.append(n)
+        elif _SET_RE.match(n) and os.path.isdir(p) and not os.path.islink(p):
+            if os.path.isfile(os.path.join(p, SET_COMPLETE)):
+                names.append(n)
+            elif now - parse_timestamp(n) >= timedelta(days=KEEP_ALL_DAYS):
+                stale_incomplete.append(n)   # 失败的备份集：2 天后清掉；更新的可能还在写
     plan = plan_retention(names, now)
+    plan.delete.extend(stale_incomplete)
     mode = "APPLY" if apply else "DRY-RUN"
 
     freed = sum(_size(os.path.join(backup_dir, n)) for n in plan.delete)
@@ -144,7 +184,7 @@ def run(backup_dir: str, *, apply: bool, compress: bool, now: datetime | None = 
 
     if apply:
         for n in plan.delete:
-            os.remove(os.path.join(backup_dir, n))
+            _remove(os.path.join(backup_dir, n))
 
     to_compress = [n for n in plan.keep if n.endswith(".db")
                    and (n + ".zst") not in plan.keep]

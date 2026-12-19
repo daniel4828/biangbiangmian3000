@@ -16,7 +16,7 @@
        renderDictResult(), so both pages must load the same sheet. -->
   <link rel="stylesheet" href="/static/dict-result.css?v=1">
   <!-- Mobile shell: tokens, tab bar, More sheet (T60). After the other sheets so it wins. -->
-  <link rel="stylesheet" href="/static/mobile.css?v=1">
+  <link rel="stylesheet" href="/static/mobile.css?v=2">
 </head>
 <body>
 
@@ -70,7 +70,7 @@
     </div>
     <span id="review-rr-badge" class="review-rr-badge" style="display:none" title="Daily retention rate"></span>
     <span id="avg-time-badge" class="review-rr-badge" style="display:none" title="Average time per card this session"></span>
-    <button class="undo-btn" id="undo-btn" onclick="undoReview()" title="Undo last rating [Z]" disabled>↩ Undo</button>
+    <button class="undo-btn" id="undo-btn" onclick="undoReview()" title="Undo last rating [Z]" aria-label="Undo last rating" disabled>↩ Undo</button>
     <button class="undo-btn" id="session-graph-btn" onclick="openSessionSummary()" title="Graph of cards reviewed this session">📈 Session</button>
   </div>
   <div class="header-right">
@@ -171,6 +171,9 @@
   <!-- Review -->
   <div id="view-review">
 
+    <!-- T61: small non-blocking notice while a rating is retried after a network failure. -->
+    <div id="review-offline-note" class="review-offline-note" role="status" aria-live="polite" hidden>Offline — retrying…</div>
+
     <!-- Three-panel layout: [calendar] [card] [vocab detail] -->
     <div class="review-layout">
 
@@ -195,8 +198,10 @@
                   <div id="card-mode-badge" style="display:none"></div>
                   <div id="card-type-badge"></div>
                   <div class="wd-card-menu-wrap" id="review-card-menu-wrap">
-                    <button class="wd-menu-btn" onclick="toggleReviewCardMenu(event)">⋯</button>
+                    <button class="wd-menu-btn" onclick="toggleReviewCardMenu(event)" aria-label="Card menu" aria-haspopup="menu">⋯</button>
                     <div class="wd-card-menu" id="review-card-menu" style="display:none">
+                      <!-- Phones only (T61): the Session chip is not in the compact header there. -->
+                      <button class="wd-menu-item review-phone-only" onclick="openSessionSummary()">Session summary</button>
                       <button class="wd-menu-item" onclick="reviewCardAction('bury')">Bury until tomorrow</button>
                       <button class="wd-menu-item" id="review-suspend-btn" onclick="reviewCardAction('suspend')">Suspend (⌘S)</button>
                       <button class="wd-menu-item" onclick="reviewCardAction('leech')">Mark as leech (⇧L)</button>
@@ -305,8 +310,8 @@
               <button id="sentence-reasoning-btn-front" class="sentence-reasoning-btn" title="为什么选这句? (快捷键: g)" onclick="openReasoning()">💡</button>
             </div>
             <div class="front-actions-row">
-              <button class="reveal-btn" id="reveal-btn" onclick="revealAnswer()">Show Answer</button>
-              <button class="front-newsentence-btn" id="new-sentence-btn" onclick="requeueNewSentence()"
+              <button type="button" class="reveal-btn" id="reveal-btn" onclick="revealAnswer()">Show Answer</button>
+              <button type="button" class="front-newsentence-btn" id="new-sentence-btn" onclick="requeueNewSentence()" aria-label="New sentence"
                       title="New sentence (5) — show this card again in ~1 min with a freshly generated sentence (not a rating, no scheduling change)">🔄</button>
             </div>
             <!-- Listening: hint slider lives below Show Answer so it doesn't
@@ -433,11 +438,11 @@
             </div>
 
             <!-- 3. Rating buttons (immediately visible after flip) -->
-            <div class="rating-row" id="rating-row">
-              <button class="r-btn r-again" onclick="rate(1)">Again<small id="int-1"></small></button>
-              <button class="r-btn r-hard"  onclick="rate(2)">Hard<small id="int-2"></small></button>
-              <button class="r-btn r-good"  onclick="rate(3)">Good<small id="int-3"></small></button>
-              <button class="r-btn r-easy"  onclick="rate(4)">Easy<small id="int-4"></small></button>
+            <div class="rating-row" id="rating-row" role="group" aria-label="Rate your answer">
+              <button type="button" class="r-btn r-again" onclick="rate(1)" aria-label="Again">Again<small id="int-1"></small></button>
+              <button type="button" class="r-btn r-hard"  onclick="rate(2)" aria-label="Hard">Hard<small id="int-2"></small></button>
+              <button type="button" class="r-btn r-good"  onclick="rate(3)" aria-label="Good">Good<small id="int-3"></small></button>
+              <button type="button" class="r-btn r-easy"  onclick="rate(4)" aria-label="Easy">Easy<small id="int-4"></small></button>
             </div>
             <!-- Optional second rating: conjugation pattern right/wrong (Spanish verb slots) -->
             <div class="conj-rating-row" id="conj-rating-row" style="display:none">
@@ -986,21 +991,21 @@
 <!-- app.js is split into classic scripts (#1668). Order matters: each file may only
      use, at load time, names defined in itself or an earlier file; boot.js must stay last.
      tests/frontend_source.py reads this order. -->
-<script src="/static/app.js?v=38"></script>
+<script src="/static/app.js?v=39"></script>
 <script src="/static/js/word-tools.js?v=1"></script>
 <script src="/static/js/home.js?v=3"></script>
 <script src="/static/js/browse.js?v=1"></script>
 <script src="/static/js/settings.js?v=2"></script>
 <script src="/static/js/key-capture.js?v=1"></script>
 <script src="/static/js/tools.js?v=1"></script>
-<script src="/static/js/review.js?v=3"></script>
+<script src="/static/js/review.js?v=4"></script>
 <script src="/static/js/story-setup.js?v=2"></script>
 <script src="/static/js/misc.js?v=2"></script>
 <script src="/static/js/stats.js?v=1"></script>
 <script src="/static/js/books.js?v=3"></script>
 <script src="/static/js/archive.js?v=1"></script>
 <script src="/static/js/shell.js?v=1"></script>
-<script src="/static/js/boot.js?v=2"></script>
+<script src="/static/js/boot.js?v=3"></script>
 
 <!-- Edit card modal -->
 <div id="edit-modal-overlay" onclick="closeEditCard()" style="display:none"></div>

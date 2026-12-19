@@ -767,6 +767,10 @@ function loadCard(c, counts) {
     deckId   = c.deck_id;
   }
 
+  _saveReviewPointer();   // T61: lets a reload or a phone wake-up resume this session
+  _armRevealGuard();      // T61: a double tap on a rating must not flip this card too
+  if (!_pendingOp) _setOfflineNote(false);
+
   // Update progress counts
   _lastCounts = counts;
   document.getElementById('cnt-new').textContent = counts.new;
@@ -809,8 +813,13 @@ function loadCard(c, counts) {
 
   // Set interval labels on rating buttons (e.g. "1m", "10m", "4d")
   const iv = card.intervals || {};
+  const _ratingNames = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' };
   [1, 2, 3, 4].forEach(r => {
-    document.getElementById(`int-${r}`).textContent = iv[r] || '';
+    const ivEl = document.getElementById(`int-${r}`);
+    ivEl.textContent = iv[r] || '';
+    // T61: the accessible name carries the interval ("Good, next in 3d").
+    const rb = ivEl.closest('.r-btn');
+    if (rb) rb.setAttribute('aria-label', iv[r] ? `${_ratingNames[r]}, next in ${iv[r]}` : _ratingNames[r]);
   });
 
   // Pre-fill the "note for next time" left on this card last time (if any)
@@ -1229,6 +1238,7 @@ function diffAnswer(userInput, correct, wordZh) {
 // ── Back of card ────────────────────────────────────────────────────────────
 function revealAnswer() {
   // Keep the timer running on the back side (it freezes at the 40s cap).
+  _armRatingGuard();   // T61: ignore touch taps on the ratings for a moment
   const isCreating = category === 'creating';
 
   // Capture user input before hiding front
@@ -4161,7 +4171,15 @@ function _opIdFor(cardId, rating) {
 // POST /api/review. api() cannot be used: it drops the body of a 409, and the
 // stale_card answer carries the card to show instead.
 async function _postReview(url) {
-  const r = await fetch(url, { method: 'POST' });
+  let r;
+  try {
+    r = await fetch(url, { method: 'POST' });
+  } catch (netErr) {
+    // No response at all (offline, dead connection): rate() retries with the same op_id.
+    const err = new Error('Network unavailable');
+    err.network = true;
+    throw err;
+  }
   if (r.status === 401) {
     location.href = '/login';
     throw new Error('POST /api/review → 401 (redirecting to login)');
@@ -4193,7 +4211,10 @@ async function rate(rating) {
   // Double tap / key repeat: ignore a second rating while one is in flight.
   if (_rateInFlight === card.id) return;
   _rateInFlight = card.id;
+  _clearRateRetryTimer();
   document.querySelectorAll('.r-btn').forEach(b => b.disabled = true);
+  const _ratingRow = document.getElementById('rating-row');
+  if (_ratingRow) _ratingRow.setAttribute('aria-busy', 'true');   // CSS: pressed look while in flight
   let _cardMs = null;
   if (_timerStart) {
     // Cap at 40s: time spent past that likely isn't real study time.
@@ -4237,6 +4258,8 @@ async function rate(rating) {
       return;
     }
     _pendingOp = null;
+    _rateRetryAttempt = 0;
+    _setOfflineNote(false);
     _sessionReviewedCount++;
     if (reviewedId != null) _sessionReviewedIds.push(reviewedId);
     if (result.transition?.changed) showStateChangeAnim(result.transition);
@@ -4259,12 +4282,211 @@ async function rate(rating) {
   } catch (e) {
     // _pendingOp stays: tapping the same rating again retries with the same
     // op_id, so a response that was lost cannot rate the card twice.
-    showError('Submit failed: ' + e.message);
     document.querySelectorAll('.r-btn').forEach(b => b.disabled = false);
+    if (e && e.network && _pendingOp) {
+      // Connection problem: a small notice and automatic retries, no error popup.
+      _setOfflineNote(true);
+      _scheduleRateRetry();
+    } else {
+      showError('Submit failed: ' + e.message);
+    }
   } finally {
     _rateInFlight = null;
+    if (_ratingRow) _ratingRow.removeAttribute('aria-busy');
   }
 }
+
+// ── Tap protection (T61, #1748) ─────────────────────────────────────────────
+// Show Answer and the four ratings share one spot at the bottom of a phone, so
+// a double tap on "Show answer" lands on "Good" and a double tap on "Good"
+// flips the next card. Real touch/pen taps are ignored for a short moment after
+// the card changes side. Keyboard activation (click.detail === 0) and mouse are
+// never delayed; the in-flight guard in rate() covers every input.
+const _RATING_GUARD_MS = 250;
+const _REVEAL_GUARD_MS = 300;
+let _ratingArmedAt = 0;
+let _revealArmedAt = 0;
+let _lastPointerType = 'mouse';
+let _ratingArmTimer = null;
+
+function _armRatingGuard() {
+  _ratingArmedAt = performance.now() + _RATING_GUARD_MS;
+  const row = document.getElementById('rating-row');
+  if (!row || _lastPointerType === 'mouse') return;
+  row.classList.add('r-arming');   // visible: the buttons fade in instead of silently ignoring taps
+  clearTimeout(_ratingArmTimer);
+  _ratingArmTimer = setTimeout(() => row.classList.remove('r-arming'), _RATING_GUARD_MS);
+}
+function _armRevealGuard() {
+  _revealArmedAt = performance.now() + _REVEAL_GUARD_MS;
+}
+function _installTapGuards() {
+  document.addEventListener('pointerdown', e => { _lastPointerType = e.pointerType || 'mouse'; }, true);
+  const swallowEarlyTap = (armedAt, e) => {
+    if (e.detail > 0 && _lastPointerType !== 'mouse' && performance.now() < armedAt()) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  };
+  const ratingRow = document.getElementById('rating-row');
+  if (ratingRow) ratingRow.addEventListener('click', e => swallowEarlyTap(() => _ratingArmedAt, e), true);
+  const revealBtn = document.getElementById('reveal-btn');
+  if (revealBtn) revealBtn.addEventListener('click', e => swallowEarlyTap(() => _revealArmedAt, e), true);
+}
+_installTapGuards();
+
+// ── Retry after a network failure (T61) ─────────────────────────────────────
+// rate() keeps _pendingOp when the request got no answer; retrying sends the
+// same op_id, so the server cannot rate the card twice.
+let _rateRetryTimer = null;
+let _rateRetryAttempt = 0;
+const _RATE_RETRY_DELAYS_MS = [1000, 3000, 8000];
+
+function _setOfflineNote(on) {
+  const el = document.getElementById('review-offline-note');
+  if (el) el.hidden = !on;
+}
+function _clearRateRetryTimer() {
+  if (_rateRetryTimer) { clearTimeout(_rateRetryTimer); _rateRetryTimer = null; }
+}
+function _scheduleRateRetry() {
+  _clearRateRetryTimer();
+  // After the last attempt wait for the `online` event or the page coming back.
+  if (_rateRetryAttempt >= _RATE_RETRY_DELAYS_MS.length) return;
+  const delay = _RATE_RETRY_DELAYS_MS[_rateRetryAttempt++];
+  _rateRetryTimer = setTimeout(_retryPendingRating, delay);
+}
+function _retryPendingRating() {
+  _rateRetryTimer = null;
+  if (!_pendingOp || _rateInFlight !== null || !card || card.id !== _pendingOp.cardId) return;
+  rate(_pendingOp.rating);
+}
+window.addEventListener('online', () => {
+  if (!_pendingOp) return;
+  _rateRetryAttempt = 0;
+  _retryPendingRating();
+});
+
+// ── Resume after an interruption (T61) ──────────────────────────────────────
+// iOS drops background tabs and phones sleep mid-session. The session's
+// coordinates live in sessionStorage (per tab, gone when the tab closes), so a
+// reload or a wake-up brings the user back to the current card, not to home.
+const _REVIEW_PTR_KEY = 'bbm.reviewResume';
+const _REVIEW_PTR_MAX_AGE_MS = 12 * 3600 * 1000;
+
+function _saveReviewPointer() {
+  try {
+    sessionStorage.setItem(_REVIEW_PTR_KEY, JSON.stringify({
+      deckId, category, deckName, rootDeckId,
+      unfinishedMode, unfinishedScope: _unfinishedScope,
+      quick: !!quickMode, multi: !!_multiLangSession, existing: !!_existingSentencesSession,
+      lang: activeLang(), ts: Date.now(),
+    }));
+  } catch (e) {
+    console.warn('review resume pointer not saved', e);   // storage blocked: resume simply is not offered
+  }
+}
+function _clearReviewPointer() {
+  try { sessionStorage.removeItem(_REVIEW_PTR_KEY); } catch (e) { /* storage blocked: nothing to clear */ }
+}
+function _readReviewPointer() {
+  try {
+    const raw = sessionStorage.getItem(_REVIEW_PTR_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (!p || typeof p.ts !== 'number' || Date.now() - p.ts > _REVIEW_PTR_MAX_AGE_MS) return null;
+    if (p.deckId == null && !p.unfinishedMode && p.rootDeckId == null) return null;
+    return p;
+  } catch (e) {
+    console.warn('review resume pointer unreadable', e);
+    return null;
+  }
+}
+// Read once at load: boot's showView('decks') clears the stored pointer.
+const _reviewResumeAtLoad = _readReviewPointer();
+
+// The card the server currently wants reviewed for this session.
+function _fetchCurrentCardData() {
+  if (unfinishedMode) return api('GET', `/api/today-unfinished?scope=${_unfinishedScope}${_langQP('&')}`);
+  if (rootDeckId) return api('GET', `/api/today-mixed/${rootDeckId}${_langQP('?')}`);
+  return api('GET', `/api/today/${deckId}/${category}${_langQP('?')}`);
+}
+
+// Called by boot.js after the deck list has loaded. Returns true when it
+// put the user back into the session.
+async function resumeReviewIfInterrupted() {
+  const p = _reviewResumeAtLoad;
+  if (!p) return false;
+  deckId = p.deckId;
+  category = p.category;
+  deckName = p.deckName || deckName;
+  rootDeckId = p.rootDeckId || null;
+  unfinishedMode = !!p.unfinishedMode;
+  if (p.unfinishedScope) _unfinishedScope = p.unfinishedScope;
+  quickMode = !!p.quick;
+  _multiLangSession = !!p.multi;
+  _existingSentencesSession = !!p.existing;
+  if (!p.multi) _setLangQuiet(p.lang);
+  story = null;
+  try {
+    const data = await _fetchCurrentCardData();
+    if (!data || !data.card) {
+      // Nothing left to review: the session ended while the page was away.
+      rootDeckId = null; unfinishedMode = false; quickMode = false; _multiLangSession = false;
+      _clearReviewPointer();
+      return false;
+    }
+    if (!unfinishedMode && !rootDeckId && !quickMode) {
+      // The sentence of today's story; without it the card still shows its word.
+      try {
+        story = await api('GET', `/api/story/${deckId}/${category}?no_generate=true${_langQP('&')}`);
+      } catch (e) { console.warn('resume: story not loaded', e); }
+    } else if (_existingSentencesSession && rootDeckId) {
+      try {
+        story = await api('GET', `/api/story/${rootDeckId}/unified/existing${_langQP('?')}`);
+      } catch (e) { console.warn('resume: existing sentences not loaded', e); }
+    }
+    if (unfinishedMode || rootDeckId) category = data.card.category;
+    navPush('review');
+    showView('review');
+    loadCard(data.card, data.counts);
+    return true;
+  } catch (e) {
+    rootDeckId = null; unfinishedMode = false; quickMode = false; _multiLangSession = false;
+    _clearReviewPointer();
+    showError('Could not resume your session: ' + e.message);
+    return false;
+  }
+}
+
+// Phone woke up or the tab came back: retry an unsent rating, and when the page
+// was away for a while, fetch the current card (it may have been answered on
+// another device).
+let _reviewHiddenAt = 0;
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'hidden') { _reviewHiddenAt = Date.now(); return; }
+  if (_currentView !== 'review') return;
+  if (_pendingOp) {
+    _rateRetryAttempt = 0;
+    _retryPendingRating();
+    return;
+  }
+  if (!_reviewHiddenAt || Date.now() - _reviewHiddenAt < 30000 || _rateInFlight !== null) return;
+  _reviewHiddenAt = 0;
+  const shownId = card && card.id;
+  try {
+    const data = await _fetchCurrentCardData();
+    if (_currentView !== 'review' || _rateInFlight !== null || !card || card.id !== shownId) return;
+    if (!data || !data.card) { rootDeckId = null; unfinishedMode = false; showView('done'); return; }
+    if (data.card.id !== shownId) {
+      if (unfinishedMode || rootDeckId) category = data.card.category;
+      showNotice('This card was already answered. Showing the next one.');
+      loadCard(data.card, data.counts);
+    }
+  } catch (e) {
+    console.warn('review refresh after wake-up failed', e);
+  }
+});
 
 // ── "New sentence" — re-show this card soon with a freshly generated sentence ──
 // Lives on the FRONT of the card: when the sentence reads badly, swap it before

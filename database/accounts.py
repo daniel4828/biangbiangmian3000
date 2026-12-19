@@ -746,3 +746,15 @@ def consume_recovery(*, token_hash, new_hash, now=None) -> dict:
             f"SELECT {_PUBLIC_COLS} FROM accounts WHERE id=?", (account_id,)
         ).fetchone()
     return _account(out)
+
+
+def set_account_paths(account_id: str, *, db_path: str, files_root: str) -> None:
+    """Repoint an account at other files. Used only by scripts/restore_set.py on
+    the restored copy of accounts.db; raises KeyError for an unknown account."""
+    with transaction() as conn:
+        cur = conn.execute(
+            "UPDATE accounts SET db_path=?, files_root=? WHERE id=?",
+            (db_path, files_root, account_id),
+        )
+        if cur.rowcount != 1:
+            raise KeyError(account_id)
