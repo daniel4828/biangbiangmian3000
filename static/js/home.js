@@ -375,12 +375,21 @@ const _SIDE_MENU_ITEMS = `
       <button class="nav-btn" onclick="createDeck()">New Deck</button>
       <button class="nav-btn" onclick="openTrash()">Trash</button>`;
 
+// T42: Account and Sign out exist in multi-user mode only. window.BBM_ACCOUNT
+// is set at boot (account.js) before the menu is built.
+function _sideMenuItems() {
+  if (!window.BBM_ACCOUNT) return _SIDE_MENU_ITEMS;
+  return _SIDE_MENU_ITEMS + `
+      <button class="nav-btn" onclick="openSettings(); openSettingsPage('account')">👤 Account</button>
+      <button class="nav-btn" onclick="logout()">Sign out</button>`;
+}
+
 function _ensureSideMenu() {
   if (document.getElementById('side-menu')) return;
   const nav = document.createElement('nav');
   nav.id = 'side-menu';
   nav.setAttribute('aria-label', 'Menu');
-  nav.innerHTML = '<div class="side-menu-items">' + _SIDE_MENU_ITEMS + '</div>';
+  nav.innerHTML = '<div class="side-menu-items">' + _sideMenuItems() + '</div>';
   nav.addEventListener('click', e => { if (e.target.closest('.nav-btn')) closeSideMenu(); });
   const backdrop = document.createElement('div');
   backdrop.id = 'side-menu-backdrop';

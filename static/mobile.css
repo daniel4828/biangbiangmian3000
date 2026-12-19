@@ -226,6 +226,8 @@ body.tabbar-on.hs-hidden:not(.ra-fullscreen-open) #gloss-toggle-btn { bottom: ca
   body.review-open #header-lang-tabs { display: none !important; }
   /* The floating search composer would cover the card and the dock. */
   body.review-open header #header-search-wrap { display: none; }
+  /* Settings has its own search field; the composer covered the settings list (T64 walk-through). */
+  body[data-view="settings"] header #header-search-wrap { display: none; }
   body.review-open #back-btn { min-height: var(--tap-min, 44px); min-width: var(--tap-min, 44px); font-size: 24px; }
   body.review-open .counts-row { flex-wrap: nowrap; justify-content: flex-end; gap: 2px; }
   body.review-open .cnt-item { position: relative; min-width: 32px; padding: 2px 4px; }

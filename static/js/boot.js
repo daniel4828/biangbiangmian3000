@@ -1,5 +1,9 @@
 
 // ── Boot ─────────────────────────────────────────────────────────────────────
+// T42: the account check comes first, so nothing starts on another account's
+// browser state (it may reload the page once after wiping that state).
+(async () => {
+await initAccountState();
 // Index 0 of the nav history (#1009). Without a state object on the entry the
 // app starts from, the first popstate would arrive with `null` and we could
 // not tell "back to the start" from "some other page's entry".
@@ -16,3 +20,4 @@ loadDecks().then(() => resumeReviewIfInterrupted());
 _startTasksPolling();
 _syncShortcutTitles();
 initHeaderSearch();
+})();

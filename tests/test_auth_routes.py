@@ -491,7 +491,8 @@ def test_require_admin_and_owner_guards(monkeypatch):
 def test_legacy_mode_has_no_account_routes(monkeypatch):
     monkeypatch.delenv("MULTI_USER", raising=False)
     c = new_client()
-    assert c.get("/api/account").status_code == 404
+    r = c.get("/api/account")  # T42: single-user answers, the UI asks once at boot
+    assert r.status_code == 200 and r.json() == {"multi_user": False}
     assert c.get("/api/admin/accounts").status_code == 404
     assert c.post("/logout").status_code == 404
     assert c.get("/invite/x").status_code == 404

@@ -165,6 +165,9 @@ def logout(request: Request):
     auth.logout(token=request.cookies.get(web_auth.SESSION_COOKIE))
     response = RedirectResponse("/login", status_code=303)
     response.delete_cookie(web_auth.SESSION_COOKIE, path="/")
+    # T42: browsers that support it wipe localStorage/sessionStorage/Cache
+    # Storage of the origin (account.js clears them itself as a fallback).
+    response.headers["Clear-Site-Data"] = '"cache", "storage"'
     return response
 
 
@@ -286,9 +289,16 @@ class PasswordBody(BaseModel):
     new: str
 
 
-@router.get("/api/account")
+# Not on `router` (404 outside multi-user mode): the frontend asks once at boot
+# whether accounts exist at all (T42), so single-user mode answers 200.
+info_router = APIRouter()
+
+
+@info_router.get("/api/account")
 def get_me(request: Request):
-    return _public_account(_me(request))
+    if not account_context.multi_user_enabled():
+        return {"multi_user": False}
+    return {**_public_account(_me(request)), "multi_user": True}
 
 
 @router.post("/api/account/password")

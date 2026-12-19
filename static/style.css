@@ -3380,6 +3380,28 @@ a.nav-btn { text-decoration: none; }
   #view-settings-content .keymap-row { flex-wrap: wrap; }
 }
 
+/* T44: scope tag next to a panel heading (This device / Your account / Per language / Per deck).
+   Muted pill, wraps below the title on narrow screens. */
+.keymap-heading .scope-tag, .scope-tag {
+  display: inline-block; vertical-align: middle; margin-left: 6px;
+  padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--hover-bg); color: var(--muted);
+  font-size: 11px; font-weight: 600; line-height: 1.6; letter-spacing: 0.02em;
+  text-transform: none; white-space: nowrap;
+}
+.keymap-heading { overflow-wrap: anywhere; }
+
+/* T42: account settings page */
+.acct-form { display: flex; flex-direction: column; gap: 8px; }
+.acct-form input { width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 8px 10px; }
+.acct-msg { font-size: 13px; min-height: 1.2em; }
+.acct-msg.err { color: var(--danger, #e06c5a); }
+.acct-session { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid rgba(128,128,128,0.15); }
+.acct-session-text { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.acct-btn { min-height: 44px; padding: 8px 14px; border: 1px solid var(--border,#ccc); border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.acct-btn:hover { border-color: var(--primary); color: var(--primary); }
+.acct-signout { width: 100%; margin-top: 4px; border-color: var(--danger, #e06c5a); color: var(--danger, #e06c5a); }
+
 /* — Podcasts view (#480) — */
 .podcast-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 /* 一行素材：标题 + 一排 nowrap 的元信息。#988 之前"标题独占一行"只写在

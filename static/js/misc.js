@@ -1454,8 +1454,9 @@ document.addEventListener('keydown', async e => {
 
   // Alt+L (Option+L) toggles the logs viewer. Use e.code, not e.key: on macOS
   // Option+L produces the character '¬', so e.key wouldn't be 'L'.
+  // T44: server logs are admin-only (single user: always).
   if (e.code === 'KeyL' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-    if (!inInput) {
+    if (!inInput && _canSeeServerLogs()) {
       e.preventDefault();
       const overlay = document.getElementById('logs-modal-overlay');
       if (overlay && overlay.style.display !== 'none') closeLogsViewer();

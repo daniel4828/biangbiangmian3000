@@ -103,7 +103,8 @@ function shellOpenTab(tab) {
 
 // ── More sheet ───────────────────────────────────────────────────────────────
 // Everything that is not one of the five tabs. Same entries as the desktop
-// side menu (_SIDE_MENU_ITEMS in home.js), so nothing is lost on a phone.
+// side menu (_sideMenuItems() in home.js, plus Account / Sign out in multi-user
+// mode), so nothing is lost on a phone.
 function openMoreSheet(opener) {
   if (_shellSheet) return;
   const scrim = document.createElement('div');
@@ -112,7 +113,7 @@ function openMoreSheet(opener) {
     '<section class="sheet" role="dialog" aria-modal="true" aria-labelledby="more-sheet-title">' +
     '<div class="sheet-head"><h2 id="more-sheet-title" tabindex="-1">More</h2>' +
     '<button type="button" class="sheet-close">Close</button></div>' +
-    '<div class="sheet-body"><div class="sheet-list">' + _SIDE_MENU_ITEMS + '</div></div></section>';
+    '<div class="sheet-body"><div class="sheet-list">' + _sideMenuItems() + '</div></div></section>';
   scrim.addEventListener('click', e => {
     if (e.target === scrim || e.target.closest('.sheet-close') || e.target.closest('.nav-btn')) closeMoreSheet();
   });

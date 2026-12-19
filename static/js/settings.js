@@ -7,6 +7,49 @@ let _settingsPage = null; // null = index; else 'review'|'cards'|'languages'|'sp
 let _settingsQuery = '';  // settings search box on the index page
 let _settingsPages = {};  // last pages object built by renderSettings(), searched by settingsSearch()
 
+// ── Scope tags (T44): what a setting changes ────────────────────────────────
+// Scope of each panel = where its save function writes:
+//   device    localStorage of this browser
+//   account   server, the signed-in account's own database
+//   language  server, one value per language (the route or payload carries `lang`)
+//   deck      deck presets (deck options dialog, not a settings page)
+// Mapping used:
+//   Review      Daily card target = language; Card priority per word = language;
+//               Day boundary = account; Again → new sentence = account
+//   Cards       Hint stages = device (listenHintStages); Section defaults = device
+//   Languages   Languages on/off = account; Voices = language
+//   Spanish/French  Tense of the day, Conjugation pattern cards, Irregular verb
+//               cards, Verb slot weights = language
+//   Stories     Morning pre-generation, Ask AI prompt, GPT models = account;
+//               Kontextsummary = device (newsflowLang)
+//   Appearance  Theme = device; Home page = device
+//   Shortcuts   Keyboard shortcuts = device
+//   Account     all sections = account
+//   Advanced    Server logs: server-wide, no tag
+const _SCOPE_TAGS = {
+  device: 'This device',
+  account: 'Your account',
+  language: 'Per language',
+  deck: 'Per deck',
+};
+function _scopeTag(kind) {
+  const label = _SCOPE_TAGS[kind];
+  if (!label) throw new Error(`Unknown settings scope: ${kind}`);
+  return `<span class="scope-tag scope-${kind}">${label}</span>`;
+}
+
+// Role-based visibility (T44). The server enforces it (route_policy.py); this
+// only hides what would answer 403. No account = single-user mode = everything.
+function _isOwnerAccount() {
+  const a = window.BBM_ACCOUNT;
+  return !a || !!a.is_owner;
+}
+function _canSeeGptModels() { return _isOwnerAccount(); }
+function _canSeeServerLogs() {
+  const a = window.BBM_ACCOUNT;
+  return !a || !!a.is_admin;
+}
+
 // Extra search words per panel (by its <h2> text): German, English, Spanish,
 // Chinese and paraphrases, so a panel is found without knowing its English name.
 const SETTINGS_SEARCH_KEYWORDS = {
@@ -45,7 +88,11 @@ function _settingsSearchResults(q) {
     tmp.innerHTML = page.html;
     for (const panel of tmp.querySelectorAll('.keymap-panel')) {
       const head = panel.querySelector('.keymap-heading, summary');
-      const title = head ? head.textContent.trim() : page.title;
+      // The scope tag is part of the heading: leave it out of the title lookup.
+      const title = head
+        ? [...head.childNodes].filter(n => !(n.classList && n.classList.contains('scope-tag')))
+            .map(n => n.textContent).join('').trim()
+        : page.title;
       const hay = _settingsNorm([page.title, page.desc, panel.textContent,
         SETTINGS_SEARCH_KEYWORDS[title] || ''].join(' '));
       const n = words.filter(w => hay.includes(w)).length;
@@ -74,6 +121,7 @@ function settingsSearch(q) {
 function openSettingsPage(key) {
   _settingsPage = key;
   renderSettings();
+  if (key === 'account') _loadAccountPage();  // fills its own containers, no re-render
   window.scrollTo(0, 0);
   const m = document.querySelector('main');
   if (m) m.scrollTop = 0;
@@ -786,14 +834,14 @@ function _verbLangPanelsHtml(lang) {
   const { list } = VERB_LANGS[lang];
   return `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Conjugation pattern cards</h2>
+      <h2 class="keymap-heading">Conjugation pattern cards ${_scopeTag('language')}</h2>
       <p class="keymap-hint">After flipping a verb card you also rate the conjugation (✓/✗). Patterns are scheduled, not verbs: a missed pattern returns in a few days with another verb. Recognition (Reading + Listening) and production (Creating) are scheduled separately.</p>
       ${_conjSettingsHtml(lang)}
       <div class="keymap-hint">Keys: <b>${_keyLabel(_key('conj-ok'))}</b> ✓ / <b>${_keyLabel(_key('conj-fail'))}</b> ✗ — <button class="keymap-reset-all" onclick="openSettingsPage('shortcuts')">Change in Shortcuts</button></div>
       ${_conjPatternsHtml(lang)}
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Irregular verb cards</h2>
+      <h2 class="keymap-heading">Irregular verb cards ${_scopeTag('language')}</h2>
       <p class="keymap-hint">One card per irregular verb × tense, no AI cost. A new card gets the deck and due date of the verb's own Creating card; verbs in the ${list} ★ List keep theirs parked there.</p>
       <div class="keymap-row">
         <button class="keymap-reset-all" id="${lang}-irregular-btn" onclick="createIrregularFormCards('${lang}')">Create missing irregular verb cards</button>
@@ -801,7 +849,7 @@ function _verbLangPanelsHtml(lang) {
       </div>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Verb slot weights</h2>
+      <h2 class="keymap-heading">Verb slot weights ${_scopeTag('language')}</h2>
       <p class="keymap-hint">Higher = appears more often, 0 = never. Defaults come from subtitle corpus frequencies. Weights also set the order in which new patterns are introduced (higher first).</p>
       ${_slotWeightsHtml(lang)}
     </div>`;
@@ -929,11 +977,13 @@ function renderSettings() {
   const nfZh = _newsflowLang === 'zh';
   const themeChoice = window.getThemeChoice ? window.getThemeChoice() : 'system';
   const pages = {};
+  // Account first (T42): sign-in, password and devices are what a member looks for here.
+  if (window.BBM_ACCOUNT) pages.account = _accountPage();
   // Shortcuts get their own top-level page (#1395): no detour via Review,
   // no collapsed <details> — every shortcut is visible and editable at once.
   const shortcutsPage = { title: 'Shortcuts', icon: '⌨️', desc: 'All keyboard shortcuts', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Keyboard shortcuts</h2>
+      <h2 class="keymap-heading">Keyboard shortcuts ${_scopeTag('device')}</h2>
       <p class="keymap-hint">Click a key, then press the new key — Shift is allowed (e.g. Shift+F), Ctrl/Cmd/Alt combos are not. Press Backspace or ✕ to remove a shortcut. Rating keys 1–4 and Esc are fixed, as are ⌥⇧D (delete card) and ⌘S (suspend card) during review.</p>
       ${msg}
       ${groups}
@@ -941,17 +991,17 @@ function renderSettings() {
     </div>` };
   pages.review = { title: 'Review', icon: '🃏', desc: 'Daily target, day start, Again', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Daily card target</h2>
+      <h2 class="keymap-heading">Daily card target ${_scopeTag('language')}</h2>
       <p class="keymap-hint">When fewer cards are due than the target (1–500), cards are added from Leeches and the ★ List, most common words first. Set per language; "Creating %" is the share of added cards that are Creating (empty = no split). Turning it off keeps cards already added.</p>
       ${_dailyTargetHtml()}
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Card priority per word</h2>
+      <h2 class="keymap-heading">Card priority per word ${_scopeTag('language')}</h2>
       <p class="keymap-hint">When a word has several cards due on the same day, the first category here is shown; the others move to tomorrow. A card in its learning steps always stays. Default: Creating first.</p>
       ${_siblingPriorityHtml()}
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Day boundary</h2>
+      <h2 class="keymap-heading">Day boundary ${_scopeTag('account')}</h2>
       <p class="keymap-hint">Hour a new day starts, so late-night reviews count as the previous day. Default 5.</p>
       <div class="keymap-row">
         <span class="keymap-label">New day starts at</span>
@@ -963,7 +1013,7 @@ function renderSettings() {
       </div>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Again → new sentence</h2>
+      <h2 class="keymap-heading">Again → new sentence ${_scopeTag('account')}</h2>
       <p class="keymap-hint">Rating a card <b>Again</b> writes a new sentence for it (one AI call). Off = the card keeps its sentence. The <b>New sentence</b> button (${_keyLabel(_key('new-sentence'))}) always regenerates.</p>
       <div class="keymap-row">
         <span class="keymap-label">Regenerate after Again</span>
@@ -976,13 +1026,13 @@ function renderSettings() {
     </div>` };
   pages.cards = { title: 'Cards', icon: '🪪', desc: 'Hint stages, open sections', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Hint stages</h2>
+      <h2 class="keymap-heading">Hint stages ${_scopeTag('device')}</h2>
       <p class="keymap-hint">Stops of the <b>Hint</b> slider on listening cards: tick the ones you want and set their order. Shows the stages of the current language tab.</p>
       <div id="hint-stage-options">${_hintStageOptionsHtml()}</div>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Section defaults</h2>
-      <p class="keymap-hint">Initial state of each section when a card or word page opens. Saved in this browser only.</p>
+      <h2 class="keymap-heading">Section defaults ${_scopeTag('device')}</h2>
+      <p class="keymap-hint">Initial state of each section when a card or word page opens.</p>
       ${(() => { const cur = _loadSectionDefaults(); return SECTION_SETTING_LABELS.map(([k, l]) => `
       <div class="keymap-row">
         <span class="keymap-label">${l}</span>
@@ -1000,12 +1050,12 @@ function renderSettings() {
   ` };
   pages.languages ={ title: 'Languages & voices', icon: '🌐', desc: 'Languages on/off, text-to-speech voices', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Languages</h2>
+      <h2 class="keymap-heading">Languages ${_scopeTag('account')}</h2>
       <p class="keymap-hint">A language that is switched off disappears from the tab bar and its cards stay out of review. Words and progress are kept. Chinese cannot be switched off.</p>
       ${_langSettingsRowsHtml()}
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Voices</h2>
+      <h2 class="keymap-heading">Voices ${_scopeTag('language')}</h2>
       <h3 class="keymap-subheading">Chinese</h3>
       ${_ttsVoiceHtml('zh')}
       <h3 class="keymap-subheading">Spanish</h3>
@@ -1017,19 +1067,19 @@ function renderSettings() {
   // Tense of the day is a Spanish-only block; the rest is the same per language.
   pages.spanish = { title: 'Spanish', icon: '🇪🇸', desc: 'Tense of the day, conjugation, irregular verbs', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Tense of the day</h2>
+      <h2 class="keymap-heading">Tense of the day ${_scopeTag('language')}</h2>
       <p class="keymap-hint">One tense per day; within it the persons rotate (yo, tú, él, nosotros, vosotros, ellos).</p>
       ${_esTenseFocusHtml()}
     </div>${_verbLangPanelsHtml('es')}` };
   pages.french = { title: 'French', icon: '🇫🇷', desc: 'Conjugation, irregular verbs', html: _verbLangPanelsHtml('fr') };
   pages.stories = { title: 'Stories & AI', icon: '📖', desc: 'Morning stories, Kontextsummary, Ask AI, GPT', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Morning pre-generation</h2>
+      <h2 class="keymap-heading">Morning pre-generation ${_scopeTag('account')}</h2>
       <p class="keymap-hint">Story type generated automatically each morning, per category. Off = repeat whatever you last generated manually.</p>
       <div id="pregen-config-body">Loading…</div>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Kontextsummary</h2>
+      <h2 class="keymap-heading">Kontextsummary ${_scopeTag('device')}</h2>
       <p class="keymap-hint">Language of the context and source titles on Kontextsummary cards. Toggle during review with <b>g</b>.</p>
       <div class="keymap-row">
         <span class="keymap-label">Context &amp; titles in Chinese</span>
@@ -1041,18 +1091,18 @@ function renderSettings() {
       </div>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Ask AI prompt</h2>
+      <h2 class="keymap-heading">Ask AI prompt ${_scopeTag('account')}</h2>
       ${_sentencePromptHtml()}
     </div>
-    <div class="keymap-panel">
-      <h2 class="keymap-heading">GPT models</h2>
+    ${_canSeeGptModels() ? `<div class="keymap-panel">
+      <h2 class="keymap-heading">GPT models ${_scopeTag('account')}</h2>
       <p class="keymap-hint">Where GPT models run. <b>API</b> = OpenAI API, paid per token (default). <b>Codex subscription</b> = your ChatGPT/Codex plan, no API cost; falls back to the API if it fails. Other providers are not affected.</p>
       <div id="ai-backend-body">Loading…</div>
-    </div>` };
+    </div>` : ''}` };
   pages.appearance = { title: 'Appearance', icon: '🎨', desc: 'Theme, home page', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Theme</h2>
-      <p class="keymap-hint">System follows your device's light/dark setting. Saved in this browser only.</p>
+      <h2 class="keymap-heading">Theme ${_scopeTag('device')}</h2>
+      <p class="keymap-hint">System follows your device's light/dark setting.</p>
       <div class="keymap-row">
         <span class="keymap-label">Color theme</span>
         <select class="opt-input" id="theme-select" aria-label="Color theme" onchange="setThemeChoice(this.value)">
@@ -1062,8 +1112,8 @@ function renderSettings() {
       </div>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Home page</h2>
-      <p class="keymap-hint">Unfinished Cards: a virtual deck with all cards left over from earlier days (off by default). All: once you pick New story or Existing sentences, the rest of the day starts the same way (on by default). Saved in this browser only.</p>
+      <h2 class="keymap-heading">Home page ${_scopeTag('device')}</h2>
+      <p class="keymap-hint">Unfinished Cards: a virtual deck with all cards left over from earlier days (off by default). All: once you pick New story or Existing sentences, the rest of the day starts the same way (on by default).</p>
       <div class="keymap-row">
         <span class="keymap-label">Unfinished Cards deck</span>
         <label class="switch-wrap"><input type="checkbox" ${homeUnfinishedEnabled() ? 'checked' : ''}
@@ -1076,12 +1126,16 @@ function renderSettings() {
       </div>
     </div>` };
   pages.shortcuts = shortcutsPage;
-  pages.advanced = { title: 'Advanced', icon: '🛠', desc: 'Server logs', html: `
+  // T44: server logs are admin-only; without them the Advanced page would be empty.
+  if (_canSeeServerLogs()) {
+    pages.advanced = { title: 'Advanced', icon: '🛠', desc: 'Server logs', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Server logs</h2>
       <p class="keymap-hint">View the last lines of the server log (helpful for debugging story generation, TTS, etc). Shortcut: Option+L (Alt+L).</p>
       <button class="keymap-reset-all" onclick="openLogsViewer()">Open logs</button>
     </div>` };
+  }
+  // T42: multi-user only (window.BBM_ACCOUNT is set at boot by account.js).
   _settingsPages = pages;
   const page = pages[_settingsPage];
   const root = document.getElementById('view-settings-content');
@@ -1111,7 +1165,154 @@ function renderSettings() {
       <h2 class="settings-page-title">${page.title}</h2>
     </div>
     ${page.html}`;
-  if (_settingsPage === 'stories') { _loadPregenSettings(); _loadAiBackend(); }
+  if (_settingsPage === 'stories') {
+    _loadPregenSettings();
+    if (_canSeeGptModels()) _loadAiBackend();
+  }
+}
+
+// ── Account page (T42, multi-user only) ─────────────────────────────────────
+let _acctSessions = null;   // GET /api/account/sessions → list; null = not loaded
+let _acctLimits = null;     // GET /api/account/limits
+let _acctLoadError = { sessions: '', limits: '' };
+
+const _escAttr = s => _escHtml(s).replace(/"/g, '&quot;');
+
+function _acctRoleLabel(a) {
+  return a.is_owner ? 'Owner' : a.is_admin ? 'Admin' : 'Member';
+}
+
+function _acctTime(epoch) {
+  const n = Number(epoch);
+  return Number.isFinite(n) && n > 0 ? new Date(n * 1000).toLocaleString() : '–';
+}
+
+function _acctSessionsHtml() {
+  if (_acctLoadError.sessions) return `<div class="keymap-label">${_escHtml(_acctLoadError.sessions)}</div>`;
+  if (!_acctSessions) return '<div class="keymap-label">Loading…</div>';
+  const rows = _acctSessions.map(s => `
+    <div class="acct-session">
+      <div class="acct-session-text">
+        <div>${_escHtml(String(s.user_agent || 'Unknown device').slice(0, 120))}${s.current ? ' <b>(this device)</b>' : ''}</div>
+        <div class="keymap-hint" style="margin:0">Last active ${_escHtml(_acctTime(s.last_seen_at))}</div>
+      </div>
+      ${s.current ? '' : `<button type="button" class="acct-btn" data-id="${_escAttr(s.id)}"
+        onclick="revokeAccountSession(this.dataset.id)">Sign out</button>`}
+    </div>`).join('');
+  const others = _acctSessions.some(s => !s.current);
+  return rows + (others
+    ? '<button type="button" class="acct-btn" onclick="revokeOtherAccountSessions()">Sign out other devices</button>'
+    : '');
+}
+
+function _acctLimitsHtml() {
+  if (_acctLoadError.limits) return `<div class="keymap-label">${_escHtml(_acctLoadError.limits)}</div>`;
+  if (!_acctLimits) return '<div class="keymap-label">Loading…</div>';
+  const { ai, tts } = _acctLimits;
+  const aiText = ai.unlimited
+    ? `AI: $${Number(ai.spent_usd).toFixed(2)} used · Unlimited`
+    : `AI: $${Number(ai.spent_usd).toFixed(2)} of $${Number(ai.budget_usd).toFixed(2)}`;
+  const ttsText = tts.unlimited
+    ? `Speech: ${Number(tts.used_chars)} characters used · Unlimited`
+    : `Speech: ${Number(tts.used_chars)} of ${Number(tts.limit_chars)} characters`;
+  return `<div class="keymap-label">${_escHtml(aiText)}</div><div class="keymap-label">${_escHtml(ttsText)}</div>`;
+}
+
+function _accountPage() {
+  const a = window.BBM_ACCOUNT;
+  const name = a.display_name || a.username;
+  return { title: 'Account', icon: '👤', desc: 'Sign-in, password, devices', html: `
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Signed in ${_scopeTag('account')}</h2>
+      <div class="keymap-label">${_escHtml(name)}</div>
+      <div class="keymap-hint">${_acctRoleLabel(a)}</div>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Change password ${_scopeTag('account')}</h2>
+      <form class="acct-form" onsubmit="changeAccountPassword(event)">
+        <input type="text" autocomplete="username" value="${_escAttr(a.username)}" hidden readonly>
+        <input type="password" id="acct-pw-current" autocomplete="current-password" placeholder="Current password" required>
+        <input type="password" id="acct-pw-new" autocomplete="new-password" placeholder="New password" required>
+        <input type="password" id="acct-pw-repeat" autocomplete="new-password" placeholder="Repeat new password" required>
+        <button type="submit" class="acct-btn">Change password</button>
+        <div id="acct-pw-msg" class="acct-msg" role="status"></div>
+      </form>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Devices ${_scopeTag('account')}</h2>
+      <div id="acct-sessions-body">${_acctSessionsHtml()}</div>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Today's limits ${_scopeTag('account')}</h2>
+      <div id="acct-limits-body">${_acctLimitsHtml()}</div>
+    </div>
+    <button type="button" class="acct-btn acct-signout" onclick="logout()">Sign out</button>` };
+}
+
+function _renderAcctSessions() {
+  const el = document.getElementById('acct-sessions-body');
+  if (el) el.innerHTML = _acctSessionsHtml();
+}
+
+async function _loadAccountPage() {
+  try {
+    _acctSessions = (await api('GET', '/api/account/sessions')).sessions;
+    _acctLoadError.sessions = '';
+  } catch (e) {
+    _acctSessions = null;
+    _acctLoadError.sessions = 'Could not load: ' + e.message;
+  }
+  _renderAcctSessions();
+  try {
+    _acctLimits = await api('GET', '/api/account/limits');
+    _acctLoadError.limits = '';
+  } catch (e) {
+    _acctLimits = null;
+    _acctLoadError.limits = 'Could not load: ' + e.message;
+  }
+  const el = document.getElementById('acct-limits-body');
+  if (el) el.innerHTML = _acctLimitsHtml();
+}
+
+async function changeAccountPassword(ev) {
+  ev.preventDefault();
+  const msg = document.getElementById('acct-pw-msg');
+  const cur = document.getElementById('acct-pw-current');
+  const nw = document.getElementById('acct-pw-new');
+  const rep = document.getElementById('acct-pw-repeat');
+  const say = (text, isErr) => {
+    if (!msg) return;
+    msg.textContent = text;
+    msg.className = 'acct-msg' + (isErr ? ' err' : '');
+  };
+  if (nw.value !== rep.value) { say('The two new passwords do not match.', true); return; }
+  try {
+    await api('POST', '/api/account/password', { current: cur.value, new: nw.value });
+  } catch (e) {
+    say(e.message, true);
+    return;
+  }
+  cur.value = nw.value = rep.value = '';
+  say('Password changed', false);
+  _loadAccountPage();  // other sessions were signed out
+}
+
+async function revokeAccountSession(id) {
+  try {
+    await api('DELETE', `/api/account/sessions/${encodeURIComponent(id)}`);
+  } catch (e) {
+    showError('Could not sign out the device: ' + e.message);
+  }
+  _loadAccountPage();
+}
+
+async function revokeOtherAccountSessions() {
+  try {
+    await api('POST', '/api/account/sessions/revoke-others');
+  } catch (e) {
+    showError('Could not sign out the other devices: ' + e.message);
+  }
+  _loadAccountPage();
 }
 
 // ── GPT backend: API or Codex subscription (#1582) ──────────────────────────

@@ -894,6 +894,14 @@ function renderPresetSelect(selectedId) {
   sel.innerHTML = defaultOpt + allPresets.map(p =>
     `<option value="${p.id}" ${p.id === selectedId ? 'selected' : ''}>${_escHtml(p.name)}${p.is_default ? ' ★' : ''}</option>`
   ).join('');
+  // T44: presets are shared objects; say so when several decks use this one.
+  const shared = document.getElementById('opt-preset-shared');
+  if (shared) {
+    const cur = allPresets.find(p => p.id === selectedId);
+    const n = cur && Number(cur.deck_count) > 1 ? Number(cur.deck_count) : 0;
+    shared.textContent = n ? `Shared by ${n} decks` : '';
+    shared.style.display = n ? '' : 'none';
+  }
 }
 
 // Category mode shows only the one category's override block (#1372).
@@ -1044,6 +1052,8 @@ async function switchPreset(value) {
     const presetId = parseInt(value);
     await api('PUT', `/api/decks/${optDeckId}/preset/assign?preset_id=${presetId}`);
     const preset = await api('GET', `/api/decks/${optDeckId}/preset${_optLangQ()}`);
+    allPresets = await api('GET', '/api/presets');  // deck counts changed
+    renderPresetSelect(preset.id);
     loadPresetFields(preset);
   } catch (e) {
     showError('Failed to switch preset: ' + e.message);

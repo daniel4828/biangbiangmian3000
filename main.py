@@ -451,6 +451,10 @@ try:
         response = await call_next(request)
         if request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "public, max-age=60, must-revalidate"
+        elif request.url.path.startswith("/api/") and "cache-control" not in response.headers:
+            # T42: the back button / bfcache must not show the previous
+            # account's JSON after a logout.
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     if os.path.exists("static"):
@@ -561,6 +565,7 @@ try:
     # Accounts (T31): every route answers 404 unless MULTI_USER is on.
     app.add_exception_handler(account_routes.AuthError, account_routes.auth_error_handler)
     app.include_router(account_routes.router)
+    app.include_router(account_routes.info_router)
     app.include_router(account_routes.admin_router)
     app.include_router(decks.router)
     app.include_router(review.router)

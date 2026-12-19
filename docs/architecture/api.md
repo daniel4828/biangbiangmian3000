@@ -9,7 +9,7 @@
 GET/POST /login ；POST /logout                       → 表单登录 / 注销（撤销会话、清 Cookie）
 GET/POST /invite/{token}                             → 接受邀请（用户名、显示名、密码两次）→ 建账号和库 → 登录
 GET/POST /recover/{token}                            → 找回：设新密码，撤销全部会话
-GET    /api/account                                  → {id, username, display_name, is_admin, is_owner}
+GET    /api/account                                  → {multi_user:true, id, username, display_name, is_admin, is_owner}；单用户模式 200 {multi_user:false}（T42）。所有 /api/* 响应默认带 Cache-Control: no-store；POST /logout 带 Clear-Site-Data
 POST   /api/account/password {current,new}           → 改密码（每账号 15 分钟 5 次；保留当前会话）
 GET    /api/account/limits                           → {ai:{budget_usd,spent_usd,unlimited}, tts:{limit_chars,used_chars,unlimited}}（T43；用完时相关接口返回 429 {code,detail}）
 GET    /api/account/sessions ；DELETE /api/account/sessions/{id} ；POST /api/account/sessions/revoke-others
