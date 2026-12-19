@@ -32,10 +32,11 @@ Implementation goes to the `implementer` agent (no shell); the orchestrator revi
 | T61 | M7 | Mobile review screen: thumb-reach ratings, stable buttons, double-tap protection, Undo, resume after interruption | T21, T22, T60 | Two-minute session with one thumb; keyboard shortcuts intact | VERIFIED |
 | T62 | M7 | Login, invitation, onboarding, empty states | T31, T60 | Scenario A on a phone | VERIFIED |
 | T63 | M7 | Mobile vocabulary entry, decks, progress, settings, account; accessibility | T60 | Keyboard never hides essential actions | VERIFIED |
-| T64 | M7 | Visual verification at 320, 360, 375, 390, 430 px, tablet and desktop; independent mobile review; usability script | T61, T62, T63 | Findings fixed; simulated and real-device checks listed separately | IN_PROGRESS |
+| T64 | M7 | Visual verification at 320, 360, 375, 390, 430 px, tablet and desktop; independent mobile review; usability script | T61, T62, T63 | Findings fixed; simulated and real-device checks listed separately | VERIFIED (emulated; real device open) |
 | T70 | M8 | Performance baseline and fixes | T40 | Before/after under equal conditions | VERIFIED |
 | T71 | M8 | Health check, error handling, private logs | T31 | Tests; no learning content in logs | VERIFIED |
 | T80 | M9 | Multi-file backup, restore, rollout and rollback procedure | T50 | Scenario L rehearsed | VERIFIED |
+| T66 | M10 | Members share the owner's Codex subscription: 10 %/day of the 5-h window, request more via Postbote Matrix (D14, `tasks/T66.md`) | T41, T43 | Quota enforced without paid fallback; request/approve via app and Matrix; tests | VERIFIED (Matrix with fakes) |
 | T90 | M10 | Independent review, fixes, final report | all | Definition of done | TODO |
 
 Note 2026-12-19: commit 715af8d had set T42, T44, T51, T63, T70 to done by mistake (shifted statuses). Corrected here; T51 is VERIFIED: T41 made every sync route owner-only, and the Scenario M test (`tests/test_scenario_m.py`) now exists.

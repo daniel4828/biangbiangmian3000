@@ -10,19 +10,19 @@ Invitation-only multi-user release for family and friends with private data, rel
 Branch `release/multi-user`, based on `main` 28421dac. Since 2026-12-18 evening a cloud Claude Code session continues the work on branch **`claude/gallant-ptolemy-envmog`** (the cloud session may only push there). It started from `origin/release/multi-user` 759ea3d; **the newest work is on `claude/gallant-ptolemy-envmog`**. Whoever continues: `git fetch origin && git log --oneline origin/release/multi-user..origin/claude/gallant-ptolemy-envmog`, then fast-forward `release/multi-user` to it (it is a strict descendant). Never merge either into `main` without the product owner's approval.
 
 ## Current milestone
-M10: T90 review round 1 done (`FINAL-REVIEW.md`), its fixes committed except the mobile findings M1-M13 (implementer running). Then review round 2 on the fixes, then the final report.
+M10: review round 1 fixed (incl. mobile M1-M13). New feature T66/D14 (members share the owner's Codex subscription, 10 %/day, request more via Postbote Matrix) committed 6bbe019. Waiting for the product owner's design choice (A/B/C/D, see below). Then review round 2, final report.
 
 ## Completed and verified
-Baseline; T01; T02 (hermetic: `tests/conftest.py` blocks every non-loopback connect and unsets proxies); T05; T06/T07 removal; T09 e-book reader removal (D13, code gone, tables kept); T10; T11/T40; T20-T22; T30; T31 (+ fix: invitation/recovery POSTs sent `Origin: null`, now decided by `Sec-Fetch-Site`); T41; T42 browser state per account + logout + account page (Scenario J); T43 AI/TTS limits + members limited to `MEMBER_AI_MODELS` (default gpt-6-luna, `limits.effective_model`, review finding 5); T44 settings scope tags; T50; T51 (Scenario M: `tests/test_scenario_m.py`); T60; T61; T62 onboarding (walk at 320x568); T63 add-word sheet; T70 performance (`PERFORMANCE.md`); T71 private logs + `/api/health` + click logger sends no element text; T80 backup/restore (`OPERATIONS.md`). Security review findings 1-6 fixed (cross-site `/api/*` refused, browser Basic checked, due-notify owner-only, TTS cache private, tts.preload scoped, member models). Full suite 2026-12-19: 1915 passed, 4 skipped, 0 failed; Node 107 passed.
+Baseline; T01; T02 (hermetic: `tests/conftest.py` blocks every non-loopback connect and unsets proxies); T05; T06/T07 removal; T09 e-book reader removal (D13, code gone, tables kept); T10; T11/T40; T20-T22; T30; T31 (+ fix: invitation/recovery POSTs sent `Origin: null`, now decided by `Sec-Fetch-Site`); T41; T42 browser state per account + logout + account page (Scenario J); T43 AI/TTS limits + members limited to `MEMBER_AI_MODELS` (default gpt-6-luna, `limits.effective_model`, review finding 5); T44 settings scope tags; T50; T51 (Scenario M: `tests/test_scenario_m.py`); T60; T61; T62 onboarding (walk at 320x568); T63 add-word sheet; T70 performance (`PERFORMANCE.md`); T71 private logs + `/api/health` + click logger sends no element text; T80 backup/restore (`OPERATIONS.md`). Security review findings 1-6 fixed (cross-site `/api/*` refused, browser Basic checked, due-notify owner-only, TTS cache private, tts.preload scoped, member models). Mobile findings M1-M13 fixed and browser-checked. T66 (`codex_quota.py`, `matrix_bridge.py`, `deploy/bbm-chat-einrichten.sh`, spec `tasks/T66.md`) browser-checked end to end on a scratch copy: member blocked at 12 %/10 % → sheet → request → owner approves in People → 20 %. Full suite 2026-12-19: 2034 passed, 4 skipped, 0 failed; Node 122 passed.
 
 ## Implemented but unverified
-T64: sweep at 320/360/375/390/430/768/1280, light+dark, owner+member: 0 horizontal scroll, 0 console errors (script `scratchpad/vis2.js` style; touch targets fixed in `static/mobile.css` T64 block). Independent mobile review pending; real-device check not done.
+T64 real-device check (only emulated viewports). T66 Matrix path only tested with fakes (no Synapse here): the product owner must run `sudo bash deploy/bbm-chat-einrichten.sh` once on the server; then send a test request.
 
 ## Work in progress
-Mobile findings M1, M2, M3, M5, M7, M9, M11, M12, M13 (implementer, static/ only). Afterwards: browser re-check at 320/390, full suite, commit.
+Design restyle: four variants rendered as comparison images (A today/indigo, B paper & seal red, C jade calm & flat, D bold & playful; scripts in the session scratchpad, not in the repo). Waiting for the product owner to pick one; then implement it via the `:root` tokens in `static/style.css` (light + dark) and re-run the visual sweep.
 
 ## Active subagent assignments
-One implementer for the mobile findings (started 2026-12-19, static/ and tests/ only). If gone: `git status` shows its uncommitted files; review them against the M-list in `FINAL-REVIEW.md`.
+None.
 
 ## Important architectural decisions
 `DECISIONS.md`: one database file per account; the owner keeps `data/srs.db` in place; identity in a ContextVar that fails closed.
@@ -34,9 +34,9 @@ None blocking. Documented limitations: `PERFORMANCE.md` (daily-target fill on ev
 See `TESTING.md`.
 
 ## Next actions
-1. Review and test the mobile fixes; browser check (no clipped deck pills at 320, Back from Settings → Account returns to Settings, Words tab opens on All).
-2. Review round 2 (PROJECT §26): one fresh reviewer on `git diff b75fd39~1..HEAD` (the fixes), plus a re-check of the critical/important items.
-3. Final report `FINAL-REPORT.md` (15 sections + recommendation), then report to the product owner.
+1. Design: implement the chosen variant (tokens only, light+dark), visual sweep 320-1280.
+2. Review round 2 (PROJECT §26): one fresh reviewer on `git diff b75fd39~1..HEAD` (fixes + T66), re-check critical/important items.
+3. Finish `FINAL-REPORT.md` (§2/§10/§12/§15 with T66), report to the product owner.
 4. No merge/deploy/live migration without the product owner's approval.
 
 ## Safety and release constraints

@@ -27,7 +27,10 @@ Recommendation: see §15.
 - **Invited learner:** accept an invitation on the phone (username, password, show-password toggle), three-step
   onboarding (language, daily new words, first words), add words with AI ("Study today" or "★ List"), review with
   large bottom buttons and Undo, browse words, see progress, change password, sign out. Daily limits for AI cost
-  and new speech; a clear "Daily limit reached. You can still study." message.
+  and new speech; a clear "Daily limit reached. You can still study." message. AI runs on the owner's Codex
+  subscription (T66): at most 10 % of its 5-hour window per day; then "Ask Daniel for more" sends a message to the
+  owner's Postbote chat "🀄 BBM"; the owner answers "ok" (or approves in Settings → People) for another 10 %.
+  Members cannot choose the model.
 - **Everyone:** sessions per device, logout clears browser storage, account switch on a shared device shows no
   previous data.
 
@@ -117,7 +120,7 @@ Word list 5.8 MB raw / 122 KB gzipped. Startup ≈1.5 s.
 
 ## 10. Test results
 
-Python (pytest, `-n 8`): 1947 passed, 4 skipped (need a live AI key), 0 failed. Node: 111 passed, 0 failed.
+Python (pytest, `-n 8`): 2034 passed, 4 skipped (need a live AI key), 0 failed. Node: 122 passed, 0 failed.
 No test reaches the network (`tests/conftest.py`). CI now installs `requirements.txt` (it lacked `argon2-cffi`).
 Baseline before the project: 2442 passed, 6 failed (sandbox), Node 18 failed — the drop in count comes from
 deleting the tests of removed features.
@@ -141,6 +144,9 @@ Round 2 on the fixes: see the end of `FINAL-REVIEW.md`.
 - Daily-target fill runs on each next-card request (~75 ms at 20k cards); whole word list in one response.
 - The shared TTS cache can tell whether an exact text was spoken before.
 - Archived feature folders in `data/` are not in backup sets (listed with size in each manifest).
+- Codex share is an estimate: the subscription only reports whole percent for everyone together, so member
+  tokens are converted with a self-calibrating factor (`codex_quota.py`). The Matrix path is tested with fakes only
+  until `deploy/bbm-chat-einrichten.sh` has run on the server.
 - Offline laptop sync is owner-only; `sync_offline.sh`'s default SSH target is outdated since #1730.
 
 ## 13. Exact rollout procedure
