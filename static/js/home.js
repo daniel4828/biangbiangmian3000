@@ -13,6 +13,7 @@ async function loadDecks({ keepView = false } = {}) {
       api('GET', '/api/lang-settings').catch(() => null),
       // T62: first-use facts (no cards / no reviews) for the empty states.
       refreshFirstUseState().catch(e => { console.warn('first-use state unavailable', e); }),
+      loadCatOrder(),  // #1765: pill order follows the card priority
     ]);
     _availableLangs = langs && langs.length ? langs : ['zh'];
     _renderHeaderSearchLang();
@@ -316,12 +317,9 @@ function _catPillGroup(id, cat, label, safeName, c, allSusp, noStory, rr) {
 
 // Build 3 inline pills (L/R/C) for any deck. Uses direct cat leaves if present, else aggregates.
 function buildCategoryButtons(deck) {
-  const DEFAULT_ORDER = ['listening', 'reading', 'creating'];
-  const orderStr = deck.category_order || 'listening,reading,creating';
-  const ordered = orderStr.split(',').map(s => s.trim()).filter(s => DEFAULT_ORDER.includes(s));
-  // Ensure all 3 categories present (in case of corrupt/partial value),
-  // then drop any category the deck's preset disables
-  const CATS = [...ordered, ...DEFAULT_ORDER.filter(c => !ordered.includes(c))]
+  // #1765: left to right = the language's card priority (Settings), then drop
+  // any category the deck's preset disables.
+  const CATS = catDisplayOrder(deck.lang || activeLang())
     .filter(c => deck[`${c}_enabled`] !== 0);
   const LABELS = { listening: 'L', reading: 'R', creating: 'C' };
   const catLeaves = getCategoryLeaves(deck);
@@ -563,7 +561,7 @@ function _langPillsHtml(allDeck, g, label) {
   const enabled = {};
   for (const cat of ['reading', 'listening', 'creating'])
     enabled[`${cat}_enabled`] = flatten(g.decks).some(d => d[`${cat}_enabled`]) ? 1 : 0;
-  const pseudo = { ...allDeck, ...enabled, name: label.replace(/^\S+\s/, ''), children: g.decks,
+  const pseudo = { ...allDeck, ...enabled, lang: g.lang, name: label.replace(/^\S+\s/, ''), children: g.decks,
                    cat_counts: langCats };
   return buildCategoryButtons(pseudo)
     .replaceAll('event.stopPropagation();', `event.stopPropagation();_setLangQuiet('${g.lang}');`);
@@ -575,7 +573,8 @@ function _langPillsHtml(allDeck, g, label) {
 function _allMultiCatPills(allDeck, groups) {
   const LABELS = { listening: 'L', reading: 'R', creating: 'C' };
   const perLang = allDeck.lang_cat_counts || {};
-  return ['listening', 'reading', 'creating'].map(cat => {
+  // Several languages: their own priorities may differ; the first language's wins.
+  return catDisplayOrder(groups[0]?.lang || activeLang()).map(cat => {
     const enabled = groups.some(g => flatten(g.decks).some(d => d[`${cat}_enabled`]));
     if (!enabled) return '';
     const hasLeaf = groups.some(g => getDeepCategoryLeaves({ children: g.decks }).some(l => l.category === cat));
