@@ -854,7 +854,7 @@ function loadCard(c, counts) {
   card = c;
   wordDetails = null;
   _resetConjRating();   // no conjugation choice may leak to the next card
-  renderReviewCatRow(); // clear circles immediately when new card loads
+  renderCardKindTag(); // 新卡立刻显示类别字母（暂停状态等 wordDetails 到了再更新）
 
   // In unfinished mode each card may belong to a different deck/category
   if (unfinishedMode) {
@@ -1121,8 +1121,8 @@ function loadCard(c, counts) {
         renderConjugationSection();
         renderInflectionSection();
         _callRenderWordAnalysis();
-        // MOST IMPORTANT: Re-render category row with actual card data
-        renderReviewCatRow();
+        // Re-render the category tag with actual card data (suspended state)
+        renderCardKindTag();
       }
     })
     .catch(() => {});
@@ -1151,7 +1151,7 @@ function showFront() {
   const isCreating   = category === 'creating';
   const isSentence   = card.note_type === 'sentence';
 
-  document.getElementById('review-cat-row').innerHTML = '';
+  renderCardKindTag();
   document.getElementById('side-front').style.display = 'flex';
   document.getElementById('side-front').style.flexDirection = 'column';
   document.getElementById('side-front').style.gap = '16px';
@@ -1167,8 +1167,9 @@ function showFront() {
   const _vc = document.getElementById('vocab-content');
   if (_vc) _vc.style.display = 'none';
 
-  // Listening: play button lives in the card header (same spot as on the back)
-  document.getElementById('meta-play-btn').style.display = isListening ? 'flex' : 'none';
+  // Listening: Listen button lives in the card header's second row (same spot as on the back)
+  document.getElementById('meta-play-btn').style.display = isListening ? 'inline-flex' : 'none';
+  _syncReviewAudioClasses();
   _resetReviewTtsRate();
   _setReviewRateVisible(isListening);
   _listenCount = 0;
@@ -1359,7 +1360,8 @@ function revealAnswer() {
   if (_vcBack) _vcBack.style.display = 'block';
   // Back of card = answer revealed, so audio is fine for every mode (including
   // creating, where the front deliberately hides it to avoid leaking the answer).
-  document.getElementById('meta-play-btn').style.display = 'flex';
+  document.getElementById('meta-play-btn').style.display = 'inline-flex';
+  _syncReviewAudioClasses();
   _setReviewRateVisible(true);
   _updateListenCounters();
 
@@ -1606,7 +1608,7 @@ function revealAnswer() {
   renderInflectionSection();
   _callRenderWordAnalysis();
   renderVocabDetail();
-  renderReviewCatRow();
+  renderCardKindTag();
 
   // Auto-play audio immediately on reveal (all categories) — issue #539.
   playSentence();
@@ -1785,25 +1787,21 @@ function hideWordTip() {
   }, 80);
 }
 
-// ── Category suspension row on review card back ──────────────────────────────
-function renderReviewCatRow() {
-  const el = document.getElementById('review-cat-row');
+// ── 卡片类别字母（#1776）：左上角只显示当前类别，暂停时划线 ────────────────
+function renderCardKindTag() {
+  const el = document.getElementById('card-kind-tag');
   if (!el) return;
-  const cards = wordDetails?.cards;
-  if (!cards?.length) { el.innerHTML = ''; return; }
-  const CATS = ['reading', 'listening', 'creating'];
-  const LABELS = { reading: 'Reading', listening: 'Listening', creating: 'Creating' };
-  const html = CATS.map(cat => {
-    const c = cards.find(c => c.category === cat && !c.deleted_at);
-    if (!c) return '';
-    const isCurrent = cat === card?.category;
-    const isSusp = c.state === 'suspended';
-    const cls = ['rcat-btn', isSusp ? 'rcat-susp' : 'rcat-active', isCurrent ? 'rcat-current' : ''].join(' ').trim();
-    const title = isSusp ? `Activate ${LABELS[cat]}` : `Suspend ${LABELS[cat]}`;
-    const letter = LABELS[cat][0];
-    return `<button class="${cls}" onclick="toggleReviewCat(${c.id})" type="button" title="${title}">${letter}</button>`;
-  }).join('');
-  el.innerHTML = html;
+  if (!card) { el.style.display = 'none'; return; }
+  const LETTERS = { listening: 'L', creating: 'C', reading: 'R' };
+  const NAMES = { listening: 'Listening card', creating: 'Creating card', reading: 'Reading card' };
+  const letter = LETTERS[card.category];
+  if (!letter) { el.style.display = 'none'; return; }
+  const c = (wordDetails?.cards || []).find(c => c.category === card.category && !c.deleted_at);
+  const isSusp = !!c && c.state === 'suspended';
+  el.textContent = letter;
+  el.title = NAMES[card.category] + (isSusp ? ' (suspended)' : '');
+  el.className = 'card-kind-tag' + (isSusp ? ' is-susp' : '');
+  el.style.display = 'inline-flex';
 }
 
 function _toggleSuspendCat(category) {
@@ -1817,7 +1815,7 @@ async function toggleReviewCat(cardId) {
     await api('POST', `/api/cards/${cardId}/suspend`);
     const updated = await api('GET', `/api/words/${card.word_id}/cards`);
     if (wordDetails) wordDetails.cards = updated;
-    renderReviewCatRow();
+    renderCardKindTag();
   } catch (e) {
     showError('Failed: ' + e.message);
   }

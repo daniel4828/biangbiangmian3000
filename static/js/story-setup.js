@@ -1625,16 +1625,27 @@ function _updateListenCounters() {
     const el = document.getElementById(id);
     if (!el) return;
     el.textContent = label;
-    el.style.display = show ? 'inline-block' : 'none';
+    el.style.display = show ? 'inline' : 'none';
   });
 }
 
-// 语速行和 🔊 按钮同进同出：能听才有必要选速度。
+function _syncReviewAudioClasses() {
+  const w = document.getElementById('review-audio');
+  if (!w) return;
+  const play = document.getElementById('meta-play-btn');
+  const rate = document.getElementById('review-rate-row');
+  w.classList.toggle('has-play', !!play && play.style.display !== 'none');
+  w.classList.toggle('has-rate', !!rate && rate.style.display !== 'none');
+}
+
+// 语速行和 Listen 按钮同进同出：能听才有必要选速度；用户可在设置里关掉（#1776）。
 function _setReviewRateVisible(visible) {
+  const show = visible && _reviewSpeedControlEnabled();
   const row = document.getElementById('review-rate-row');
-  if (row) row.style.display = visible ? 'flex' : 'none';
-  if (!visible) closeReviewRatePicker();
-  if (visible) _syncReviewRateUI();
+  if (row) row.style.display = show ? 'flex' : 'none';
+  if (!show) closeReviewRatePicker();
+  if (show) _syncReviewRateUI();
+  _syncReviewAudioClasses();
 }
 
 // 把速度拉回已存的默认值，同 _initWordBankSlider() 的行为——当场调的值不跟到

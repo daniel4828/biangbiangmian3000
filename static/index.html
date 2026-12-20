@@ -181,19 +181,15 @@
       <div class="review-center-tile">
         <div class="review-card" id="review-card">
 
-          <!-- Compact two-line header (#1287): path + tools, then story + speed.
-               The ids are unchanged, so app.js shows/hides each piece as before. -->
+          <!-- Compact two-line header (#1287, #1776)：第一行 = 类别字母（左上角）+ 牌组路径 + 工具；
+               第二行 = 故事信息 + 右侧的 Listen 按钮（带次数）和可选的语速分段。
+               id 不变，所以 JS 仍按原样显示/隐藏各部件。 -->
           <div class="card-head">
             <div class="card-head-row">
+              <span id="card-kind-tag" class="card-kind-tag" style="display:none"></span>
               <div id="card-deck-path" class="card-deck-path" style="display:none"></div>
-              <!-- Card meta row: category circles (centre) + right group -->
               <div class="card-meta-row">
-                <div id="review-cat-row" style="flex:1"></div>
                 <div class="card-meta-right">
-                  <div class="meta-play-group">
-                    <button id="meta-play-btn" class="play-icon-btn play-icon-sm" onclick="playSentence()" style="display:none" title="Play audio">🔊</button>
-                    <span class="listen-counter listen-counter-meta" id="listen-counter-meta" style="display:none"></span>
-                  </div>
                   <div id="card-timer" style="display:none"></div>
                   <div id="card-mode-badge" style="display:none"></div>
                   <div id="card-type-badge"></div>
@@ -215,9 +211,14 @@
             <div class="card-head-row">
               <!-- Story info: sentence count + topic (clickable → full story) -->
               <div id="story-info-row" style="display:none" onclick="openStoryModal()" title="View full story"></div>
-              <!-- 语速（#1123）：正面和背面共用同一行，所以放在 card-meta-row
-                   外面而不是塞进 .meta-play-group —— 那里每一面都要各显示一次。
+              <!-- 音频（#1123、#1776）：Listen 按钮和语速分段放在第二行右侧，正面和背面共用。
                    步进 0.05，因为 Daniel 要的是 0.9 这种下拉框给不了的值。 -->
+              <div class="review-audio" id="review-audio">
+              <button type="button" id="meta-play-btn" class="review-audio-play" onclick="playSentence()" style="display:none" title="Play audio again" aria-label="Play audio again">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h2.5L8 3v10L4.5 10H2z"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5"/></svg>
+                <span class="review-audio-label">Listen</span>
+                <span class="listen-counter-meta" id="listen-counter-meta" style="display:none"></span>
+              </button>
               <div id="review-rate-row" class="review-rate-compact" style="display:none">
                 <!-- #1704：一个大号药丸按钮，点开是 Spotify 式速度选择器（同 lernapp 播放器）：
                      大号数值 + 可滑动的刻度尺 + 圆形快捷键 + ☆ 存为该语言默认值。 -->
@@ -225,6 +226,7 @@
                         onclick="toggleReviewRatePicker(event)" title="Playback speed" aria-haspopup="dialog">
                   <span id="review-rate-pct">1×</span>
                 </button>
+              </div>
               </div>
             </div>
           </div>

@@ -14,7 +14,7 @@ let _settingsPages = {};  // last pages object built by renderSettings(), search
 //   language  server, one value per language (the route or payload carries `lang`)
 //   deck      deck presets (deck options dialog, not a settings page)
 // Mapping used:
-//   Review      Day boundary = account; Again → new sentence = account
+//   Review      Day boundary = account; Again → new sentence = account; Playback speed on cards = device
 //   Cards       Section defaults = device
 //   Languages   One sub-page per language (lang-zh/lang-es/lang-fr, #1761):
 //               Language on/off = account; Voice, Daily card target, Card priority
@@ -51,6 +51,24 @@ function _canSeeServerLogs() {
   return !a || !!a.is_admin;
 }
 
+// #1776：卡片上的语速按钮是可选项。所有者（单用户模式也算）默认显示，
+// 其他成员默认隐藏，在 Settings → Review 打开。只存本设备。
+function _reviewSpeedControlEnabled() {
+  try {
+    const v = localStorage.getItem('reviewSpeedControl');
+    if (v === '1') return true;
+    if (v === '0') return false;
+  } catch (e) { /* localStorage 不可用 → 走默认值 */ }
+  return !window.BBM_ACCOUNT || !!window.BBM_ACCOUNT.is_owner;
+}
+
+function setReviewSpeedControl(on) {
+  try { localStorage.setItem('reviewSpeedControl', on ? '1' : '0'); }
+  catch (e) { showError('Could not save setting: ' + e.message); }
+  const btn = document.getElementById('meta-play-btn');
+  _setReviewRateVisible(!!btn && btn.style.display !== 'none' && typeof card !== 'undefined' && !!card);
+}
+
 // Extra search words per panel (by its <h2> text): German, English, Spanish,
 // Chinese and paraphrases, so a panel is found without knowing its English name.
 const SETTINGS_SEARCH_KEYWORDS = {
@@ -59,6 +77,7 @@ const SETTINGS_SEARCH_KEYWORDS = {
   'Language': 'sprachen sprache idiomas idioma lenguas 语言 中文 chinesisch spanisch franzosisch chinese spanish french espanol frances chino ausblenden deaktivieren abschalten ausschalten desactivar ocultar 关闭 隐藏',
   'Daily card target': 'tagesziel tagliches ziel karten pro tag neue karten anzahl menge auffullen nachfullen limit objetivo diario meta tarjetas por dia nuevas cantidad 每日 目标 每天 卡片 数量 新卡 补充 leech sternliste star list lista creating prozent porcentaje 比例',
   'Day boundary': 'tagesgrenze tageswechsel uhrzeit mitternacht neuer tag beginnt nachts limite del dia hora medianoche nuevo dia 日界 换日 几点 时间 凌晨 cutoff',
+  'Playback speed on cards': 'geschwindigkeit tempo langsam schnell audio vorlesen anhoren velocidad lento rapido 语速 速度 播放 speed rate',
   'Voice': 'stimme stimmen sprachausgabe vorlesen voz voces 语音 声音 朗读 tts',
   'Tense of the day': 'zeit des tages zeitform tiempo del dia tiempo verbal 时态 今日',
   'Conjugation pattern cards': 'konjugation muster musterkarten conjugacion patrones 变位 模式',
@@ -1060,7 +1079,7 @@ function renderSettings() {
       ${groups}
       <button class="keymap-reset-all" onclick="resetKeymapAll()">Reset all to defaults</button>
     </div>` };
-  pages.review = { title: 'Review', icon: '', desc: 'Day start, Again', html: `
+  pages.review = { title: 'Review', icon: '', desc: 'Day start, Again, speed', html: `
     <p class="keymap-hint">Daily card target and card priority are set per language: <button class="settings-inline-link" onclick="openSettingsPage('languages')">Languages ›</button></p>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Day boundary ${_scopeTag('account')}</h2>
@@ -1083,6 +1102,12 @@ function renderSettings() {
                  onchange="setAgainRegenEnabled(this.checked)">
         </label>
       </div>
+    </div>
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Playback speed on cards ${_scopeTag('device')}</h2>
+      <p class="keymap-hint">Shows a speed button next to <b>Listen</b> on review cards. The speed keys work either way.</p>
+      <div class="keymap-row"><span class="keymap-label">Show speed button</span>
+        <label class="switch-wrap"><input type="checkbox" class="settings-switch" ${_reviewSpeedControlEnabled() ? 'checked' : ''} onchange="setReviewSpeedControl(this.checked)"></label></div>
     </div>` };
   pages.cards = { title: 'Cards', icon: '', desc: 'Open sections', html: `
     <div class="keymap-panel">
