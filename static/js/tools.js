@@ -969,6 +969,13 @@ function _splitCategoryFields(schedFields) {
   return override;
 }
 
+// #1765: the Reading / Listening / Creating tiles follow the language's card priority.
+function _orderOptionTiles(lang) {
+  const box = document.querySelector('#modal-overlay .cat-tiles');
+  orderCatElements(box, lang || activeLang(),
+    cat => document.getElementById(`opt-${cat}-enabled`)?.closest('.cat-tile'));
+}
+
 // Third mode (#1696): only the queue mix, for every preset of one language.
 let optQueueMixLang = null;
 
@@ -992,6 +999,7 @@ async function openLangQueueMix(lang) {
     const label = _HOME_LANG_LABELS[lang] || _LANG_TAB_LABELS[lang] || lang;
     document.getElementById('modal-title').textContent = `${label} — categories & queue mix`;
     _applyOptionsMode();
+    _orderOptionTiles(lang);
     const hint = document.getElementById('opt-queue-mix-lang-hint');
     hint.textContent = 'Applies to preset(s): ' + resp.presets.map(p => p.name).join(', ');
     hint.style.display = '';
@@ -1026,6 +1034,7 @@ async function openOptions(deckId, cat = null) {
       const catName = cat.charAt(0).toUpperCase() + cat.slice(1);
       document.getElementById('modal-title').textContent = `${catName} options (${resp.lang})`;
       _applyOptionsMode();
+      _orderOptionTiles(resp.lang);
       renderPresetSelect(resp.bound ? resp.id : null);
       loadPresetFields(resp);
       _showOnlyCategoryOverride(cat);
@@ -1039,6 +1048,7 @@ async function openOptions(deckId, cat = null) {
       allPresets = presets;
       document.getElementById('modal-title').textContent = 'Deck options';
       _applyOptionsMode();
+      _orderOptionTiles(_deckLangById[optDeckId]);
       renderPresetSelect(preset.id);
       loadPresetFields(preset);
       _showOnlyCategoryOverride(null);

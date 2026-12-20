@@ -808,6 +808,11 @@ async function setSiblingPriority(lang, value) {
   const previous = _siblingPriority;
   try {
     _siblingPriority = await api('PUT', '/api/sibling-priority', { lang, order: value.split(',') });
+    // #1765: the same order sets left-to-right of the category pills and counts.
+    if (typeof loadDecks === 'function') {
+      _catOrder = _siblingPriority;
+      loadDecks({ keepView: true });
+    }
   } catch (e) {
     _siblingPriority = previous;
     showError('Priority could not be saved: ' + e.message);
@@ -912,7 +917,7 @@ function _langPageHtml(lang) {
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Card priority per word ${_scopeTag('language')}</h2>
-      <p class="keymap-hint">When a word has several cards due on the same day, the first category here is shown; the others move to tomorrow. A card in its learning steps always stays. Default: Creating first.</p>
+      <p class="keymap-hint">When a word has several cards due on the same day, the first category here is shown; the others move to tomorrow. A card in its learning steps always stays. The same order sets left to right of the categories on the home page, in review and in deck options. Default: Creating first.</p>
       ${_siblingPriorityRowHtml(lang)}
     </div>
     <div class="keymap-panel">
