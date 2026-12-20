@@ -19,7 +19,6 @@ let _settingsPages = {};  // last pages object built by renderSettings(), search
 //   Languages   One sub-page per language (lang-zh/lang-es/lang-fr, #1761):
 //               Language on/off = account; Voice, Daily card target, Card priority
 //               per word = language; Hint stages = device (listenHintStages);
-//               Chinese: Kontextsummary = device (newsflowLang);
 //               Spanish/French: Tense of the day, Conjugation pattern cards,
 //               Irregular verb cards, Verb slot weights = language
 //   Stories     Morning pre-generation, Ask AI prompt, GPT models = account
@@ -87,7 +86,6 @@ const SETTINGS_SEARCH_KEYWORDS = {
   'Section defaults': 'abschnitte aufklappen zuklappen offen geschlossen beispiele notizen konjugation etymologie secciones abrir cerrar ejemplos notas conjugacion 区块 展开 折叠 例句 变位 词源',
   'Again → new sentence': 'wiederholen nochmal falsch neuer satz neu generieren erneuern otra vez nueva frase regenerar 重新生成 新句子 再来 again ki kosten',
   'Morning pre-generation': 'morgens fruh vorab generieren automatisch geschichte story manana pregenerar automatico historia 早晨 早上 预生成 自动 故事',
-  'Kontextsummary': 'kontext zusammenfassung briefing nachrichten resumen contexto noticias 上下文 总结 简报 新闻',
   'Irregular verb cards': 'unregelmassige verben konjugation verbformen gewichte zeitformen zeiten personen haufigkeit verbos irregulares conjugacion tiempos verbales pesos personas 不规则动词 变位 时态 权重 人称',
   'Ask AI prompt': 'ki fragen frage prompt chatgpt kunstliche intelligenz preguntar ia pregunta 问 ai 提问 提示词 人工智能',
   'Server logs': 'protokoll logs fehler debug fehlersuche registro errores depurar 日志 错误 调试',
@@ -944,21 +942,7 @@ function _langPageHtml(lang) {
       <p class="keymap-hint">Stops of the <b>Hint</b> slider on listening cards: tick the ones you want and set their order.</p>
       <div id="hint-stage-options" data-lang="${lang}">${_hintStageOptionsHtml(lang)}</div>
     </div>`;
-  if (lang === 'zh') {
-    const nfZh = _newsflowLang === 'zh';
-    return panels + `
-    <div class="keymap-panel">
-      <h2 class="keymap-heading">Kontextsummary ${_scopeTag('device')}</h2>
-      <p class="keymap-hint">Language of the context and source titles on Kontextsummary cards. Toggle during review with <b>g</b>.</p>
-      <div class="keymap-row">
-        <span class="keymap-label">Context &amp; titles in Chinese</span>
-        <label class="switch-wrap">
-          <input type="checkbox" class="settings-switch" id="newsflow-lang-switch" ${nfZh ? 'checked' : ''}
-                 onchange="setNewsflowLangFromSwitch(this.checked)">
-        </label>
-      </div>
-    </div>`;
-  }
+  if (lang === 'zh') return panels;  // Kontextsummary removed (#1781): its story mode is retired
   if (lang === 'es') {
     return panels + `
     <div class="keymap-panel">
@@ -1129,7 +1113,7 @@ function renderSettings() {
     </div>
   ` };
   const langDescs = {
-    zh: 'Voice, daily target, HSK hint stages, Kontextsummary',
+    zh: 'Voice, daily target, HSK hint stages',
     es: 'Voice, daily target, tense of the day, verbs',
     fr: 'Voice, daily target, verbs',
   };
