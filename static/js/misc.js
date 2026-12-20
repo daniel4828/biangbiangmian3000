@@ -122,10 +122,12 @@ function goHome() {
 }
 
 function _goHomeNow() {
+  viewTicket();   // going home invalidates pending view loads (#1775)
   card = null; story = null; sentence = null; wordDetails = null; userInput = '';
   rootDeckId = null; unfinishedMode = false; _sessionReviewedCount = 0;
   _multiLangSession = false;
-  browseWords = []; _browseSelected.clear();
+  browseWords = []; _browseCacheLang = null; _browseSelected.clear();
+  _browseSupersedeLoad();   // stop a still-streaming word list (#1775)
   loadDecks();
 }
 

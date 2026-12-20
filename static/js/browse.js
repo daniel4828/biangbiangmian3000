@@ -5,7 +5,11 @@ let _browseMode       = 'notes';   // 'notes' | 'hanzi'
 let _browseFilter     = 'all';     // note_type or 'all'; for hanzi mode: 'all'
 let _browseCardStatus = 'all';     // one of BROWSE_STATUSES, or 'all'/'starred'/'flagged'
 let _browseDeckId     = null;      // deck filter (notes mode only)
-let _allHanzi         = [];        // cache
+let _allHanzi         = [];        // cache (filled lazily, see _showHanziList)
+let _browseCacheLang  = null;      // _langQ() value the browseWords cache belongs to (#1775)
+let _browseLoadGen    = 0;         // bumped per load; a newer one aborts the older loop
+let _browseLoading    = false;     // more word pages are still arriving
+let _browseRetryStatus = 'saved';  // status chip to reopen with on Retry
 
 // ── Word status model (#1015) ────────────────────────────────────────────────
 // Daniel's own vocabulary is one chest with five compartments, and "which one
@@ -97,7 +101,7 @@ function onBrowseSort(val) {
   if (val.startsWith('flagged-') && _browseCardStatus === 'flagged') { renderFlaggedSentences(); return; }
   _leaveSentenceView();  // the sort options are word fields (pinyin/hanzi), #692
   const q = document.getElementById('browse-search').value.trim();
-  if (_browseMode === 'hanzi') renderHanziList(_allHanzi, q);
+  if (_browseMode === 'hanzi') _showHanziList(q);
   else if (q) onBrowseSearch(q); else renderBrowseWords(_filteredBrowseWords());
 }
 
@@ -201,7 +205,7 @@ function renderBrowseChips() {
     box.innerHTML += `<button class="browse-chip bc-hanzi bc-sep${inHanzi ? ' bc-on' : ''}"
       title="Every character in the database, grouped by pinyin"
       onclick="setBrowseHanzi()"><span class="bc-icon">\u{5B57}</span><span class="bc-label">Hanzi</span>` +
-      `<span class="bc-count">${_allHanzi.length}</span></button>`;
+      `<span class="bc-count">${_hanziLoaded ? _allHanzi.length : '…'}</span></button>`;
   }
   // Keep the active filter visible when the chip row scrolls sideways.
   const activeChip = box.querySelector('.browse-chip.bc-on');
@@ -211,12 +215,13 @@ function renderBrowseChips() {
   const sub = document.getElementById('wortschatz-sub');
   if (sub) {
     const NOUN = { all: 'entries', vocabulary: 'words', sentence: 'sentences', chengyu: 'chengyu' };
-    if (inHanzi) { sub.textContent = `${_allHanzi.length} characters`; return; }
+    if (inHanzi) { sub.textContent = _hanziLoaded ? `${_allHanzi.length} characters` : 'Loading characters…'; return; }
     let text = `${base.length} ${NOUN[_browseFilter] || 'entries'}`;
     if (_browseDeckId !== null) {
       const deck = _browseDecks.find(d => d.id === _browseDeckId);
       if (deck) text += ` in ${deck.name}`;
     }
+    if (_browseLoading) text += ' · loading…';   // more pages are still arriving (#1775)
     sub.textContent = text;
   }
 }
@@ -232,7 +237,7 @@ function setBrowseFilter(mode, filter) {
   _browseSelected.clear();
   _updateBrowseActionBar();
   renderBrowseChips();
-  if (mode === 'hanzi') renderHanziList(_allHanzi);
+  if (mode === 'hanzi') _showHanziList();
   else renderBrowseWords(_filteredBrowseWords());
 }
 
@@ -314,39 +319,195 @@ async function openBrowseForDeck(deckId) {
 
 // Browse opens on the Star List by default: that is where Daniel goes to pick
 // words to promote; the other compartments are one chip away.
+//
+// #1775: the view shows IMMEDIATELY (no full-screen loading page, the Words tab
+// stays highlighted, nothing blocks the other tabs). The first page of words
+// (newest first) renders as soon as it lands and the remaining pages stream in
+// behind it with a progress line. A word list cached from an earlier visit in
+// the same language renders at once and is refreshed in the background.
+// Resolves after the first page is rendered, not after all pages.
 async function openBrowse({ status = 'saved' } = {}) {
   navPush('browse');
-  setLoading('Loading…');
+  viewTicket();   // invalidates pending loads of other views
+  const gen = ++_browseLoadGen;
+  const stale = () => gen !== _browseLoadGen;
+  // Browse is language-scoped like every other view (#815): the word list, the
+  // deck picker and the search all take the active tab's lang, so French words
+  // can never show up under the Chinese tab.
+  const langKey = _langQ();
+  const qp = _langQP('&');
+  const cached = browseWords.length > 0 && _browseCacheLang === langKey;
+  _browseRetryStatus = status;
+  if (!cached) { browseWords = []; _browseCacheLang = null; }
+  _browseSelected.clear();
+  _browseCardStatus = 'all';
+  _starredSentencesCache = null;  // fresh browse open — re-fetch, don't reuse a stale list (#773)
+  _flaggedSentencesCache = null;
+  _syncSortOptions();
+  showView('browse');
+  document.getElementById('browse-search').value = '';
+  _updateBrowseActionBar();
+  _browseLoading = true;
+  _browseLoadStatus(null);
+  const decksP = api('GET', `/api/decks${_langQP('?')}`);
+  if (cached) {
+    _renderBrowseDeckSelect();
+    setBrowseFilter('notes', 'all');
+    if (status !== 'all') setBrowseStatusFilter(status);
+  } else {
+    const box = document.getElementById('browse-chips');
+    if (box) box.innerHTML = '';
+    const sub = document.getElementById('wortschatz-sub');
+    if (sub) sub.textContent = 'Loading words…';
+    _browseListLoader('Loading words…');
+  }
+  let first = null;
   try {
-    const [words, hanzi, deckTree] = await Promise.all([
-      // Browse is language-scoped like every other view (#815): the word
-      // list, the deck picker and the search all take the active tab's lang,
-      // so French words can never show up under the Chinese tab.
-      api('GET', `/api/browse-words${_langQP('?')}`),
-      api('GET', '/api/hanzi'),
-      api('GET', `/api/decks${_langQP('?')}`),
+    const [page, deckTree] = await Promise.all([
+      cached ? null : _fetchBrowsePage(0, 300, qp),
+      decksP,
     ]);
-    browseWords = words;
-    _allHanzi = hanzi;
+    if (stale()) return;
     _browseDecks = _flattenDecks(deckTree);
     // Top-level user decks: children of the "All" virtual root
     const _allRoot = deckTree.find(d => d.virtual && d.id !== 'unfinished');
     _browseDeckTree = _allRoot ? (_allRoot.children || []) : deckTree.filter(d => !d.virtual);
-    _browseSelected.clear();
-    _browseCardStatus = 'all';
-    _starredSentencesCache = null;  // fresh browse open — re-fetch, don't reuse a stale list (#773)
-    _flaggedSentencesCache = null;
-    _syncSortOptions();
-    showView('browse');
-    document.getElementById('browse-search').value = '';
     _renderBrowseDeckSelect();
-    _updateBrowseActionBar();
-    setBrowseFilter('notes', 'all');
-    if (status !== 'all') setBrowseStatusFilter(status);
+    if (cached) {
+      _syncBrowseSelects();   // the rebuilt <select> lost its value
+    } else {
+      first = page;
+      browseWords = page.words;
+      _browseCacheLang = langKey;
+      setBrowseFilter('notes', 'all');
+      if (status !== 'all') setBrowseStatusFilter(status);
+    }
   } catch (e) {
+    if (stale()) return;
+    _browseLoading = false;
     showError('Browse failed: ' + e.message);
-    showView('decks');
+    if (!cached) {
+      const sub = document.getElementById('wortschatz-sub');
+      if (sub) sub.textContent = '';
+      _browseListError('Could not load words: ' + e.message, '_browseRetry()');
+    } else {
+      renderBrowseChips();
+    }
+    return;
   }
+  // Not awaited on purpose: it reports its own errors and stops when a newer
+  // load takes over.
+  _browseLoadRest(gen, langKey, qp, first);
+}
+
+function _browseRetry() { openBrowse({ status: _browseRetryStatus }); }
+
+async function _fetchBrowsePage(offset, limit, qp) {
+  const r = await api('GET', `/api/browse-words?offset=${offset}&limit=${limit}${qp}`);
+  if (!r || !Array.isArray(r.words) || typeof r.total !== 'number') {
+    throw new Error('unexpected /api/browse-words response');
+  }
+  return r;
+}
+
+// Every word, page by page (newest first). `first` is an already fetched first
+// page (kept in the result, not reported to onPage). onPage(pageWords, loaded,
+// total) runs for each later page. Resolves to null when isStale() turns true.
+async function _fetchAllBrowseWords(onPage, { first = null, firstLimit = 300, qp = _langQP('&'), isStale = () => false } = {}) {
+  const res = first || await _fetchBrowsePage(0, firstLimit, qp);
+  if (isStale()) return null;
+  const all = [...res.words];
+  const seen = new Set(all.map(w => w.id));
+  const total = res.total;
+  if (!first && onPage) onPage(res.words, all.length, total);
+  while (all.length < total) {
+    const page = await _fetchBrowsePage(all.length, 1000, qp);
+    if (isStale()) return null;
+    if (!page.words.length) break;
+    // A word added mid-load shifts later pages by one: drop the duplicate.
+    const fresh = page.words.filter(w => !seen.has(w.id));
+    fresh.forEach(w => seen.add(w.id));
+    all.push(...fresh);
+    if (onPage) onPage(fresh, all.length, total);
+  }
+  return all;
+}
+
+// Pages 2..n (or, with a cache and no `first`, a full background refresh).
+async function _browseLoadRest(gen, langKey, qp, first) {
+  const stale = () => gen !== _browseLoadGen;
+  const refresh = first === null;
+  const verb = refresh ? 'Refreshing words…' : 'Loading words…';
+  if (first) _browseLoadStatus(first.words.length, first.total, verb);
+  try {
+    const all = await _fetchAllBrowseWords((page, loaded, total) => {
+      if (stale()) return;
+      if (!refresh) { browseWords.push(...page); _browseRerender(); }
+      _browseLoadStatus(loaded, total, verb);
+    }, { first, qp, isStale: stale });
+    if (all === null || stale()) return;
+    if (refresh) { browseWords = all; _browseCacheLang = langKey; }
+    _browseLoading = false;
+    _browseLoadStatus(null);
+    _browseRerender();
+  } catch (e) {
+    if (stale()) return;
+    _browseLoading = false;
+    showError('Browse failed: ' + e.message);
+    _browseLoadStatusError();
+    renderBrowseChips();
+  }
+}
+
+// Re-render with the current filters/search as pages arrive, keeping the scroll.
+function _browseRerender() {
+  renderBrowseChips();
+  if (_browseMode === 'hanzi') return;
+  if (_browseCardStatus === 'starred' || _browseCardStatus === 'flagged') return;  // sentence views
+  const q = document.getElementById('browse-search').value.trim();
+  if (q) onBrowseSearch(q, { keepScroll: true });
+  else renderBrowseWords(_filteredBrowseWords(), { keepScroll: true });
+}
+
+// Stops a running load (a newer navigation or a full reload takes over).
+function _browseSupersedeLoad() {
+  _browseLoadGen++;
+  _browseLoading = false;
+  _browseLoadStatus(null);
+}
+
+function _browseLoadStatus(done, total, verb) {
+  const el = document.getElementById('browse-load-status');
+  if (!el) return;
+  if (done === null || done === undefined) { el.style.display = 'none'; return; }
+  el.style.display = '';
+  el.querySelector('.vl-bar').style.display = '';
+  el.querySelector('.vl-bar-fill').style.width =
+    (total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0) + '%';
+  el.querySelector('.bls-text').textContent = `${verb} ${_fmtNum(done)} / ${_fmtNum(total)}`;
+}
+
+function _browseLoadStatusError() {
+  const el = document.getElementById('browse-load-status');
+  if (!el) return;
+  el.style.display = '';
+  el.querySelector('.vl-bar').style.display = 'none';
+  el.querySelector('.bls-text').innerHTML =
+    'Loading stopped — the list may be incomplete. <button class="vl-retry" onclick="_browseRetry()">Retry</button>';
+}
+
+function _browseListLoader(label) {
+  _bwDisconnect();
+  document.getElementById('browse-list').innerHTML =
+    `<div class="browse-inline-loader" role="status"><div class="spinner"></div><div>${_escHtml(label)}</div></div>`;
+}
+
+// retryJs is a fixed internal call string, never user data.
+function _browseListError(msg, retryJs) {
+  _bwDisconnect();
+  document.getElementById('browse-list').innerHTML =
+    `<div class="browse-inline-loader"><div class="browse-empty">${_escHtml(msg)}</div>` +
+    `<button class="vl-retry" onclick="${retryJs}">Retry</button></div>`;
 }
 
 function _flattenDecks(tree) {
@@ -381,12 +542,12 @@ function _renderBrowseDeckSelect() {
   sel.innerHTML = '<option value="">All decks</option>' + opts.join('');
 }
 
-function onBrowseSearch(val) {
+function onBrowseSearch(val, { keepScroll = false } = {}) {
   clearTimeout(_browseSearchTimer);
   _leaveSentenceView();  // searching is word-level (#692)
   const q = val.trim();
-  if (_browseMode === 'hanzi') { renderHanziList(_allHanzi, q); return; }
-  if (!q) { renderBrowseWords(_filteredBrowseWords()); return; }
+  if (_browseMode === 'hanzi') { _showHanziList(q); return; }
+  if (!q) { renderBrowseWords(_filteredBrowseWords(), { keepScroll }); return; }
   _browseSearchTimer = setTimeout(async () => {
     try {
       const result = await api('GET', `/api/search-words?q=${encodeURIComponent(q)}${_langQP('&')}`);
@@ -395,7 +556,7 @@ function onBrowseSearch(val) {
       const secondarySet = new Set(result.secondary);
       const primary   = base.filter(w => primarySet.has(w.id));
       const secondary = base.filter(w => secondarySet.has(w.id));
-      renderBrowseSearchResults(primary, secondary, q);
+      renderBrowseSearchResults(primary, secondary, q, { keepScroll });
     } catch (e) { showError('Search failed: ' + e.message); }
   }, 250);
 }
@@ -615,12 +776,14 @@ async function browseActionMove() {
 
 async function _browseReload() {
   const q = document.getElementById('browse-search').value.trim();
-  browseWords = await api('GET', `/api/browse-words${_langQP('?')}`);
+  _browseSupersedeLoad();   // a still-streaming load would append to the old list (#1775)
+  browseWords = await _fetchAllBrowseWords(null, { firstLimit: 1000 });
+  _browseCacheLang = _langQ();
   _browseSelected.clear();
   _updateBrowseActionBar();
   renderBrowseChips();   // unleeching / promoting a word moves it between buckets
-  if (q) onBrowseSearch(q);
-  else renderBrowseWords(_filteredBrowseWords());
+  if (q) onBrowseSearch(q, { keepScroll: true });
+  else renderBrowseWords(_filteredBrowseWords(), { keepScroll: true });
 }
 
 // ── Add to deck modal ─────────────────────────────────────────────────────────
@@ -659,16 +822,85 @@ async function confirmAddToDeck() {
   } catch (e) { showError('Failed to add to deck: ' + e.message); }
 }
 
-function renderBrowseWords(words) {
-  const list = document.getElementById('browse-list');
-  if (!words.length) {
-    // T62: the account owns no word at all (not just an empty filter) -> empty state.
-    list.innerHTML = browseWords.length === 0
-      ? emptyStateHtml('wordsEmpty')
-      : '<div class="browse-empty">No words found</div>';
+// Incremental rendering (#1775): ~6,600 rows in one innerHTML froze the phone,
+// so only the first BW_CHUNK rows are in the DOM; an IntersectionObserver on a
+// sentinel below the list appends the next chunk as it nears the viewport.
+const BW_CHUNK = 30;
+let _bwSorted = [];      // sorted words behind the current list
+let _bwRendered = 0;     // how many of them are in the DOM
+let _bwIO = null;
+
+function _bwDisconnect() {
+  if (_bwIO) { _bwIO.disconnect(); _bwIO = null; }
+}
+
+// The element that actually scrolls the list, or null when the window does.
+function _browseScroller() {
+  let el = document.getElementById('browse-list');
+  while (el && el !== document.body) {
+    const oy = getComputedStyle(el).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) return el;
+    el = el.parentElement;
+  }
+  return null;
+}
+function _browseScrollPos(sc) { return sc ? sc.scrollTop : window.scrollY; }
+function _browseScrollTo(sc, y) { if (sc) sc.scrollTop = y; else window.scrollTo(0, y); }
+
+function _bwMore(list, sentinel) {
+  if (!sentinel.isConnected) { _bwDisconnect(); return; }   // list was replaced
+  const holder = list.querySelector('.bw-list');
+  if (!holder) { _bwDisconnect(); return; }
+  const next = _bwSorted.slice(_bwRendered, _bwRendered + BW_CHUNK);
+  holder.insertAdjacentHTML('beforeend', next.map(_wordRow).join(''));
+  _bwRendered += next.length;
+  if (_bwRendered >= _bwSorted.length) {
+    _bwDisconnect();
+    sentinel.remove();
+  } else if (_bwIO) {
+    // Re-observe so the observer reports again if the sentinel is still in range.
+    _bwIO.unobserve(sentinel);
+    _bwIO.observe(sentinel);
+  }
+}
+
+function _bwObserve(list) {
+  const sentinel = list.querySelector('.bw-more');
+  if (!sentinel) return;
+  if (!('IntersectionObserver' in window)) {
+    // No observer support: fall back to rendering everything.
+    while (sentinel.isConnected) _bwMore(list, sentinel);
     return;
   }
-  list.innerHTML = `<div class="bw-list">${_sortWords(words).map(_wordRow).join('')}</div>`;
+  _bwIO = new IntersectionObserver(entries => {
+    if (entries.some(e => e.isIntersecting)) _bwMore(list, sentinel);
+  }, { root: _browseScroller(), rootMargin: '600px' });
+  _bwIO.observe(sentinel);
+}
+
+function renderBrowseWords(words, { keepScroll = false } = {}) {
+  const list = document.getElementById('browse-list');
+  _bwDisconnect();
+  if (!words.length) {
+    _bwSorted = []; _bwRendered = 0;
+    // T62: the account owns no word at all (not just an empty filter) -> empty state.
+    // While pages are still arriving an empty list only means "not here yet" (#1775).
+    list.innerHTML = _browseLoading
+      ? '<div class="browse-empty">Nothing here yet — still loading words…</div>'
+      : browseWords.length === 0
+        ? emptyStateHtml('wordsEmpty')
+        : '<div class="browse-empty">No words found</div>';
+    return;
+  }
+  const sc = _browseScroller();
+  const pos = keepScroll && _currentView === 'browse' ? _browseScrollPos(sc) : null;
+  _bwSorted = _sortWords(words);
+  const n = Math.min(keepScroll ? Math.max(BW_CHUNK, _bwRendered) : BW_CHUNK, _bwSorted.length);
+  _bwRendered = n;
+  list.innerHTML = `<div class="bw-list">${_bwSorted.slice(0, n).map(_wordRow).join('')}</div>` +
+    (n < _bwSorted.length ? '<div class="bw-more"></div>' : '');
+  if (pos !== null) _browseScrollTo(sc, pos);
+  _bwObserve(list);
 }
 
 // Hard-deletes the entry itself, not just its cards — the entry is what a
@@ -749,6 +981,7 @@ function _sortSentenceView(kind, sentences) {
 function _paintSentenceView(kind, sentences) {
   const cfg = _SENTENCE_VIEWS[kind];
   const list = document.getElementById('browse-list');
+  _bwDisconnect();
   if (!sentences.length) {
     list.innerHTML = `<div class="browse-empty">No ${cfg.emptyLabel} sentences yet — press ${cfg.emptyShortcut} ` +
                      `or tap ${cfg.emptyIcon} while reviewing to mark one.</div>`;
@@ -832,8 +1065,11 @@ async function _removeFromSentenceView(kind, sentenceId, btn) {
   }
 }
 
-function renderBrowseSearchResults(primary, secondary, q) {
+function renderBrowseSearchResults(primary, secondary, q, { keepScroll = false } = {}) {
   const list = document.getElementById('browse-list');
+  _bwDisconnect();   // search results render in full, no infinite scroll (#1775)
+  const sc = _browseScroller();
+  const pos = keepScroll && _currentView === 'browse' ? _browseScrollPos(sc) : null;
   if (!primary.length && !secondary.length) {
     list.innerHTML = emptyStateHtml('wordsNoMatch', { q });   // escapes q (T62)
     return;
@@ -848,10 +1084,36 @@ function renderBrowseSearchResults(primary, secondary, q) {
              <div class="bw-list">${_sortWords(secondary).map(_wordRow).join('')}</div>`;
   }
   list.innerHTML = html;
+  if (pos !== null) _browseScrollTo(sc, pos);
+}
+
+// /api/hanzi is only fetched when the Hanzi chip is first used (#1775).
+let _hanziLoaded  = false;
+let _hanziLoading = false;
+
+async function _showHanziList(q = '') {
+  if (_hanziLoaded) { renderHanziList(_allHanzi, q); return; }
+  _browseListLoader('Loading characters…');
+  renderBrowseChips();
+  if (_hanziLoading) return;   // the fetch in flight renders when it lands
+  _hanziLoading = true;
+  try {
+    _allHanzi = await api('GET', '/api/hanzi');
+    _hanziLoaded = true;
+  } catch (e) {
+    showError('Characters failed: ' + e.message);
+    if (_browseMode === 'hanzi') _browseListError('Could not load characters: ' + e.message, '_showHanziList()');
+    return;
+  } finally {
+    _hanziLoading = false;
+  }
+  renderBrowseChips();
+  if (_browseMode === 'hanzi') renderHanziList(_allHanzi, document.getElementById('browse-search').value.trim());
 }
 
 function renderHanziList(hanzi, q = '') {
   const list = document.getElementById('browse-list');
+  _bwDisconnect();
   let items = hanzi;
   if (q) {
     const lq = q.toLowerCase();
@@ -897,8 +1159,10 @@ async function openWordByZh(zh) {
   let word = browseWords.find(w => w.word_zh === zh);
   if (word) { openWordDetail(word.id); return; }
   try {
-    const all = await api('GET', `/api/browse-words${_langQP('?')}`);
+    _browseSupersedeLoad();
+    const all = await _fetchAllBrowseWords(null, { firstLimit: 1000 });
     browseWords = all;
+    _browseCacheLang = _langQ();
     const found = all.find(w => w.word_zh === zh);
     if (found) openWordDetail(found.id);
     else showError(`"${zh}" not found`);
@@ -911,17 +1175,22 @@ async function openWordDetail(wordId) {
   const views = ['review', 'browse', 'hanzi-detail', 'word-detail', 'stats', 'done', 'decks'];
   _prevView = views.find(v => document.getElementById(`view-${v}`)?.style.display !== 'none') || null;
   _currentWordId = wordId;
-  setLoading('Loading word…');
+  const ticket = viewTicket();   // #1775: inline loader, see openStats
+  const known = browseWords.find(w => w.id === wordId);
+  showView('word-detail');
+  const loader = viewLoaderShow('word-detail', known ? `Loading ${known.word_zh}…` : 'Loading word…');
   try {
     const word = await api('GET', `/api/word/${wordId}`);
     word.cards = await api('GET', `/api/words/${wordId}/cards`);
+    if (!viewTicketLive(ticket)) { loader.done(); return; }
     renderWordDetail(word);
-    showView('word-detail');
     const backBtn = document.getElementById('wd-back-review-btn');
     if (backBtn) backBtn.style.display = _prevView === 'review' ? 'block' : 'none';
+    loader.done();
   } catch (e) {
+    if (!viewTicketLive(ticket)) { loader.done(); console.warn('word load failed after navigating away', e); return; }
     showError('Failed to load word: ' + e.message);
-    showView('browse');
+    loader.error('Could not load word: ' + e.message, () => openWordDetail(wordId));
   }
 }
 
@@ -1318,14 +1587,18 @@ async function confirmHanziRegen() {
 async function openHanziDetail(charId) {
   navPush(`hanzi:${charId}`);
   _currentHanziId = charId;
-  setLoading('Loading hanzi…');
+  const ticket = viewTicket();   // #1775: inline loader, see openStats
+  showView('hanzi-detail');
+  const loader = viewLoaderShow('hanzi-detail', 'Loading character…');
   try {
     const hanzi = await api('GET', `/api/hanzi/${charId}`);
+    if (!viewTicketLive(ticket)) { loader.done(); return; }
     renderHanziDetail(hanzi);
-    showView('hanzi-detail');
+    loader.done();
   } catch (e) {
+    if (!viewTicketLive(ticket)) { loader.done(); console.warn('hanzi load failed after navigating away', e); return; }
     showError('Failed to load hanzi: ' + e.message);
-    showView('browse');
+    loader.error('Could not load character: ' + e.message, () => openHanziDetail(charId));
   }
 }
 
@@ -1412,21 +1685,27 @@ async function saveHanziEdit() {
 // ── Stats ────────────────────────────────────────────────────────────────────
 async function openStats() {
   navPush('stats');
-  setLoading('Loading stats…');
+  // #1775: show the view at once with an inline loader instead of the
+  // full-screen loading page; a later navigation drops this result.
+  const ticket = viewTicket();
+  showView('stats');
+  const loader = viewLoaderShow('stats', 'Loading stats…');
   try {
     const [data] = await Promise.all([
       api('GET', '/api/stats'),
       // T62: fresh "no reviews yet" fact for the empty state.
       refreshFirstUseState().catch(e => { console.warn('first-use state unavailable', e); }),
     ]);
-    showView('stats');
+    if (!viewTicketLive(ticket)) { loader.done(); return; }
     renderStats(data);
     // Calendar heatmap + evolution chart live on the Progress page (#1764).
     if (typeof initHomeCalendar === 'function') initHomeCalendar();
     if (typeof initHomeEvolution === 'function') initHomeEvolution();
     applyProgressEmptyState();
+    loader.done();
   } catch (e) {
+    if (!viewTicketLive(ticket)) { loader.done(); console.warn('stats load failed after navigating away', e); return; }
     showError('Stats failed: ' + e.message);
-    showView('decks');
+    loader.error('Could not load stats: ' + e.message, openStats);
   }
 }

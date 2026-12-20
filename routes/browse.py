@@ -472,8 +472,17 @@ def ai_enrich_word(word_id: int):
 
 
 @router.get("/api/browse-words")
-def browse_words(lang: str | None = None):
-    return database.get_words_for_browse(lang)
+def browse_words(lang: str | None = None, offset: int = 0, limit: int | None = None):
+    # No limit: the old plain list. With limit: one page, newest first (#1775).
+    if limit is None:
+        return database.get_words_for_browse(lang)
+    limit = max(1, min(limit, 2000))
+    offset = max(0, offset)
+    return {
+        "words": database.get_words_for_browse(lang, offset=offset, limit=limit),
+        "total": database.count_words_for_browse(lang),
+        "offset": offset,
+    }
 
 
 @router.get("/api/vocab-index")

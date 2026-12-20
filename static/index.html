@@ -603,6 +603,11 @@
           <button class="ba-danger" onclick="browseActionDelete()">Delete</button>
         </div>
       </div>
+      <!-- #1775: progress while the remaining pages of the word list stream in -->
+      <div id="browse-load-status" class="browse-load-status" role="status" aria-live="polite" style="display:none">
+        <div class="vl-bar"><div class="vl-bar-fill"></div></div>
+        <div class="bls-text"></div>
+      </div>
       <div id="browse-list"></div>
     </div>
   </div>
@@ -1020,6 +1025,7 @@
      use, at load time, names defined in itself or an earlier file; boot.js must stay last.
      tests/frontend_source.py reads this order. -->
 <script src="/static/app.js"></script>
+<script src="/static/js/loader.js"></script>
 <script src="/static/js/word-tools.js"></script>
 <script src="/static/js/home.js"></script>
 <script src="/static/js/browse.js"></script>

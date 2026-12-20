@@ -139,7 +139,7 @@ GET    /api/{es|fr}/verb-slot-weights                  → 西语动词槽位权
 PUT    /api/{es|fr}/verb-slot-weights                  → body {tenses:{code:w}, persons:{code:w}}；未知代码/负数/非数字/整组全 0 → 400；返回同 GET
 DELETE /api/{es|fr}/verb-slot-weights                  → 恢复默认权重；返回同 GET
 GET  /api/browse                                     → {deck_id?, category?, state?, q?, lang?}
-GET  /api/browse-words[?lang=] ；GET /api/search-words?q=[&lang=]  → Browse 页的词表/搜索（#815）：按 **entries.lang** 过滤（不是 decks.lang——无卡片的 reference 词条也要出现），不传则返回全部；前端还按语言过滤侧栏牌组树、非中文时隐藏 Hanzi 区
+GET  /api/browse-words[?lang=][&offset=&limit=] ；GET /api/search-words?q=[&lang=]  → Browse 页的词表/搜索（#815）：按 **entries.lang** 过滤（不是 decks.lang——无卡片的 reference 词条也要出现），不传则返回全部；前端还按语言过滤侧栏牌组树、非中文时隐藏 Hanzi 区。**分页（#1775）**：不带 `limit` 返回旧的完整数组（按 word_zh 排序）；带 `limit`（夹到 1..2000）返回 `{words, total, offset}`，按**词条**分页、`id DESC`（最新在前），同一词的卡片不会被切到两页。前端先取 300 条立刻渲染，再按 1000 条一页补齐
 DELETE /api/word/{id}                                → Browse 单行 🗑：硬删除词条及其全部卡片（级联，不进垃圾桶）；不存在返回 404（不假装成功）
 GET  /api/stats ；/api/retention ；/api/card-evolution（均支持 ?lang=）
 ```

@@ -7988,6 +7988,47 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
   #dict-result-body { padding: 14px 14px 18px; }
 }
 
+/* ── Inline view loader (#1775) ──────────────────────────
+   Overlay inside the view being loaded (loader.js): says what loads and how
+   far along it is, and leaves the tab bar and header clickable. */
+.view-loading-on { position: relative; min-height: 60vh; }
+.view-loader {
+  position: absolute; inset: 0; z-index: 5;
+  background: var(--bg);
+  display: flex; flex-direction: column; align-items: center;
+  padding: 80px 20px 20px;
+  text-align: center;
+  color: var(--muted);
+}
+.view-loader .vl-label { font-size: 15px; color: var(--text); }
+.view-loader .vl-sub { margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.view-loader .vl-bar { margin-top: 12px; width: 260px; max-width: 80%; }
+.vl-bar { height: 5px; background: var(--border); border-radius: 3px; overflow: hidden; }
+.vl-bar-fill { height: 100%; width: 0; background: var(--primary); border-radius: 3px; transition: width 0.25s ease; }
+.view-loader .vl-retry {
+  margin-top: 14px; padding: 8px 18px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit;
+}
+.view-loader.vl-error .vl-label { color: var(--again, #dc2626); }
+/* Words list: slim progress strip above the list while later pages stream in */
+.browse-load-status { margin: 0 0 10px; }
+.browse-load-status .vl-bar { height: 3px; }
+.browse-load-status .bls-text { margin-top: 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.browse-load-status .vl-retry {
+  margin-left: 8px; padding: 2px 10px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit;
+}
+.browse-inline-loader { display: flex; flex-direction: column; align-items: center; padding: 48px 20px; color: var(--muted); text-align: center; }
+.browse-inline-loader .spinner { margin-bottom: 12px; }
+.browse-inline-loader .vl-retry {
+  margin-top: 12px; padding: 8px 18px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit;
+}
+.bw-more { height: 1px; }
+@media (prefers-reduced-motion: reduce) {
+  .vl-bar-fill { transition: none; }
+}
+
 /* Configurable listening hint stages (#1224). */
 .hint-stage-option { display: flex; gap: 8px; align-items: center; max-width: 340px; margin: 6px 0; }
 .hint-stage-option label { flex: 1; }
