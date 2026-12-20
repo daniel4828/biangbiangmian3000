@@ -504,7 +504,15 @@ body.ra-fullscreen-open #error-banner {
 :root[data-theme="dark"] .n-rev { color: #4ade80; }
 .n-zero { color: var(--border); }
 /* Learning cards whose step isn't due yet — pending, not reviewable now (#1032) */
-.n-soon { color: var(--muted); font-weight: 600; margin-left: 2px; }
+/* #1789: Lernschritt-Karten, die noch warten = kleine tiefgestellte Zahl direkt am
+   roten Learning-Wert (wie ein Index), keine Uhr mehr. */
+.n-soon {
+  color: var(--muted); font-weight: 600; font-size: 0.62em;
+  margin-left: 1px; vertical-align: sub; line-height: 0;
+}
+.n-soon-zero { opacity: 0.55; }
+.cnt-lrn-row { display: inline-flex; align-items: baseline; }
+.cnt-lrn-row .n-soon { vertical-align: baseline; position: relative; top: 0.3em; }
 
 /* ── Review ──────────────────────────────────────────── */
 #view-review { display: none; }
@@ -850,7 +858,8 @@ body.ra-fullscreen-open #error-banner {
   margin: 0 1px;
 }
 .listen-hint-sentence .hint-blank-target {
-  color: var(--primary, #4a90d9);
+  color: var(--blue-ink, #1d4ed8);   /* #1789: blau wie das Zielwort (#1783) */
+  font-weight: 700;
 }
 /* A masked word Daniel already has an entry for (#1077): the blanks stay
    blanks — the point is that he can look the word up, not that it is given
@@ -2113,7 +2122,7 @@ a.news-source-line:hover {
 .ch-match  { color: var(--good);      font-weight: 700; }
 .ch-target { color: var(--primary);   font-weight: 700; }
 .ch-miss   { color: var(--muted); }
-.cloze-blank { color: var(--primary); font-weight: 700; letter-spacing: 2px; }
+.cloze-blank { color: var(--blue-ink, #1d4ed8); font-weight: 700; letter-spacing: 2px; }
 .cloze-inline-input {
   font-size: inherit;
   font-family: inherit;
@@ -8237,6 +8246,4 @@ body[data-view="ask"] main {
 .cat-pill-gear .ui-icon { margin: 0 1px; }
 .cat-susp-badge .ui-icon { width: 9px; height: 9px; stroke-width: 3; }
 .tree-toggle { cursor: pointer; }
-.n-soon { display: inline-flex; align-items: center; gap: 1px; }
-.n-soon .ui-icon { stroke-width: 2.4; }
 .deck-lock-badge { display: inline-flex; align-items: center; gap: 3px; }

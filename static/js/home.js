@@ -252,11 +252,12 @@ function aggregateCounts(deck, category) {
 // drops to 0 right after pressing Again reads like the card was lost), but that
 // number then claims work that isn't available — the deck says 6 and opens
 // straight into the "nothing to do, wait" screen (#1032). So they get their own
-// ⏳ badge: still on screen, just marked as pending instead of reviewable.
+// small subscript next to it (#1789, was a ⏳/clock badge): still on screen,
+// just marked as pending instead of reviewable.
 function lrnHtml(c) {
   const soon = (c?.learning_soon || 0);
   return `<span class="n-lrn">${c?.learning || 0}</span>`
-       + (soon > 0 ? `<span class="n-soon" title="${soon} in a learning step, not due yet">${uiIcon('clock', 11)}${soon}</span>` : '');
+       + `<sub class="n-soon${soon ? '' : ' n-soon-zero'}" title="${soon} in a learning step, not due yet">${soon}</sub>`;
 }
 
 // Same split for the review-screen counters (fixed elements, so the ⏳ badge is
@@ -268,8 +269,10 @@ function setLrnCounter(numId, soonId, c) {
   if (num) num.textContent = c?.learning || 0;
   if (soonEl) {
     const soon = c?.learning_soon || 0;
-    soonEl.innerHTML = soon > 0 ? `${uiIcon('clock', 11)}${soon}` : '';
-    soonEl.title = soon > 0 ? `${soon} in a learning step, not due yet` : '';
+    // Always shown, 0 included, so the layout never jumps (#1789).
+    soonEl.textContent = String(soon);
+    soonEl.classList.toggle('n-soon-zero', !soon);
+    soonEl.title = `${soon} in a learning step, not due yet`;
   }
 }
 
