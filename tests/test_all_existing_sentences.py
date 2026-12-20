@@ -80,3 +80,13 @@ def test_latest_sentence_skips_legacy_followups(setup):
     conn.commit()
     conn.close()
     assert database.get_latest_sentence_for_word(ids["生态"])["sentence_zh"] == "旧的生态。"
+    assert database.get_latest_sentences_for_words([ids["生态"]])[ids["生态"]]["sentence_zh"] == "旧的生态。"
+
+
+def test_batch_matches_single_lookup(setup):
+    """The batched lookup used by /existing picks the same sentence per word."""
+    _, ids = setup
+    batch = database.get_latest_sentences_for_words(list(ids.values()))
+    for wid in ids.values():
+        assert batch.get(wid) == database.get_latest_sentence_for_word(wid)
+    assert ids["空白"] not in batch

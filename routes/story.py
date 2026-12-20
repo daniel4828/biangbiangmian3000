@@ -1491,8 +1491,9 @@ def story_existing(deck_id: int, category: str, lang: str | None = None):
     cards = _get_cards_for_story(deck_id, category, lang=lang)
     sentences: list[dict] = []
     seen: set[int] = set()
+    latest = database.get_latest_sentences_for_words(c["word_id"] for c in cards)
     for c in cards:
-        s = database.get_latest_sentence_for_word(c["word_id"])
+        s = latest.get(c["word_id"])
         if not s or s["id"] in seen:
             continue
         seen.add(s["id"])

@@ -569,3 +569,24 @@ def test_full_category_does_not_block_sibling_of_other_category(es_lexicon):
     assert len(due) == 6 and {c['category'] for c in due} == {'creating'}
     cats = [database.get_card(i)['category'] for i in database.daily_target_card_ids()]
     assert cats == ['creating'] * 6
+
+
+def test_fill_rows_skips_cards_the_fill_never_uses():
+    """Speed (#1753): the fill loads only queue/leech/Saved/today's
+    added cards, not every card of the language. A far-future review card that
+    is no leech and not in Saved is left out; the others are loaded."""
+    from database.daily_target import _fill_rows
+    due = card('今天到期')
+    future = card('以后才到期', due='2099-01-01')
+    leech = card('难记的词', 'leech')
+    saved = card('收藏的词', 'saved')
+    added = card('今天加的词', due='2099-01-01')
+    conn = database.get_db()
+    try:
+        saved_ids = [r['id'] for r in conn.execute("SELECT id FROM decks WHERE name='Saved'")]
+        end = (datetime.combine(database.anki_today() + timedelta(days=1), time(4))).isoformat()
+        ids = {r['id'] for r in _fill_rows(conn, 'zh', end, saved_ids, {added})}
+    finally:
+        conn.close()
+    assert {due, leech, saved, added} <= ids
+    assert future not in ids

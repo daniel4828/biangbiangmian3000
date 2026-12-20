@@ -61,3 +61,14 @@ mean no write lock is shared between learners.
   no N+1 left (the script reports N+1 suspects automatically: none after the fix).
 - Measurements are from a simulated environment (TestClient, no TLS, no phone). Real-device timing
   is listed separately in T64.
+
+## Follow-up #1753 (2026-12-20)
+
+- `ensure_daily_target` no longer loads every card of the language: only queue cards
+  (due before the end of the Anki day, not suspended), leeches, Saved cards and today's
+  added cards (`_fill_rows`). Today's newly introduced cards are counted from today's
+  `review_log` rows. Measured on the large data with 95 % of review cards moved into the
+  future (more like real use): fill 65 → 24 ms, `GET /api/today/...` 104 → 61 ms.
+- All → "Use existing sentences" looks up the newest sentence of every due card in one
+  query (`get_latest_sentences_for_words`) instead of one connection + query per card:
+  222 → 73 ms warm.
