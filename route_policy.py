@@ -200,7 +200,6 @@ POLICY: dict[str, str] = {
     "/api/cards/{card_id}/timeline": MEMBER,
     "/api/review/due-notify-check": OWNER,
     "/api/sessions": MEMBER,
-    "/api/session-timelines": MEMBER,
     "/api/sentence-question": MEMBER,
     "/api/sentence-question/prompt": MEMBER,
 

@@ -119,7 +119,6 @@ async function startReview(id, cat, name, noStory = false, quick = false, multi 
   category = cat;
   deckName = name;
   _sessionReviewedCount = 0;
-  _sessionReviewedIds = [];
   _sessionTotalMs = 0;
   _sessionRatedCount = 0;
   _updateAvgTimeBadge();
@@ -551,7 +550,6 @@ async function startReviewMixed(id, name, noStory = false, quick = false, existi
   deckName   = name;
   story      = null;
   _sessionReviewedCount = 0;
-  _sessionReviewedIds = [];
   _sessionTotalMs = 0;
   _sessionRatedCount = 0;
   _updateAvgTimeBadge();
@@ -4385,7 +4383,6 @@ async function rate(rating) {
     _setOfflineNote(false);
     _flashUndoChip();
     _sessionReviewedCount++;
-    if (reviewedId != null) _sessionReviewedIds.push(reviewedId);
     if (result.transition?.changed) showStateChangeAnim(result.transition);
     if (typeof invalidateHomeCalendar === 'function') invalidateHomeCalendar();
     if (typeof invalidateHomeEvolution === 'function') invalidateHomeEvolution();

@@ -886,13 +886,6 @@ def list_sessions(lang: str | None = None, limit: int = 60):
     return {"sessions": database.get_study_sessions(lang=lang, limit=limit)}
 
 
-@router.post("/api/session-timelines")
-def session_timelines(body: dict):
-    """Interval timelines for the cards reviewed in one session (summary graph)."""
-    ids = [int(i) for i in body.get("ids", [])]
-    return database.get_session_timelines(ids)
-
-
 @router.post("/api/sentence-question")
 def sentence_question(body: dict):
     """Chat with AI about the sentence on a card's back (#853, #1362).

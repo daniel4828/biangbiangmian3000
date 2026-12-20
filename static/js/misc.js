@@ -1204,7 +1204,6 @@ function _hasOpenModal() {
     'hanzi-edit-modal-overlay',
     'conflict-modal-overlay',
     'kahneman-examples-overlay',
-    'session-summary-overlay',
     'logs-modal-overlay',
     'wd-popup-overlay',
   ];
@@ -1323,12 +1322,6 @@ document.addEventListener('keydown', async e => {
         e.target !== _headerSearchInput()) {
       e.preventDefault();
       closeDictResultModal();
-      return;
-    }
-    const sessOverlay =document.getElementById('session-summary-overlay');
-    if (sessOverlay && sessOverlay.style.display !== 'none') {
-      e.preventDefault();
-      closeSessionSummary();
       return;
     }
     const kahnemanOverlay = document.getElementById('kahneman-examples-overlay');
