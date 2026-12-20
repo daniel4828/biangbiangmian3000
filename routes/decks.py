@@ -317,7 +317,6 @@ def get_decks(unfinished_scope: str = "unfinished", lang: str | None = None):
         # write endpoints route through the same way). Chinese keeps reading
         # the deck's own preset.
         sp = lang_preset if (lang_preset and lang != languages.DEFAULT_LANG) else p
-        deck["bury_mode"] = deck.get("bury_quick_mode", "all")
         deck["new_review_order_override"] = deck.get("new_review_order_override")
         deck["category_order"] = p.get("category_order", "listening,reading,creating")
         deck["reading_enabled"] = 1 if sp.get("reading_enabled") else 0
@@ -536,18 +535,6 @@ def update_deck_preset(deck_id: int, fields: dict, lang: str | None = None):
 def assign_preset_to_deck(deck_id: int, preset_id: int):
     database.assign_preset_to_deck(deck_id, preset_id)
     return database.get_preset(preset_id)
-
-
-@router.post("/api/decks/{deck_id}/preset/toggle-bury")
-def toggle_bury_siblings(deck_id: int):
-    deck = database.get_deck(deck_id)
-    if not deck:
-        raise HTTPException(status_code=404, detail="Deck not found")
-    current = deck.get("bury_quick_mode", "all")
-    # Cycle: all → none → custom → all
-    next_mode = {"all": "none", "none": "custom", "custom": "all"}.get(current, "all")
-    database.set_deck_bury_quick_mode(deck_id, next_mode)
-    return {"bury_mode": next_mode}
 
 
 @router.post("/api/decks/{deck_id}/preset/toggle-mix")

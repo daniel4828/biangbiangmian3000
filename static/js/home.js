@@ -599,11 +599,6 @@ function _homeLanguageRows(allDeck, regularDecks) {
   // ── All: every due card of every enabled language, one story ──
   const multi = groups.length > 1;
   const allCounts = _sumCounts(groups.flatMap(g => g.decks));
-  const allBuryMode  = allDeck.bury_mode || 'all';
-  const allBuryIcon  = allBuryMode === 'all' ? '⛓' : allBuryMode === 'none' ? '⊘' : '≡';
-  const allBuryTitle = allBuryMode === 'all'  ? 'Bury siblings: All (click for None)'
-                     : allBuryMode === 'none' ? 'Bury siblings: None (click for Custom)'
-                     :                          'Bury siblings: Custom (click for All)';
   const allRRData = _retentionData?.all;
   const allRRVal = allRRData?.total > 0 ? allRRData.correct / allRRData.total : null;
   const allRRBadge = allRRVal !== null
@@ -620,7 +615,6 @@ function _homeLanguageRows(allDeck, regularDecks) {
         </span>
         <span class="deck-counts"><span class="n-new">${allCounts.new}</span>${lrnHtml(allCounts)}<span class="n-rev">${allCounts.review}</span></span>
         ${allRRBadge}
-        <button class="bury-btn bury-${allBuryMode}" onclick="event.stopPropagation();toggleBury(${allDeck.id})" title="${allBuryTitle}">${allBuryIcon}</button>
         <div class="cat-pills-row">${multi
           ? _allMultiCatPills(allDeck, groups)
           : (groups[0] ? _langPillsHtml(allDeck, groups[0], _HOME_LANG_LABELS[groups[0].lang] || _LANG_TAB_LABELS[groups[0].lang] || groups[0].lang) : '')}</div>
@@ -702,12 +696,6 @@ function renderDeckRows(decks, depth, sortMode) {
       return lockRow + lockedChildRows;
     }
 
-    const buryMode   = deck.bury_mode || 'all';
-    const buryIcon   = buryMode === 'all' ? '⛓' : buryMode === 'none' ? '⊘' : '≡';
-    const buryClass  = `bury-btn bury-${buryMode}`;
-    const buryTitle  = buryMode === 'all'    ? 'Bury siblings: All (click for None)'
-                     : buryMode === 'none'   ? 'Bury siblings: None (click for Custom)'
-                     :                         'Bury siblings: Custom (click for All)';
     const rrData = _calcDeckRR(deck);
     const rrBadge = rrData.overall !== null
       ? `<span class="deck-rr-badge" title="${_rrTooltip(rrData)}">${_formatRR(rrData.overall)}</span>`
@@ -722,7 +710,6 @@ function renderDeckRows(decks, depth, sortMode) {
         </span>
         ${deckCounts}
         ${rrBadge}
-        <button class="${buryClass}" onclick="event.stopPropagation();toggleBury(${deck.id})" title="${buryTitle}">${buryIcon}</button>
         <div class="deck-menu-wrap">
           <button class="gear-btn" onclick="event.stopPropagation();toggleDeckMenu(event,${deck.id},'${safeName}',${!!deck.filtered},${!!deck.deck_all_suspended})" title="Deck options">⚙</button>
         </div>
@@ -775,26 +762,6 @@ function toggleDeck(deckId) {
     if (scrollEl) scrollEl.scrollTop = scrollY;
   } else {
     loadDecks();
-  }
-}
-
-async function toggleBury(deckId) {
-  try {
-    const { bury_mode } = await api('POST', `/api/decks/${deckId}/preset/toggle-bury`);
-    // Optimistic update in cached tree
-    if (_cachedDecks) {
-      const flat = [];
-      const walk = nodes => nodes.forEach(n => { flat.push(n); walk(n.children || []); });
-      walk(_cachedDecks);
-      const deck = flat.find(d => d.id === deckId);
-      if (deck) deck.bury_mode = bury_mode;
-      const scrollEl = document.querySelector('main');
-      const scrollY = scrollEl ? scrollEl.scrollTop : 0;
-      renderDecks(_homeDecks || _cachedDecks);
-      if (scrollEl) scrollEl.scrollTop = scrollY;
-    }
-  } catch (e) {
-    showError('Failed to toggle burying: ' + e.message);
   }
 }
 

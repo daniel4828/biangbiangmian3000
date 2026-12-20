@@ -147,7 +147,6 @@ POLICY: dict[str, str] = {
     "/api/presets/{preset_id}": MEMBER,
     "/api/decks/{deck_id}/preset": MEMBER,
     "/api/decks/{deck_id}/preset/assign": MEMBER,
-    "/api/decks/{deck_id}/preset/toggle-bury": MEMBER,
     "/api/decks/{deck_id}/preset/toggle-mix": MEMBER,
     "/api/decks/{deck_id}/preset/set-default": MEMBER,
     "/api/presets/{preset_id}/categories": MEMBER,
