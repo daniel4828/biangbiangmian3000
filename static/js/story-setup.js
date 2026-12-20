@@ -856,7 +856,7 @@ function confirmStorySetup() {
   _currentStoryMode = mode;
   _closeSetupModal();
   // Words-only mode (issue #547): no story to generate — start a quick words-only
-  // session directly, reusing the same path as the ⚡ speed button. Handled before
+  // session directly, the same quick path the review fallback uses. Handled before
   // the story-generation dispatch below so every entry point behaves consistently.
   if (mode === 'vocab') {
     quickMode = true;
@@ -869,7 +869,7 @@ function confirmStorySetup() {
         _doStartReviewMixed(null, 2, null, null, 50, 'story', true);
       } else {
         // Mode-pill ↺ (#857) targets one category → words-only single-category
-        // review, same path startReview() itself uses for its ⚡ quick mode.
+        // review, same path startReview() uses for quick mode.
         rootDeckId = null;
         deckId = _deckListRegenId;
         category = _deckListRegenCategory;

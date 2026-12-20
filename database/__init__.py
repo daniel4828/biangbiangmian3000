@@ -12,7 +12,6 @@ from .known_words import *
 from .prompts import *
 from .dictionary import *
 from .quick_chats import *
-from .translations import *
 from .daily_target import *
 from .conj import *
 from .conj_pull import *

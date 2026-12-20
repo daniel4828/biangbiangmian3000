@@ -1115,9 +1115,6 @@ function _renderDoneHint() {
 }
 
 function showView(name) {
-  // #1117: the previous view's readable containers are about to be detached —
-  // recheck whether the gloss button still has anything to act on.
-  if (typeof _updateGlossToggleBtn === 'function') setTimeout(_updateGlossToggleBtn, 0);
   // #1077: the word-detail popup floats the real #view-word-detail element, so
   // any navigation out of it (a hanzi chip, a related word) would hide the
   // popup's own body and leave the overlay stranded on screen. Closing first

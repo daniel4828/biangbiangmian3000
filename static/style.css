@@ -2384,19 +2384,6 @@ a.news-source-line:hover {
   font-weight: 600;
 }
 .cat-pill-counts { font-size: 11px; font-weight: 700; }
-.cat-pill-quick {
-  background: none;
-  border: 1.5px solid var(--border);
-  border-left: none;
-  border-radius: 0;
-  font-size: 11px;
-  padding: 2px 5px;
-  cursor: pointer;
-  color: var(--muted);
-  line-height: 1.4;
-  transition: border-color 0.12s, color 0.12s, background 0.12s;
-}
-.cat-pill-quick:hover { border-color: #f59e0b; color: #f59e0b; background: var(--amber-bg, #fffbeb); }
 .cat-pill-gear {
   background: none;
   border: 1.5px solid var(--border);
@@ -6339,83 +6326,6 @@ table.fsrs-table td.ivl { font-weight: 700; }
 }
 .gloss-word:active { background: var(--hover-bg); }
 
-/* #1111: gloss-on now shows one whole-block German translation instead of a
-   per-word gloss under every .tap-word/.gloss-word — a paragraph with more
-   than a few new words became an unreadable wall of tiny text. The
-   translation is rendered from a `data-gloss-tr` attribute (filled in lazily
-   by _ensureSentenceGlosses()) via ::after rather than a real DOM node:
-   read-along (#1049) builds its cue↔screen character map by walking this
-   container's TEXT NODES, and one extra text node in the middle of the
-   article would make the whole highlight silently stop matching.
-   Pseudo-element content is invisible to that walk and to textContent. */
-/* #1117: the floating "show German translations" toggle. z-index 96 puts it
-   above the full-screen player (95) — the mode applies there too — while
-   staying under the z-index:100+ modal tier, so .word-actions (1200) and every
-   dialog still cover it. Sits above the mini player's own floating bar. */
-#gloss-toggle-btn {
-  position: fixed;
-  left: max(8px, env(safe-area-inset-left));
-  bottom: max(8px, env(safe-area-inset-bottom));
-  z-index: 96;
-  width: 44px;
-  height: 44px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--card);
-  color: var(--muted);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, .14);
-  /* Phones: without this a tap flashes a grey box over the button. */
-  -webkit-tap-highlight-color: transparent;
-}
-#gloss-toggle-btn.is-on {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--on-primary, #fff);
-}
-/* #1119: the corner is the right home for it, but the mini player's floating
-   bar lives in that same corner — lift it clear only while that bar is
-   actually on screen (body class set from _raUpdateMiniPlayer). */
-body.mini-player-visible #gloss-toggle-btn {
-  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 80px);
-}
-/* …except while the full-screen player is open, which covers the mini bar
-   entirely — back to the corner, where its own controls leave room. Must come
-   after the rule above to win: media queries and body classes add no
-   specificity of their own, source order decides. */
-/* #1260: the redesigned controls fill the whole bottom edge (the speed chip
-   spans the full width on phones), so here it moves to the top-right, just
-   under the header, where the left-aligned lyrics leave room. */
-body.ra-fullscreen-open #gloss-toggle-btn {
-  left: auto;
-  right: max(14px, env(safe-area-inset-right));
-  bottom: auto;
-  top: calc(max(12px, env(safe-area-inset-top)) + 118px);
-}
-
-/* While a batch is in flight the block shows a quiet placeholder instead of
-   nothing: on a phone "nothing appeared" and "still loading" look identical,
-   and that ambiguity is how #1111 got reported as simply broken. */
-body.gloss-on [data-gloss-busy]::after {
-  content: '…';
-  display: block;
-  font-size: .78em;
-  color: var(--muted);
-  margin-top: 4px;
-}
-body.gloss-on [data-gloss-tr]::after {
-  content: attr(data-gloss-tr);
-  display: block;
-  font-size: .78em;
-  line-height: 1.45;
-  font-weight: 400;
-  color: var(--muted);
-  margin-top: 4px;
-  white-space: pre-wrap;
-}
-
 .word-actions {
   position: fixed;
   z-index: 1200;
@@ -6742,21 +6652,6 @@ header #header-search-panel {
 main { padding-bottom: calc(var(--search-bar-h) + 24px + env(safe-area-inset-bottom)); }
 main.browse-open { padding-bottom: calc(var(--search-bar-h) + env(safe-area-inset-bottom)); }
 body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-inset-bottom))); }
-/* On wider screens the centered pill doesn't reach the bottom-left corner, so the button keeps its base position (#1330). */
-@media (max-width: 600px) {
-  body:not(.ra-fullscreen-open) #gloss-toggle-btn {
-    bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-inset-bottom)));
-  }
-  body.mini-player-visible:not(.ra-fullscreen-open) #gloss-toggle-btn {
-    bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-inset-bottom)) + 80px);
-  }
-  body.hs-hidden:not(.ra-fullscreen-open) #gloss-toggle-btn {
-    bottom: max(8px, env(safe-area-inset-bottom));
-  }
-  body.hs-hidden.mini-player-visible:not(.ra-fullscreen-open) #gloss-toggle-btn {
-    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 80px);
-  }
-}
 @media (max-width: 560px) {
   /* Same iOS rule as #add-word-input above: under 16px, focusing the field
      zooms the whole page in. */

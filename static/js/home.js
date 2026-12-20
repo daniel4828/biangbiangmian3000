@@ -309,7 +309,7 @@ function _catRRSpan(val) {
   return `<span class="cat-pill-rr ${cls}">${txt}</span>`;
 }
 
-// One category pill: suspend-badge + pill (review) + quick (speed mode) + gear
+// One category pill: suspend-badge + pill (review) + gear (the ⚡ speed button was removed, #1756)
 // (options) + regen (issue #857 — regenerate just this category's story). Shared
 // by both branches of buildCategoryButtons below — they used to carry two
 // almost-identical copies of this template (one keyed on a leaf id, one on the
@@ -326,7 +326,7 @@ function _catPillGroup(id, cat, label, safeName, c, allSusp, noStory, rr) {
   const regenBtn = (!noStory && !_offlineMode)
     ? `<button class="cat-pill-regen" onclick="event.stopPropagation();regenerateStoryFromList(${id},'${cat}')" title="Regenerate ${label} story">↺</button>`
     : '';
-  return `<span class="cat-pill-group"><button class="${badgeClass}" onclick="event.stopPropagation();toggleCategorySuspension(${id},'${cat}')" title="${title}">${badgeIcon}</button><span class="cat-pill-wrap"><button class="${pillClass}" onclick="event.stopPropagation();startReview(${id},'${cat}','${safeName}',${!!noStory})"><span class="cat-pill-label">${label}</span><span class="cat-pill-counts">${countHtml(c)}</span>${_catRRSpan(rr)}</button><button class="cat-pill-quick" onclick="event.stopPropagation();startReview(${id},'${cat}','${safeName}',${!!noStory},true)" title="Speed mode — words only, no sentences">⚡</button><button class="cat-pill-gear" onclick="event.stopPropagation();openOptions(${id},'${cat}')" title="Options">⚙</button>${regenBtn}</span></span>`;
+  return `<span class="cat-pill-group"><button class="${badgeClass}" onclick="event.stopPropagation();toggleCategorySuspension(${id},'${cat}')" title="${title}">${badgeIcon}</button><span class="cat-pill-wrap"><button class="${pillClass}" onclick="event.stopPropagation();startReview(${id},'${cat}','${safeName}',${!!noStory})"><span class="cat-pill-label">${label}</span><span class="cat-pill-counts">${countHtml(c)}</span>${_catRRSpan(rr)}</button><button class="cat-pill-gear" onclick="event.stopPropagation();openOptions(${id},'${cat}')" title="Options">⚙</button>${regenBtn}</span></span>`;
 }
 
 // Build 3 inline pills (L/R/C) for any deck. Uses direct cat leaves if present, else aggregates.
@@ -411,11 +411,6 @@ function _ensureSideMenu() {
 // via the › button; a small tab on the right edge brings it back. The swipe
 // gesture stays phone-only (< 1000px). State per browser in
 // localStorage.searchComposerHidden.
-// A touch starting in the right-edge strip belongs to the search-composer
-// swipe on phones; the other left-swipes (gloss mode) skip it.
-function _isRightEdgeTouch(t) {
-  return _isNarrow() && t.clientX > window.innerWidth - 28;
-}
 function _isNarrow() { return !window.matchMedia('(min-width: 1000px)').matches; }
 function _initSearchComposerToggle() {
   if (document.getElementById('hs-edge-tab')) return;
@@ -606,7 +601,7 @@ function _allMultiCatPills(allDeck, groups) {
       const src = lc ? (lc[cat] || {}) : aggregateCounts({ children: g.decks }, cat);
       for (const k of ['new', 'learning', 'review', 'learning_soon']) c[k] += src[k] || 0;
     }
-    return `<span class="cat-pill-group"><span class="cat-pill-wrap"><button class="cat-pill" onclick="event.stopPropagation();startReviewMultiCat(${allDeck.id},'${cat}')"><span class="cat-pill-label">${LABELS[cat]}</span><span class="cat-pill-counts">${countHtml(c)}</span></button><button class="cat-pill-quick" onclick="event.stopPropagation();startReviewMultiCat(${allDeck.id},'${cat}',true)" title="Speed mode — words only, no sentences">⚡</button></span></span>`;
+    return `<span class="cat-pill-group"><span class="cat-pill-wrap"><button class="cat-pill" onclick="event.stopPropagation();startReviewMultiCat(${allDeck.id},'${cat}')"><span class="cat-pill-label">${LABELS[cat]}</span><span class="cat-pill-counts">${countHtml(c)}</span></button></span></span>`;
   }).join('');
 }
 
