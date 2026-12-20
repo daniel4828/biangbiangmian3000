@@ -598,6 +598,25 @@ function applyLearningLeechVisibility() {
   document.querySelectorAll('.learning-leech-row').forEach(el => { el.style.display = on ? '' : 'none'; });
 }
 
+// Hard & Good while learning: each setting only shows while the one it
+// depends on is active.
+//   Hard = fixed days off → Hard delay and everything Good-related are moot.
+//   Good between Hard and Easy only fires when Hard shows exactly "1d", i.e. a
+//   Hard delay of 1 ≤ days < 2 (srs._learning_good_compromise / _fmt_min);
+//   otherwise a one-line hint says why the Good rows are gone.
+//   Good position only matters while Good between Hard and Easy is on.
+function applyHardGoodVisibility() {
+  const show = (sel, on) => document.querySelectorAll(sel).forEach(el => { el.style.display = on ? '' : 'none'; });
+  const hard = document.getElementById('opt-hard-1d').checked;
+  const days = parseFloat(document.getElementById('opt-hard-days').value);
+  const oneDay = isNaN(days) || (days >= 1 && days < 2);  // blank saves as 1
+  const good = document.getElementById('opt-good-compromise').checked;
+  show('.hard-1d-row', hard);
+  show('.good-compromise-row', hard && oneDay);
+  show('.good-compromise-pct-row', hard && oneDay && good);
+  show('.good-compromise-off-hint', hard && !oneDay);
+}
+
 // Clickable ⓘ explanations for scheduling fields.
 const INFO_TEXT = {
   enable_fsrs: ['Enable FSRS',
@@ -605,7 +624,7 @@ const INFO_TEXT = {
   hard_1d: ['Hard = fixed days',
     'While a card is still in learning or relearning, pressing Hard sends it forward by a fixed number of days (set below) instead of repeating in a few minutes. Applies to both schedulers. Not part of classic Anki; turn it off for standard behaviour. Classic Anki repeats the card within minutes.'],
   good_compromise: ['Good between Hard and Easy',
-    'When Hard and Good would both show 1 day during learning, Good jumps to a point between Hard and Easy (the percentage below) so the buttons differ. Not part of classic Anki; it only matters while \'Hard = fixed days\' is on.'],
+    'When Hard and Good would both show 1 day during learning, Good jumps to a point between Hard and Easy (the percentage below) so the buttons differ. Not part of classic Anki. It is only shown while \'Hard = fixed days\' is on with a Hard delay of 1 day, because only then do Hard and Good collide.'],
   leech_threshold: ['Leech threshold',
     'A review card that you forget this many times is marked a leech and suspended. Classic Anki uses 8.'],
   learning_leech_threshold: ['Learning leech threshold',
@@ -613,7 +632,7 @@ const INFO_TEXT = {
   sibling_separation: ['Sibling separation',
     'Cards of the same word (reading, listening, creating) are kept at least this many days apart, or 20 % of the new interval if larger, so one does not remind you of the other. Classic Anki only buries them for the rest of the day.'],
   hard_days: ['Hard delay (days)',
-    'How many days Hard pushes a learning/relearning card forward when "Hard = fixed days" is enabled. Fractional values allowed (e.g. 0.5 = half a day).'],
+    'How many days Hard pushes a learning/relearning card forward. Fractional values allowed (e.g. 0.5 = half a day).'],
   learning_steps: ['Learning steps',
     'The sub-day intervals (in minutes) a new card steps through before it graduates to review. Example: "10m" means one 10-minute step. Used by both schedulers.'],
   graduating_interval: ['Graduating interval (SM-2 only)',
@@ -850,6 +869,7 @@ function loadPresetFields(preset) {
   document.getElementById('opt-creating-enabled').checked  = preset.creating_enabled  == null ? true : !!preset.creating_enabled;
   applySchedulerVisibility();
   applyLearningLeechVisibility();
+  applyHardGoodVisibility();
 
   // Category order
   const order = (preset.category_order || 'listening,reading,creating').split(',').map(s => s.trim());
