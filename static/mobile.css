@@ -25,8 +25,8 @@
   --z-bar: 98;
 }
 
-/* Pinch zoom is allowed (accessibility); `manipulation` only switches off
-   double-tap zoom, which is what made fast repeated taps misfire. */
+/* No zoom at all (#1777): user-scalable=no plus nozoom.js block pinch;
+   `manipulation` switches off double-tap zoom. */
 html, button, a, input, select, textarea, summary, label,
 [role="button"], [onclick] { touch-action: manipulation; }
 
@@ -80,9 +80,12 @@ body.tabbar-on .tabbar {
 .tab[aria-current="page"] .tab-icon svg { fill: color-mix(in srgb, var(--primary) 16%, transparent); }
 .tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Add looks like every other tab (#1773: the filled red pill sat off-centre). */
+/* #1777: the count sits beside the icon's top-right corner instead of
+   covering it, with a ring in the bar colour so it reads as a separate chip. */
 .tab-badge {
-  position: absolute; top: -4px; right: -2px;
+  position: absolute; top: -7px; left: calc(50% + 5px); right: auto;
   min-width: 18px; height: 18px; padding: 0 5px;
+  box-shadow: 0 0 0 2px var(--card);
   display: grid; place-items: center;
   border-radius: var(--r-pill);
   background: var(--primary); color: var(--on-primary);
@@ -130,7 +133,9 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
   body.has-tabbar:not(.review-open) header {
     position: fixed; top: 0; right: 0; left: auto; display: block;
     padding: calc(6px + var(--safe-top)) calc(8px + var(--safe-right)) 0 0;
-    background: none; border: 0; box-shadow: none; pointer-events: none;
+    background: none; border: 0 !important; box-shadow: none; pointer-events: none;
+    /* #1777: never a blurred glass strip at the top (style-variants also add a border). */
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
   }
   body.has-tabbar:not(.review-open) header::before { display: none; }
   body.has-tabbar:not(.review-open) header .header-left,
@@ -269,7 +274,13 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
     position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
   }
-  body.review-open #cnt-by-cat,
+  /* #1777: the per-category remaining counts (创 / 听 …) stay on phones too,
+     compact, right after the totals. */
+  body.review-open #cnt-by-cat { gap: 4px; padding-left: 6px; margin-left: 2px; }
+  body.review-open .cnt-cat-item { gap: 0; padding: 1px 3px; }
+  body.review-open .cnt-cat-zh { font-size: 11px; }
+  body.review-open .cnt-cat-nums { font-size: 12px; white-space: nowrap; }
+  body.review-open .cnt-cat-rr { display: none; }
   body.review-open #review-rr-badge,
   body.review-open #avg-time-badge,
   body.review-open #session-graph-btn { display: none !important; }   /* Session: in the card menu */
