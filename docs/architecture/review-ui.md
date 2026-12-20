@@ -62,6 +62,7 @@
 - R/L/C 三个圆圈（`#review-cat-row`）已去掉。左上角只显示当前卡片的类别字母 `#card-kind-tag`（`renderCardKindTag()`，`review.js`）；该类别卡片被暂停时字母划线并变淡。暂停/恢复仍走快捷键和 `toggleReviewCat()`。
 - 「再听一遍」不在卡头（#1783）：底栏的喇叭图标按钮 `.dock-play-btn`，不显示次数。正面 `#meta-play-btn` 在 Show Answer 右边（只在 Listening 显示）；背面 `#back-play-btn` 在 Easy 右边（`.rating-row` 是 `repeat(4,1fr) auto`）。「New sentence」🔄 在底栏最左边。
 - 重组句子空位里的德语提示 `.wb-skel-blank.wb-de-hint` 用正文色 75%、15px、不斜体（以前是边框色 `--line-soft`，深色下看不清，#1783）。
+- 卡片背面不再有「Note for next time」输入框和「🔬 Scheduler」按钮（#1783）：Scheduler 在 ⋯ 菜单（Shift+S 不变）；note 输入框删了，`rate()` 找不到 `#next-note-input` 就不发 `next_note`，已存的 note 保持不变。
 - 目标词（`.sentence .hl`、`.answer-correct .hl`、`.answer-user .hl`）用蓝色 `--blue-ink`，和红色强调色、绿色正确答案区分（#1783）。
 - 语速在 ⋯ 菜单里（见上一节），是否出现由 `localStorage.reviewSpeedControl`（本设备）控制：所有者/单用户模式默认开，其他成员默认关；在 Settings → Review 的 “Playback speed on cards” 切换；卡片不能听时这一项也隐藏。快捷键调速不受影响。
 

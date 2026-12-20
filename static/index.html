@@ -199,6 +199,9 @@
                       <!-- #1783：语速在 ⋯ 菜单里；只有能听、且设置里开了才显示。点开是速度选择器（#1704）。 -->
                       <button class="wd-menu-item" id="review-rate-btn" style="display:none" aria-haspopup="dialog"
                               onclick="toggleReviewCardMenu(event); toggleReviewRatePicker(event)">Playback speed <span id="review-rate-pct" class="wd-menu-meta">1×</span></button>
+                      <!-- #1783：Scheduler 从卡片背面搬进菜单（不常用的东西都在 ⋯ 里）。 -->
+                      <button class="wd-menu-item" onclick="toggleReviewCardMenu(event); toggleFsrsInspector()"
+                              data-shortcut-action="fsrs-inspector" data-shortcut-title="FSRS scheduler details">Scheduler details (⇧S)</button>
                       <!-- Phones only (T61): the Session chip is not in the compact header there. -->
                       <button class="wd-menu-item review-phone-only" onclick="openSessionSummary()">Session summary</button>
                       <button class="wd-menu-item review-phone-only" onclick="toggleReviewCardMenu(event); undoReview()">Undo last rating</button>
@@ -446,17 +449,6 @@
               </div>
               <button type="button" class="conj-r-btn conj-r-fail" id="conj-btn-fail" onclick="setConjChoice(false)">✗ incorrecta</button>
               <button type="button" class="conj-r-btn conj-r-ok" id="conj-btn-ok" onclick="setConjChoice(true)">✓ correcta</button>
-            </div>
-            <!-- Free-text note carried over to the next time this card is seen -->
-            <div class="next-note-row" id="next-note-row">
-              <textarea id="next-note-input" class="next-note-input" rows="1"
-                        placeholder="Note for next time… (optional)"></textarea>
-            </div>
-            <!-- FSRS scheduler inspector trigger (Shift+S) -->
-            <div class="fsrs-inspect-row">
-              <button class="fsrs-inspect-btn" onclick="toggleFsrsInspector()"
-                      data-shortcut-action="fsrs-inspector" data-shortcut-title="FSRS scheduler details"
-                      title="FSRS scheduler details (Shift+S)">🔬 Scheduler</button>
             </div>
 
           </div>
