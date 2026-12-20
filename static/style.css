@@ -507,12 +507,13 @@ body.ra-fullscreen-open #error-banner {
 /* #1789: Lernschritt-Karten, die noch warten = kleine tiefgestellte Zahl direkt am
    roten Learning-Wert (wie ein Index), keine Uhr mehr. */
 .n-soon {
-  color: var(--muted); font-weight: 600; font-size: 0.62em;
-  margin-left: 1px; vertical-align: sub; line-height: 0;
+  color: var(--muted); font-weight: 600; font-size: 0.6em;
+  margin-left: 0.5px; vertical-align: -0.4em; line-height: 0;
 }
+.n-lrn-wrap { display: inline-block; white-space: nowrap; }
 .n-soon-zero { opacity: 0.55; }
 .cnt-lrn-row { display: inline-flex; align-items: baseline; }
-.cnt-lrn-row .n-soon { vertical-align: baseline; position: relative; top: 0.3em; }
+.cnt-lrn-row .n-soon { vertical-align: baseline; position: relative; top: 0.4em; }
 
 /* ── Review ──────────────────────────────────────────── */
 #view-review { display: none; }
