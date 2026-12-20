@@ -2518,7 +2518,7 @@ function renderWordAnalysis(container, wordData, wordId) {
       (mwHtml ? `<div class="wa-word-extra">${mwHtml}</div>` : '') +
       (hasChars ? `<div class="wa-chars-list">${charBody}</div>` : '') +
       ((!hasChars && chars.length === 0 && parentWid)
-        ? `<div class="wa-chars-missing"><button class="wa-gen-btn" onclick="event.stopPropagation();regenFields(${parentWid},['etymology','compounds','other_meanings'],'${el.id}')">✨ Generate analysis</button></div>`
+        ? `<div class="wa-chars-missing"><button class="wa-gen-btn" onclick="event.stopPropagation();regenFields(${parentWid},['etymology','compounds','other_meanings'],'${el.id}')">Generate analysis</button></div>`
         : '') +
       `</div>`;
   }).join('');
