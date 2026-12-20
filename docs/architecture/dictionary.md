@@ -38,3 +38,15 @@ Daniel 长期把 DeepSeek 聊天当中文词典用，再手工把结果复制进
 - 组成词安全网（#1734）：德/英输入、kind 为 phrase/sentence、却只有一个组且选项是多词时，`ai.ensure_components()` 再发一次小调用（purpose `dictionary_components`）只要组成词的组并追加；失败只记 warning、原结果不变；lookup/lookup-stream/chat/chat-stream 都在存库前调用。提示词里的 JSON 示例本身也改成「整体 + 组成词」——模型照抄示例，原来的单组示例正是 #1684/#1725 的规则不生效的原因。
 - 原生面板通过 `window.webkit.messageHandlers.quick` 收 `{type:"height"}` / `{type:"close"}`；原生侧可调 `window.quickFocus()`
 - 测试见 `tests/test_dict_chat.py`
+
+---
+
+## Ask 标签（#1763）
+
+- 手机/平板（< 1000px）**没有悬浮搜索框了**：底部标签栏第 6 个标签「Ask」打开全屏词典聊天（`view-ask`，逻辑在 `static/js/ask.js`，照搬 `quick.html` 的发送/流式/建议/加词逻辑，界面标签英文）
+- **每次点 Ask 都开一个新聊天**（`openAsk()`）；只有浏览器「返回」（`openAsk({keep:true})`，例如从建议行点进词条再返回）保留当前聊天。回复还在生成时点新聊天不会阻塞：那一轮写进它自己的聊天对象并保存，不会渲染到新聊天里
+- 聊天历史走 `/api/quick-chats`，**与 Mac 快捷窗口共用同一张 `quick_chats` 表**；顶栏「History」列出过往聊天（点开恢复、✕ 删除），「New」新开一个。语言存 `localStorage.askLang`，默认 `_headerSearchLang()`
+- 桌面（≥ 1000px）保留悬浮搜索框，**不能再隐藏**（`#hs-collapse`、`#hs-edge-tab`、`body.hs-hidden`、`localStorage.searchComposerHidden` 全部删除）；侧边菜单多一项「💬 Ask」打开同一个视图。Ask 视图内悬浮框在所有宽度都隐藏
+- 手机上 `#view-ask` 是 `position: fixed`，底边 = `--nav-total`（标签栏）或键盘打开时的 `--kb-offset`；手机上该视图隐藏顶栏
+- `_hsLayout()` 在悬浮框不可见（高度 0）时不再更新 `--search-bar-h`
+- 测试见 `tests/test_ask_tab.py`（只做源码文本检查，界面行为需手机上手测）

@@ -1160,11 +1160,11 @@ function showView(name) {
   // loading screen ends that run, so they must not survive into the next
   // unrelated setLoading().
   if (name !== 'loading') _storyLoadingSources = [];
-  ['loading', 'decks', 'review', 'done', 'browse', 'word-detail', 'hanzi-detail', 'stats', 'settings', 'archive'].forEach(v => {
+  ['loading', 'decks', 'review', 'done', 'browse', 'word-detail', 'hanzi-detail', 'stats', 'settings', 'archive', 'ask'].forEach(v => {
     document.getElementById(`view-${v}`).style.display = 'none';
   });
   document.getElementById(`view-${name}`).style.display =
-    name === 'browse' ? 'flex' : 'block';
+    (name === 'browse' || name === 'ask') ? 'flex' : 'block';
   document.querySelector('main').classList.toggle('browse-open', name === 'browse');
   document.querySelector('main').classList.toggle('review-open', name === 'review');
   const countsRow = document.getElementById('counts-row');
@@ -1178,6 +1178,7 @@ function showView(name) {
     name === 'hanzi-detail' ? 'Hanzi Detail' :
     name === 'stats'        ? 'Stats' :
     name === 'settings'     ? 'Settings' :
+    name === 'ask'          ? 'Ask' :
     name === 'archive'      ? 'Archive' : 'biangbiangmian3000';
   if (name === 'decks') quickMode = false;
   // #1055 replaced the header ＋ with the search box, which needs no per-view

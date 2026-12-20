@@ -116,7 +116,6 @@
           <select id="hs-model" tabindex="-1" aria-label="Dictionary model"></select>
         </label>
         <span class="hs-spacer"></span>
-        <button id="hs-collapse" class="hs-round hs-ghost" type="button" aria-label="Hide search" title="Hide search"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
         <button id="hs-mic" class="hs-round" type="button" aria-label="Dictate" title="Dictate">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
         </button>
@@ -676,6 +675,30 @@
     <div id="view-settings-content"></div>
   </div>
 
+  <!-- Ask tab (#1763): full-screen dictionary chat, logic in js/ask.js -->
+  <div id="view-ask" style="display:none">
+    <div class="ask-top">
+      <select id="ask-lang" aria-label="Language" hidden></select>
+      <span class="ask-spacer"></span>
+      <button type="button" id="ask-hist-btn" class="ask-btn">History</button>
+      <button type="button" id="ask-new-btn" class="ask-btn">New</button>
+    </div>
+    <div class="ask-scroll" id="ask-scroll">
+      <div id="ask-empty" class="ask-empty">Ask about a word or a sentence.</div>
+      <div id="ask-log"></div>
+      <div id="ask-history" style="display:none"></div>
+    </div>
+    <div id="ask-err" class="ask-err"></div>
+    <div id="ask-suggest" style="display:none"></div>
+    <div class="ask-input-row">
+      <textarea id="ask-input" rows="1" placeholder="Word, sentence or question…" enterkeyhint="send"
+                autocapitalize="none" autocorrect="off" spellcheck="false"></textarea>
+      <button id="ask-send" class="ask-send" type="button" aria-label="Send" title="Send" disabled>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+      </button>
+    </div>
+  </div>
+
   <!-- Archive (#1023): the two things the app produced but never let him read
        back — every generated story, and every study session. -->
   <div id="view-archive" style="display:none">
@@ -975,6 +998,10 @@
     <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
     <span class="tab-label">Add</span>
   </button>
+  <button type="button" class="tab" id="tab-ask" data-tab="ask">
+    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg></span>
+    <span class="tab-label">Ask</span>
+  </button>
   <button type="button" class="tab" id="tab-progress" data-tab="progress">
     <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19V11M12 19V5M18 19v-6"/></svg></span>
     <span class="tab-label">Progress</span>
@@ -1005,6 +1032,7 @@
 <script src="/static/js/stats.js"></script>
 <script src="/static/js/archive.js"></script>
 <script src="/static/js/shell.js"></script>
+<script src="/static/js/ask.js"></script>
 <script src="/static/js/account.js"></script>
 <script src="/static/js/onboarding.js"></script>
 <script src="/static/js/boot.js"></script>
