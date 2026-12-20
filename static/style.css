@@ -504,12 +504,16 @@ body.ra-fullscreen-open #error-banner {
 /* ── Deck list ───────────────────────────────────────── */
 #view-decks { display: none; }
 
-.n-new { color: var(--primary); }
-/* Light mode: darker than --hard/--good for >= 4.5:1 text contrast; dark mode keeps the variables. */
-.n-lrn  { color: #9a4a08; }
-.n-rev  { color: #166534; }
-:root[data-theme="dark"] .n-lrn { color: var(--hard); }
-:root[data-theme="dark"] .n-rev { color: var(--good); }
+/* Card counts keep the Anki colours in every style (#1777): blue = new,
+   red = learning, green = review. Fixed values, not --primary: in the red
+   styles "new" was red and could not be told apart from learning. All three
+   reach >= 4.5:1 on the light backgrounds; dark mode uses lighter shades. */
+.n-new { color: #1d4ed8; }
+.n-lrn { color: #b91c1c; }
+.n-rev { color: #15803d; }
+:root[data-theme="dark"] .n-new { color: #7aa7ff; }
+:root[data-theme="dark"] .n-lrn { color: #f87171; }
+:root[data-theme="dark"] .n-rev { color: #4ade80; }
 .n-zero { color: var(--border); }
 /* Learning cards whose step isn't due yet — pending, not reviewable now (#1032) */
 .n-soon { color: var(--muted); font-weight: 600; margin-left: 2px; }
@@ -3516,7 +3520,12 @@ a.nav-btn { text-decoration: none; }
 }
 #view-settings-content .settings-more-list .nav-btn:last-child { border-bottom: none; }
 #view-settings-content .settings-more-list .nav-btn:hover { background: var(--hover-bg); }
-#view-settings-content .settings-more-list .nav-btn[onclick="openSettings()"] { display: none; }
+/* #1777: entries that are already a tab at the bottom are not repeated here. */
+#view-settings-content .settings-more-list .nav-btn[onclick="openSettings()"],
+#view-settings-content .settings-more-list .nav-btn[onclick="openAddWordModal()"],
+#view-settings-content .settings-more-list .nav-btn[onclick="openAsk()"],
+#view-settings-content .settings-more-list .nav-btn[onclick="openBrowse()"],
+#view-settings-content .settings-more-list .nav-btn[onclick="openStats()"] { display: none; }
 
 /* T44: scope tag next to a panel heading (This device / Your account / Per language / Per deck).
    Muted pill, wraps below the title on narrow screens. */
@@ -6964,7 +6973,8 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
    permanently visible "0 tasks" chip is noise. */
 #tasks-wrap { position: relative; }
 #tasks-btn {
-  background: none;
+  /* #1777: solid chip (no glass/blur), a spinning ring instead of the ⚙ emoji. */
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: 999px;
   cursor: pointer;
@@ -6978,9 +6988,9 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
 }
 #tasks-btn:hover { background: var(--border); }
 #tasks-btn .tasks-spinner {
-  display: inline-block;
-  font-size: 15px;
-  animation: tasks-spin 3s linear infinite;
+  display: inline-flex;
+  color: var(--primary);
+  animation: tasks-spin 1s linear infinite;
 }
 @keyframes tasks-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
@@ -8249,3 +8259,13 @@ body[data-view="ask"] main {
     width: max(100%, 36px); height: 36px; transform: translate(-50%, -50%);
   }
 }
+
+/* #1777: line icons (uiIcon in app.js) instead of emoji in the deck list. */
+.ui-icon { display: inline-block; vertical-align: middle; flex: none; }
+.gear-btn, .cat-pill-gear, .tree-toggle { display: inline-flex; align-items: center; justify-content: center; }
+.cat-pill-gear .ui-icon { margin: 0 1px; }
+.cat-susp-badge .ui-icon { width: 9px; height: 9px; stroke-width: 3; }
+.tree-toggle { cursor: pointer; }
+.n-soon { display: inline-flex; align-items: center; gap: 1px; }
+.n-soon .ui-icon { stroke-width: 2.4; }
+.deck-lock-badge { display: inline-flex; align-items: center; gap: 3px; }
