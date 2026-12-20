@@ -632,22 +632,6 @@ body.ra-fullscreen-open #error-banner {
 }
 .card-head-row > .card-meta-row { margin-left: auto; flex-shrink: 0; }
 .card-head-row > .card-meta-row .card-meta-right { flex: none; }
-#review-rate-row.review-rate-compact { display: flex; align-items: center; }
-/* #1704/#1776: 语速是 Listen 按钮右边的低调分段；点开是下面的速度选择器。 */
-.review-rate-pill {
-  -webkit-appearance: none; appearance: none;
-  min-width: 44px; height: 32px; padding: 0 10px;
-  border-radius: 0 16px 16px 0;
-  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
-  border-left: 1px solid color-mix(in srgb, var(--primary) 20%, transparent);
-  background: transparent;
-  color: var(--muted); font: inherit; font-size: 12px; font-weight: 600;
-  font-variant-numeric: tabular-nums; cursor: pointer;
-  touch-action: manipulation;
-}
-.review-audio:not(.has-play) .review-rate-pill { border-radius: 16px; }
-.review-rate-pill.changed { color: var(--primary, #4a90d9); }
-.review-rate-pill:active { transform: scale(0.96); }
 /* Speed picker popover (same design as lernapp's speedPicker). */
 .rrp {
   position: absolute; z-index: 3000;
@@ -800,31 +784,20 @@ body.ra-fullscreen-open #error-banner {
   color: var(--accent);
 }
 .card-kind-tag.is-susp { opacity: 0.45; text-decoration: line-through; }
-/* #1776: Listen 按钮 + 可选的语速分段。手机上 44px 高（Apple 触控目标，#847）。 */
-.card-head-row > .review-audio { margin-left: auto; flex-shrink: 0; }
-.review-audio { display: inline-flex; align-items: center; }
-.review-audio-play {
+/* #1783: 底栏的「再听一遍」图标按钮（正面在 Show Answer 旁，背面在评分按钮后）。 */
+.dock-play-btn {
   -webkit-appearance: none; appearance: none;
-  display: inline-flex; align-items: center;
-  height: 32px; padding: 0 12px; gap: 6px;
-  border-radius: 16px;
-  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
-  background: color-mix(in srgb, var(--primary) 12%, transparent);
-  color: var(--primary);
-  font: inherit; font-size: 13px; font-weight: 600;
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 48px; padding: 0 12px;
+  border: 1.5px solid var(--border); border-radius: 10px;
+  background: none; color: var(--primary);
   cursor: pointer; touch-action: manipulation;
-  transition: background 0.15s;
+  transition: border-color 0.15s;
 }
-.review-audio-play:hover { background: color-mix(in srgb, var(--primary) 22%, transparent); }
-.review-audio-play:active { transform: scale(0.96); }
-.review-audio-play svg { flex-shrink: 0; }
-.review-audio.has-rate .review-audio-play {
-  border-top-right-radius: 0; border-bottom-right-radius: 0;
-}
-@media (max-width: 560px) {
-  .review-audio-play { min-height: 44px; }
-  .review-audio .review-rate-pill { height: 44px; }
-}
+.dock-play-btn:hover { border-color: var(--primary); }
+.dock-play-btn:active { transform: scale(0.96); }
+.wd-menu-meta { float: right; margin-left: 12px; opacity: 0.6; font-variant-numeric: tabular-nums; }
 
 /* Sentence display */
 .sentence {
@@ -837,9 +810,10 @@ body.ra-fullscreen-open #error-banner {
   min-height: 90px;
   color: var(--text);
 }
-.sentence .hl { color: var(--primary); font-weight: 700; }
+/* #1783: 目标词用蓝色，和红色的强调色/绿色的正确答案分开。 */
+.sentence .hl { color: var(--blue-ink, #1d4ed8); font-weight: 700; }
 .sentence .hl-secondary { color: var(--hard, #f59e0b); font-weight: 600; }
-.answer-user .hl { color: var(--primary); font-weight: 700; }
+.answer-user .hl { color: var(--blue-ink, #1d4ed8); font-weight: 700; }
 
 /* Small inline play icon next to sentence on back */
 .sentence-row {
@@ -936,11 +910,6 @@ body.ra-fullscreen-open #error-banner {
    text: an unlabelled icon here would leave the slider's numbers meaningless,
    since the same value means different things per mode. */
 .hint-save-btn.saved { color: #f5a623; }
-.listen-counter-meta {
-  font-size: 11px;
-  opacity: 0.75;
-  font-variant-numeric: tabular-nums;
-}
 #card-mode-badge {
   font-size: 10px;
   font-weight: 600;
@@ -1051,7 +1020,7 @@ body.ra-fullscreen-open #error-banner {
 /* Rating buttons */
 .rating-row {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, 1fr) auto;
   gap: 8px;
 }
 
@@ -2150,7 +2119,7 @@ a.news-source-line:hover {
 }
 .answer-user  { color: var(--muted); }
 .answer-correct { color: var(--good); font-weight: 700; }
-.answer-correct .hl { color: var(--primary); }
+.answer-correct .hl { color: var(--blue-ink, #1d4ed8); }
 .ch-match  { color: var(--good);      font-weight: 700; }
 .ch-target { color: var(--primary);   font-weight: 700; }
 .ch-miss   { color: var(--muted); }
@@ -2209,11 +2178,12 @@ a.news-source-line:hover {
   vertical-align: middle;
 }
 /* Faint German translation shown inside the target word's blank as a hint */
+/* #1783: 以前是 --line-soft（边框色），深色主题下几乎看不见；改成正文色的 75%、不斜体。 */
 .wb-skel-blank.wb-de-hint {
-  color: var(--line-soft, #c2c2c2);
-  font-weight: 400;
-  font-size: 14px;
-  font-style: italic;
+  color: color-mix(in srgb, var(--text) 75%, transparent);
+  font-weight: 500;
+  font-size: 15px;
+  font-style: normal;
   letter-spacing: 0;
 }
 .word-bank-tokens {

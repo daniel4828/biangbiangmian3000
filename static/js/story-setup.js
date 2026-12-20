@@ -1592,8 +1592,9 @@ function openReviewRatePicker() {
   if (!btn) return;
   const el = _rrp.el || _rrpBuild();
   document.body.appendChild(el);
-  // Unter dem Knopf, aber im Bildschirm (auf dem Handy fast volle Breite).
-  const r = btn.getBoundingClientRect();
+  // Unter dem ⋯-Knopf (der Menüpunkt selbst ist dann schon zu, #1783),
+  // aber im Bildschirm (auf dem Handy fast volle Breite).
+  const r = (document.getElementById('review-card-menu-wrap') || btn).getBoundingClientRect();
   const w = Math.min(340, window.innerWidth - 16);
   el.style.width = `${w}px`;
   el.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))}px`;
@@ -1629,23 +1630,13 @@ function _updateListenCounters() {
   });
 }
 
-function _syncReviewAudioClasses() {
-  const w = document.getElementById('review-audio');
-  if (!w) return;
-  const play = document.getElementById('meta-play-btn');
-  const rate = document.getElementById('review-rate-row');
-  w.classList.toggle('has-play', !!play && play.style.display !== 'none');
-  w.classList.toggle('has-rate', !!rate && rate.style.display !== 'none');
-}
-
-// 语速行和 Listen 按钮同进同出：能听才有必要选速度；用户可在设置里关掉（#1776）。
+// ⋯ 菜单里的语速项：能听才有必要选速度；用户可在设置里关掉（#1776/#1783）。
 function _setReviewRateVisible(visible) {
   const show = visible && _reviewSpeedControlEnabled();
-  const row = document.getElementById('review-rate-row');
-  if (row) row.style.display = show ? 'flex' : 'none';
+  const item = document.getElementById('review-rate-btn');
+  if (item) item.style.display = show ? '' : 'none';
   if (!show) closeReviewRatePicker();
   if (show) _syncReviewRateUI();
-  _syncReviewAudioClasses();
 }
 
 // 把速度拉回已存的默认值，同 _initWordBankSlider() 的行为——当场调的值不跟到

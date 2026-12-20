@@ -196,6 +196,9 @@
                   <div class="wd-card-menu-wrap" id="review-card-menu-wrap">
                     <button class="wd-menu-btn" onclick="toggleReviewCardMenu(event)" aria-label="Card menu" aria-haspopup="menu">⋯</button>
                     <div class="wd-card-menu" id="review-card-menu" style="display:none">
+                      <!-- #1783：语速在 ⋯ 菜单里；只有能听、且设置里开了才显示。点开是速度选择器（#1704）。 -->
+                      <button class="wd-menu-item" id="review-rate-btn" style="display:none" aria-haspopup="dialog"
+                              onclick="toggleReviewCardMenu(event); toggleReviewRatePicker(event)">Playback speed <span id="review-rate-pct" class="wd-menu-meta">1×</span></button>
                       <!-- Phones only (T61): the Session chip is not in the compact header there. -->
                       <button class="wd-menu-item review-phone-only" onclick="openSessionSummary()">Session summary</button>
                       <button class="wd-menu-item review-phone-only" onclick="toggleReviewCardMenu(event); undoReview()">Undo last rating</button>
@@ -211,23 +214,6 @@
             <div class="card-head-row">
               <!-- Story info: sentence count + topic (clickable → full story) -->
               <div id="story-info-row" style="display:none" onclick="openStoryModal()" title="View full story"></div>
-              <!-- 音频（#1123、#1776）：Listen 按钮和语速分段放在第二行右侧，正面和背面共用。
-                   步进 0.05，因为 Daniel 要的是 0.9 这种下拉框给不了的值。 -->
-              <div class="review-audio" id="review-audio">
-              <button type="button" id="meta-play-btn" class="review-audio-play" onclick="playSentence()" style="display:none" title="Play audio again" aria-label="Play audio again">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h2.5L8 3v10L4.5 10H2z"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5"/></svg>
-                <span class="review-audio-label">Listen</span>
-                <span class="listen-counter-meta" id="listen-counter-meta" style="display:none"></span>
-              </button>
-              <div id="review-rate-row" class="review-rate-compact" style="display:none">
-                <!-- #1704：一个大号药丸按钮，点开是 Spotify 式速度选择器（同 lernapp 播放器）：
-                     大号数值 + 可滑动的刻度尺 + 圆形快捷键 + ☆ 存为该语言默认值。 -->
-                <button type="button" id="review-rate-btn" class="review-rate-pill"
-                        onclick="toggleReviewRatePicker(event)" title="Playback speed" aria-haspopup="dialog">
-                  <span id="review-rate-pct">1×</span>
-                </button>
-              </div>
-              </div>
             </div>
           </div>
 
@@ -313,9 +299,12 @@
               <button id="sentence-reasoning-btn-front" class="sentence-reasoning-btn" title="为什么选这句? (快捷键: g)" onclick="openReasoning()">💡</button>
             </div>
             <div class="front-actions-row">
-              <button type="button" class="reveal-btn" id="reveal-btn" onclick="revealAnswer()">Show Answer</button>
               <button type="button" class="front-newsentence-btn" id="new-sentence-btn" onclick="requeueNewSentence()" aria-label="New sentence"
                       title="New sentence (5) — show this card again in ~1 min with a freshly generated sentence (not a rating, no scheduling change)">🔄</button>
+              <button type="button" class="reveal-btn" id="reveal-btn" onclick="revealAnswer()">Show Answer</button>
+              <!-- #1783：再听一遍，放在底栏（正面只在 Listening 显示）。 -->
+              <button type="button" class="dock-play-btn" id="meta-play-btn" onclick="playSentence()" style="display:none"
+                      title="Play audio again" aria-label="Play audio again"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h2.5L8 3v10L4.5 10H2z"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5"/><path d="M12.5 3.5a6.5 6.5 0 0 1 0 9"/></svg></button>
             </div>
             <!-- Listening: hint slider lives below Show Answer so it doesn't
                  push the sentence/button down as its width changes (#1033). -->
@@ -446,6 +435,8 @@
               <button type="button" class="r-btn r-hard"  onclick="rate(2)" aria-label="Hard">Hard<small id="int-2"></small></button>
               <button type="button" class="r-btn r-good"  onclick="rate(3)" aria-label="Good">Good<small id="int-3"></small></button>
               <button type="button" class="r-btn r-easy"  onclick="rate(4)" aria-label="Easy">Easy<small id="int-4"></small></button>
+              <button type="button" class="dock-play-btn" id="back-play-btn" onclick="playSentence()"
+                      title="Play audio again" aria-label="Play audio again"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h2.5L8 3v10L4.5 10H2z"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5"/><path d="M12.5 3.5a6.5 6.5 0 0 1 0 9"/></svg></button>
             </div>
             <!-- Optional second rating: conjugation pattern right/wrong (Spanish verb slots) -->
             <div class="conj-rating-row" id="conj-rating-row" style="display:none">
