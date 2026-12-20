@@ -325,7 +325,6 @@ class _FakeCommunicate:
 def real_tts(tmp_path, monkeypatch):
     monkeypatch.setattr(tts, "_ensure_cached", _REAL_ENSURE_CACHED)
     monkeypatch.setattr(tts, "TTS_CACHE_DIR", str(tmp_path / "ttscache"))
-    monkeypatch.setattr(tts, "_hot", set())
     monkeypatch.setattr(tts.edge_tts, "Communicate", _FakeCommunicate)
     _FakeCommunicate.calls = 0
 

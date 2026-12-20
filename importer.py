@@ -33,6 +33,14 @@ _HANZI_RE = re.compile(r'[\u4e00-\u9fff\u3400-\u4dbf]')
 _CONFLICT_FIELDS = ("pinyin", "definition", "traditional")
 
 
+# libyaml's C loader parses ~10x faster than the pure-Python one (#1752).
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def _load_yaml(text: str):
+    return yaml.load(text, Loader=_YAML_LOADER)
+
+
 def _format_yaml_error(e: yaml.YAMLError, filename: str = None) -> dict:
     """Return a structured, human-readable YAML error dict.
 
@@ -94,7 +102,7 @@ def import_yaml_file(filepath: str, deck_path: list[str]) -> dict:
     try:
         with open(filepath, "r", encoding="utf-8") as f:
             raw = f.read()
-        data = yaml.safe_load(fix_yaml_content(raw))
+        data = _load_yaml(fix_yaml_content(raw))
     except yaml.YAMLError as e:
         # A YAML error message quotes the offending text: DEBUG only (T71).
         logger.error("YAML parse error in %s", os.path.basename(filepath))
@@ -135,7 +143,7 @@ def import_yaml_content(content: str, parent_deck_id: int,
                    so a word can be staged for a future daily deck (#636).
     """
     try:
-        data = yaml.safe_load(fix_yaml_content(content))
+        data = _load_yaml(fix_yaml_content(content))
     except yaml.YAMLError as e:
         logger.error("YAML parse error in upload")
         logger.debug("YAML parse error detail: %s", e)
@@ -174,7 +182,7 @@ def preview_yaml_content(content: str) -> dict:
         }
     """
     try:
-        data = yaml.safe_load(fix_yaml_content(content))
+        data = _load_yaml(fix_yaml_content(content))
     except yaml.YAMLError as e:
         return {
             "entries": [], "conflicts": [],
@@ -725,195 +733,198 @@ def _import_entries(entries: list, deck_ids: dict, source: str, label: str,
 
     for entry in entries:
       try:
-        if lang != "zh":
-            entry = _normalize_romance_entry(entry, lang)
+        # One transaction per entry (#1752): ~20 separate commits per word
+        # before, and a failing entry left half its rows behind.
+        with database.transaction():
+          if lang != "zh":
+              entry = _normalize_romance_entry(entry, lang)
 
-        yaml_type = entry.get("type", "")
-        note_type = NOTE_TYPE_MAP.get(yaml_type)
+          yaml_type = entry.get("type", "")
+          note_type = NOTE_TYPE_MAP.get(yaml_type)
 
-        if note_type is None:
-            logger.debug("SKIP %s: unknown type %r", label, yaml_type)
-            continue
+          if note_type is None:
+              logger.debug("SKIP %s: unknown type %r", label, yaml_type)
+              continue
 
-        # Grammar entries go to grammar_points table, not entries — no cards created
-        if note_type == "grammar":
-            if _import_grammar_entry(entry, label):
-                imported += 1
-            else:
-                skipped_invalid += 1
-            continue
+          # Grammar entries go to grammar_points table, not entries — no cards created
+          if note_type == "grammar":
+              if _import_grammar_entry(entry, label):
+                  imported += 1
+              else:
+                  skipped_invalid += 1
+              continue
 
-        word_zh = entry.get("simplified", "").strip()
-        if not word_zh:
-            skipped_invalid += 1
-            continue
+          word_zh = entry.get("simplified", "").strip()
+          if not word_zh:
+              skipped_invalid += 1
+              continue
 
-        if lang == "zh":
-            stripped = _strip_ellipsis(word_zh)
-            if stripped != word_zh:
-                logger.debug("STRIP %s: ellipsis stripped from %r → %r", label, word_zh, stripped)
-                word_zh = stripped
+          if lang == "zh":
+              stripped = _strip_ellipsis(word_zh)
+              if stripped != word_zh:
+                  logger.debug("STRIP %s: ellipsis stripped from %r → %r", label, word_zh, stripped)
+                  word_zh = stripped
 
-        warning = _validate_entry(word_zh, note_type)
-        if warning:
-            # Privacy (T71): the warning text quotes word_zh. Log only the reason
-            # (the text before the first ":") and the running count; the full
-            # message still goes into skipped_entries for the UI.
-            skipped_invalid += 1
-            logger.warning("SKIP %s: invalid entry #%d (%s)", label, skipped_invalid,
-                           warning.split(":", 1)[0])
-            skipped_entries.append({
-                "word": word_zh, "reason": warning,
-                "raw_yaml": yaml.dump(entry, allow_unicode=True, default_flow_style=False, sort_keys=False).strip(),
-            })
-            continue
+          warning = _validate_entry(word_zh, note_type)
+          if warning:
+              # Privacy (T71): the warning text quotes word_zh. Log only the reason
+              # (the text before the first ":") and the running count; the full
+              # message still goes into skipped_entries for the UI.
+              skipped_invalid += 1
+              logger.warning("SKIP %s: invalid entry #%d (%s)", label, skipped_invalid,
+                             warning.split(":", 1)[0])
+              skipped_entries.append({
+                  "word": word_zh, "reason": warning,
+                  "raw_yaml": yaml.dump(entry, allow_unicode=True, default_flow_style=False, sort_keys=False).strip(),
+              })
+              continue
 
-        # Per-card config (frontend overrides)
-        card_cfg = card_configs.get(word_zh, {})
+          # Per-card config (frontend overrides)
+          card_cfg = card_configs.get(word_zh, {})
 
-        # Respect per-card include flag (defaults to True)
-        if not card_cfg.get("include", True):
-            logger.debug("SKIP %s: excluded by user config", word_zh)
-            continue
+          # Respect per-card include flag (defaults to True)
+          if not card_cfg.get("include", True):
+              logger.debug("SKIP %s: excluded by user config", word_zh)
+              continue
 
-        # YAML-level codeword fields (generated by de-zh-bot skill)
-        yaml_categories = entry.get("categories")   # e.g. ["creating"] or ["creating", "listening"]
-        yaml_deck_hint = entry.get("deck_hint")     # e.g. "B"
+          # YAML-level codeword fields (generated by de-zh-bot skill)
+          yaml_categories = entry.get("categories")   # e.g. ["creating"] or ["creating", "listening"]
+          yaml_deck_hint = entry.get("deck_hint")     # e.g. "B"
 
-        # deck_hint from YAML takes priority over card_cfg.deck_path
-        card_deck_path = yaml_deck_hint or card_cfg.get("deck_path")
-        if card_deck_path:
-            if card_deck_path not in _deck_path_cache:
-                try:
-                    pid = database.get_or_create_deck_path(card_deck_path)
-                    parent = database.get_deck(pid)
-                    leaf_name = parent["name"] if parent else card_deck_path.split("::")[-1]
-                    _deck_path_cache[card_deck_path] = _make_leaf_decks(leaf_name, pid)
-                except Exception as e:
-                    logger.warning("deck_path failed (%s), using default", type(e).__name__)
-                    _deck_path_cache[card_deck_path] = deck_ids
-            target_deck_ids = _deck_path_cache[card_deck_path]
-        else:
-            target_deck_ids = deck_ids
+          # deck_hint from YAML takes priority over card_cfg.deck_path
+          card_deck_path = yaml_deck_hint or card_cfg.get("deck_path")
+          if card_deck_path:
+              if card_deck_path not in _deck_path_cache:
+                  try:
+                      pid = database.get_or_create_deck_path(card_deck_path)
+                      parent = database.get_deck(pid)
+                      leaf_name = parent["name"] if parent else card_deck_path.split("::")[-1]
+                      _deck_path_cache[card_deck_path] = _make_leaf_decks(leaf_name, pid)
+                  except Exception as e:
+                      logger.warning("deck_path failed (%s), using default", type(e).__name__)
+                      _deck_path_cache[card_deck_path] = deck_ids
+              target_deck_ids = _deck_path_cache[card_deck_path]
+          else:
+              target_deck_ids = deck_ids
 
-        word = _build_word_dict(entry, source=source, note_type=note_type, lang=lang)
-        word_id = database.insert_word(word)  # INSERT OR IGNORE → always get id
+          word = _build_word_dict(entry, source=source, note_type=note_type, lang=lang)
+          word_id = database.insert_word(word)  # INSERT OR IGNORE → always get id
 
-        if database.word_has_cards(word_id):
-            dup_action = card_cfg.get("duplicate_action", "skip")
-            if dup_action == "reset":
-                n = database.reset_card_progress(word_id)
-                logger.info("RESET %s: word #%s — reset %d card(s)", label, word_id, n)
-                imported += 1
-                imported_words.append(word_zh)
-            elif dup_action == "move":
-                move_target = card_cfg.get("move_target")
-                move_cats = card_cfg.get("move_categories") or None
-                if move_target:
-                    try:
-                        pid = database.get_or_create_deck_path(move_target)
-                        parent = database.get_deck(pid)
-                        leaf_name = parent["name"] if parent else move_target.split("::")[-1]
-                        move_deck_ids = _make_leaf_decks(leaf_name, pid)
-                    except Exception as e:
-                        logger.warning("MOVE %s: word #%s — deck_path failed (%s), skipping",
-                                       label, word_id, type(e).__name__)
-                        skipped_duplicate += 1
-                        skipped_entries.append({"word": word_zh, "reason": f"move target failed: {e}"})
-                        continue
-                    n = database.move_cards_to_deck(word_id, move_deck_ids, move_cats)
-                    logger.info("MOVE %s: word #%s (cats=%r) — moved %d card(s)",
-                                label, word_id, move_cats, n)
-                    imported += 1
-                    imported_words.append(word_zh)
-                else:
-                    logger.warning("MOVE %s: word #%s — no move_target specified, skipping", label, word_id)
-                    skipped_duplicate += 1
-                    skipped_entries.append({"word": word_zh, "reason": "move_target missing"})
-            else:
-                skipped_duplicate += 1
-                skipped_entries.append({"word": word_zh, "reason": "already in deck"})
-            # Always process word_analyses (all types) so components stay linked (Chinese-only)
-            if lang == "zh":
-                for pos, analysis in enumerate(entry.get("word_analyses") or []):
-                    if analysis.get("char_only"):
-                        _process_char_only_component(analysis, word_id, pos, source)
-                    elif analysis.get("type") in NOTE_TYPE_MAP:
-                        _process_component(analysis, word_id, pos, source, resolutions, custom_fields)
-            continue
+          if database.word_has_cards(word_id):
+              dup_action = card_cfg.get("duplicate_action", "skip")
+              if dup_action == "reset":
+                  n = database.reset_card_progress(word_id)
+                  logger.info("RESET %s: word #%s — reset %d card(s)", label, word_id, n)
+                  imported += 1
+                  imported_words.append(word_zh)
+              elif dup_action == "move":
+                  move_target = card_cfg.get("move_target")
+                  move_cats = card_cfg.get("move_categories") or None
+                  if move_target:
+                      try:
+                          pid = database.get_or_create_deck_path(move_target)
+                          parent = database.get_deck(pid)
+                          leaf_name = parent["name"] if parent else move_target.split("::")[-1]
+                          move_deck_ids = _make_leaf_decks(leaf_name, pid)
+                      except Exception as e:
+                          logger.warning("MOVE %s: word #%s — deck_path failed (%s), skipping",
+                                         label, word_id, type(e).__name__)
+                          skipped_duplicate += 1
+                          skipped_entries.append({"word": word_zh, "reason": f"move target failed: {e}"})
+                          continue
+                      n = database.move_cards_to_deck(word_id, move_deck_ids, move_cats)
+                      logger.info("MOVE %s: word #%s (cats=%r) — moved %d card(s)",
+                                  label, word_id, move_cats, n)
+                      imported += 1
+                      imported_words.append(word_zh)
+                  else:
+                      logger.warning("MOVE %s: word #%s — no move_target specified, skipping", label, word_id)
+                      skipped_duplicate += 1
+                      skipped_entries.append({"word": word_zh, "reason": "move_target missing"})
+              else:
+                  skipped_duplicate += 1
+                  skipped_entries.append({"word": word_zh, "reason": "already in deck"})
+              # Always process word_analyses (all types) so components stay linked (Chinese-only)
+              if lang == "zh":
+                  for pos, analysis in enumerate(entry.get("word_analyses") or []):
+                      if analysis.get("char_only"):
+                          _process_char_only_component(analysis, word_id, pos, source)
+                      elif analysis.get("type") in NOTE_TYPE_MAP:
+                          _process_component(analysis, word_id, pos, source, resolutions, custom_fields)
+              continue
 
-        # Examples
-        for i, ex in enumerate(entry.get("examples") or []):
-            database.insert_word_example(
-                word_id=word_id,
-                example_zh=ex.get("zh", ""),
-                example_pinyin=ex.get("pinyin"),
-                example_en=ex.get("english"),
-                example_de=ex.get("de"),
-                position=i,
-                example_type="example",
-            )
+          # Examples
+          for i, ex in enumerate(entry.get("examples") or []):
+              database.insert_word_example(
+                  word_id=word_id,
+                  example_zh=ex.get("zh", ""),
+                  example_pinyin=ex.get("pinyin"),
+                  example_en=ex.get("english"),
+                  example_de=ex.get("de"),
+                  position=i,
+                  example_type="example",
+              )
 
-        # Similar sentences (sentence entries only)
-        if note_type == "sentence":
-            for i, ss in enumerate(entry.get("similar_sentences") or []):
-                zh = (ss.get("zh") or "").strip()
-                if not zh:
-                    continue
-                database.insert_word_example(
-                    word_id=word_id,
-                    example_zh=zh,
-                    example_pinyin=ss.get("pinyin"),
-                    example_en=ss.get("english"),
-                    example_de=ss.get("de"),
-                    position=i,
-                    example_type="similar",
-                )
+          # Similar sentences (sentence entries only)
+          if note_type == "sentence":
+              for i, ss in enumerate(entry.get("similar_sentences") or []):
+                  zh = (ss.get("zh") or "").strip()
+                  if not zh:
+                      continue
+                  database.insert_word_example(
+                      word_id=word_id,
+                      example_zh=zh,
+                      example_pinyin=ss.get("pinyin"),
+                      example_en=ss.get("english"),
+                      example_de=ss.get("de"),
+                      position=i,
+                      example_type="similar",
+                  )
 
-        # Synonyms / antonyms — language-neutral (fr synonyms use the same
-        # word/meaning keys, issue #596)
-        _process_word_relations(entry, word_id)
+          # Synonyms / antonyms — language-neutral (fr synonyms use the same
+          # word/meaning keys, issue #596)
+          _process_word_relations(entry, word_id)
 
-        # Verb conjugations (fr/es and future conjugating languages, issue #596)
-        _process_conjugations(entry, word_id)
+          # Verb conjugations (fr/es and future conjugating languages, issue #596)
+          _process_conjugations(entry, word_id)
 
-        # Noun/adjective inflected forms — plural, gender agreement (issue #805)
-        _process_forms(entry, word_id)
+          # Noun/adjective inflected forms — plural, gender agreement (issue #805)
+          _process_forms(entry, word_id)
 
-        # The following processors handle Chinese-only YAML fields (characters,
-        # measure words, grammar structures, word_analyses components).
-        if lang == "zh":
-            # Legacy: top-level `characters:` on vocabulary entries.
-            # New format uses `word_analyses:` for all entry types (handled below).
-            if note_type == "vocabulary":
-                _process_characters(entry, word_id)
+          # The following processors handle Chinese-only YAML fields (characters,
+          # measure words, grammar structures, word_analyses components).
+          if lang == "zh":
+              # Legacy: top-level `characters:` on vocabulary entries.
+              # New format uses `word_analyses:` for all entry types (handled below).
+              if note_type == "vocabulary":
+                  _process_characters(entry, word_id)
 
-            # Measure words (量词)
-            _process_measure_words(entry, word_id)
+              # Measure words (量词)
+              _process_measure_words(entry, word_id)
 
-            # Grammar structures (sentence entries)
-            if note_type == "sentence":
-                _process_grammar_structures(entry, word_id)
+              # Grammar structures (sentence entries)
+              if note_type == "sentence":
+                  _process_grammar_structures(entry, word_id)
 
-            # Component word_analyses (sentences / chengyu / expressions)
-            for pos, analysis in enumerate(entry.get("word_analyses") or []):
-                if analysis.get("char_only"):
-                    _process_char_only_component(analysis, word_id, pos, source)
-                elif analysis.get("type") in NOTE_TYPE_MAP:
-                    _process_component(analysis, word_id, pos, source, resolutions)
+              # Component word_analyses (sentences / chengyu / expressions)
+              for pos, analysis in enumerate(entry.get("word_analyses") or []):
+                  if analysis.get("char_only"):
+                      _process_char_only_component(analysis, word_id, pos, source)
+                  elif analysis.get("type") in NOTE_TYPE_MAP:
+                      _process_component(analysis, word_id, pos, source, resolutions)
 
-        # categories field from YAML overrides card_cfg.suspended (frontend has final say)
-        if yaml_categories and not card_cfg.get("suspended"):
-            all_cats = ("reading", "listening", "creating")
-            active = set(yaml_categories)
-            suspended_states = {cat: cat not in active for cat in all_cats}
-            logger.info("CATEGORIES %s: word #%s active=%r", label, word_id, list(active))
-        else:
-            suspended_states = card_cfg.get("suspended") or None
-        _create_cards(word_id, target_deck_ids, suspended_states, word_zh=word_zh,
-                      due_offset_days=due_offset_days)
-        imported += 1
-        imported_words.append(word_zh)
+          # categories field from YAML overrides card_cfg.suspended (frontend has final say)
+          if yaml_categories and not card_cfg.get("suspended"):
+              all_cats = ("reading", "listening", "creating")
+              active = set(yaml_categories)
+              suspended_states = {cat: cat not in active for cat in all_cats}
+              logger.info("CATEGORIES %s: word #%s active=%r", label, word_id, list(active))
+          else:
+              suspended_states = card_cfg.get("suspended") or None
+          _create_cards(word_id, target_deck_ids, suspended_states, word_zh=word_zh,
+                        due_offset_days=due_offset_days)
+          imported += 1
+          imported_words.append(word_zh)
 
       except Exception as _entry_exc:
         _entry_word = entry.get("simplified") or entry.get("word_zh") or repr(entry)[:60]

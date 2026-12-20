@@ -620,23 +620,6 @@ def daily_target_new_counts(conn=None) -> dict:
         conn = get_db()
     try:
         return {}  # #1412: aufgefüllte Karten zählen wie normale neue Karten
-        ids = daily_target_card_ids(conn)
-        if not ids:
-            return {}
-        ph = ','.join('?' * len(ids))
-        today = anki_today().isoformat()
-        rows = conn.execute(
-            f"""SELECT deck_id,category,COUNT(*) AS n FROM cards
-                WHERE id IN ({ph}) AND state='new' AND deleted_at IS NULL
-                AND due<=? AND (buried_until IS NULL OR buried_until<?)
-                GROUP BY deck_id,category""", [*ids, today, today])
-        decks = [dict(r) for r in conn.execute('SELECT * FROM decks')]
-        blocked = _blocked_decks(decks, anki_today())
-        deck_map = {d['id']: d for d in decks}
-        presets = {r['id']: dict(r) for r in conn.execute('SELECT * FROM deck_presets')}
-        return {(r['deck_id'], r['category']): r['n'] for r in rows
-                if r['deck_id'] not in blocked and r['deck_id'] in deck_map
-                and presets[deck_map[r['deck_id']]['preset_id']].get(r['category'] + '_enabled', 1)}
     finally:
         if own_conn:
             conn.close()

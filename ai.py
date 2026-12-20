@@ -28,7 +28,6 @@ import codex_quota
 import codex_sub
 import database
 import gapped
-import lang_detect
 import languages
 import limits
 import log_privacy
@@ -155,18 +154,6 @@ _STORY_LOG_MAX = 200
 def reset_story_log(key: str | None) -> None:
     if key:
         _story_log.pop(key, None)
-
-
-def log_progress(key: str | None, line: str) -> None:
-    """Append one Chinese log line for the loading screen, and mirror it to the
-    server log so the same trace is available in journalctl after the fact."""
-    # Privacy (T71): these lines can name words — DEBUG only.
-    logger.debug("story-log  %s", line)
-    if not key:
-        return
-    lines = _story_log.setdefault(key, [])
-    lines.append(line)
-    del lines[:-_STORY_LOG_MAX]
 
 
 # ---------------------------------------------------------------------------
@@ -1562,20 +1549,6 @@ def _apply_tense_translations(todo: list[dict], results: list[dict | None]) -> N
             done += 1
     if todo:
         logger.info("tense translation: %d/%d sentences", done, len(todo))
-
-
-def _retranslate_tense_sentences(sentences: list[dict], progress_key: str | None = None,
-                                 lang: str = "zh") -> None:
-    """Replace Google's German of every slotted sentence (verb_slot set) by an
-    LLM translation that keeps the tense (#1481). In place; a sentence whose
-    LLM translation fails keeps Google's. No-op when the setting is off."""
-    try:
-        todo, results = _compute_tense_translations(sentences, progress_key, lang)
-        _apply_tense_translations(todo, results)
-    except (StoryCancelled, BudgetExceeded):
-        raise
-    except Exception as e:
-        logger.warning("_retranslate_tense_sentences skipped — %s", e)
 
 
 def _translate_story_sentences(parsed: list[dict], progress_key: str | None = None,
@@ -3532,25 +3505,6 @@ def _fill_translations(sentences: list[dict], progress_key: str | None = None,
             s.setdefault("sentence_fr", "")
 
 
-def _fallback_sentences(cards: list[dict], lang: str = "zh") -> list[dict]:
-    """Minimal sentences used when the AI response cannot be parsed."""
-    def card_lang(c: dict) -> str:
-        return (c.get("word_lang") or "zh") if lang == MULTI_LANG else lang
-
-    result = [
-        {
-            "word_ids": [c["word_id"]],
-            "sentence_zh": languages.fallback_sentence(c["word_zh"], card_lang(c)),
-            "sentence_en": "",
-            "sentence_de": "",
-            "sentence_fr": "",
-        }
-        for c in cards
-    ]
-    _fill_translations(result, lang=lang)
-    return result
-
-
 _FIX_BATCH = 25  # words per DeepSeek call
 # word_ids already sent to fix_definition_commas. Word ids are per database, so
 # this is account-scoped (#1748, T40): Ben's word 5 is not Alice's word 5.
@@ -3987,17 +3941,6 @@ _ROMANCE_ARTICLE_PREFIXES = {
     "fr": ("le ", "la ", "les ", "un ", "une ", "des ", "du ", "de la ", "de l'", "l'"),
     "es": ("el ", "la ", "los ", "las ", "un ", "una ", "unos ", "unas ", "del ", "al "),
 }
-
-
-def _card_surface_forms(card: dict, lang: str) -> list[str]:
-    """Every surface form that counts as "this card's word" in `lang`.
-
-    Thin wrapper around database.surface_forms() — the lookup itself moved to
-    database/entries.py (issue #903) so the review-card cloze UI can reuse it
-    (via a `word_forms` field attached in database/cards.py) instead of the
-    frontend doing bare substring matching against unconjugated headwords.
-    """
-    return database.surface_forms(card.get("word_id"), card.get("word_zh") or "", lang)
 
 
 def _word_match(word_zh: str, sentence_zh: str, lang: str = "zh") -> bool:

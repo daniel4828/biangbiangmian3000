@@ -909,9 +909,9 @@ def _init_db_impl() -> None:
     # no explicit pregen rows and falls back to database.get_recent_story_keys(),
     # i.e. whatever was actually reviewed most recently.
 
-    # The podcast_config seeding (#479, #485, #486, #495, #510, #497) and the
-    # podcast_feeds migration (#502) were removed (#1748): the podcast feature
-    # is gone, its tables and rows stay untouched.
+    # The tables of the removed podcast/knowledge/mailbox/book/audio features
+    # were dropped from schema.sql in #1752; existing databases lose them via
+    # deploy/alte-daten-loeschen.sh. init_db() must never touch them.
 
     # pregen_enabled seeding (issue #528): the master switch for morning
     # pre-generation. Unconditional INSERT OR IGNORE so existing
@@ -929,82 +929,7 @@ def _init_db_impl() -> None:
         "INSERT OR IGNORE INTO app_settings (key, value) VALUES ('day_cutoff_hour', '5')")
     conn.commit()
 
-    # -- archiviert (#1748): Funktion entfernt, Daten bleiben --
-    # Structure-only migrations (ALTER TABLE ADD COLUMN / CREATE INDEX) of the
-    # archived podcast/mailbox tables stay so that an existing database and a
-    # fresh one end up with the same schema. No data is written here.
-    # podcast_episodes column migrations (issue #486 transcript_source; #497
-    # audio_url/duration_seconds for the RSS-direct pipeline).
-    if "podcast_episodes" in existing:
-        pe_cols = {r["name"] for r in conn.execute("PRAGMA table_info(podcast_episodes)").fetchall()}
-        if "transcript_source" not in pe_cols:
-            conn.execute("ALTER TABLE podcast_episodes ADD COLUMN transcript_source TEXT")
-        if "audio_url" not in pe_cols:
-            conn.execute("ALTER TABLE podcast_episodes ADD COLUMN audio_url TEXT")
-        if "duration_seconds" not in pe_cols:
-            conn.execute("ALTER TABLE podcast_episodes ADD COLUMN duration_seconds INTEGER")
-        if "transcript_de" not in pe_cols:
-            conn.execute("ALTER TABLE podcast_episodes ADD COLUMN transcript_de TEXT")
-        if "processing_started_at" not in pe_cols:
-            conn.execute("ALTER TABLE podcast_episodes ADD COLUMN processing_started_at TEXT")
-        if "summary_zh" not in pe_cols:
-            conn.execute("ALTER TABLE podcast_episodes ADD COLUMN summary_zh TEXT")
-        if "kind" not in pe_cols:
-            conn.execute("ALTER TABLE podcast_episodes ADD COLUMN kind TEXT NOT NULL DEFAULT 'podcast'")
-        if "title_en" not in pe_cols:
-            conn.execute("ALTER TABLE podcast_episodes ADD COLUMN title_en TEXT")
-        if "china_critical" not in pe_cols:
-            conn.execute("ALTER TABLE podcast_episodes ADD COLUMN "
-                         "china_critical INTEGER NOT NULL DEFAULT 0")
-        # #935 (umbrella #934): metadata the unified material list sorts and
-        # filters on. See schema.sql for what each one means.
-        for _col, _decl in (("processed_at", "TEXT"), ("author", "TEXT"),
-                            ("platform", "TEXT"), ("manual_fields", "TEXT"),
-                            ("archived_at", "TEXT")):
-            if _col not in pe_cols:
-                conn.execute(f"ALTER TABLE podcast_episodes ADD COLUMN {_col} {_decl}")
-        # #960: which mail this row was ingested from, so the mailbox list
-        # can mark rows "already processed" from the envelope alone.
-        if "mail_message_id" not in pe_cols:
-            conn.execute("ALTER TABLE podcast_episodes ADD COLUMN mail_message_id TEXT")
-        conn.commit()
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_mail_message_id "
-                 "ON podcast_episodes(mail_message_id)")
-
-    # #968: blocked senders. mail_senders is younger than the app, but a
-    # database created between #960 and #968 already has the table without
-    # this column.
-    if "mail_senders" in existing:
-        ms_cols = {r["name"] for r in conn.execute("PRAGMA table_info(mail_senders)").fetchall()}
-        if "blocked" not in ms_cols:
-            conn.execute("ALTER TABLE mail_senders ADD COLUMN "
-                         "blocked INTEGER NOT NULL DEFAULT 0")
-            conn.commit()
-        # #997: when the switch was turned on. Left NULL on existing rows —
-        # there is no honest value to backfill, and NULL already means
-        # "no lower bound from the subscription itself", which is what the
-        # already-subscribed senders were effectively running under.
-        if "auto_since" not in ms_cols:
-            conn.execute("ALTER TABLE mail_senders ADD COLUMN auto_since TEXT")
-            conn.commit()
-
-    # The mail_senders seeding (#960) was removed (#1748) with the mailbox.
-
-    # The processed_at index lives here, not in schema.sql: schema.sql runs in
-    # phase 2, before the ALTER TABLE above, so on a pre-existing database the
-    # column doesn't exist yet at that point and the CREATE INDEX would fail.
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_processed_at "
-                 "ON podcast_episodes(processed_at)")
-
-    # The #935 backfill of processed_at/platform was removed (#1748): archived
-    # data must never be modified by startup.
-
-    # The one-time knowledge search index build (#939) and the 'Read Later'
-    # list seeding (#940) were removed (#1748) with the knowledge base.
     conn.commit()
-
-    # The marker-guarded purge of legacy YouTube rows (#497, #688) was removed
-    # (#1748): archived material must never be modified by startup.
 
     # One-time migration (#803): entry_conjugations -> entry_forms. entry_forms
     # generalizes the old tense x person grid to also cover noun/adjective
@@ -1055,10 +980,6 @@ def _init_db_impl() -> None:
             "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('backfilled_leeched_at', '1')")
         conn.commit()
 
-    # The one-time cache flush of renditions/fulltexts/book pages (#1001) and
-    # the transcript rewrite (#500) were removed (#1748): archived data must
-    # never be modified by startup.
-
     # One-time migration (#610): the old prompt_templates table held at most one
     # custom template per mode; the new prompt_presets table supports several
     # named versions per mode. Migrate any existing prompt_templates rows into
@@ -1082,20 +1003,6 @@ def _init_db_impl() -> None:
 
     # The rename of prompt_presets.mode 'podcast' -> 'knowledge' (#654) was
     # removed (#1748): both modes are gone, existing preset rows stay as they are.
-
-    # Structure-only migration (archiviert, #1748: audio_tracks is kept data).
-    # (#1049, phase 2 of the #1047 read-along umbrella):
-    # audio_tracks needs the plain source text used as the alignment anchor
-    # so the frontend can map cue char_start/char_end onto the rendered,
-    # annotated HTML it actually displays. Idempotent (PRAGMA table_info
-    # check) — deploy.sh runs init_db() every ~2 minutes on the server.
-    audio_tracks_cols = {r["name"] for r in conn.execute("PRAGMA table_info(audio_tracks)").fetchall()}
-    if "source_text" not in audio_tracks_cols:
-        conn.execute("ALTER TABLE audio_tracks ADD COLUMN source_text TEXT")
-        conn.commit()
-
-    # The startup reset of audio_jobs left 'running' (#1053) was removed
-    # (#1748): archived data must never be modified by startup.
 
     # Classic scheduling defaults for a brand-new member database (#1750). Runs
     # after all migrations and seeding, so nothing can overwrite it afterwards.

@@ -246,7 +246,7 @@ crontab（两行标记之间的块，幂等；其余 cron 行不动；顺带删�
 **强烈建议做异地备份**：定期把服务器上的备份 `rsync` 回本地 Mac，防止服务器本身出问题导致数据全部丢失：
 
 ```bash
-# 在本地 Mac 上运行（可以加进 backup.sh 或单独写一个 cron）
+# 在本地运行（单独写一个 cron）
 rsync -avz biang@<服务器IP>:/home/biang/biangbiangmian3000/data/backups/ ~/Documents/biangbiangmian3000/data/remote_backups/
 ```
 

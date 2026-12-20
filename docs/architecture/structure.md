@@ -47,7 +47,7 @@
 │
 │   # ── AI、内容与语音 ──
 ├── ai.py                  # AI 提供商调用（每种提示词类型一个函数）
-├── （podcast.py / knowledge/ / audio/ / audio_worker.py / books/ 已于 #1748 删除，表和数据留在库里；历史设计见 `docs/architecture/knowledge.md`、`audio.md`）
+├── （podcast.py / knowledge/ / audio/ / audio_worker.py / books/ 已于 #1748 删除；表和数据由 `deploy/alte-daten-loeschen.sh` 删除（#1752）；历史设计见 `docs/architecture/knowledge.md`）
 ├── annotate/              # 生词标注分派（#804，原为知识库用）：__init__.py 按 languages 的 annotator 字段分派，zh 走 zh_annotate（原样不动），romance.py 是法语/西语实现（entry_forms 精确匹配，零词干还原）+ stopwords_fr/es.txt 功能词表
 ├── verb_grammar/          # 每种语言的动词语法（#1717）：es/fr + *_patterns + labels；引擎在 verb_slots/conj_patterns
 ├── verb_slots.py          # 动词时态×人称轮换（#1295，es/fr）：为动词卡挑最少用过的槽位，故事句子必须用该变位形
@@ -66,7 +66,7 @@
 │                          #   微软 Edge 免密钥那条试过又删了（#1142→#1146）：auth 端点 404，换 UA 也一样，
 │                          #   留着只是自检里多一行红字 + 每次多一个白跑的往返。**开不了的门不是后备**
 │                          #   `GET /api/translate-selftest` 逐条通道自检，报错里带拦截页标题（诊断就是那一句）
-├── tts.py                 # edge-tts 封装（离线模式下只读缓存，#612）
+├── tts.py                 # edge-tts 封装（离线模式下只读缓存，#612；缓存保留 7 天，#1752）
 ├── app_tz.py              # 进程时区（#1456）：默认 Europe/Berlin，APP_TIMEZONE 可覆盖；database/core.py 导入即生效，不改系统时区
 ├── routes/dictionary.py   # AI 词典 API（#746）：/api/dict/lookup + 历史；结果存 dict_queries（database/dictionary.py）
 ├── review_notify.py       # 复习收尾提醒（#701）：去重 + 发信，判定在 database.due_notification_status()
@@ -83,13 +83,12 @@
 ├── deploy/                # systemd 单元、Caddyfile 示例、deploy.sh（自动部署）
 ├── scripts/               # morning_pregen.py（早晨预生成故事+TTS）、due_check.py（复习收尾提醒定时脚本，#701）、offline_sync_server.py + offline_tts_manifest.py（离线同步，#612）、fsrs_optimize.py（用 review_log 训练个人 FSRS 权重，#629）、多用户运维脚本 adopt_owner.py（收编 owner，T50）/ backup_all.py（整套备份，T80）/ restore_set.py（整套还原，T80）/ accounts.py（账号管理：邀请、找回、启停，T31）+ README
 ├── docs/yaml-format.md    # YAML 词条格式完整文档
-├── docs/knowledge-base.md # [历史] 知识库功能设计（功能已于 #1748 移除）
 └── data/
     ├── srs.db             # SQLite 数据库（生产版在服务器上！）
     ├── accounts.db        # 多用户控制数据库（`ACCOUNTS_DB`，#1748）
     ├── users/             # 非 owner 账号的数据：`<账号 id>/srs.db` 与 `files/`（`USERS_ROOT`）
     ├── books/             # [遗留] 旧版上传的 EPUB/PDF 原件（功能已移除，文件保留）
-    └── tts/               # TTS 音频缓存
+    └── tts/               # TTS 音频缓存（7 天没用过就删，scripts/prune_tts_cache.py，#1752）
 ```
 
 ---

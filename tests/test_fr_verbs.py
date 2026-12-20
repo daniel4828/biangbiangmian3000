@@ -199,7 +199,6 @@ def test_api(client):
 
 def test_story_uses_the_exact_form(tmp_db, monkeypatch):
     monkeypatch.setattr(ai, "_fill_translations", lambda parsed, progress_key=None, lang="zh": None)
-    monkeypatch.setattr(ai, "_retranslate_tense_sentences", lambda *a, **k: None)
     monkeypatch.setattr(verb_slots, "assign_slots", lambda cards, lang, **k: {
         7: {"slot": "ind_pres:1s", "form": "m'appelle", "label": "Présent · 1. Sg."}})
     seen = {}

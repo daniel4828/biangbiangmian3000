@@ -1,6 +1,6 @@
 """The e-book reader and its story mode are gone (#1748, D13).
 
-Code goes, data stays: the book* tables remain in the database, old stories
+The book* tables are no longer created (#1752); old stories
 generated in book mode (gen_params mode='book') still display, and a per-word
 Again regeneration on them falls back to a plain sentence. New generation with
 mode='book' is rejected with HTTP 400, and the /api/books routes no longer exist.
@@ -148,18 +148,14 @@ def test_book_upload_task_kind_is_not_reported(populated_db):
     assert all(t["kind"] != "book" for t in r.json()["tasks"])
 
 
-# 5. The data stays ------------------------------------------------------------
+# 5. The tables are gone (#1752) -----------------------------------------------
 
-def test_book_tables_survive_init_db(tmp_db):
-    database.init_db()          # a second run must not drop or recreate them
+def test_fresh_init_db_has_no_book_tables(tmp_db):
+    database.init_db()
     conn = database.core.get_db()
     try:
         names = {r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'")}
-        conn.execute("INSERT INTO books (title, format) VALUES ('Archiv', 'epub')")
-        conn.commit()
-        count = conn.execute("SELECT COUNT(*) FROM books").fetchone()[0]
     finally:
         conn.close()
-    assert set(BOOK_TABLES) <= names
-    assert count == 1
+    assert not (set(BOOK_TABLES) & names)

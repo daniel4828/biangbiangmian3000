@@ -15,9 +15,9 @@ logger = logging.getLogger(__name__)
 
 
 def _recipient() -> str:
-    """Env NOTIFY_EMAIL_TO first, then the archived podcast_config 'email_to'
-    row (read only, via database.get_legacy_notify_email). Empty string if
-    nothing is configured."""
+    """Env NOTIFY_EMAIL_TO first, then the app_settings key 'notify_email_to'
+    (via database.get_legacy_notify_email). Empty string if nothing is
+    configured."""
     to_addr = (os.environ.get("NOTIFY_EMAIL_TO") or "").strip()
     if to_addr:
         return to_addr

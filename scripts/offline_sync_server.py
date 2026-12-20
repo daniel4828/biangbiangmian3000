@@ -108,9 +108,6 @@ def cmd_prepare(prod_db: str, snapshot_out: str, slim: bool = True) -> None:
 _SLIM_STATEMENTS = [
     # full AI prompts + responses, only ever read by the cost page
     "DELETE FROM api_call_log",
-    # podcast transcripts are the single biggest table; the German summaries and
-    # HSK word lists are small, so they stay readable offline
-    "UPDATE podcast_episodes SET transcript_zh = NULL, transcript_de = NULL",
     # the prompt that produced each story, shown only in a debug view
     "UPDATE stories SET prompt_text = NULL",
 ]

@@ -1,19 +1,22 @@
-"""Archived content (podcasts, renditions, books, audio jobs) must never be
-modified by init_db() (#1748, T06). These tests replace the old pins of the
-startup purges: the legacy YouTube purge (#497/#688), the rendition/fulltext/
-book cache flush (#1001), the zhconv transcript rewrite (#500) and the
-audio_jobs 'running' reset (#1053)."""
+"""Tables of the removed features (podcasts, knowledge base, mailbox, e-books,
+audio) are no longer created by init_db() (#1752). A database that still has
+some of them (until deploy/alte-daten-loeschen.sh ran) must survive init_db()
+untouched: the data is only removed by that explicit script."""
 
 import pytest
 
+import database
 import database.core as core
 
-_TABLES = ("podcast_episodes", "knowledge_renditions", "knowledge_fulltexts",
-           "books", "book_renditions", "audio_jobs")
-
-# Markers of the removed one-shot steps. Deleted before the second run so that
-# a regression (re-introduced purge/flush) would fire again.
-_OLD_MARKERS = ("purged_legacy_youtube_rows", "flushed_inline_gloss_caches")
+_OBSOLETE_TABLES = (
+    "podcast_episodes", "podcast_config", "podcast_feeds", "mail_senders",
+    "knowledge_renditions", "knowledge_fulltexts", "knowledge_tags",
+    "knowledge_item_tags", "knowledge_lists", "knowledge_list_items",
+    "knowledge_chats", "knowledge_chat_messages",
+    "books", "book_pages", "book_renditions", "book_progress",
+    "book_chapters", "book_chapter_renditions",
+    "audio_tracks", "audio_jobs", "audio_progress", "audio_bookmarks",
+)
 
 
 @pytest.fixture
@@ -23,84 +26,44 @@ def db(tmp_path, monkeypatch):
     return core
 
 
-def _snapshot(conn):
-    return {
-        t: [tuple(r) for r in conn.execute(f"SELECT * FROM {t} ORDER BY id").fetchall()]
-        for t in _TABLES
-    }
+def _table_names(conn):
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
 
 
-def _seed(conn):
-    # Legacy YouTube-style row: kind 'podcast', 11-char id, never summarized.
-    # Exactly what the removed purge used to delete. platform and
-    # processed_at stay NULL: the removed backfill used to fill them.
-    conn.execute(
-        """INSERT INTO podcast_episodes
-           (video_id, title, youtube_url, status, kind, transcript_zh)
-           VALUES ('ZYXWVUTSRQP', 'legacy', 'https://y/ZYXWVUTSRQP', 'error',
-                   'podcast', '這是 繁體 中文 的 逐字稿')""")
-    # Transcript with spaces between Chinese characters (the zhconv rewrite).
-    conn.execute(
-        """INSERT INTO podcast_episodes
-           (video_id, title, youtube_url, status, kind, transcript_zh)
-           VALUES ('xmly_track_1', 'spaced', 'https://x/1', 'summarized',
-                   'podcast', '你 好 世 界')""")
-    ep_id = conn.execute(
-        "SELECT id FROM podcast_episodes WHERE video_id = 'xmly_track_1'").fetchone()[0]
-    conn.execute(
-        "INSERT INTO knowledge_renditions (episode_id, lang, summary) VALUES (?, 'fr', 'résumé')",
-        (ep_id,))
-    conn.execute(
-        "INSERT INTO knowledge_fulltexts (episode_id, lang, text) VALUES (?, 'fr', 'texte')",
-        (ep_id,))
-    conn.execute("INSERT INTO books (title, format) VALUES ('Book', 'epub')")
-    book_id = conn.execute("SELECT id FROM books").fetchone()[0]
-    conn.execute(
-        "INSERT INTO book_renditions (book_id, page_no, lang, text) VALUES (?, 1, 'fr', 'page')",
-        (book_id,))
-    conn.execute(
-        """INSERT INTO audio_jobs (owner_kind, owner_id, lang, audio_path, status, started_at)
-           VALUES ('episode', ?, 'zh', '/tmp/a.mp3', 'running', '2026-01-01 00:00:00')""",
-        (ep_id,))
-    conn.commit()
-
-
-def test_init_db_leaves_archived_rows_unchanged(db):
+def test_fresh_init_db_creates_no_obsolete_tables(db):
     conn = db.get_db()
-    _seed(conn)
-    before = _snapshot(conn)
-    assert all(before[t] for t in _TABLES), "seed must put a row in every table"
+    names = _table_names(conn)
+    conn.close()
+    assert not (set(_OBSOLETE_TABLES) & names)
+
+
+def test_old_tables_survive_init_db_unchanged(db):
+    conn = db.get_db()
+    conn.execute("""CREATE TABLE podcast_episodes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, title TEXT NOT NULL)""")
+    conn.execute("CREATE TABLE podcast_config (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    conn.execute("INSERT INTO podcast_episodes (video_id, title) VALUES ('v1', 'alt')")
+    conn.execute("INSERT INTO podcast_config (key, value) VALUES ('email_to', 'me@example.org')")
+    conn.commit()
+    before = (
+        [tuple(r) for r in conn.execute("SELECT * FROM podcast_episodes").fetchall()],
+        [tuple(r) for r in conn.execute("SELECT * FROM podcast_config").fetchall()],
+    )
     conn.close()
 
-    for _ in range(2):
-        conn = db.get_db()
-        for key in _OLD_MARKERS:
-            conn.execute("DELETE FROM app_settings WHERE key = ?", (key,))
-        conn.commit()
-        conn.close()
-        db.init_db()
+    db.init_db()
+    db.init_db()
 
     conn = db.get_db()
-    after = _snapshot(conn)
+    after = (
+        [tuple(r) for r in conn.execute("SELECT * FROM podcast_episodes").fetchall()],
+        [tuple(r) for r in conn.execute("SELECT * FROM podcast_config").fetchall()],
+    )
     conn.close()
     assert after == before
 
 
-def test_podcast_config_is_not_seeded_and_gives_no_recipient(db):
-    """#1748: init_db no longer writes podcast_config; on a fresh DB the legacy
-    notify recipient is simply empty."""
-    import database
-    conn = db.get_db()
-    rows = conn.execute("SELECT * FROM podcast_config").fetchall()
-    conn.close()
-    assert rows == []
+def test_legacy_notify_email_comes_from_app_settings(db):
     assert database.get_legacy_notify_email() == ""
-
-
-def test_legacy_notify_email_is_read_from_archived_config(db):
-    import database
-    conn = db.get_db()
-    conn.execute("INSERT OR REPLACE INTO podcast_config (key, value) VALUES ('email_to', ' me@example.org ')")
-    conn.commit()
-    conn.close()
-    assert database.get_legacy_notify_email() == "me@example.org"
+    database.set_app_setting("notify_email_to", " a@b.c ")
+    assert database.get_legacy_notify_email() == "a@b.c"

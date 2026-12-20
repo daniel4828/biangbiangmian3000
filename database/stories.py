@@ -673,15 +673,11 @@ def get_app_setting(key: str, default: str | None = None) -> str | None:
 
 
 def get_legacy_notify_email() -> str:
-    """Recipient address stored by the removed podcast feature
-    (podcast_config.email_to, archived data — read only, #1748). The review
-    reminder (mailer.py) falls back to it when NOTIFY_EMAIL_TO is not set, so
-    existing installs keep receiving their reminder. '' when not set."""
-    conn = get_db()
-    row = conn.execute(
-        "SELECT value FROM podcast_config WHERE key = 'email_to'").fetchone()
-    conn.close()
-    return (row["value"] or "").strip() if row else ""
+    """Fallback recipient for the review reminder (mailer.py) when
+    NOTIFY_EMAIL_TO is not set: app_settings key 'notify_email_to'. The old
+    podcast_config.email_to value is copied there by the one-time cleanup
+    script (#1752) before that table is dropped. '' when not set."""
+    return (get_app_setting("notify_email_to", "") or "").strip()
 
 
 def set_app_setting(key: str, value: str) -> None:
