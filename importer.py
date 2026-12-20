@@ -671,6 +671,13 @@ def _process_char_only_component(analysis: dict, note_word_id: int,
     }
     comp_word_id = database.insert_word(comp_word)
     database.insert_note_component(note_word_id, comp_word_id, position)
+    # #1793: link an already-known character so the component is not bare
+    if len(char_text) == 1:
+        existing = database.get_character(char_text)
+        if existing:
+            database.insert_word_character(
+                word_id=comp_word_id, char_id=existing["id"],
+                position=0, meaning_in_context=None)
 
 
 def _process_component(analysis: dict, note_word_id: int, position: int,
