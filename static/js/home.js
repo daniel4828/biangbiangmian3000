@@ -256,8 +256,10 @@ function aggregateCounts(deck, category) {
 // just marked as pending instead of reviewable.
 function lrnHtml(c) {
   const soon = (c?.learning_soon || 0);
-  return `<span class="n-lrn">${c?.learning || 0}</span>`
-       + `<sub class="n-soon${soon ? '' : ' n-soon-zero'}" title="${soon} in a learning step, not due yet">${soon}</sub>`;
+  // One inline wrapper, so a flex row's gap never lands between the number and
+  // its subscript (#1794: they sat apart in the All / language rows).
+  return `<span class="n-lrn-wrap"><span class="n-lrn">${c?.learning || 0}</span>`
+       + `<sub class="n-soon${soon ? '' : ' n-soon-zero'}" title="${soon} in a learning step, not due yet">${soon}</sub></span>`;
 }
 
 // Same split for the review-screen counters (fixed elements, so the ⏳ badge is
