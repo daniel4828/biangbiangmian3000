@@ -9,15 +9,15 @@
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
   <link rel="manifest" href="/static/manifest.webmanifest">
   <meta name="theme-color" content="#f1f5f9">
-  <script src="/static/theme.js?v=4"></script>
-  <link rel="stylesheet" href="/static/style.css?v=34">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/style.css">
   <!-- Dictionary-result styling, shared with the standalone /dict page
        (#1055): the header search box renders lookups with shared.js's
        renderDictResult(), so both pages must load the same sheet. -->
-  <link rel="stylesheet" href="/static/dict-result.css?v=1">
+  <link rel="stylesheet" href="/static/dict-result.css">
   <!-- Mobile shell: tokens, tab bar, More sheet (T60). After the other sheets so it wins. -->
-  <link rel="stylesheet" href="/static/mobile.css?v=9">
-  <link rel="stylesheet" href="/static/style-variants.css?v=1">
+  <link rel="stylesheet" href="/static/mobile.css">
+  <link rel="stylesheet" href="/static/style-variants.css">
 </head>
 <body>
 
@@ -662,6 +662,9 @@
   <!-- Stats -->
   <div id="view-stats">
     <div class="stat-grid" id="stat-grid"></div>
+    <!-- Calendar heatmap + card-evolution chart: moved here from the home page (#1764) -->
+    <div id="home-calendar" class="hcal-card"></div>
+    <div id="home-evolution" class="hcal-card"></div>
     <div class="section-title">Reviews — Last 14 Days</div>
     <div class="bar-chart" id="bar-chart"></div>
     <div class="section-title">Card States</div>
@@ -983,26 +986,28 @@
 </nav>
 <div id="shell-live" class="shell-sr" role="status" aria-live="polite"></div>
 
-<script src="/static/shared.js?v=13"></script>
+<!-- No ?v= versions here: the server appends a content hash to every /static/ URL
+     when it serves this page (static_assets.py, #1764). -->
+<script src="/static/shared.js"></script>
 <!-- app.js is split into classic scripts (#1668). Order matters: each file may only
      use, at load time, names defined in itself or an earlier file; boot.js must stay last.
      tests/frontend_source.py reads this order. -->
-<script src="/static/app.js?v=42"></script>
-<script src="/static/js/word-tools.js?v=1"></script>
-<script src="/static/js/home.js?v=7"></script>
-<script src="/static/js/browse.js?v=3"></script>
-<script src="/static/js/settings.js?v=11"></script>
-<script src="/static/js/key-capture.js?v=1"></script>
-<script src="/static/js/tools.js?v=5"></script>
-<script src="/static/js/review.js?v=13"></script>
-<script src="/static/js/story-setup.js?v=3"></script>
-<script src="/static/js/misc.js?v=6"></script>
-<script src="/static/js/stats.js?v=1"></script>
-<script src="/static/js/archive.js?v=2"></script>
-<script src="/static/js/shell.js?v=3"></script>
-<script src="/static/js/account.js?v=2"></script>
-<script src="/static/js/onboarding.js?v=5"></script>
-<script src="/static/js/boot.js?v=5"></script>
+<script src="/static/app.js"></script>
+<script src="/static/js/word-tools.js"></script>
+<script src="/static/js/home.js"></script>
+<script src="/static/js/browse.js"></script>
+<script src="/static/js/settings.js"></script>
+<script src="/static/js/key-capture.js"></script>
+<script src="/static/js/tools.js"></script>
+<script src="/static/js/review.js"></script>
+<script src="/static/js/story-setup.js"></script>
+<script src="/static/js/misc.js"></script>
+<script src="/static/js/stats.js"></script>
+<script src="/static/js/archive.js"></script>
+<script src="/static/js/shell.js"></script>
+<script src="/static/js/account.js"></script>
+<script src="/static/js/onboarding.js"></script>
+<script src="/static/js/boot.js"></script>
 
 <!-- Edit card modal -->
 <div id="edit-modal-overlay" onclick="closeEditCard()" style="display:none"></div>

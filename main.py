@@ -26,6 +26,7 @@ import account_context
 import database
 import importer
 import log_privacy
+import static_assets
 
 # ---------------------------------------------------------------------------
 # Logging — set LOG_LEVEL=DEBUG in .env for verbose output
@@ -210,7 +211,7 @@ try:
     from fastapi import Depends, FastAPI, Form, Request
     from fastapi.staticfiles import StaticFiles
     from fastapi.responses import (
-        FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse,
+        HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse,
     )
     from starlette.middleware.gzip import GZipMiddleware
     import uvicorn
@@ -328,7 +329,8 @@ try:
             "(accounts come from the control database)")
 
     def _login_page(error: bool) -> HTMLResponse:
-        html = pathlib.Path("static/login.html").read_text(encoding="utf-8")
+        html = static_assets.rewrite_static_refs(
+            pathlib.Path("static/login.html").read_text(encoding="utf-8"))
         banner = '<p class="error">Wrong username or password.</p>' if error else ""
         return HTMLResponse(
             html.replace("<!--ERROR-->", banner),
@@ -458,14 +460,22 @@ try:
 
     @app.middleware("http")
     async def static_cache_headers(request: Request, call_next):
-        """Short max-age + must-revalidate for /static/* (issue #513): browsers
-        skip the request entirely for 60s instead of always round-tripping, but
-        deploys (~2min after a PR merges) are still picked up quickly since the
-        cache is short and StaticFiles' ETag/Last-Modified handle revalidation.
+        """Cache headers for /static/* (issues #513, #1764).
+
+        Hashed URLs (?v=<content hash> injected by static_assets into the HTML
+        pages) are cached for a year: a changed file gets a new hash, so deploys
+        are still picked up immediately. Unhashed or old-hash requests keep the
+        short rule from #513: max-age=60 + must-revalidate (StaticFiles'
+        ETag/Last-Modified handle revalidation).
         """
         response = await call_next(request)
         if request.url.path.startswith("/static/"):
-            response.headers["Cache-Control"] = "public, max-age=60, must-revalidate"
+            if (response.status_code == 200
+                    and static_assets.immutable_ok(request.url.path,
+                                                   request.query_params.get("v"))):
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            else:
+                response.headers["Cache-Control"] = "public, max-age=60, must-revalidate"
         elif request.url.path.startswith("/api/") and "cache-control" not in response.headers:
             # T42: the back button / bfcache must not show the previous
             # account's JSON after a logout.
@@ -476,46 +486,30 @@ try:
         app.mount("/static", StaticFiles(directory="static"), name="static")
 
     @app.get("/")
-    def root():
-        return FileResponse("static/index.html", headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        })
+    def root(request: Request):
+        return static_assets.html_response(request, "index.html")
 
     # Standalone quick-add page (#668): a bookmarkable URL that opens straight
     # into "type a word, AI generates the full entry" without loading the whole
     # app — meant for the iPhone home screen. Same pipeline as the toolbar ＋
     # button (POST /api/add-word-ai), just a much smaller page around it.
     @app.get("/add")
-    def add_word_page():
-        return FileResponse("static/add.html", headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        })
+    def add_word_page(request: Request):
+        return static_assets.html_response(request, "add.html")
 
     # Standalone AI dictionary page (#746): the /add counterpart for lookups —
     # type a word/phrase/sentence and get a structured, option-by-option
     # translation with a one-tap add into ★ List. Same "no app.js" reasoning
     # as /add: bookmarkable/home-screen, opens fast.
     @app.get("/dict")
-    def dictionary_page():
-        return FileResponse("static/dict.html", headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        })
+    def dictionary_page(request: Request):
+        return static_assets.html_response(request, "dict.html")
 
     # Mac quick panel (#1510): small multi-turn dictionary chat loaded by the
     # native app's WKWebView. Same no-app.js reasoning as /dict.
     @app.get("/quick")
-    def quick_page():
-        return FileResponse("static/quick.html", headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        })
+    def quick_page(request: Request):
+        return static_assets.html_response(request, "quick.html")
 
     # Running-version info (issue #450): read the current commit once at
     # startup — deploy.sh restarts the process on every deploy, so process
