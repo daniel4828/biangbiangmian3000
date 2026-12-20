@@ -94,6 +94,17 @@ async function _withDeckOpenBusy(fn) {
   }
 }
 
+// Story sessions start once this many sentences have audio; the rest is
+// generated while you already review (#1759).
+const _AUDIO_START_AFTER = 3;
+
+// "42 cards" for the loading step list, from a /api/today* counts object.
+function _dueCountText(c) {
+  if (!c) return '';
+  const n = (c.new || 0) + (c.learning || 0) + (c.review || 0);
+  return `${n} card${n === 1 ? '' : 's'}`;
+}
+
 // ── Start review session ────────────────────────────────────────────────────
 async function startReview(id, cat, name, noStory = false, quick = false, multi = false) {
   _adoptDeckLang(id);
@@ -352,6 +363,8 @@ async function _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mo
     return;
   }
   setLoading('Generating story…', true);
+  _loadingStepsInit(['cards', 'write', 'translate', 'audio']);
+  _loadingStepSet('cards', 'active');
   setLoadingStep(10, null, 'Sending request to AI…');
   _startFakeProgress(10, 55, 45000);
   try {
@@ -376,6 +389,8 @@ async function _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mo
     let todayData, storyData;
     try {
       todayData = await api('GET', `/api/today/${deckId}/${category}${_langQP('?')}`);
+      _loadingStepSet('cards', 'done', _dueCountText(todayData?.counts));
+      _loadingStepSet('write', 'active', 'waiting for AI');
       storyData = await _fetchStoryOrNewsRegen(storyDeckId, storyCategory, topic, maxHsk, model,
         grammarFocus, grammarPct, mode, chapterIds, articles, bgUrl, episodeIds);
     } catch (e) {
@@ -399,10 +414,13 @@ async function _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mo
     const sentenceCount = story?.sentences?.length ?? 0;
     setLoadingStep(70, 'Story ready!',
       sentenceCount > 0 ? `Generating audio — 0 / ${sentenceCount} sentences…` : 'Loading audio…');
+    _loadingStepSet('audio', 'active', sentenceCount ? `0 / ${sentenceCount}` : '');
     await _preloadWithProgress(deckId, category, (done, total) => {
       const pct = 70 + Math.round((done / total) * 28);
       setLoadingStep(pct, null, `Generating audio — ${done} / ${total} sentences…`);
-    });
+      _loadingStepSet('audio', 'active', `${done} / ${total}`);
+    }, _AUDIO_START_AFTER);
+    _loadingStepSet('audio', 'done');
 
     _showLoadingSuccess('Ready!');
     await new Promise(r => setTimeout(r, 300));
@@ -662,6 +680,8 @@ function confirmAllStart(existing) {
 async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', noStory = false, chapterIds = null, articles = null, episodeIds = null) {
   setLoading(noStory ? 'Loading…' : 'Generating stories…', !noStory);
   if (!noStory) {
+    _loadingStepsInit(['cards', 'write', 'translate', 'audio']);
+    _loadingStepSet('cards', 'active');
     setLoadingStep(10, null, 'Sending request to AI…');
     _startFakeProgress(10, 55, 45000);
     _startStoryProgressPoll(rootDeckId, 'unified');
@@ -675,6 +695,7 @@ async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPc
       return;
     }
     category = todayData.card.category;
+    _loadingStepSet('cards', 'done', _dueCountText(todayData.counts));
 
     if (!noStory) {
       // Load a single unified story covering all categories (1 AI call instead of 3).
@@ -711,10 +732,13 @@ async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPc
       const sentenceCount = story?.sentences?.length ?? 0;
       setLoadingStep(70, 'Story ready!',
         sentenceCount > 0 ? `Generating audio — 0 / ${sentenceCount} sentences…` : 'Loading audio…');
+      _loadingStepSet('audio', 'active', sentenceCount ? `0 / ${sentenceCount}` : '');
       await _preloadWithProgress(rootDeckId, 'unified', (done, total) => {
         const pct = 70 + Math.round((done / total) * 28);
         setLoadingStep(pct, null, `Generating audio — ${done} / ${total} sentences…`);
-      });
+        _loadingStepSet('audio', 'active', `${done} / ${total}`);
+      }, _AUDIO_START_AFTER);
+      _loadingStepSet('audio', 'done');
       _showLoadingSuccess('Ready!');
       await new Promise(r => setTimeout(r, 300));
     } else {

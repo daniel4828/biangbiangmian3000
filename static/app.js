@@ -1194,8 +1194,103 @@ function setLoading(msg, useProgress = false, contextToken = null) {
   const arts = document.getElementById('loading-articles');
   if (arts) { arts.innerHTML = ''; arts.style.display = 'none'; }
   if (spinner) spinner.style.visibility = '';
+  _loadingStepsHide();
   _renderLoadingSources();
   showView('loading');
+}
+
+// ── Step list on the story loading screen (#1759) ───────────────────────────
+// What happens while you wait, one row per stage with a live counter:
+// cards gathered → AI writes sentences (12/40) → translating → audio. Driven by
+// the story progress poll and the audio preload; hidden for every other
+// loading screen (setLoading resets it).
+const _LOADING_STEP_LABELS = {
+  cards: 'Gathering cards',
+  write: 'AI writes sentences',
+  translate: 'Translating',
+  audio: 'Preparing audio',
+};
+let _loadingStepsTimer = null;
+let _loadingStepsStart = 0;
+
+function _loadingStepsInit(keys) {
+  const list = document.getElementById('loading-steps');
+  if (!list) return;
+  list.innerHTML = '';
+  for (const key of keys) {
+    const li = document.createElement('li');
+    li.dataset.step = key;
+    li.className = 'todo';
+    const icon = document.createElement('span');
+    icon.className = 'ls-icon';
+    const label = document.createElement('span');
+    label.className = 'ls-label';
+    label.textContent = _LOADING_STEP_LABELS[key] || key;
+    const detail = document.createElement('span');
+    detail.className = 'ls-detail';
+    li.append(icon, label, detail);
+    list.appendChild(li);
+  }
+  list.style.display = keys.length ? '' : 'none';
+  // Compact layout: the active row has its own spinner, and on a phone the
+  // Cancel / background buttons must stay above the search bar.
+  document.getElementById('view-loading')?.classList.toggle('with-steps', keys.length > 0);
+  _loadingStepsStart = Date.now();
+  const el = document.getElementById('loading-elapsed');
+  if (el) { el.textContent = '0:00'; el.style.display = ''; }
+  clearInterval(_loadingStepsTimer);
+  _loadingStepsTimer = setInterval(() => {
+    const view = document.getElementById('view-loading');
+    if (!el || !view || view.offsetParent === null) {
+      clearInterval(_loadingStepsTimer); _loadingStepsTimer = null; return;
+    }
+    const sec = Math.floor((Date.now() - _loadingStepsStart) / 1000);
+    el.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  }, 1000);
+}
+
+// state: 'todo' | 'active' | 'done' | 'warn'. Earlier steps are marked done
+// when a later one becomes active, so a missed poll never leaves a stale row.
+function _loadingStepSet(key, state, detail) {
+  const list = document.getElementById('loading-steps');
+  if (!list || list.style.display === 'none') return;
+  const rows = [...list.children];
+  const idx = rows.findIndex(li => li.dataset.step === key);
+  if (idx < 0) return;
+  if (state === 'active' || state === 'done') {
+    for (const li of rows.slice(0, idx)) if (li.className !== 'done') li.className = 'done';
+  }
+  const li = rows[idx];
+  li.className = state;
+  if (detail !== undefined) li.querySelector('.ls-detail').textContent = detail || '';
+}
+
+function _loadingStepsHide() {
+  const list = document.getElementById('loading-steps');
+  if (list) { list.innerHTML = ''; list.style.display = 'none'; }
+  document.getElementById('view-loading')?.classList.remove('with-steps');
+  const el = document.getElementById('loading-elapsed');
+  if (el) el.style.display = 'none';
+  clearInterval(_loadingStepsTimer); _loadingStepsTimer = null;
+}
+
+// Story progress phases → step rows. Unknown phases (news, kahneman…) only
+// keep the AI row active; their text still shows in the sub line and the log.
+function _loadingStepsFromProgress(p) {
+  if (!p) return;
+  if (p.phase === 'writing') {
+    const total = p.sentences_total || 0;
+    _loadingStepSet('write', 'active', total ? `${p.sentences_done || 0} / ${total}` : '');
+  } else if (p.phase === 'warning') {
+    _loadingStepSet('write', 'warn', 'retrying');
+  } else if (p.phase === 'translating') {
+    const m = /(\d+)\/(\d+)/.exec(p.msg || '');
+    _loadingStepSet('translate', 'active', m ? `${m[1]} / ${m[2]}` : '');
+  } else if (p.phase === 'ai_done') {
+    _loadingStepSet('translate', 'done', '');
+  } else if (p.phase && p.phase !== 'idle') {
+    _loadingStepSet('write', 'active', 'waiting for AI');
+  }
 }
 
 // ── Source buttons on the story loading screen (#929) ───────────────────────
@@ -1271,8 +1366,16 @@ function _startStoryProgressPoll(deckId, cat) {
     try {
       const p = await fetch(`/api/story-progress/${deckId}/${cat}${_langQP('?')}`).then(r => r.json());
       if (!p || p.phase === 'idle') return;
+      _loadingStepsFromProgress(p);
       const subEl = document.getElementById('loading-sub');
       const bar   = document.getElementById('loading-progress-bar');
+      if (p.phase === 'writing' && bar && typeof p.percent === 'number') {
+        // Real progress from the streamed AI answer (#1759) replaces the fake one.
+        _stopFakeProgress();
+        const cur = parseFloat(bar.style.width) || 0;
+        if (p.percent > cur) bar.style.width = p.percent + '%';
+        bar.className = '';
+      }
       if (p.translate_warn) {
         if (subEl) { subEl.textContent = p.translate_warn; subEl.className = 'warn'; }
         return;
@@ -1347,7 +1450,10 @@ function _stopStoryProgressPoll() {
 // Preload TTS for a session while polling per-sentence progress.
 // deckId/cat → used to build the API URL and progress-poll key.
 // onProgress(done, total) called whenever progress updates.
-async function _preloadWithProgress(deckId, cat, onProgress) {
+// startAfter (#1759): resolve as soon as that many sentences have audio; the
+// server keeps generating the rest while the review already runs (a sentence
+// that is not ready yet is generated on demand by /api/tts-file).
+async function _preloadWithProgress(deckId, cat, onProgress, startAfter = 0) {
   let finished = false;
   const preloadDone = fetch(`/api/preload-session/${deckId}/${cat}${_langQP('?')}`, { method: 'POST' })
     .then(() => { finished = true; })
@@ -1360,6 +1466,7 @@ async function _preloadWithProgress(deckId, cat, onProgress) {
     try {
       const p = await fetch(`/api/tts-progress/${deckId}/${cat}${_langQP('?')}`).then(r => r.json());
       if (p.total > 0) onProgress(p.done, p.total);
+      if (startAfter > 0 && p.total > 0 && p.done >= Math.min(startAfter, p.total)) return;
       if (p.error) {
         const subEl = document.getElementById('loading-sub');
         if (subEl) { subEl.textContent = p.error; subEl.className = 'warn'; }

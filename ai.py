@@ -1011,6 +1011,53 @@ def _story_prompt_template(mode: str) -> str:
         return DEFAULT_PROMPT_TEMPLATES[mode]
 
 
+def _stream_story_deltas(model: str, messages: list, max_tokens: int, purpose: str):
+    """Text deltas of a story call. Its own name so tests can route it to the
+    stubbed ai._call_api (tests/conftest.py); production streams (#1759)."""
+    yield from _stream_api(model, messages, max_tokens, purpose)
+
+
+_NUMBERED_LINE = re.compile(r'^\s*\d+\.\s+\S', re.M)
+
+
+def _story_call_live(model: str, messages: list, max_tokens: int, progress_key: str | None,
+                     expected: int, retry_label: str = "", attempt: int = 0) -> str:
+    """The story AI call, streamed so the loading screen can count the
+    sentences as the model writes them (#1759): "Writing sentences… 12/40".
+
+    Same text as _call_api would return. A failure before the first delta
+    (provider refuses streaming, network) falls back to the plain call; a
+    failure after it is raised, like _call_api. Cancel is honoured between
+    deltas (_set_progress raises StoryCancelled)."""
+    parts: list[str] = []
+    shown = -1
+    base = max(5, 10 - attempt * 4)
+    try:
+        for delta in _stream_story_deltas(model, messages, max_tokens, "story"):
+            parts.append(delta)
+            if not progress_key:
+                continue
+            n = len(_NUMBERED_LINE.findall("".join(parts)))
+            if n != shown:
+                shown = n
+                total = max(expected, n, 1)
+                _set_progress(progress_key, phase="writing", attempt=attempt + 1,
+                              sentences_done=n, sentences_total=expected,
+                              msg=f"Writing sentences… {n}/{expected}{retry_label}",
+                              percent=round(base + (85 - base) * min(1.0, n / total)))
+            else:
+                raise_if_cancelled(progress_key)
+    except (StoryCancelled, BudgetExceeded):
+        raise
+    except Exception as e:
+        if parts:
+            raise
+        logger.warning("[%s] story stream failed before the first token (%s) — plain call",
+                       model, e)
+        return _call_api(model, messages, max_tokens, purpose="story")
+    return "".join(parts).strip()
+
+
 def generate_story(cards: list[dict], topic: str | None = None, max_hsk: int = 2,
                    model: str = DEFAULT_MODEL,
                    progress_key: str | None = None,
@@ -1228,8 +1275,9 @@ Return ONLY a numbered list of {lang_name} sentences, no explanation:
         retry_label = f" (retry {attempt}/{1})" if attempt > 0 else ""
         _set_progress(progress_key, phase="request", attempt=attempt + 1,
                       msg=f"Sending request to AI…{retry_label}", percent=max(5, 10 - attempt * 4))
-        raw = _call_api(model, [{"role": "user", "content": prompt + missing_hint}], max_tokens,
-                        purpose="story")
+        raw = _story_call_live(model, [{"role": "user", "content": prompt + missing_hint}],
+                               max_tokens, progress_key, expected=len(cards),
+                               retry_label=retry_label, attempt=attempt)
 
         logger.debug("Raw response attempt=%d (%d chars):\n%s", attempt + 1, len(raw), raw)
 
