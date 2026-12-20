@@ -243,7 +243,6 @@ POLICY: dict[str, str] = {
     "/api/known-words": MEMBER,
     "/api/known-words/{word}": MEMBER,
     "/api/new-words": MEMBER,
-    "/api/translate-sentences": MEMBER,
     "/api/translate-selftest": MEMBER,
 }
 

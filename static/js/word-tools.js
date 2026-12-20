@@ -1,15 +1,11 @@
 
 // Word tools shared by the review screen and the other reading surfaces: the
-// new-words table, tappable words, glosses, sentence translation and the word
-// popup. Moved verbatim out of knowledge-detail.js (#1748, T07) so that file can
-// be deleted without taking these with it.
+// new-words table, tappable words, glosses and the word popup. Moved verbatim
+// out of knowledge-detail.js (#1748, T07) so that file can be deleted without
+// taking these with it. The gloss-on translation mode was removed in #1758.
 //
 // Loaded right after app.js. Top level only declares; nothing here runs at load
-// time except the document listeners bound lazily by _bindGlossKeys().
-
-// Swipe thresholds, shared by the gloss swipe below and knowledge.js's list swipe.
-const _SWIPE_TRIGGER = 90;     // px past which the action fires on release
-const _SWIPE_DECIDE = 12;      // px of movement before the axis is locked in
+// time.
 
 // `extraBtn` (#967) is the button of the tap-a-word popup over the text. Both
 // it and the table row's own button show the same progress, so a word added
@@ -241,10 +237,6 @@ function _makeWordsTappable(root, glossText) {
         span.className = 'tap-word';
         span.dataset.wordIdx = String(wordIdx);
         span.appendChild(document.createTextNode(match[0]));
-        // #1111: no more per-word gloss text node here — gloss-on now shows one
-        // whole-sentence German translation per block (see _ensureSentenceGlosses
-        // below), rendered from a CSS ::after so it never becomes a text node
-        // read-along's DOM walk or the segmentation call above would trip over.
         frag.appendChild(span);
         cursor = match.index + match[0].length;
       }
@@ -278,8 +270,6 @@ function _makeWordsTappable(root, glossText) {
       else _openKnownWordActions(span.dataset.glossKey, span);
     });
   }
-
-  _initGlossReveal(root);
 
   // #1018: everything else in the text gets glossed too, not just the new
   // words above — fetched live (once per unique text+lang, cached both here
@@ -400,9 +390,6 @@ function _wrapAllWordGlosses(root, words) {
       // whether the panel offers 📖 Details.
       span.dataset.glossKey = key;
       span.appendChild(document.createTextNode(match[0]));
-      // #1111: per-word gloss text node removed — see the matching note in
-      // _makeWordsTappable above. index.get(key) is still what feeds the tap
-      // panel's definition text, just not rendered inline any more.
       frag.appendChild(span);
       cursor = match.index + match[0].length;
     }
@@ -410,351 +397,6 @@ function _wrapAllWordGlosses(root, words) {
     frag.appendChild(document.createTextNode(text.slice(cursor)));
     node.parentNode.replaceChild(frag, node);
   });
-}
-
-// ── Showing every gloss at once, under the hanzi (#996) ─────────────────────
-//
-// Tapping one word at a time (#967) answers "what is this word"; this answers
-// "what does this paragraph say" without leaving the text. The glosses are
-// already in the DOM, so both triggers are one class on <body> — no re-render,
-// no reflow beyond the line height growing.
-//
-// Desktop: hold Option (Alt) and everything is glossed; release and it is gone.
-// A held key is the right shape for it — it is a glance, not a mode to
-// remember to turn off. Cmd is deliberately *not* a trigger any more (#1110):
-// on a Mac it is the modifier of every browser shortcut (Cmd+T/W/L/Tab), so
-// the text lit up on the way to doing something else.
-// Phone: swipe left across the text toggles it, swipe left again clears it.
-// A phone has no modifier key, and a tap is already taken by the popup.
-//
-// #1111: what "everything is glossed" shows changed from a per-word German
-// gloss under each word (a wall of tiny text once a paragraph has more than a
-// few new words) to one whole-block German translation, filled in lazily the
-// first time gloss-on is switched on.
-function _setGlossMode(on) {
-  document.body.classList.toggle('gloss-on', !!on);
-  _updateGlossToggleBtn();
-  // Turning it off by ANY route (button, swipe, key) drops the pin (#1170):
-  // a pinned-but-hidden state would make the next Option press behave in a
-  // way nothing on screen explains.
-  if (!on) { _glossPinned = false; return; }
-  _glossErrorShown = false;   // a fresh gesture deserves a fresh answer, error included
-  _ensureSentenceGlosses();
-}
-
-// #1117: a visible button, because on a phone the left-swipe simply does not
-// fire — reported as "works on the computer with the modifier key, does nothing on the
-// phone". Whichever touch heuristic is eating it (the 90px threshold, the
-// axis lock, Safari's own edge-swipe), a gesture that is the ONLY way to
-// reach a feature and works only sometimes is not a way to reach it at all.
-// The swipe stays as a shortcut for when it does work; this is the entry
-// point that is always there.
-//
-// Shown only while some registered gloss root is actually on screen — a
-// button for text that isn't there is the "empty chip" #821 already ruled
-// against.
-function toggleGlossMode() {
-  _setGlossMode(!document.body.classList.contains('gloss-on'));
-}
-
-function _updateGlossToggleBtn() {
-  const btn = document.getElementById('gloss-toggle-btn');
-  if (!btn) return;
-  let live = false;
-  for (const root of [..._glossRoots]) {
-    if (root.isConnected) { live = true; break; }
-    _glossRoots.delete(root);
-  }
-  btn.style.display = live ? '' : 'none';
-  const on = document.body.classList.contains('gloss-on');
-  btn.classList.toggle('is-on', on);
-  btn.title = on ? 'Hide the German translations' : 'Show a German translation under each block';
-}
-
-// Every container _initGlossReveal() has ever bound to — swipe-in views (book
-// page, knowledge detail, review cards) call it on each fresh render, so this
-// is how _ensureSentenceGlosses() below finds "every place on screen that
-// might need a translation" without each caller having to say so itself.
-let _glossRoots = new Set();
-
-// One translation per distinct (lang, text), same double-Map shape as
-// _allWordsCache/_allWordsResolved above: `_glossTrCache` holds the in-flight
-// promise (so the exact same sentence appearing in two roots at once — e.g.
-// the mini player and the full-screen view — is only ever requested once),
-// `_glossTrResolved` holds the answer ("" included) once it lands.
-let _glossTrCache = new Map();
-let _glossTrResolved = new Map();
-function _glossTrKey(lang, text) { return (lang || 'zh') + '\n' + text; }
-
-// One request never covers a whole article: the server caps a batch at 300
-// texts / 40000 chars (routes/knowledge.py), and even well under that cap a
-// single Google Translate round trip for an entire transcript takes long
-// enough that nothing would appear for many seconds. So the work is cut into
-// small batches, applied as each one lands, nearest-the-viewport first — the
-// paragraph he is actually looking at gets its translation in about a second
-// instead of after the whole article finished.
-const _GLOSS_BATCH_TEXTS = 40;
-const _GLOSS_BATCH_CHARS = 6000;
-
-// Fires one batched request and registers the (shared) resulting promise
-// under every text's cache key BEFORE returning — the registration has to be
-// synchronous, before anything is awaited, or two callers racing on the same
-// new text would each start their own request.
-function _fetchSentenceGlossBatch(texts, lang) {
-  const keys = texts.map(t => _glossTrKey(lang, t));
-  const promise = api('POST', '/api/translate-sentences', { texts, lang, target: 'de' })
-    .then(r => {
-      // #1140: an `error` means the translation endpoint gave us nothing (it
-      // never 500s — see routes/knowledge.py). Throwing here does two things
-      // a silent empty answer did not: the banner below tells him WHY the 译
-      // button did nothing, and the keys are dropped from the cache instead
-      // of being remembered as "" — which used to make every later press of
-      // the button a no-op for the rest of the page's life, long after the
-      // endpoint had recovered.
-      if (r.error) throw new Error(r.error);
-      const translations = r.translations || [];
-      keys.forEach((k, i) => _glossTrResolved.set(k, translations[i] || ''));
-    })
-    .catch(e => {
-      // Drop the in-flight entries so the next gloss-on toggle simply tries
-      // again instead of being stuck forever on a rejected promise.
-      keys.forEach(k => _glossTrCache.delete(k));
-      throw e;   // the caller reports it — see _ensureSentenceGlosses
-    });
-  keys.forEach(k => _glossTrCache.set(k, promise));
-  return promise;
-}
-
-// The block-level elements sentence translation attaches to. Falls back to
-// the root itself for containers with no <p>/<li>/etc. of their own — e.g. a
-// review card front, which is often just a bare <div>.
-function _glossBlocksIn(root) {
-  const blocks = [...root.querySelectorAll('p, li, blockquote, h1, h2, h3, h4, .ra-fs-line')];
-  return blocks.length ? blocks : [root];
-}
-
-// Distance from the middle of the viewport, so the batches below start with
-// what is on screen. getBoundingClientRect() on a few hundred blocks once per
-// toggle is cheap; doing it per batch would not be.
-function _glossViewportDistance(el) {
-  const r = el.getBoundingClientRect();
-  return Math.abs((r.top + r.bottom) / 2 - window.innerHeight / 2);
-}
-
-// Only reported once per toggle even when several batches fail — one banner
-// answers "why is nothing appearing", ten answer it ten times.
-let _glossErrorShown = false;
-
-// #1177: the scrollable ancestor of a gloss block — the full-screen reader's
-// #ra-fs-text scrolls itself (overflow-y:auto), while every other gloss root
-// (book page, knowledge detail, review card) scrolls the whole document.
-// Walking up rather than hard-coding #ra-fs-text keeps this generic for
-// whichever root called _ensureSentenceGlosses.
-function _glossScrollParent(el) {
-  let node = el.parentElement;
-  while (node && node !== document.body) {
-    const style = getComputedStyle(node);
-    if ((style.overflowY === 'auto' || style.overflowY === 'scroll') &&
-        node.scrollHeight > node.clientHeight) return node;
-    node = node.parentElement;
-  }
-  return document.scrollingElement || document.documentElement;
-}
-
-// #1177: picks the block to hold fixed on screen while translations land —
-// the active read-along line if there is one (that's the one thing he's
-// looking at), else whichever gloss block is nearest the viewport centre
-// (same distance function the batching order already uses).
-function _glossAnchorFor(root) {
-  const active = root.querySelector && root.querySelector('.ra-fs-line.is-active');
-  const blocks = _glossBlocksIn(root);
-  const el = active || blocks
-    .reduce((best, b) => !best || _glossViewportDistance(b) < _glossViewportDistance(best) ? b : best, null);
-  if (!el) return null;
-  return { el, top: el.getBoundingClientRect().top };
-}
-
-// Fetches and fills in `data-gloss-tr` for every registered gloss root that
-// still needs it. Reads block.textContent directly: since #1111 there is no
-// per-word gloss text node mixed into it any more (translations render from a
-// CSS ::after, see style.css), so the plain text is exactly the sentence as
-// displayed.
-async function _ensureSentenceGlosses() {
-  for (const root of [..._glossRoots]) {
-    if (!root.isConnected) { _glossRoots.delete(root); continue; }
-    if (root.dataset.glossTrPending) continue;   // Option keydown fires repeatedly while held
-
-    // The text is captured HERE, once, together with its element. Recomputing
-    // the cache key from textContent after an await would silently look up a
-    // different key if anything re-rendered the block in the meantime.
-    const pending = _glossBlocksIn(root)
-      .filter(b => !b.dataset.glossTr && !b.dataset.glossBusy && b.textContent.trim())
-      .map(b => ({ el: b, text: b.textContent }))
-      .sort((a, b) => _glossViewportDistance(a.el) - _glossViewportDistance(b.el));
-    if (!pending.length) continue;
-
-    root.dataset.glossTrPending = '1';
-    // Marks these blocks as taken so a second toggle (or another root sharing
-    // them) doesn't queue the same work again while it's in flight; the
-    // ::after rule shows a quiet placeholder for exactly this state, so a slow
-    // article looks like it's loading rather than like nothing happened.
-    pending.forEach(p => { p.el.dataset.glossBusy = '1'; });
-    try {
-      let batch = [], chars = 0;
-      const flush = async () => {
-        if (!batch.length) return;
-        const items = batch;
-        batch = []; chars = 0;
-        const texts = [];
-        const seen = new Set();
-        items.forEach(({ text }) => {
-          const key = _glossTrKey(_wordTableLang, text);
-          if (_glossTrCache.has(key) || seen.has(key)) return;
-          seen.add(key);
-          texts.push(text);
-        });
-        if (texts.length) _fetchSentenceGlossBatch(texts, _wordTableLang);
-        await Promise.all(items
-          .map(({ text }) => _glossTrCache.get(_glossTrKey(_wordTableLang, text)))
-          .filter(Boolean));
-        // #1177: writing data-gloss-tr makes ::after render a whole extra
-        // line under the block, growing its height. The scroll container's
-        // scrollTop doesn't move, so everything below the newly-tall block
-        // gets shoved down the page under whatever he was reading — most
-        // noticeable in the full-screen reader where blocks land one batch
-        // at a time while he's mid-read. Anchor on a stable block's position
-        // before the mutation and nudge scrollTop back by however much it
-        // moved, so the content he's looking at doesn't jump.
-        const glossOn = document.body.classList.contains('gloss-on');
-        const anchor = glossOn ? _glossAnchorFor(root) : null;
-        items.forEach(({ el, text }) => {
-          delete el.dataset.glossBusy;
-          // An empty answer means the server had nothing useful to say (see
-          // routes/knowledge.py's same-as-source check) — leave the attribute
-          // unset so ::after renders nothing at all, not an empty line.
-          const tr = _glossTrResolved.get(_glossTrKey(_wordTableLang, text));
-          if (tr) el.dataset.glossTr = tr;
-        });
-        if (anchor && anchor.el.classList.contains('is-active')) {
-          // #1184: the active read-along line stays bottom-aligned, with its
-          // fresh translation as the last visible thing — not top-fixed.
-          _raFsScrollLineIntoPlace(anchor.el, _glossScrollParent(anchor.el), false);
-        } else if (anchor) {
-          const newTop = anchor.el.getBoundingClientRect().top;
-          // Skip if the anchor was already off-screen — nothing to preserve,
-          // and correcting for an invisible reference point would be a guess.
-          if (anchor.top >= 0 && anchor.top <= window.innerHeight) {
-            const delta = newTop - anchor.top;
-            if (delta) {
-              const scroller = _glossScrollParent(anchor.el);
-              scroller.scrollTop += delta;
-            }
-          }
-        }
-      };
-      for (const item of pending) {
-        if (batch.length >= _GLOSS_BATCH_TEXTS || chars + item.text.length > _GLOSS_BATCH_CHARS) {
-          await flush();
-        }
-        batch.push(item);
-        chars += item.text.length;
-      }
-      await flush();
-    } catch (e) {
-      // Visible, not a console.warn: he pressed something and asked for this.
-      // A silent no-op on a phone is indistinguishable from a broken feature —
-      // which is exactly how #1111 was first reported.
-      if (!_glossErrorShown) {
-        _glossErrorShown = true;
-        showError('Could not load the sentence translations: ' + (e.message || 'error'));
-      }
-    } finally {
-      delete root.dataset.glossTrPending;
-      _glossBlocksIn(root).forEach(b => { delete b.dataset.glossBusy; });
-    }
-  }
-}
-
-function _glossKeyIsModifier(e) {
-  // #1161: Option (Alt) on the Mac — Daniel's machine. Reported as e.key 'Alt'
-  // on both platforms; 'AltGraph' is a different key and deliberately not here.
-  return e.key === 'Alt';
-}
-
-let _glossKeysBound = false;
-
-// #1170: a quick double-tap of the modifier pins the glosses on, so a long
-// read does not mean a thumb on Option for ten minutes. The hold-to-glance
-// behaviour is unchanged; pinning is only the second tap landing within
-// _GLOSS_DOUBLE_TAP_MS of the first release. One more tap while pinned
-// unpins (hidden again on release).
-const _GLOSS_DOUBLE_TAP_MS = 400;
-let _glossPinned = false;
-let _glossLastKeyUp = 0;
-let _glossPinJustSet = false;   // the press that pinned is still held — its release must not unpin
-
-function _bindGlossKeys() {
-  if (_glossKeysBound) return;
-  _glossKeysBound = true;
-  document.addEventListener('keydown', (e) => {
-    if (!_glossKeyIsModifier(e)) return;
-    // Held modifiers auto-repeat keydown; only the first press of a tap counts.
-    if (e.repeat) return;
-    if (!_glossPinned && performance.now() - _glossLastKeyUp <= _GLOSS_DOUBLE_TAP_MS) {
-      _glossPinned = true;
-      _glossPinJustSet = true;
-    }
-    _setGlossMode(true);
-  });
-  document.addEventListener('keyup', (e) => {
-    if (!_glossKeyIsModifier(e)) return;
-    _glossLastKeyUp = performance.now();
-    if (_glossPinJustSet) { _glossPinJustSet = false; return; }   // release of the pinning tap
-    _setGlossMode(false);   // plain glance, or one more tap while pinned → unpin
-  });
-  // Switch windows while holding the key and the keyup lands in the other
-  // window: without this the page would still be fully glossed on return.
-  // A pinned page stays pinned — he asked for it to stay.
-  window.addEventListener('blur', () => { if (!_glossPinned) _setGlossMode(false); });
-}
-
-function _initGlossReveal(root) {
-  _bindGlossKeys();
-  // #1111: register this container so a later gloss-on toggle (Option or swipe,
-  // from anywhere) knows to fill in its sentence translations. Added even on
-  // repeat calls (a Set, so re-adding is a no-op) — the early return just
-  // below is only about not double-binding the swipe listener.
-  _glossRoots.add(root);
-  _updateGlossToggleBtn();   // #1117: a newly rendered readable container is what makes the button relevant
-  // #1111: if the mode is already on when this container renders (he toggled
-  // it, then navigated), its blocks start out untranslated — fill them in
-  // rather than making him toggle off and on again.
-  if (document.body.classList.contains('gloss-on')) _ensureSentenceGlosses();
-  if (root.dataset.glossSwipeBound) return;
-  root.dataset.glossSwipeBound = '1';
-  let g = null;
-  root.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1 || _isRightEdgeTouch(e.touches[0])) { g = null; return; }
-    g = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, axis: null };
-  }, { passive: true });
-  // Never preventDefault: the axis lock alone decides whether this was a
-  // swipe, and stealing the touch would stop the page scrolling (#940).
-  root.addEventListener('touchmove', (e) => {
-    if (!g || g.axis !== null) return;
-    const dx = e.touches[0].clientX - g.x0;
-    const dy = e.touches[0].clientY - g.y0;
-    if (Math.abs(dx) < _SWIPE_DECIDE && Math.abs(dy) < _SWIPE_DECIDE) return;
-    g.axis = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
-    g.dx = dx;
-  }, { passive: true });
-  root.addEventListener('touchend', (e) => {
-    const swipe = g;
-    g = null;
-    if (!swipe || swipe.axis !== 'x') return;
-    const dx = (e.changedTouches[0]?.clientX ?? swipe.x0) - swipe.x0;
-    if (dx <= -_SWIPE_TRIGGER) _setGlossMode(!document.body.classList.contains('gloss-on'));
-  });
-  root.addEventListener('touchcancel', () => { g = null; });
 }
 
 function _isLetter(ch) {
@@ -947,23 +589,4 @@ function closeWordActions() {
   document.getElementById('word-actions')?.remove();
   document.removeEventListener('click', _wordActionsOutside);
   document.removeEventListener('keydown', _wordActionsEscape, true);
-}
-
-// #1184: px between the active block's bottom and the text container's bottom edge.
-const _RA_FS_BOTTOM_GAP = 16;
-
-// #1184: the active block sits at the BOTTOM of the viewport, as the last
-// thing visible — Daniel reads the lines already spoken above it, not what is
-// coming. line.offsetHeight already includes the gloss-on German translation
-// (rendered via ::after), so with translations on the translation is the last
-// visible thing instead; same formula either way. A block taller than the
-// container pins to the top so its start is at least readable.
-// _RA_FS_BOTTOM_GAP keeps it clear of the container's bottom edge.
-// Also called from _ensureSentenceGlosses when a translation lands under the
-// active line: keeping the line's top fixed there (the generic anchor
-// compensation) would push the new translation below the bottom edge.
-function _raFsScrollLineIntoPlace(line, container, smooth) {
-  const bottomAligned = line.offsetTop + line.offsetHeight - container.clientHeight + _RA_FS_BOTTOM_GAP;
-  const top = line.offsetHeight > container.clientHeight ? line.offsetTop : bottomAligned;
-  container.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
 }

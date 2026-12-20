@@ -1,5 +1,5 @@
 """Word-level helper endpoints the learning core needs: the known-words list,
-new-word detection and sentence translation. Moved out of routes/knowledge.py
+new-word detection and the translator self-test. Moved out of routes/knowledge.py
 (#1748) so they survive when the knowledge base is discontinued."""
 import logging
 
@@ -131,98 +131,6 @@ def _with_entry_ids(words: list[dict], lang: str) -> list[dict]:
             if wid:
                 w["word_id"] = wid
     return words
-
-
-# ── Whole-sentence translation for the gloss-on overlay (#1111) ────────────
-# Companion to /api/new-words above: that endpoint answers "which words are
-# new", this one answers "what does this block say in German". Both exist so
-# the reading UI (knowledge reader, book reader, review cards, the full-screen
-# player) can offer language help without any AI spend — Google Translate via
-# translator.py, same as everything else under annotate/.
-
-
-class TranslateSentencesRequest(BaseModel):
-    texts: list[str]
-    lang: str = languages.DEFAULT_LANG
-    target: str = "de"
-
-
-_MAX_TRANSLATE_TEXTS = 300
-_MAX_TRANSLATE_CHARS = 40000
-
-
-@router.post("/api/translate-sentences")
-def translate_sentences(body: TranslateSentencesRequest):
-    """Batch-translate whole blocks (paragraphs/sentences) for the gloss-on
-    overlay (#1111), which replaced per-word glosses with a single German
-    translation under each block — a wall of tiny word-by-word glosses was
-    unreadable. Response length always matches `texts` length exactly.
-
-    Never a 500: a translation failure here is a lost convenience during
-    reading, not something that should interrupt it. But it must also never
-    hand back Chinese/French/etc. text disguised as German — see the
-    same-as-source check below, mirroring annotate/romance.py's _glosses().
-
-    #1177: results are cached in sentence_translations, keyed on the exact
-    source text — re-opening the same article, or a second reader hitting the
-    same sentence from a different track, must not pay for Google Translate
-    twice. Only the cache MISSES go to translate_batch(); hits are spliced
-    back in by the final loop below so the response order always matches
-    `texts` regardless of which texts were already known.
-    """
-    texts = body.texts or []
-    if not texts:
-        return {"translations": []}
-    if len(texts) > _MAX_TRANSLATE_TEXTS:
-        raise HTTPException(400, f"too many texts (max {_MAX_TRANSLATE_TEXTS})")
-    if sum(len(t) for t in texts) > _MAX_TRANSLATE_CHARS:
-        raise HTTPException(400, f"total text too long (max {_MAX_TRANSLATE_CHARS} chars)")
-    if not languages.is_valid_lang(body.lang):
-        raise HTTPException(400, f"unknown lang: {body.lang}")
-
-    cached = database.get_sentence_translations(texts, body.lang, body.target)
-    # Dict, not a list: several equal texts in one request must only be
-    # translated once, and order is restored from `texts` at the very end
-    # regardless of how this dict iterates.
-    to_translate = list(dict.fromkeys(t for t in texts if t not in cached))
-
-    fresh: dict[str, str] = {}
-    error: str | None = None
-    if to_translate:
-        source = languages.get_lang_config(body.lang)["translator_source"]
-        try:
-            translated = translator.translate_batch(to_translate, target=body.target, source=source)
-        except Exception as e:
-            logger.warning("translate-sentences: batch translation failed — %s", e)
-            translated = None
-            error = str(e) or "translation failed"
-
-        if translated is not None:
-            # translate_batch's contract on failure is "return the input
-            # unchanged" (see its docstring / annotate/romance.py's
-            # _glosses()) — so a translation that comes back identical to its
-            # source (modulo whitespace/case) means the call silently didn't
-            # happen, not that the text translates to itself. Passing that
-            # through would show Chinese/French text under a "German
-            # translation" label.
-            for src, tr in zip(to_translate, translated):
-                tr = (tr or "").strip()
-                fresh[src] = tr if tr and tr.lower() != src.strip().lower() else ""
-
-            # Nothing came back for ANY text that needed translating: that is
-            # the endpoint refusing us (#1140), not a batch that happens to
-            # translate to itself. Only judged on `to_translate` — cache hits
-            # already proved the endpoint works, so they must not be thrown
-            # away just because this round's fresh calls all failed.
-            if any(t.strip() for t in to_translate) and not any(fresh.values()):
-                error = "no translation came back"
-
-            database.save_sentence_translations(fresh, body.lang, body.target)
-
-    out = [cached.get(t, fresh.get(t, "")) for t in texts]
-    if error:
-        return {"translations": out, "error": error}
-    return {"translations": out}
 
 
 @router.get("/api/translate-selftest")

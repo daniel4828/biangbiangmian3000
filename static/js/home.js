@@ -411,11 +411,6 @@ function _ensureSideMenu() {
 // via the › button; a small tab on the right edge brings it back. The swipe
 // gesture stays phone-only (< 1000px). State per browser in
 // localStorage.searchComposerHidden.
-// A touch starting in the right-edge strip belongs to the search-composer
-// swipe on phones; the other left-swipes (gloss mode) skip it.
-function _isRightEdgeTouch(t) {
-  return _isNarrow() && t.clientX > window.innerWidth - 28;
-}
 function _isNarrow() { return !window.matchMedia('(min-width: 1000px)').matches; }
 function _initSearchComposerToggle() {
   if (document.getElementById('hs-edge-tab')) return;
