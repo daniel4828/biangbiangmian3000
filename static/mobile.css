@@ -79,9 +79,7 @@ body.tabbar-on .tabbar {
 .tab-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tab[aria-current="page"] .tab-icon svg { fill: color-mix(in srgb, var(--primary) 16%, transparent); }
 .tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Add sits in the centre and is the one action tab: filled pill. */
-.tab-add .tab-icon { background: var(--primary); color: var(--on-primary); }
-.tab-add { color: var(--text); }
+/* Add looks like every other tab (#1773: the filled red pill sat off-centre). */
 .tab-badge {
   position: absolute; top: -4px; right: -2px;
   min-width: 18px; height: 18px; padding: 0 5px;
