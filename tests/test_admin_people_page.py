@@ -18,10 +18,10 @@ def test_settings_references_every_admin_endpoint():
         assert needle in SETTINGS, needle
 
 
-def test_settings_script_tag_is_cache_busted():
+def test_settings_script_tag_is_present():
+    # Cache busting is done by the server now (content hash, #1764).
     html = (STATIC / "index.html").read_text(encoding="utf-8")
-    m = re.search(r"/static/js/settings\.js\?v=(\d+)", html)
-    assert m and int(m.group(1)) >= 5
+    assert re.search(r"/static/js/settings\.js", html)
 
 
 def test_mobile_css_has_people_block():

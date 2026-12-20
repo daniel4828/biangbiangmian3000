@@ -52,4 +52,11 @@ python main.py status [--deck X]     # 显示每个牌组/类别的到期数量
 已随 #1748 移除的功能所用变量（`SPOTIFY_CLIENT_ID`/`SPOTIFY_CLIENT_SECRET`、`SIGNAL_ACCOUNT`/`SIGNAL_CLI_PATH`、`TINGWU_APP_KEY`、`KNOWLEDGE_IMAP_HOST`/`PORT`/`USER`/`PASSWORD`、`KNOWLEDGE_MAIL_ALLOWED_SENDERS`、`GROQ_API_KEY`、`INSTAGRAM_COOKIES_FILE`、`YOUTUBE_COOKIES_FILE`、`YT_DLP_PATH`、`WHISPER_CPP_PATH`/`WHISPER_CPP_MODEL`/`WHISPER_CPP_MODEL_FAST`、`AUDIO_ASR_PROVIDER`）不再读取，服务器 `.env` 里留着也无害。
 注意：uvicorn 直接启动不建表——测试前先手动 `database.init_db()`（`run.sh`/`main.py` 会自动处理）。
 
+## 静态文件缓存（#1764）
+
+- **HTML 页面**（`/`、`/add`、`/dict`、`/quick`、登录/邀请/找回页）：`Cache-Control: no-cache` + `ETag`。浏览器可以保存，但每次都要问一下服务器；页面没变就回 304，不传内容。
+- **服务器给 HTML 里每个 `/static/…` 链接自动加 `?v=<内容哈希>`**（文件内容 sha256 的前 10 位，`static_assets.py`；按文件 mtime+大小缓存）。HTML 源文件里写不带 `?v=` 的干净路径即可。
+- **哈希匹配的请求**（`/static/x.js?v=<当前哈希>`）：`Cache-Control: public, max-age=31536000, immutable`，缓存一年。文件一改哈希就变、URL 就变，所以部署后下次打开页面立刻拿到新文件。没带 `v` 或哈希对不上的请求仍是 `max-age=60, must-revalidate`（#513）。
+- **不再需要手动改 `?v=` 版本号。** 新增静态文件只要在 HTML 里按 `/static/…` 引用就行；JS 里动态拼的 `/static/` 路径不会被改写，也就不享受长缓存。
+
 ---

@@ -1421,6 +1421,9 @@ async function openStats() {
     ]);
     showView('stats');
     renderStats(data);
+    // Calendar heatmap + evolution chart live on the Progress page (#1764).
+    if (typeof initHomeCalendar === 'function') initHomeCalendar();
+    if (typeof initHomeEvolution === 'function') initHomeEvolution();
     applyProgressEmptyState();
   } catch (e) {
     showError('Stats failed: ' + e.message);

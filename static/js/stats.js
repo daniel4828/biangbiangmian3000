@@ -1,9 +1,9 @@
 
 
-// ===== Home calendar heatmap (issue #307) — inlined here to dodge index.html caching =====
+// ===== Calendar heatmap (issue #307) — shown on the Progress page since #1764 =====
 // ============================================================================
-// Home-page calendar heatmap (issue #307)
-// Shows per-day study stats above the deck list. Four metrics (retention /
+// Calendar heatmap (issue #307)
+// Shows per-day study stats on the Progress page. Four metrics (retention /
 // cards / time / future), two display modes (heatmap / graph), hover for a
 // day summary, click a day for a full breakdown.
 // ============================================================================
@@ -64,7 +64,7 @@ function _hcalParse(s) { const [y, m, d] = s.split('-').map(Number); return new 
 function _hcalAddDays(d, n) { const r = new Date(d); r.setDate(r.getDate() + n); return r; }
 function _hcalWeekday(d) { return (d.getDay() + 6) % 7; }   // Mon=0 … Sun=6
 
-// ── Entry point (called from renderDecks) ───────────────────────────────────
+// ── Entry point (called from openStats, Progress page) ───────────────────────────────────
 function initHomeCalendar() {
   const el = document.getElementById('home-calendar');
   if (!el) return;
@@ -414,7 +414,7 @@ function _hcalRenderDetail() {
 }
 
 // ============================================================================
-// Home-page card-evolution chart (issue #321)
+// Progress-page card-evolution chart (issue #321)
 // Stacked area chart of card-state counts over time (New / Learning /
 // Learnt / Relearn), with Listening / Creating / All views.
 // ============================================================================
