@@ -871,9 +871,16 @@ body.ra-fullscreen-open #error-banner {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
-  max-width: 320px;
+  width: 100%;   /* #1796: full card width (was max 320px) */
 }
+#word-bank-slider { flex: 1; accent-color: var(--primary, #4a90d9); cursor: pointer; }
+#word-bank-slider-pct { min-width: 1.2em; text-align: center; }
+/* #1796: line icons inside the small review buttons */
+.card-toggle-btn .ui-icon, .hint-save-btn .ui-icon, .always-trans-eye .ui-icon,
+.sentence-reasoning-btn .ui-icon, .front-newsentence-btn .ui-icon,
+.undo-btn .ui-icon, .btn-secondary .ui-icon, .rrp-save .ui-icon { vertical-align: -3px; }
+.hint-save-btn.saved, .card-star-btn.active { color: #f5a623; }
+#view-done .icon .ui-icon { color: var(--good, #16a34a); }
 .listen-hint-label {
   font-size: 12px;
   color: var(--text-muted,#888);

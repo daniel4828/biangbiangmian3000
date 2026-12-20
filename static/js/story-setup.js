@@ -696,10 +696,10 @@ function openReasoning() {
   if (!_currentReasoning && !_currentSourceUrl) return;
   document.getElementById('reasoning-modal-title').textContent =
     _currentReasoningIsKnowledge
-      ? '💡 为什么选这句?'
+      ? '为什么选这句?'
       : _currentReasoningIsNews
         ? (_currentStoryMode === 'paste' ? '📋 内容背景' : '📰 新闻背景')
-        : '💡 为什么这句体现本章偏误?';
+        : '为什么这句体现本章偏误?';
   document.getElementById('reasoning-body').textContent = _currentReasoning;
   const linkEl = document.getElementById('reasoning-source-link');
   if (_currentSourceUrl) {
@@ -1458,7 +1458,7 @@ function _updateReviewRateStar() {
   if (!btn) return;
   const isSaved = _reviewTtsRate === _reviewTtsRateDefault();
   const lang = String(_reviewRateLang()).toUpperCase();
-  btn.textContent = isSaved ? `★ Default (${lang})` : `☆ Save as default (${lang})`;
+  btn.innerHTML = `${uiIcon(isSaved ? 'star-fill' : 'star', 14)} ${isSaved ? 'Default' : 'Save as default'} (${lang})`;
   btn.classList.toggle('saved', isSaved);
 }
 

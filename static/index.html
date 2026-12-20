@@ -68,7 +68,7 @@
     </div>
     <span id="review-rr-badge" class="review-rr-badge" style="display:none" title="Daily retention rate"></span>
     <span id="avg-time-badge" class="review-rr-badge" style="display:none" title="Average time per card this session"></span>
-    <button class="undo-btn" id="session-graph-btn" onclick="openSessionSummary()" title="Graph of cards reviewed this session">📈 Session</button>
+    <button class="undo-btn" id="session-graph-btn" onclick="openSessionSummary()" title="Graph of cards reviewed this session"><svg class="ui-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7.5 15l4-4.5 3 3L20 7.5"/></svg> Session</button>
   </div>
   <div class="header-right">
     <!-- Background-task indicator (#821). Hidden while nothing is running;
@@ -243,9 +243,9 @@
                       data-shortcut-action="translation" data-shortcut-title="Toggle translation" title="Toggle translation (t)">译文</button>
               <button class="card-toggle-btn" id="always-trans-btn-front" onclick="toggleAlwaysTranslation()"
                       style="display:none" title="Always show translation" aria-label="Always show translation"
-                      aria-pressed="false">👀</button>
-              <button class="card-toggle-btn card-star-btn" id="toggle-star-btn-front" onclick="toggleSentenceStar()" style="display:none" title="Star this sentence as a good example (Shift+F)">☆</button>
-              <button class="card-toggle-btn card-flag-btn" id="toggle-flag-btn-front" onclick="toggleSentenceFlag()" style="display:none" title="Flag this sentence as a bad example (Shift+G)">⚐</button>
+                      aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+              <button class="card-toggle-btn card-star-btn" id="toggle-star-btn-front" onclick="toggleSentenceStar()" style="display:none" title="Star this sentence as a good example (Shift+F)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
+              <button class="card-toggle-btn card-flag-btn" id="toggle-flag-btn-front" onclick="toggleSentenceFlag()" style="display:none" title="Flag this sentence as a bad example (Shift+G)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 21V4"/><path d="M5.5 4.5h11l-2 4 2 4h-11"/></svg></button>
               <button class="card-toggle-btn" id="toggle-question-btn-front" onclick="revealAnswer(); toggleSentenceChat()" style="display:none" title="Ask AI about this sentence (shows the answer first)">？</button>
             </div>
             <div class="sentence-en-front-row" id="sentence-en-front-row" style="display:none">
@@ -257,7 +257,7 @@
             <div class="creating-word-def-row" id="creating-word-def-row" style="display:none">
               <div class="creating-word-def" id="creating-word-def"></div>
               <span class="always-trans-eye" id="creating-word-def-eye" role="button" tabindex="0"
-                    onclick="toggleAlwaysWordDef()" title="Always show translation hint">👀</span>
+                    onclick="toggleAlwaysWordDef()" title="Always show translation hint"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></span>
             </div>
             <!-- Reading / Cloze: Chinese sentence on front (reading shows full, cloze shows blanked) -->
             <!-- Verb slot tag (#1295): which tense/person this sentence drills; the
@@ -277,7 +277,7 @@
                 <input type="range" id="word-bank-slider" min="0" max="6" value="0"
                        oninput="onWordBankSlider(this.value)">
                 <span class="listen-hint-pct" id="word-bank-slider-pct">0</span>
-                <button class="hint-save-btn" id="word-bank-save-btn" onclick="saveWordBankDefault()" title="Save as default">☆</button>
+                <button class="hint-save-btn" id="word-bank-save-btn" onclick="saveWordBankDefault()" title="Save as default"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
               </div>
               <div class="input-label">Reconstruct the sentence</div>
               <div id="grammar-hint-wb" class="grammar-hint-tag" style="display:none"></div>
@@ -285,7 +285,7 @@
               <div class="creating-word-def-row" id="creating-word-def-wb-row" style="display:none">
                 <div class="creating-word-def" id="creating-word-def-wb"></div>
                 <span class="always-trans-eye" id="creating-word-def-wb-eye" role="button" tabindex="0"
-                      onclick="toggleAlwaysWordDef()" title="Always show translation hint">👀</span>
+                      onclick="toggleAlwaysWordDef()" title="Always show translation hint"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></span>
               </div>
               <div class="word-bank-tokens" id="word-bank-tokens"></div>
               <input type="text" id="word-bank-input"
@@ -298,11 +298,11 @@
                  the flip — opening it is a deliberate tap, unlike the inline
                  context #931 removed from the front for spoiling the answer. -->
             <div id="sentence-concept-row-front" class="sentence-concept-row" style="display:none">
-              <button id="sentence-reasoning-btn-front" class="sentence-reasoning-btn" title="为什么选这句? (快捷键: g)" onclick="openReasoning()">💡</button>
+              <button id="sentence-reasoning-btn-front" class="sentence-reasoning-btn" title="为什么选这句? (快捷键: g)" onclick="openReasoning()"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></button>
             </div>
             <div class="front-actions-row">
               <button type="button" class="front-newsentence-btn" id="new-sentence-btn" onclick="requeueNewSentence()" aria-label="New sentence"
-                      title="New sentence (5) — show this card again in ~1 min with a freshly generated sentence (not a rating, no scheduling change)">🔄</button>
+                      title="New sentence (5) — show this card again in ~1 min with a freshly generated sentence (not a rating, no scheduling change)"><svg class="ui-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/></svg></button>
               <button type="button" class="reveal-btn" id="reveal-btn" onclick="revealAnswer()">Show Answer</button>
               <!-- #1783：再听一遍，放在底栏（正面只在 Listening 显示）。 -->
               <button type="button" class="dock-play-btn" id="meta-play-btn" onclick="playSentence()" style="display:none"
@@ -316,7 +316,7 @@
                 <input type="range" id="listen-hint-slider" min="0" max="2" value="1"
                        oninput="onListenHintSlider(this.value)">
                 <span class="listen-hint-pct" id="listen-hint-pct">New words only</span>
-                <button class="hint-save-btn" id="hint-save-btn" onclick="saveListenHintDefault()" title="Save as default">☆</button>
+                <button class="hint-save-btn" id="hint-save-btn" onclick="saveListenHintDefault()" title="Save as default"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
               </div>
             </div>
           </div>
@@ -363,12 +363,12 @@
               <button class="card-toggle-btn card-star-btn" id="toggle-star-btn" onclick="toggleSentenceStar()"
                       style="display:none"
                       data-shortcut-action="star-sentence" data-shortcut-title="Star this sentence as a good example"
-                      title="Star this sentence as a good example (Shift+F)">☆</button>
+                      title="Star this sentence as a good example (Shift+F)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
               <!-- Flag a badly-written sentence as a negative example for prompt tuning (#854) -->
               <button class="card-toggle-btn card-flag-btn" id="toggle-flag-btn" onclick="toggleSentenceFlag()"
                       style="display:none"
                       data-shortcut-action="flag-sentence" data-shortcut-title="Flag this sentence as a bad example"
-                      title="Flag this sentence as a bad example (Shift+G)">⚐</button>
+                      title="Flag this sentence as a bad example (Shift+G)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 21V4"/><path d="M5.5 4.5h11l-2 4 2 4h-11"/></svg></button>
               <!-- Ask AI about this sentence (#853): grammar/naturalness questions,
                    right where the sentence is. -->
               <button class="card-toggle-btn" id="toggle-question-btn" onclick="toggleSentenceChat()"
@@ -402,12 +402,12 @@
               <div class="sentence-de" id="sentence-de"></div>
               <span class="always-trans-eye" id="always-trans-eye" role="button" tabindex="0"
                     style="display:none" onclick="toggleAlwaysTranslation()"
-                    title="Always show translation">👀</span>
+                    title="Always show translation"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></span>
             </div>
             <!-- Kahneman chapter concept + reasoning light bulb (Kahneman-mode only) -->
             <div id="sentence-concept-row" class="sentence-concept-row" style="display:none">
               <div id="sentence-concept" class="sentence-concept-section"></div>
-              <button id="sentence-reasoning-btn" class="sentence-reasoning-btn" title="为什么这句体现本章偏误? (快捷键: g)" onclick="openReasoning()" style="display:none">💡</button>
+              <button id="sentence-reasoning-btn" class="sentence-reasoning-btn" title="为什么这句体现本章偏误? (快捷键: g)" onclick="openReasoning()" style="display:none"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></button>
             </div>
 
             <!-- Word summary: character, pinyin, pos, definition.
@@ -495,7 +495,7 @@
 
   <!-- Done -->
   <div id="view-done">
-    <div class="icon">🎉</div>
+    <div class="icon"><svg class="ui-icon" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg></div>
     <h2>全部完成！</h2>
     <p>暂时没有需要复习的卡片了。</p>
     <!-- Cards rated Again are still in the 1m/10m steps (#844). Without this
@@ -504,7 +504,7 @@
     <p id="done-soon-hint" style="display:none;color:var(--muted)"></p>
     <div style="display:flex;flex-direction:column;gap:12px;align-items:center">
       <button id="done-story-btn" class="btn-primary" onclick="openStoryModal()">View Full Story</button>
-      <button class="btn-secondary" onclick="openSessionSummary()">📈 Session Graph</button>
+      <button class="btn-secondary" onclick="openSessionSummary()"><svg class="ui-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7.5 15l4-4.5 3 3L20 7.5"/></svg> Session Graph</button>
       <button class="btn-secondary" onclick="goHome()">Back to Decks</button>
     </div>
   </div>
@@ -1079,12 +1079,12 @@
   <div class="edit-card-fields">
     <label class="edit-label">Content mode
       <select class="edit-input" id="setup-mode" onchange="updateSetupMode()">
-        <option value="story">📖 Story — narrative with characters</option>
-        <option value="qa">❓ Q&amp;A — answer a question</option>
-        <option value="expository">📚 Expository — informative text</option>
-        <option value="kahneman" class="setup-mode-zh-only">🧠 Kahneman — cognitive bias style</option>
-        <option value="paste" class="setup-mode-zh-only">📋 Paste content — summarize anything</option>
-        <option value="vocab">🔤 Words only — no story, single vocab</option>
+        <option value="story">Story — narrative with characters</option>
+        <option value="qa">Q&amp;A — answer a question</option>
+        <option value="expository">Expository — informative text</option>
+        <option value="kahneman" class="setup-mode-zh-only">Kahneman — cognitive bias style</option>
+        <option value="paste" class="setup-mode-zh-only">Paste content — summarize anything</option>
+        <option value="vocab">Words only — no story, single vocab</option>
       </select>
     </label>
     <!-- Prompt template editor entry (issue #581) — story/qa/expository, zh only -->
@@ -1095,7 +1095,7 @@
     <div id="setup-kahneman-section" style="display:none">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
         <label class="edit-label" style="margin:0">Chapters <span style="font-weight:400;text-transform:none" id="setup-kahneman-count"></span></label>
-        <button class="edit-cancel-btn" style="padding:4px 10px;font-size:12px" onclick="randomKahnemanChapters()">🎲 Random 5</button>
+        <button class="edit-cancel-btn" style="padding:4px 10px;font-size:12px" onclick="randomKahnemanChapters()">Random 5</button>
       </div>
       <div id="setup-kahneman-chapters" style="max-height:220px;overflow-y:auto;border:1px solid var(--border,#ddd);border-radius:6px;padding:4px 0"></div>
       <div id="setup-kahneman-loading" style="display:none;padding:12px;text-align:center;color:var(--muted,#888);font-size:13px">Loading chapters…</div>
@@ -1212,10 +1212,10 @@
     <button class="edit-modal-close" onclick="closeAllStartChoice()">✕</button>
   </div>
   <button class="all-start-option" onclick="confirmAllStart(false)">
-    <b>✨ New story</b><small>One story for all due cards (today's, if already generated)</small>
+    <b>New story</b><small>One story for all due cards (today's, if already generated)</small>
   </button>
   <button class="all-start-option" onclick="confirmAllStart(true)">
-    <b>♻ Use existing sentences</b><small>Each card's latest sentence — today's first, otherwise older. No AI.</small>
+    <b>Use existing sentences</b><small>Each card's latest sentence — today's first, otherwise older. No AI.</small>
   </button>
 </div>
 

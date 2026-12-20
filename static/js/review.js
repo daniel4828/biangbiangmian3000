@@ -3467,7 +3467,7 @@ function _updateHintStar(currentVal) {
   const btn = document.getElementById('hint-save-btn');
   if (!btn) return;
   const isSaved = currentVal === _hintSavedDefault();
-  btn.textContent = isSaved ? '★' : '☆';
+  btn.innerHTML = uiIcon(isSaved ? 'star-fill' : 'star');
   btn.classList.toggle('saved', isSaved);
 }
 
@@ -3508,7 +3508,7 @@ function _updateWordBankStar(val) {
   const btn = document.getElementById('word-bank-save-btn');
   if (!btn) return;
   const isSaved = val === _wordBankTileDefault();
-  btn.textContent = isSaved ? '★' : '☆';
+  btn.innerHTML = uiIcon(isSaved ? 'star-fill' : 'star');
   btn.classList.toggle('saved', isSaved);
 }
 
@@ -4797,7 +4797,7 @@ function _syncStarBtn() {
   for (const id of ['toggle-star-btn', 'toggle-star-btn-front']) {
     const btn = document.getElementById(id);
     if (!btn) continue;
-    btn.textContent = on ? '★' : '☆';
+    btn.innerHTML = uiIcon(on ? 'star-fill' : 'star');
     btn.classList.toggle('active', on);
     btn.title = on ? 'Starred — click to unstar (Shift+F)'
                    : 'Star this sentence as a good example (Shift+F)';
@@ -4986,7 +4986,7 @@ function _syncFlagBtn() {
   for (const id of ['toggle-flag-btn', 'toggle-flag-btn-front']) {
     const btn = document.getElementById(id);
     if (!btn) continue;
-    btn.textContent = on ? '⚑' : '⚐';
+    btn.innerHTML = uiIcon(on ? 'flag-fill' : 'flag');
     btn.classList.toggle('active', on);
     btn.title = on ? 'Flagged — click to unflag (Shift+G)'
                    : 'Flag this sentence as a bad example (Shift+G)';
