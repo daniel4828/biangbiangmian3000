@@ -36,7 +36,7 @@
 │   ├── sync.py            # 一键同步（#625，只在笔记本实例注册）
 │   ├── queue_manager.py   # Anki v3 风格持久会话队列
 │   └── utils.py           # 共用工具（DISABLE_AI, leaf_ids, queue_manager 单例）
-├── static/                # 前端（#1668 起 app.js 拆成多个普通 <script>：static/app.js = 核心/状态，static/js/{account,onboarding,home,browse,settings,tools,review,story-setup,misc,stats,archive,shell,boot}.js（另有 key-capture.js、word-tools.js），按 index.html 的顺序加载，boot.js 必须最后；加载时只能用本文件或更早文件里定义的名字。knowledge.js / player.js / knowledge-detail.js / save.html 已于 #1748 删除。测试读前端源码一律走 tests/frontend_source.py / .cjs，别再直接读 static/app.js；index.html + style.css；shared.js = 两页共用的 api()/addWordViaAi()，add.html = 独立加词页 #668，dict.html = 独立 AI 词典页 #746，login.html = 登录页 #666，invite.html / recover.html = 邀请与找回页（#1748）；这些独立页都故意不加载 app.js）
+├── static/                # 前端（#1668 起 app.js 拆成多个普通 <script>：static/app.js = 核心/状态，static/js/{account,onboarding,home,browse,settings,tools,review,story-setup,misc,stats,archive,shell,boot}.js（另有 key-capture.js、word-tools.js；loader.js 紧跟 app.js——视图内联加载遮罩 `viewLoaderShow()` 与导航票据 `viewTicket()`，#1775），按 index.html 的顺序加载，boot.js 必须最后；加载时只能用本文件或更早文件里定义的名字。knowledge.js / player.js / knowledge-detail.js / save.html 已于 #1748 删除。测试读前端源码一律走 tests/frontend_source.py / .cjs，别再直接读 static/app.js；index.html + style.css；shared.js = 两页共用的 api()/addWordViaAi()，add.html = 独立加词页 #668，dict.html = 独立 AI 词典页 #746，login.html = 登录页 #666，invite.html / recover.html = 邀请与找回页（#1748）；这些独立页都故意不加载 app.js）
 │   ├── js/account.js      # 每个账号的浏览器状态（T42）：设备级键保留，其余 localStorage/sessionStorage/Cache Storage 在换账号或登出时清空；`initAccountState()` 在 boot.js 之前执行
 │   └── js/onboarding.js   # 三步首次使用引导与空状态（T62）
 │

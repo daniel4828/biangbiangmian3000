@@ -8,15 +8,44 @@ from word_frequency import frequency_rank
 # Browse / search
 # ---------------------------------------------------------------------------
 
-def get_words_for_browse(lang: str | None = None) -> list[dict]:
+def count_words_for_browse(lang: str | None = None) -> int:
+    """Number of entries get_words_for_browse() would list (same lang rule, #1775)."""
+    conn = get_db()
+    if lang:
+        n = conn.execute("SELECT COUNT(*) FROM entries WHERE lang = ?", (lang,)).fetchone()[0]
+    else:
+        n = conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
+    conn.close()
+    return n
+
+
+def get_words_for_browse(lang: str | None = None, offset: int = 0,
+                         limit: int | None = None) -> list[dict]:
     """Return all entries (with or without cards), with embedded card states per category.
 
     `lang` filters on entries.lang (#815). It has to be the entry's own language,
     not the deck's: a reference entry has no cards at all, so a deck-based filter
     would drop every card-less word from Browse. Passing None keeps the old
     "everything" behavior for callers that predate the language tabs.
+
+    With `limit` (#1775) the page is cut over ENTRIES, newest first (id DESC), so
+    a word's cards are never split across two pages. Without it: the old full
+    list ordered by word_zh.
     """
-    where = "WHERE w.lang = ?" if lang else ""
+    params: list = []
+    if limit is None:
+        where = "WHERE w.lang = ?" if lang else ""
+        if lang:
+            params.append(lang)
+        order = "ORDER BY w.word_zh, c.category"
+    else:
+        inner_where = "WHERE lang = ?" if lang else ""
+        if lang:
+            params.append(lang)
+        params += [limit, max(0, offset)]
+        where = (f"WHERE w.id IN (SELECT id FROM entries {inner_where} "
+                 f"ORDER BY id DESC LIMIT ? OFFSET ?)")
+        order = "ORDER BY w.id DESC, c.category"
     sql = f"""
         SELECT w.id, w.lang, w.word_zh, w.pinyin, w.definition, w.definition_de, w.pos, w.hsk_level, w.note_type,
                c.id as card_id, c.category, c.state, c.interval, c.ease,
@@ -27,10 +56,10 @@ def get_words_for_browse(lang: str | None = None) -> list[dict]:
         LEFT JOIN cards c ON c.word_id = w.id AND c.deleted_at IS NULL
         LEFT JOIN decks d ON d.id = c.deck_id
         {where}
-        ORDER BY w.word_zh, c.category
+        {order}
     """
     conn = get_db()
-    rows = conn.execute(sql, ([lang] if lang else [])).fetchall()
+    rows = conn.execute(sql, params).fetchall()
     conn.close()
     words: dict = {}
     for r in rows:
