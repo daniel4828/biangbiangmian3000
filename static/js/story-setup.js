@@ -1689,12 +1689,6 @@ function _prefetchStoryAudio(sentences) {
   for (const s of sentences) _warmAudio(_ttsUrl(s?.sentence_zh, s?.lang || lang));
 }
 
-// Clicking the front-side mascot replays the sentence (listening only).
-function mascotClick() {
-  if (category !== 'listening') return;
-  playSentence();
-}
-
 function playSentence() {
   const url = _sentenceAudioUrl();
   if (!url) return;
