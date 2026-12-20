@@ -8138,28 +8138,94 @@ body.side-menu-open #side-menu-backdrop { opacity: 1; pointer-events: auto; }
 #view-settings-content .settings-search-page { display: block; margin: 14px 0 4px; padding: 0; background: none; border: none; color: var(--primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .hcal-seg-lang .hcal-seg-btn { padding-left: 8px; padding-right: 8px; }
 
-/* AI search composer can be tucked away to the right (› button, or a swipe on
-   phones); a small tab on the right edge brings it back. All widths. */
-#hs-edge-tab { display: none; }
-body.hs-hidden:not(.dict-result-open) header #header-search-wrap {
-  transform: translateX(calc(100% + var(--search-bar-side) + 8px));
-  opacity: 0; pointer-events: none;
+/* Ask tab (#1763): full-screen dictionary chat (js/ask.js). The floating
+   composer is hidden here at every width (the view has its own input). On
+   phones mobile.css pins the view between the top edge and the tab bar. */
+body[data-view="ask"] header #header-search-wrap { display: none; }
+body[data-view="ask"] main {
+  max-width: 720px; padding: 8px 16px 8px;
+  display: flex; flex-direction: column;
 }
-body.hs-hidden:not(.dict-result-open) #hs-edge-tab {
-  display: grid; place-items: center;
-  position: fixed; right: 0; z-index: 89;
-  bottom: calc(var(--kb-offset, 0px) + var(--composer-gap) + 36px);
-  width: 26px; height: 52px; padding: 0 0 0 2px;
-  border: 1px solid var(--border); border-right: none;
-  border-radius: 14px 0 0 14px;
-  background: var(--card); color: var(--muted);
-  box-shadow: 0 2px 10px rgba(15,23,42,.14);
-  cursor: pointer;
-  transition: background .15s;
+#view-ask {
+  flex-direction: column; min-height: 0;
+  height: calc(100dvh - 96px);
+  width: 100%; max-width: 720px; margin: 0 auto;
 }
-body.hs-hidden:not(.dict-result-open) #hs-edge-tab:hover { background: var(--hover-bg, rgba(0,0,0,.05)); color: var(--primary); }
-body.hs-hidden main { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
-body.hs-hidden #mini-player { bottom: max(8px, env(safe-area-inset-bottom)); }
+.ask-top { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 0 8px; }
+.ask-spacer { flex: 1 1 auto; }
+.ask-top select, .ask-btn {
+  height: 34px; padding: 0 12px; font: inherit; font-size: 14px; font-weight: 600;
+  color: var(--muted); background: var(--card); border: 1px solid var(--border);
+  border-radius: 8px; cursor: pointer; white-space: nowrap;
+}
+.ask-top select[hidden] { display: none; }
+.ask-top select { color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
+.ask-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
+.ask-empty { color: var(--muted); text-align: center; padding: 48px 16px; }
+.ask-empty[hidden] { display: none; }
+.ask-msg { margin-bottom: 12px; }
+.ask-msg.user { display: flex; justify-content: flex-end; }
+.ask-msg.user .ask-bubble {
+  max-width: 85%; padding: 6px 12px; border-radius: 14px; background: var(--hover-bg);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.ask-msg.assistant .ask-reply { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 6px; }
+.ask-msg.assistant .ask-reply:empty { display: none; }
+.ask-msg.pending .ask-reply { color: var(--muted); }
+.ask-entry:empty { display: none; }
+.ask-adds { font-size: 14px; }
+.ask-adds div { margin-top: 2px; }
+.ask-adds .run { color: var(--muted); }
+.ask-adds .ok { color: var(--good); }
+.ask-adds .err { color: var(--again); }
+.ask-err { flex: none; margin-bottom: 8px; font-size: 14px; color: var(--again); white-space: pre-wrap; }
+.ask-err:empty { display: none; }
+.ask-empty-line { color: var(--muted); padding: 10px 4px; }
+.ask-hist-row {
+  display: flex; align-items: center; gap: 8px; padding: 10px 6px;
+  border-bottom: 1px solid var(--border); cursor: pointer;
+}
+.ask-hist-row:hover { background: var(--hover-bg); }
+.ask-hist-row .t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-hist-row .m { flex: none; font-size: 12px; color: var(--muted); }
+.ask-hist-row .del { flex: none; border: none; background: none; color: var(--muted); cursor: pointer; font: inherit; padding: 4px 8px; }
+.ask-hist-row .del:hover { color: var(--again); }
+#ask-suggest {
+  flex: none; margin: 0 0 8px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--card); max-height: 40vh; overflow-y: auto; font-size: 14px;
+}
+.ask-srow {
+  display: flex; align-items: baseline; gap: 8px; padding: 8px 12px;
+  border-bottom: 1px solid var(--border); cursor: pointer;
+}
+.ask-srow:hover { background: var(--hover-bg); }
+.ask-srow .w { flex: none; font-weight: 700; }
+.ask-srow .p { flex: none; color: var(--muted); }
+.ask-srow .d { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-snone { padding: 8px 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
+.ask-sact { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--hover-bg); }
+.ask-sact .lbl { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ask-sact button {
+  flex: none; height: 30px; padding: 0 10px; font: inherit; font-size: 13px; font-weight: 600;
+  color: var(--muted); background: var(--card); border: 1px solid var(--border);
+  border-radius: 8px; cursor: pointer; white-space: nowrap;
+}
+.ask-sact button:hover { border-color: var(--primary); color: var(--primary); }
+.ask-input-row {
+  flex: none; display: flex; align-items: flex-end; gap: 8px;
+  padding: 6px 6px 6px 14px; background: var(--card);
+  border: 1px solid var(--border); border-radius: 24px;
+  box-shadow: 0 2px 10px rgba(15,23,42,.08);
+}
+#ask-input {
+  flex: 1 1 auto; min-width: 0; border: 0; outline: 0; resize: none; background: transparent;
+  color: inherit; font: inherit; font-size: 16px; line-height: 1.4; padding: 8px 0; overflow-y: auto;
+}
+.ask-send {
+  flex: none; width: 40px; height: 40px; display: grid; place-items: center;
+  border: 0; border-radius: 50%; background: var(--primary); color: var(--on-primary); cursor: pointer;
+}
+.ask-send:disabled { opacity: .35; cursor: default; }
 
 /* Übersetzung über dem Satz auf der Rückseite (#1427): Abstand zum Satz verkleinern */
 #sentence-trans-row:has(+ #grammar-hint-row) { margin-bottom: -14px; }

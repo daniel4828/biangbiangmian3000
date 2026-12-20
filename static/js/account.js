@@ -4,7 +4,7 @@
 // all of sessionStorage / Cache Storage belongs to the account that wrote it.
 // Loaded before boot.js, which awaits initAccountState() first.
 const DEVICE_KEYS = new Set(['theme', 'uiStyle', 'sideMenuCollapsed', 'reviewKeymap',
-  'reviewKeymapConjER', 'sectionPeekMobile', 'searchComposerHidden']);
+  'reviewKeymapConjER', 'sectionPeekMobile']);
 const ACCOUNT_ID_KEY = 'bbm.accountId';
 
 // Removes everything that is not a device key. One failing key must not stop

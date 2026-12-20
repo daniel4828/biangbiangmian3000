@@ -48,7 +48,7 @@ html, button, a, input, select, textarea, summary, label,
 .tabbar { display: none; }
 body.tabbar-on .tabbar {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   position: fixed; left: 0; right: 0; bottom: 0;
   z-index: var(--z-sticky);
   height: var(--nav-total);
@@ -88,12 +88,12 @@ body.tabbar-on .tabbar {
 }
 .tab-badge[hidden] { display: none; }
 
-/* Content and the floating composer clear the bar. The composer's measured
-   height (--search-bar-h, published by _hsLayout) already includes the gap
-   below it, which now contains the bar. */
+/* Content clears the bar. The floating composer only exists on wide screens
+   (phones have the Ask tab, #1763), so it reserves no space here. */
 body.tabbar-on { --composer-gap: calc(var(--nav-total) + var(--sp-3)); }
-body.tabbar-on.hs-hidden main { padding-bottom: calc(var(--sp-5) + var(--nav-total)); }
-body.tabbar-on.hs-hidden main.browse-open { padding-bottom: var(--nav-total); }
+body.tabbar-on main { padding-bottom: calc(var(--sp-5) + var(--nav-total)); }
+body.tabbar-on main.browse-open { padding-bottom: var(--nav-total); }
+body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
 
 /* Phone landscape: the bar would eat a third of the height. */
 @media (max-height: 500px) and (orientation: landscape) {
@@ -106,6 +106,20 @@ body.tabbar-on.hs-hidden main.browse-open { padding-bottom: var(--nav-total); }
 /* ── Narrow screens (< 1000px): no drawer; ☰ opens the More sheet ── */
 @media (max-width: 999.98px) {
   #side-menu, #side-menu-backdrop { display: none !important; }
+  /* #1763: no floating composer on phones; the Ask tab is the dictionary chat. */
+  header #header-search-wrap { display: none !important; }
+  /* Ask view (#1763): pinned between the top edge and the tab bar; with the
+     keyboard open (tab bar hidden) it sits right above the keyboard. */
+  body[data-view="ask"] header { display: none; }
+  body[data-view="ask"] main { padding: 0; margin-top: 0; max-width: 100%; }
+  #view-ask {
+    --ask-bottom: var(--kb-offset, 0px);
+    position: fixed; left: 0; right: 0; top: var(--safe-top); bottom: var(--ask-bottom);
+    height: auto; max-width: none; margin: 0;
+    padding: 8px calc(12px + var(--safe-right)) 8px calc(12px + var(--safe-left));
+    background: var(--bg);
+  }
+  body.tabbar-on #view-ask { --ask-bottom: var(--nav-total); }
   #side-menu-btn { min-height: var(--tap-min); min-width: 40px; }
   #back-btn { min-height: var(--tap-min); min-width: var(--tap-min); }
 

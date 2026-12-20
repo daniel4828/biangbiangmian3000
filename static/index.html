@@ -10,13 +10,13 @@
   <link rel="manifest" href="/static/manifest.webmanifest">
   <meta name="theme-color" content="#f1f5f9">
   <script src="/static/theme.js?v=4"></script>
-  <link rel="stylesheet" href="/static/style.css?v=34">
+  <link rel="stylesheet" href="/static/style.css?v=35">
   <!-- Dictionary-result styling, shared with the standalone /dict page
        (#1055): the header search box renders lookups with shared.js's
        renderDictResult(), so both pages must load the same sheet. -->
   <link rel="stylesheet" href="/static/dict-result.css?v=1">
   <!-- Mobile shell: tokens, tab bar, More sheet (T60). After the other sheets so it wins. -->
-  <link rel="stylesheet" href="/static/mobile.css?v=9">
+  <link rel="stylesheet" href="/static/mobile.css?v=10">
   <link rel="stylesheet" href="/static/style-variants.css?v=1">
 </head>
 <body>
@@ -116,7 +116,6 @@
           <select id="hs-model" tabindex="-1" aria-label="Dictionary model"></select>
         </label>
         <span class="hs-spacer"></span>
-        <button id="hs-collapse" class="hs-round hs-ghost" type="button" aria-label="Hide search" title="Hide search"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
         <button id="hs-mic" class="hs-round" type="button" aria-label="Dictate" title="Dictate">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
         </button>
@@ -673,6 +672,30 @@
     <div id="view-settings-content"></div>
   </div>
 
+  <!-- Ask tab (#1763): full-screen dictionary chat, logic in js/ask.js -->
+  <div id="view-ask" style="display:none">
+    <div class="ask-top">
+      <select id="ask-lang" aria-label="Language" hidden></select>
+      <span class="ask-spacer"></span>
+      <button type="button" id="ask-hist-btn" class="ask-btn">History</button>
+      <button type="button" id="ask-new-btn" class="ask-btn">New</button>
+    </div>
+    <div class="ask-scroll" id="ask-scroll">
+      <div id="ask-empty" class="ask-empty">Ask about a word or a sentence.</div>
+      <div id="ask-log"></div>
+      <div id="ask-history" style="display:none"></div>
+    </div>
+    <div id="ask-err" class="ask-err"></div>
+    <div id="ask-suggest" style="display:none"></div>
+    <div class="ask-input-row">
+      <textarea id="ask-input" rows="1" placeholder="Word, sentence or question…" enterkeyhint="send"
+                autocapitalize="none" autocorrect="off" spellcheck="false"></textarea>
+      <button id="ask-send" class="ask-send" type="button" aria-label="Send" title="Send" disabled>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+      </button>
+    </div>
+  </div>
+
   <!-- Archive (#1023): the two things the app produced but never let him read
        back — every generated story, and every study session. -->
   <div id="view-archive" style="display:none">
@@ -972,6 +995,10 @@
     <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
     <span class="tab-label">Add</span>
   </button>
+  <button type="button" class="tab" id="tab-ask" data-tab="ask">
+    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg></span>
+    <span class="tab-label">Ask</span>
+  </button>
   <button type="button" class="tab" id="tab-progress" data-tab="progress">
     <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19V11M12 19V5M18 19v-6"/></svg></span>
     <span class="tab-label">Progress</span>
@@ -987,20 +1014,21 @@
 <!-- app.js is split into classic scripts (#1668). Order matters: each file may only
      use, at load time, names defined in itself or an earlier file; boot.js must stay last.
      tests/frontend_source.py reads this order. -->
-<script src="/static/app.js?v=42"></script>
+<script src="/static/app.js?v=43"></script>
 <script src="/static/js/word-tools.js?v=1"></script>
-<script src="/static/js/home.js?v=7"></script>
+<script src="/static/js/home.js?v=8"></script>
 <script src="/static/js/browse.js?v=3"></script>
 <script src="/static/js/settings.js?v=11"></script>
 <script src="/static/js/key-capture.js?v=1"></script>
 <script src="/static/js/tools.js?v=5"></script>
-<script src="/static/js/review.js?v=13"></script>
+<script src="/static/js/review.js?v=14"></script>
 <script src="/static/js/story-setup.js?v=3"></script>
-<script src="/static/js/misc.js?v=6"></script>
+<script src="/static/js/misc.js?v=7"></script>
 <script src="/static/js/stats.js?v=1"></script>
 <script src="/static/js/archive.js?v=2"></script>
-<script src="/static/js/shell.js?v=3"></script>
-<script src="/static/js/account.js?v=2"></script>
+<script src="/static/js/shell.js?v=4"></script>
+<script src="/static/js/ask.js?v=1"></script>
+<script src="/static/js/account.js?v=3"></script>
 <script src="/static/js/onboarding.js?v=5"></script>
 <script src="/static/js/boot.js?v=5"></script>
 

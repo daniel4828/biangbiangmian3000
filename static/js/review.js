@@ -2866,6 +2866,7 @@ function _hsLayout() {
   root.setProperty('--kb-offset', kb > 60 ? `${Math.round(kb)}px` : '0px');
   if (!wrap || wrap.closest('#ra-fs-search-slot')) return;
   const rect = wrap.getBoundingClientRect();
+  if (!rect.height) return;  // composer hidden (phones, Ask view, #1763): nothing to measure
   const h = window.innerHeight - (kb > 60 ? kb : 0) - rect.top;
   if (h > 40) root.setProperty('--search-bar-h', `${Math.round(h)}px`);
 }
@@ -3122,7 +3123,6 @@ function initHeaderSearch() {
     headerSearchSubmit();
   });
   document.getElementById('hs-mic')?.addEventListener('click', _hsToggleMic);
-  document.getElementById('hs-collapse')?.addEventListener('click', () => setSearchComposerHidden(true));
   if (window.visualViewport) {
     visualViewport.addEventListener('resize', _hsLayout);
     visualViewport.addEventListener('scroll', _hsLayout);

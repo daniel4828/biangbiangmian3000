@@ -351,6 +351,7 @@ function buildCategoryButtons(deck) {
 const _SIDE_MENU_ITEMS = `
 <button class="nav-btn" onclick="openAddWordModal()" title="Add a new word (⌘A)">＋ Add Word</button>
       <a class="nav-btn" href="/dict" title="Dictionary lookup">📖 Dictionary</a>
+      <button class="nav-btn" onclick="openAsk()" title="Dictionary chat">💬 Ask</button>
       <button class="nav-btn" onclick="openRandomWords()" title="10 random words for today">🎲 Random</button>
       <button class="nav-btn" onclick="openBrowse()" title="Shortcut: B">Browse Cards</button>
       <button class="nav-btn" onclick="openStats()">Stats</button>
@@ -386,42 +387,13 @@ function _ensureSideMenu() {
   try {
     if (localStorage.getItem('sideMenuCollapsed') === '1') document.body.classList.add('side-menu-collapsed');
   } catch {}
-  // T60: the edge swipes (open the menu, toggle the composer) are gone. They
-  // fought the OS back gesture; the tab bar and the "More" sheet replace the
-  // drawer, and the composer has its › button and edge tab.
-  _initSearchComposerToggle();
+  // T60: the edge swipes (open the menu) are gone. They fought the OS back
+  // gesture; the tab bar and the "More" sheet replace the drawer. The floating
+  // composer has no hide toggle any more (#1763): wide screens always show it,
+  // phones have the Ask tab instead.
 }
 
-// The floating search composer can be tucked away to the right at every width
-// via the › button; a small tab on the right edge brings it back. The swipe
-// gesture stays phone-only (< 1000px). State per browser in
-// localStorage.searchComposerHidden.
 function _isNarrow() { return !window.matchMedia('(min-width: 1000px)').matches; }
-function _initSearchComposerToggle() {
-  if (document.getElementById('hs-edge-tab')) return;
-  const tab = document.createElement('button');
-  tab.id = 'hs-edge-tab';
-  tab.type = 'button';
-  tab.setAttribute('aria-label', 'Show search');
-  tab.title = 'Show search';
-  tab.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
-  tab.onclick = () => setSearchComposerHidden(false);
-  document.body.appendChild(tab);
-  let hidden = false;
-  try { hidden = localStorage.getItem('searchComposerHidden') === '1'; } catch {}
-  if (hidden) document.body.classList.add('hs-hidden');
-}
-function setSearchComposerHidden(hidden) {
-  document.body.classList.toggle('hs-hidden', hidden);
-  try { localStorage.setItem('searchComposerHidden', hidden ? '1' : '0'); } catch {}
-  if (hidden) {
-    const inp = _headerSearchInput();
-    if (inp && document.activeElement === inp) inp.blur();
-  }
-}
-function toggleSearchComposer() {
-  setSearchComposerHidden(!document.body.classList.contains('hs-hidden'));
-}
 // Below 1000px there is no drawer any more: the same entries live in the
 // "More" sheet (shell.js).
 function openSideMenu() {
