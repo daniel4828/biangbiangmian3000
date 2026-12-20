@@ -734,7 +734,7 @@
         <input class="opt-input" id="opt-hard-days" type="number" min="0.1" step="0.5">
       </div>
       <div class="opt-row">
-        <span class="opt-label">Good between Hard and Easy <br><span style="font-weight:400;font-size:11px;color:var(--muted)">when Hard and Good would both show 1d, Good graduates early</span></span>
+        <span class="opt-label">Good between Hard and Easy <span class="info-i" data-info="good_compromise">i</span><br><span style="font-weight:400;font-size:11px;color:var(--muted)">when Hard and Good would both show 1d, Good graduates early</span></span>
         <input type="checkbox" id="opt-good-compromise" style="width:18px;height:18px;cursor:pointer">
       </div>
       <div class="opt-row">
@@ -748,12 +748,12 @@
     <div class="opt-group opt-sched">
       <div class="opt-group-label">Lapses</div>
       <div class="opt-row"><span class="opt-label">Relearning steps (minutes)</span><input class="opt-input wide" id="opt-relearn-steps" type="text"></div>
-      <div class="opt-row"><span class="opt-label">Leech threshold (review lapses)</span>  <input class="opt-input" id="opt-leech"         type="number" min="1"></div>
+      <div class="opt-row"><span class="opt-label">Leech threshold (review lapses) <span class="info-i" data-info="leech_threshold">i</span></span>  <input class="opt-input" id="opt-leech"         type="number" min="1"></div>
       <div class="opt-row">
         <span class="opt-label">Count learning-phase leeches<br><span style="font-weight:400;font-size:11px;color:var(--muted)">off = only review-state lapses can flag a leech; on = Again presses in learning/relearn count too</span></span>
         <input type="checkbox" id="opt-enable-learning-leech" style="width:18px;height:18px;cursor:pointer" onchange="applyLearningLeechVisibility()">
       </div>
-      <div class="opt-row learning-leech-row"><span class="opt-label">Learning leech threshold (Again presses)</span>  <input class="opt-input" id="opt-learning-leech" type="number" min="1"></div>
+      <div class="opt-row learning-leech-row"><span class="opt-label">Learning leech threshold (Again presses) <span class="info-i" data-info="learning_leech_threshold">i</span></span>  <input class="opt-input" id="opt-learning-leech" type="number" min="1"></div>
     </div>
 
     <div class="opt-group opt-deck opt-cat-switches">
@@ -943,7 +943,7 @@
         <span class="opt-label">Bury interday learning siblings</span>
         <input type="checkbox" id="opt-bury-interday" style="width:18px;height:18px;cursor:pointer">
       </div>
-      <div class="opt-row"><span class="opt-label">Sibling separation (days)</span><input class="opt-input" id="opt-sibling-sep" type="number" min="1" title="Min days between R/T/C reviews of the same word once established"></div>
+      <div class="opt-row"><span class="opt-label">Sibling separation (days) <span class="info-i" data-info="sibling_separation">i</span></span><input class="opt-input" id="opt-sibling-sep" type="number" min="1" title="Min days between R/T/C reviews of the same word once established"></div>
       <div class="opt-row"><span class="opt-label">Sibling factor (× interval)</span><input class="opt-input" id="opt-sibling-factor" type="number" min="0" max="1" step="0.05" title="Fraction of interval used as additional separation. Effective = max(separation, interval × factor)"></div>
     </div>
 
@@ -992,9 +992,9 @@
 <script src="/static/js/word-tools.js?v=1"></script>
 <script src="/static/js/home.js?v=6"></script>
 <script src="/static/js/browse.js?v=3"></script>
-<script src="/static/js/settings.js?v=9"></script>
+<script src="/static/js/settings.js?v=10"></script>
 <script src="/static/js/key-capture.js?v=1"></script>
-<script src="/static/js/tools.js?v=3"></script>
+<script src="/static/js/tools.js?v=4"></script>
 <script src="/static/js/review.js?v=11"></script>
 <script src="/static/js/story-setup.js?v=3"></script>
 <script src="/static/js/misc.js?v=6"></script>
