@@ -1089,8 +1089,8 @@ function renderSettings() {
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Playback speed on cards ${_scopeTag('device')}</h2>
-      <p class="keymap-hint">Shows a speed button next to <b>Listen</b> on review cards. The speed keys work either way.</p>
-      <div class="keymap-row"><span class="keymap-label">Show speed button</span>
+      <p class="keymap-hint">Adds <b>Playback speed</b> to the ⋯ menu on review cards. The speed keys work either way.</p>
+      <div class="keymap-row"><span class="keymap-label">Show speed in card menu</span>
         <label class="switch-wrap"><input type="checkbox" class="settings-switch" ${_reviewSpeedControlEnabled() ? 'checked' : ''} onchange="setReviewSpeedControl(this.checked)"></label></div>
     </div>` };
   pages.cards = { title: 'Cards', icon: '', desc: 'Open sections', html: `

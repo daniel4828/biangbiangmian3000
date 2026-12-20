@@ -55,13 +55,16 @@
 
 ## 复习语速控件（#1702 → #1704）
 
-卡片头只有一个药丸按钮 `#review-rate-btn`（显示 `1.35×`，与已存默认值不同时变蓝）。点开是速度选择器 `#review-rate-picker`（`story-setup.js` 的 `_rrp*`，照搬 lernapp 播放器的 `speedPicker()`）：大号数值、横向刻度尺（0.5–2，0.05 吸附，手指滑/鼠标拖/方向键）、圆形快捷键 0.75/0.9/1/1.25/1.5、`☆ Save as default (LANG)` 存当前卡片语言的默认值（#1700）。改动立即生效，点外面或 Esc 关闭，卡片隐藏语速时自动关闭。快捷键 `nudgeReviewTtsRate()` 不变。（#1776 起位置和显隐变了，见下一节。）
+⋯ 菜单里的「Playback speed」项 `#review-rate-btn`（显示当前值 `#review-rate-pct`，与已存默认值不同时变色；#1783 起，之前是卡头的药丸按钮）。点开是速度选择器 `#review-rate-picker`（`story-setup.js` 的 `_rrp*`，照搬 lernapp 播放器的 `speedPicker()`）：大号数值、横向刻度尺（0.5–2，0.05 吸附，手指滑/鼠标拖/方向键）、圆形快捷键 0.75/0.9/1/1.25/1.5、`☆ Save as default (LANG)` 存当前卡片语言的默认值（#1700）。改动立即生效，点外面或 Esc 关闭，卡片隐藏语速时自动关闭。快捷键 `nudgeReviewTtsRate()` 不变。（#1776 起位置和显隐变了，见下一节。）
 
 ## 卡片头部（#1776）
 
 - R/L/C 三个圆圈（`#review-cat-row`）已去掉。左上角只显示当前卡片的类别字母 `#card-kind-tag`（`renderCardKindTag()`，`review.js`）；该类别卡片被暂停时字母划线并变淡。暂停/恢复仍走快捷键和 `toggleReviewCat()`。
-- 第二行右侧是 `.review-audio`：「Listen」按钮 `#meta-play-btn`（喇叭 SVG + 文字 + `×N` 次数），语速药丸 `#review-rate-btn` 作为它右边的低调分段（`.has-rate` / `.has-play` 类由 `_syncReviewAudioClasses()` 维护）。
-- 语速按钮由 `localStorage.reviewSpeedControl`（本设备）控制：所有者/单用户模式默认开，其他成员默认关；在 Settings → Review 的 “Playback speed on cards” 切换。快捷键调速不受影响。
+- 「再听一遍」不在卡头（#1783）：底栏的喇叭图标按钮 `.dock-play-btn`，不显示次数。正面 `#meta-play-btn` 在 Show Answer 右边（只在 Listening 显示）；背面 `#back-play-btn` 在 Easy 右边（`.rating-row` 是 `repeat(4,1fr) auto`）。「New sentence」🔄 在底栏最左边。
+- 重组句子空位里的德语提示 `.wb-skel-blank.wb-de-hint` 用正文色 75%、15px、不斜体（以前是边框色 `--line-soft`，深色下看不清，#1783）。
+- 卡片背面不再有「Note for next time」输入框和「🔬 Scheduler」按钮（#1783）：Scheduler 在 ⋯ 菜单（Shift+S 不变）；note 输入框删了，`rate()` 找不到 `#next-note-input` 就不发 `next_note`，已存的 note 保持不变。
+- 目标词（`.sentence .hl`、`.answer-correct .hl`、`.answer-user .hl`）用蓝色 `--blue-ink`，和红色强调色、绿色正确答案区分（#1783）。
+- 语速在 ⋯ 菜单里（见上一节），是否出现由 `localStorage.reviewSpeedControl`（本设备）控制：所有者/单用户模式默认开，其他成员默认关；在 Settings → Review 的 “Playback speed on cards” 切换；卡片不能听时这一项也隐藏。快捷键调速不受影响。
 
 ## 「译」浮动按钮 / gloss-on 整块德语翻译模式
 

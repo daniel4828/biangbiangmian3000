@@ -1169,7 +1169,6 @@ function showFront() {
 
   // Listening: Listen button lives in the card header's second row (same spot as on the back)
   document.getElementById('meta-play-btn').style.display = isListening ? 'inline-flex' : 'none';
-  _syncReviewAudioClasses();
   _resetReviewTtsRate();
   _setReviewRateVisible(isListening);
   _listenCount = 0;
@@ -1360,8 +1359,6 @@ function revealAnswer() {
   if (_vcBack) _vcBack.style.display = 'block';
   // Back of card = answer revealed, so audio is fine for every mode (including
   // creating, where the front deliberately hides it to avoid leaking the answer).
-  document.getElementById('meta-play-btn').style.display = 'inline-flex';
-  _syncReviewAudioClasses();
   _setReviewRateVisible(true);
   _updateListenCounters();
 
