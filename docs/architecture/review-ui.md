@@ -66,7 +66,7 @@
 - 顶栏右上角是 Undo `#undo-btn`（#1785，SVG 图标；手机上只有图标、常驻，不再是评分后浮出的小条）。原来的「↺ 重新生成故事」`#header-regen-btn` 已删除，重新生成在首页做。
 - 正面不再有 ASCII 小猫（`#front-mascot`、`mascotClick()` 已删除，#1787）；重听用底栏喇叭。右侧词汇面板 `#review-vocab-panel` 正面隐藏，翻面后才显示。
 - 学习步骤里还没到期的卡（`learning_soon`）显示为红色 learning 数字右下角的小下标（`.n-soon`，#1789；以前是时钟图标 + 数字）。没有等待的卡时也显示 `0`（`.n-soon-zero`，更淡），这样布局不跳。顶栏总数用 `.cnt-lrn-row` 把数字和下标放在同一行。
-- 目标词（`.sentence .hl`、`.answer-correct .hl`、`.answer-user .hl`）用蓝色 `--blue-ink`，和红色强调色、绿色正确答案区分（#1783）。
+- 目标词（`.sentence .hl`、`.answer-correct .hl`、`.answer-user .hl`）用蓝色 `--blue-ink`（正面的目标空位 `.hint-blank-target`、`.cloze-blank` 也是，#1789），和红色强调色、绿色正确答案区分（#1783）。
 - 语速在 ⋯ 菜单里（见上一节），是否出现由 `localStorage.reviewSpeedControl`（本设备）控制：所有者/单用户模式默认开，其他成员默认关；在 Settings → Review 的 “Playback speed on cards” 切换；卡片不能听时这一项也隐藏。快捷键调速不受影响。
 
 ## 「译」浮动按钮 / gloss-on 整块德语翻译模式

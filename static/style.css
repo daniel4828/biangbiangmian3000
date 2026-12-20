@@ -858,7 +858,8 @@ body.ra-fullscreen-open #error-banner {
   margin: 0 1px;
 }
 .listen-hint-sentence .hint-blank-target {
-  color: var(--primary, #4a90d9);
+  color: var(--blue-ink, #1d4ed8);   /* #1789: blau wie das Zielwort (#1783) */
+  font-weight: 700;
 }
 /* A masked word Daniel already has an entry for (#1077): the blanks stay
    blanks — the point is that he can look the word up, not that it is given
@@ -2121,7 +2122,7 @@ a.news-source-line:hover {
 .ch-match  { color: var(--good);      font-weight: 700; }
 .ch-target { color: var(--primary);   font-weight: 700; }
 .ch-miss   { color: var(--muted); }
-.cloze-blank { color: var(--primary); font-weight: 700; letter-spacing: 2px; }
+.cloze-blank { color: var(--blue-ink, #1d4ed8); font-weight: 700; letter-spacing: 2px; }
 .cloze-inline-input {
   font-size: inherit;
   font-family: inherit;
