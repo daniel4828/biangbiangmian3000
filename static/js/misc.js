@@ -2041,7 +2041,6 @@ const _UI_ACTION_MAP = {
   openQuickAddCard:         '快速添加卡片',
   createDeck:               '新建牌组',
   openTrash:                '打开垃圾桶',
-  toggleBury:               '切换埋葬',
   toggleDeckAllSuspension:  '切换暂停所有卡片',
   toggleDeckMenu:           '打开牌组菜单',
   renameDeck:               '重命名牌组',

@@ -2415,6 +2415,8 @@ a.news-source-line:hover {
 .cat-pill-regen:hover { border-color: var(--primary); color: var(--primary); background: var(--border); }
 .cat-pill-wrap .cat-pill { border-radius: 12px 0 0 12px; }
 .cat-pill-wrap > *:last-child { border-radius: 0 12px 12px 0; }
+/* A pill with no buttons beside it (All row since the ⚡ removal, #1756) is fully round. */
+.cat-pill-wrap > .cat-pill:only-child { border-radius: 12px; }
 
 /* ── Floating badge (suspension toggle) ─────────────── */
 /* The group wraps the badge + pill-wrap; padding makes room for the badge */
@@ -2543,18 +2545,6 @@ a.nav-btn { text-decoration: none; }
 @media (hover: none) {
   .deck-regen-btn { min-width: 36px; min-height: 44px; }
 }
-.bury-btn {
-  background: none;
-  border: none;
-  font-size: 15px;
-  cursor: pointer;
-  color: var(--muted);
-  padding: 2px 4px;
-  border-radius: 6px;
-  line-height: 1;
-}
-.bury-btn:hover { background: var(--border); }
-
 .mix-new-btn {
   background: none;
   border: none;

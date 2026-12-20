@@ -121,6 +121,31 @@ function activeLang() {
   // A language switched off in Settings (#1252) must not stay active.
   return _availableLangs.includes(stored) ? stored : (_availableLangs[0] || 'zh');
 }
+// Display order of the three categories (#1765): the per-language card
+// priority from Settings → Languages → Card priority per word, left = first.
+// Home pills, the review counts and the deck-options tiles all follow it.
+const _CAT_ORDER_FALLBACK = ['creating', 'listening', 'reading'];  // = server DEFAULT_ORDER
+let _catOrder = null;  // GET /api/sibling-priority → {orders: {lang: [...]}, default: [...]}
+async function loadCatOrder() {
+  try {
+    _catOrder = await api('GET', '/api/sibling-priority');
+  } catch (e) {
+    console.warn('category order unavailable, using the default', e);
+  }
+}
+function catDisplayOrder(lang) {
+  const o = _catOrder && ((_catOrder.orders || {})[lang] || _catOrder.default);
+  return Array.isArray(o) && o.length === 3 ? o.slice() : _CAT_ORDER_FALLBACK.slice();
+}
+// Moves the per-category children of `container` into display order;
+// `elFor(cat)` returns the child for one category (or null).
+function orderCatElements(container, lang, elFor) {
+  if (!container) return;
+  for (const cat of catDisplayOrder(lang)) {
+    const el = elFor(cat);
+    if (el && el.parentElement === container) container.appendChild(el);
+  }
+}
 // Whether requests must carry lang. Switched-off languages still have decks, so
 // as long as more than one language is in use every request needs lang —
 // otherwise French cards would leak into the Chinese queue after disabling

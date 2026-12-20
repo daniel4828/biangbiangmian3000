@@ -19,6 +19,10 @@
   --scrim: rgba(15, 23, 42, .45);
   --dur-fast: 120ms;
   --dur-sheet: 200ms;
+  /* #1765: tab bar and review dock sit below the modal tier (style.css
+     modals use z-index 99-101), so an open dialog covers them; still above
+     the floating composer (89) and the full-screen player (95). */
+  --z-bar: 98;
 }
 
 /* Pinch zoom is allowed (accessibility); `manipulation` only switches off
@@ -50,7 +54,7 @@ body.tabbar-on .tabbar {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   position: fixed; left: 0; right: 0; bottom: 0;
-  z-index: var(--z-sticky);
+  z-index: var(--z-bar);
   height: var(--nav-total);
   padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
   background: var(--card);
@@ -293,7 +297,7 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
   body.review-open #view-review .rating-row,
   body.review-open #view-review .front-actions-row {
     position: fixed; left: 0; right: 0; bottom: var(--kb-offset, 0px);
-    z-index: var(--z-sticky);
+    z-index: var(--z-bar);
     box-sizing: border-box;
     height: var(--review-dock-h);
     margin: 0;
@@ -331,7 +335,7 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
   body.review-open #undo-btn {
     position: fixed; left: calc(12px + var(--safe-left));
     bottom: calc(var(--review-dock-h) + var(--kb-offset, 0px) + 8px);
-    z-index: var(--z-sticky);
+    z-index: var(--z-bar);
     min-height: 44px; min-width: 44px; margin: 0; padding: 0 16px;
     border-radius: 999px; background: var(--card); color: var(--text);
     font-size: 15px; box-shadow: var(--shadow);
@@ -446,11 +450,11 @@ body.onboarding > header, body.onboarding > main { display: none !important; }
 header .hs-model-pill[hidden] { display: none !important; }
 @media (pointer: coarse) {
   /* .cat-susp-badge is already position:absolute, which anchors ::after too */
-  .deck-sort-btn, .bury-btn, .cat-pill, .gear-btn,
+  .deck-sort-btn, .cat-pill, .gear-btn,
   .cat-pill-gear, .cat-pill-regen, .hcal-seg-btn {
     position: relative;
   }
-  .deck-sort-btn::after, .bury-btn::after, .cat-pill::after,
+  .deck-sort-btn::after, .cat-pill::after,
   .gear-btn::after, .cat-susp-badge::after { content: ""; position: absolute; inset: -6px; }
   .cat-pill-gear::after, .cat-pill-regen::after, .hcal-seg-btn::after {
     content: ""; position: absolute; inset: -8px -2px;

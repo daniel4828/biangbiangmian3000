@@ -13,6 +13,7 @@ async function loadDecks({ keepView = false } = {}) {
       api('GET', '/api/lang-settings').catch(() => null),
       // T62: first-use facts (no cards / no reviews) for the empty states.
       refreshFirstUseState().catch(e => { console.warn('first-use state unavailable', e); }),
+      loadCatOrder(),  // #1765: pill order follows the card priority
     ]);
     _availableLangs = langs && langs.length ? langs : ['zh'];
     _renderHeaderSearchLang();
@@ -316,12 +317,9 @@ function _catPillGroup(id, cat, label, safeName, c, allSusp, noStory, rr) {
 
 // Build 3 inline pills (L/R/C) for any deck. Uses direct cat leaves if present, else aggregates.
 function buildCategoryButtons(deck) {
-  const DEFAULT_ORDER = ['listening', 'reading', 'creating'];
-  const orderStr = deck.category_order || 'listening,reading,creating';
-  const ordered = orderStr.split(',').map(s => s.trim()).filter(s => DEFAULT_ORDER.includes(s));
-  // Ensure all 3 categories present (in case of corrupt/partial value),
-  // then drop any category the deck's preset disables
-  const CATS = [...ordered, ...DEFAULT_ORDER.filter(c => !ordered.includes(c))]
+  // #1765: left to right = the language's card priority (Settings), then drop
+  // any category the deck's preset disables.
+  const CATS = catDisplayOrder(deck.lang || activeLang())
     .filter(c => deck[`${c}_enabled`] !== 0);
   const LABELS = { listening: 'L', reading: 'R', creating: 'C' };
   const catLeaves = getCategoryLeaves(deck);
@@ -470,22 +468,20 @@ function renderDecks(decks) {
   }
 
   // T62: first-use states. An account with no cards gets the empty state instead of
-  // the deck list; without any review the heatmap and the chart are only noise.
+  // the deck list. The calendar heatmap and the evolution chart no longer live
+  // here: they moved to the Progress page (#1764, see openStats), so the home
+  // page is purely the learning page.
   const firstUse = window.BBM_FIRST_USE || null;
   if (firstUse && firstUse.has_cards === false) {
     document.getElementById('view-decks').innerHTML = emptyStateHtml('learnNoWords');
     _renderHeaderLangTabs();
     return;
   }
-  const noReviews = !!firstUse && firstUse.has_reviews === false;
   document.getElementById('view-decks').innerHTML =
     homeFirstUseHtml(allDeck) +
     filteredSection +
-    (noReviews ? '' : '<div id="home-calendar" class="hcal-card"></div>' +
-                      '<div id="home-evolution" class="hcal-card"></div>') + regularSection;
+    regularSection;
   _renderHeaderLangTabs();
-  if (typeof initHomeCalendar === 'function') initHomeCalendar();
-  if (typeof initHomeEvolution === 'function') initHomeEvolution();
 }
 
 
@@ -535,7 +531,7 @@ function _langPillsHtml(allDeck, g, label) {
   const enabled = {};
   for (const cat of ['reading', 'listening', 'creating'])
     enabled[`${cat}_enabled`] = flatten(g.decks).some(d => d[`${cat}_enabled`]) ? 1 : 0;
-  const pseudo = { ...allDeck, ...enabled, name: label.replace(/^\S+\s/, ''), children: g.decks,
+  const pseudo = { ...allDeck, ...enabled, lang: g.lang, name: label.replace(/^\S+\s/, ''), children: g.decks,
                    cat_counts: langCats };
   return buildCategoryButtons(pseudo)
     .replaceAll('event.stopPropagation();', `event.stopPropagation();_setLangQuiet('${g.lang}');`);
@@ -547,7 +543,8 @@ function _langPillsHtml(allDeck, g, label) {
 function _allMultiCatPills(allDeck, groups) {
   const LABELS = { listening: 'L', reading: 'R', creating: 'C' };
   const perLang = allDeck.lang_cat_counts || {};
-  return ['listening', 'reading', 'creating'].map(cat => {
+  // Several languages: their own priorities may differ; the first language's wins.
+  return catDisplayOrder(groups[0]?.lang || activeLang()).map(cat => {
     const enabled = groups.some(g => flatten(g.decks).some(d => d[`${cat}_enabled`]));
     if (!enabled) return '';
     const hasLeaf = groups.some(g => getDeepCategoryLeaves({ children: g.decks }).some(l => l.category === cat));
@@ -573,11 +570,6 @@ function _homeLanguageRows(allDeck, regularDecks) {
   // ── All: every due card of every enabled language, one story ──
   const multi = groups.length > 1;
   const allCounts = _sumCounts(groups.flatMap(g => g.decks));
-  const allBuryMode  = allDeck.bury_mode || 'all';
-  const allBuryIcon  = allBuryMode === 'all' ? '⛓' : allBuryMode === 'none' ? '⊘' : '≡';
-  const allBuryTitle = allBuryMode === 'all'  ? 'Bury siblings: All (click for None)'
-                     : allBuryMode === 'none' ? 'Bury siblings: None (click for Custom)'
-                     :                          'Bury siblings: Custom (click for All)';
   const allRRData = _retentionData?.all;
   const allRRVal = allRRData?.total > 0 ? allRRData.correct / allRRData.total : null;
   const allRRBadge = allRRVal !== null
@@ -594,7 +586,6 @@ function _homeLanguageRows(allDeck, regularDecks) {
         </span>
         <span class="deck-counts"><span class="n-new">${allCounts.new}</span>${lrnHtml(allCounts)}<span class="n-rev">${allCounts.review}</span></span>
         ${allRRBadge}
-        <button class="bury-btn bury-${allBuryMode}" onclick="event.stopPropagation();toggleBury(${allDeck.id})" title="${allBuryTitle}">${allBuryIcon}</button>
         <div class="cat-pills-row">${multi
           ? _allMultiCatPills(allDeck, groups)
           : (groups[0] ? _langPillsHtml(allDeck, groups[0], _HOME_LANG_LABELS[groups[0].lang] || _LANG_TAB_LABELS[groups[0].lang] || groups[0].lang) : '')}</div>
@@ -676,12 +667,6 @@ function renderDeckRows(decks, depth, sortMode) {
       return lockRow + lockedChildRows;
     }
 
-    const buryMode   = deck.bury_mode || 'all';
-    const buryIcon   = buryMode === 'all' ? '⛓' : buryMode === 'none' ? '⊘' : '≡';
-    const buryClass  = `bury-btn bury-${buryMode}`;
-    const buryTitle  = buryMode === 'all'    ? 'Bury siblings: All (click for None)'
-                     : buryMode === 'none'   ? 'Bury siblings: None (click for Custom)'
-                     :                         'Bury siblings: Custom (click for All)';
     const rrData = _calcDeckRR(deck);
     const rrBadge = rrData.overall !== null
       ? `<span class="deck-rr-badge" title="${_rrTooltip(rrData)}">${_formatRR(rrData.overall)}</span>`
@@ -696,7 +681,6 @@ function renderDeckRows(decks, depth, sortMode) {
         </span>
         ${deckCounts}
         ${rrBadge}
-        <button class="${buryClass}" onclick="event.stopPropagation();toggleBury(${deck.id})" title="${buryTitle}">${buryIcon}</button>
         <div class="deck-menu-wrap">
           <button class="gear-btn" onclick="event.stopPropagation();toggleDeckMenu(event,${deck.id},'${safeName}',${!!deck.filtered},${!!deck.deck_all_suspended})" title="Deck options">⚙</button>
         </div>
@@ -749,26 +733,6 @@ function toggleDeck(deckId) {
     if (scrollEl) scrollEl.scrollTop = scrollY;
   } else {
     loadDecks();
-  }
-}
-
-async function toggleBury(deckId) {
-  try {
-    const { bury_mode } = await api('POST', `/api/decks/${deckId}/preset/toggle-bury`);
-    // Optimistic update in cached tree
-    if (_cachedDecks) {
-      const flat = [];
-      const walk = nodes => nodes.forEach(n => { flat.push(n); walk(n.children || []); });
-      walk(_cachedDecks);
-      const deck = flat.find(d => d.id === deckId);
-      if (deck) deck.bury_mode = bury_mode;
-      const scrollEl = document.querySelector('main');
-      const scrollY = scrollEl ? scrollEl.scrollTop : 0;
-      renderDecks(_homeDecks || _cachedDecks);
-      if (scrollEl) scrollEl.scrollTop = scrollY;
-    }
-  } catch (e) {
-    showError('Failed to toggle burying: ' + e.message);
   }
 }
 

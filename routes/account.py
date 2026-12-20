@@ -24,6 +24,7 @@ import account_context
 import auth
 import codex_quota
 import limits
+import static_assets
 import web_auth
 from auth import AuthError
 from database import accounts as accounts_db
@@ -64,7 +65,8 @@ _LOGIN_MESSAGES = {
 
 
 def _login_page(error: str = "", notice: str = "", status: int = 200) -> HTMLResponse:
-    page = (_STATIC / "login.html").read_text(encoding="utf-8")
+    page = static_assets.rewrite_static_refs(
+        (_STATIC / "login.html").read_text(encoding="utf-8"))
     banner = ""
     if error:
         banner = f'<p class="error">{html.escape(error)}</p>'
@@ -76,7 +78,8 @@ def _login_page(error: str = "", notice: str = "", status: int = 200) -> HTMLRes
 
 def _page(name: str, form: str = "", error: str = "", status: int = 200,
           title: str = "", intro: str = "") -> HTMLResponse:
-    page = (_STATIC / name).read_text(encoding="utf-8")
+    page = static_assets.rewrite_static_refs(
+        (_STATIC / name).read_text(encoding="utf-8"))
     banner = f'<p class="error">{html.escape(error)}</p>' if error else ""
     # {{TITLE}}/{{INTRO}} (invite page only, T62) are escaped here. The form (with
     # escaped user values) is inserted last, so nothing the user typed can be

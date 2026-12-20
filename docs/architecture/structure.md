@@ -7,6 +7,7 @@
 ```
 ├── CLAUDE.md              # 本文件
 ├── main.py                # CLI 入口 + FastAPI 应用（含 Basic Auth 中间件）
+├── static_assets.py       # 静态文件内容哈希：给 HTML 里的 /static/ 链接加 ?v=<哈希>，哈希匹配的请求缓存一年（#1764）
 │
 │   # ── 多用户（#1748）──
 ├── auth.py                # 账号规则与流程：Argon2id 密码哈希、令牌、校验、登录限流、会话、邀请、找回（SQL 在 database/accounts.py）

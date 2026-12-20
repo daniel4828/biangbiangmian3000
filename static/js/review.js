@@ -884,6 +884,7 @@ function loadCard(c, counts) {
   const byCatEl = document.getElementById('cnt-by-cat');
   if (counts.by_cat && byCatEl) {
     byCatEl.style.display = 'flex';
+    orderCatElements(byCatEl, currentCardLang(), cat => document.getElementById(`cnt-cat-${cat}`));  // #1765
     const catMap = {r: 'reading', l: 'listening', c: 'creating'};
     for (const [prefix, cat] of Object.entries(catMap)) {
       const cc = counts.by_cat[cat] || {new: 0, learning: 0, review: 0};
