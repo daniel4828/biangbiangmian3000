@@ -2323,19 +2323,6 @@ a.news-source-line:hover {
   font-weight: 600;
 }
 .cat-pill-counts { font-size: 11px; font-weight: 700; }
-.cat-pill-quick {
-  background: none;
-  border: 1.5px solid var(--border);
-  border-left: none;
-  border-radius: 0;
-  font-size: 11px;
-  padding: 2px 5px;
-  cursor: pointer;
-  color: var(--muted);
-  line-height: 1.4;
-  transition: border-color 0.12s, color 0.12s, background 0.12s;
-}
-.cat-pill-quick:hover { border-color: #f59e0b; color: #f59e0b; background: var(--amber-bg, #fffbeb); }
 .cat-pill-gear {
   background: none;
   border: 1.5px solid var(--border);
