@@ -601,9 +601,6 @@ body.ra-fullscreen-open #error-banner {
   min-height: 14px;
   flex-shrink: 0;
 }
-.card-meta-row > #review-cat-row {
-  flex: 0;
-}
 /* Compact header (#1287): everything above the sentence in two short lines —
    row 1 deck path ← → tools, row 2 story info ← → speed. One divider under the
    whole block instead of one under the path; the rows sit 2px apart instead of
@@ -629,21 +626,23 @@ body.ra-fullscreen-open #error-banner {
   width: auto;
   min-width: 0;
 }
-.card-head-row > .card-meta-row,
-.card-head-row > #review-rate-row { margin-left: auto; flex-shrink: 0; }
+.card-head-row > .card-meta-row { margin-left: auto; flex-shrink: 0; }
 .card-head-row > .card-meta-row .card-meta-right { flex: none; }
 #review-rate-row.review-rate-compact { display: flex; align-items: center; }
-/* #1704: one big pill; tapping opens the speed picker below. */
+/* #1704/#1776: 语速是 Listen 按钮右边的低调分段；点开是下面的速度选择器。 */
 .review-rate-pill {
   -webkit-appearance: none; appearance: none;
-  min-width: 64px; height: 36px; padding: 0 14px;
-  border-radius: 18px; border: 1px solid var(--border, #e2e8f0);
-  background: var(--bg-subtle, rgba(127,127,127,0.10));
-  color: var(--text, inherit); font: inherit; font-size: 14px; font-weight: 700;
+  min-width: 44px; height: 32px; padding: 0 10px;
+  border-radius: 0 16px 16px 0;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--primary) 20%, transparent);
+  background: transparent;
+  color: var(--muted); font: inherit; font-size: 12px; font-weight: 600;
   font-variant-numeric: tabular-nums; cursor: pointer;
   touch-action: manipulation;
 }
-.review-rate-pill.changed { border-color: var(--primary, #4a90d9); color: var(--primary, #4a90d9); }
+.review-audio:not(.has-play) .review-rate-pill { border-radius: 16px; }
+.review-rate-pill.changed { color: var(--primary, #4a90d9); }
 .review-rate-pill:active { transform: scale(0.96); }
 /* Speed picker popover (same design as lernapp's speedPicker). */
 .rrp {
@@ -787,27 +786,40 @@ body.ra-fullscreen-open #error-banner {
   color: var(--muted);
   background: color-mix(in srgb, var(--muted) 10%, transparent);
 }
-.play-icon-sm {
-  font-size: 13px;
-  padding: 2px 6px;
-  border-radius: 5px;
-  line-height: 1;
+/* #1776: 左上角的卡片类别字母（R/L/C），取代原来的三个圆圈。 */
+.card-kind-tag {
+  width: 18px; height: 18px; border-radius: 5px;
+  font-size: 10px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
 }
-/* Phones: the meta-row speaker is the single most-tapped control in listening
-   mode, and at 13px/2px it is a ~20px target — well under the 44px Apple asks
-   for, so it gets missed mid-review (#847). Desktop keeps the compact size. */
+.card-kind-tag.is-susp { opacity: 0.45; text-decoration: line-through; }
+/* #1776: Listen 按钮 + 可选的语速分段。手机上 44px 高（Apple 触控目标，#847）。 */
+.card-head-row > .review-audio { margin-left: auto; flex-shrink: 0; }
+.review-audio { display: inline-flex; align-items: center; }
+.review-audio-play {
+  -webkit-appearance: none; appearance: none;
+  display: inline-flex; align-items: center;
+  height: 32px; padding: 0 12px; gap: 6px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+  font: inherit; font-size: 13px; font-weight: 600;
+  cursor: pointer; touch-action: manipulation;
+  transition: background 0.15s;
+}
+.review-audio-play:hover { background: color-mix(in srgb, var(--primary) 22%, transparent); }
+.review-audio-play:active { transform: scale(0.96); }
+.review-audio-play svg { flex-shrink: 0; }
+.review-audio.has-rate .review-audio-play {
+  border-top-right-radius: 0; border-bottom-right-radius: 0;
+}
 @media (max-width: 560px) {
-  .play-icon-sm {
-    font-size: 22px;
-    padding: 8px 12px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--primary) 16%, transparent);
-    border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-  }
-  .play-icon-sm:active {
-    background: color-mix(in srgb, var(--primary) 30%, transparent);
-  }
+  .review-audio-play { min-height: 44px; }
+  .review-audio .review-rate-pill { height: 44px; }
 }
 
 /* Sentence display */
@@ -920,13 +932,10 @@ body.ra-fullscreen-open #error-banner {
    text: an unlabelled icon here would leave the slider's numbers meaningless,
    since the same value means different things per mode. */
 .hint-save-btn.saved { color: #f5a623; }
-.meta-play-group {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
 .listen-counter-meta {
-  font-size: 13px;
+  font-size: 11px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
 }
 #card-mode-badge {
   font-size: 10px;
@@ -1141,11 +1150,6 @@ body.ra-fullscreen-open #error-banner {
 .edit-card-btn:hover { border-color: var(--primary); color: var(--primary); }
 
 /* ── Review category suspension row ─────────────────────────────────────── */
-#review-cat-row {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-}
 .rcat-btn {
   width: 24px;
   height: 24px;
