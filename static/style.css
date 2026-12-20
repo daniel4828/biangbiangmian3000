@@ -8262,3 +8262,8 @@ body[data-view="ask"] main {
 .cat-susp-badge .ui-icon { width: 9px; height: 9px; stroke-width: 3; }
 .tree-toggle { cursor: pointer; }
 .deck-lock-badge { display: inline-flex; align-items: center; gap: 3px; }
+
+/* #1793 Word Analysis: Generate-Button für Komponenten ohne Zeichenanalyse */
+.wa-chars-missing { padding: 8px 12px; border-top: 1px solid var(--border); }
+.wa-gen-btn { font: inherit; font-size: .85em; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: inherit; cursor: pointer; opacity: .8; }
+.wa-gen-btn:hover { opacity: 1; }

@@ -2431,6 +2431,7 @@ function renderWordAnalysis(container, wordData, wordId) {
 
   const wid = wordId ?? _getActiveWordId();
   const regenBtnWA = wid ? `<button class="field-regen-btn" onclick="event.stopPropagation();regenFields(${wid},['etymology','compounds','other_meanings'],'${el.id}')" title="Regenerate etymology, compounds &amp; meanings">↺</button>` : '';
+  const parentWid = wid;  // the map below shadows `wid` with the component id
 
   const initWA = _sectionInit('analysis', 'wa-list');
   if (wordGroups.length === 0) {
@@ -2516,6 +2517,9 @@ function renderWordAnalysis(container, wordData, wordId) {
       `<div class="wa-word-header">${header}</div>` +
       (mwHtml ? `<div class="wa-word-extra">${mwHtml}</div>` : '') +
       (hasChars ? `<div class="wa-chars-list">${charBody}</div>` : '') +
+      ((!hasChars && chars.length === 0 && parentWid)
+        ? `<div class="wa-chars-missing"><button class="wa-gen-btn" onclick="event.stopPropagation();regenFields(${parentWid},['etymology','compounds','other_meanings'],'${el.id}')">Generate analysis</button></div>`
+        : '') +
       `</div>`;
   }).join('');
 

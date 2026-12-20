@@ -1894,9 +1894,28 @@ _ENTRY_YAML_EXAMPLE = """- type: word
       pinyin: huánjìng
       meaning: Umwelt, Umgebung
   word_analyses:
-    - char_only: 生
+    - type: word
+      simplified: 生
       pinyin: shēng
+      english: to be born; life; raw
       hsk: "1"
+      characters:
+        - char: 生
+          simplified: 生
+          pinyin: shēng
+          hsk: "1"
+          detailed_analysis: true
+          meaning_in_context: Leben, lebendig
+          compounds:
+            - simplified: 生活
+              pinyin: shēnghuó
+              meaning: Leben, Alltag
+            - simplified: 学生
+              pinyin: xuésheng
+              meaning: Schüler, Student
+          etymology: |
+            Piktogramm einer Pflanze, die aus der Erde sprießt. Daraus
+            entwickelten sich die Bedeutungen „wachsen, entstehen, leben“.
     - type: word
       simplified: 态
       traditional: 態
@@ -1957,10 +1976,11 @@ CONTENT:
   - measure_word: only for nouns
   - synonyms / antonyms: include when they add real value (always for chengyu)
   - word_analyses: for word/chengyu/expression cover every component character:
-      * HSK 1-2 characters → `char_only:` + pinyin + hsk
-      * HSK 3+ characters → `type: word` block with a nested `characters:` list
-        whose entry has detailed_analysis: true, meaning_in_context, 2-4
-        compounds and a prose `etymology:` block scalar (no bullet points)
+      * EVERY component character, whatever its HSK level, gets a full
+        `type: word` block with a nested `characters:` list whose entry has
+        detailed_analysis: true, meaning_in_context, 2-4 compounds and a prose
+        `etymology:` block scalar (no bullet points)
+      * NEVER use `char_only` — not even for very simple HSK 1-2 characters
     For `sentence`, cover the 2-4 most important vocabulary items instead.
 
 YAML SAFETY — the output is parsed by a strict loader:
