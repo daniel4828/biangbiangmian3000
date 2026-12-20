@@ -3385,52 +3385,48 @@ function _hintCurrentStage() {
 // there, so it lists the stages of the language tab in use (#1372): HSK for
 // Chinese, CEFR for Spanish and French. Each language tab now has its own stage list,
 // order and settings (#1426); ↑/↓ jump over stages hidden for that language.
-function _hintVisibleStageIds() {
-  const lang = activeLang();
+function _hintVisibleStageIds(lang = activeLang()) {
   return _hintStageConfig(lang).filter(s => _hintStageAvailable(s.id, lang)).map(s => s.id);
 }
-function _hintStageOptionsHtml() {
-  const lang = activeLang();
-  const visible = _hintVisibleStageIds();
+function _hintStageOptionsHtml(lang = activeLang()) {
+  const visible = _hintVisibleStageIds(lang);
   const rows = _hintStageConfig(lang).filter(s => visible.includes(s.id));
   const enabled = rows.filter(s => s.enabled);
   const previousWord = `<div class="hint-stage-option"><label><input type="checkbox"
     ${_hintPreviousWordEnabled(lang) ? 'checked' : ''}
-    onchange="changeHintPreviousWord(this.checked)"> Always show word before target</label></div>`;
+    onchange="changeHintPreviousWord(this.checked, '${lang}')"> Always show word before target</label></div>`;
   return previousWord + rows.map((s, i) =>
     `<div class="hint-stage-option"><label><input type="checkbox" ${s.enabled ? 'checked' : ''}
       ${enabled.length === 1 && enabled[0].id === s.id ? 'disabled' : ''}
-      onchange="changeHintStage(${s.id}, this.checked)"> ${_HINT_LABELS[s.id]}</label>
+      onchange="changeHintStage(${s.id}, this.checked, '${lang}')"> ${_HINT_LABELS[s.id]}</label>
       <button type="button" aria-label="Move ${_HINT_LABELS[s.id]} up" ${i === 0 ? 'disabled' : ''}
-      onclick="moveHintStage(${s.id}, -1)">↑</button>
+      onclick="moveHintStage(${s.id}, -1, '${lang}')">↑</button>
       <button type="button" aria-label="Move ${_HINT_LABELS[s.id]} down" ${i === rows.length - 1 ? 'disabled' : ''}
-      onclick="moveHintStage(${s.id}, 1)">↓</button></div>`).join('');
+      onclick="moveHintStage(${s.id}, 1, '${lang}')">↓</button></div>`).join('');
 }
 function renderHintStageSettings() {
   const box = document.getElementById('hint-stage-options');
-  if (box) box.innerHTML = _hintStageOptionsHtml();
+  if (box) box.innerHTML = _hintStageOptionsHtml((box.dataset && box.dataset.lang) || activeLang());
 }
 function _saveHintStages(config, lang) {
   _hintWrite('listenHintStages', lang, JSON.stringify(config));
   renderHintStageSettings();
 }
-function changeHintStage(id, enabled) {
-  const lang = activeLang();
+function changeHintStage(id, enabled, lang = activeLang()) {
   const config = _hintStageConfig(lang);
-  const visible = _hintVisibleStageIds();
+  const visible = _hintVisibleStageIds(lang);
   if (!enabled && config.filter(s => s.enabled && visible.includes(s.id)).length === 1) return;
   config.find(s => s.id === id).enabled = enabled;
   _saveHintStages(config, lang);
 }
-function changeHintPreviousWord(enabled) {
-  _hintWrite('listenHintPreviousWord', activeLang(), String(enabled));
+function changeHintPreviousWord(enabled, lang = activeLang()) {
+  _hintWrite('listenHintPreviousWord', lang, String(enabled));
   const slider = document.getElementById('listen-hint-slider');
   if (slider) onListenHintSlider(slider.value);
 }
-function moveHintStage(id, delta) {
-  const lang = activeLang();
+function moveHintStage(id, delta, lang = activeLang()) {
   const config = _hintStageConfig(lang);
-  const visible = _hintVisibleStageIds();
+  const visible = _hintVisibleStageIds(lang);
   const a = config.findIndex(s => s.id === id);
   let b = a + delta;
   while (b >= 0 && b < config.length && !visible.includes(config[b].id)) b += delta;

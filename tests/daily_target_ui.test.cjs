@@ -25,8 +25,8 @@ function settings(api) {
 test('settings failure is visible and leaves target switch disabled', async () => {
   const c=settings(async()=>{throw Error('offline');});
   await c._loadDailyTarget();
-  assert.match(c._dailyTargetHtml(), /Could not load/);
-  assert.match(c._dailyTargetHtml(), /disabled/);
+  assert.match(c._dailyTargetRowHtml("zh"), /Could not load/);
+  assert.match(c._dailyTargetRowHtml("zh"), /disabled/);
 });
 test('failed save restores prior target value', async () => {
   let calls=0;
@@ -35,7 +35,7 @@ test('failed save restores prior target value', async () => {
   await c._loadDailyTarget();
   await c.setDailyTargetEnabled('zh',false);
   assert.equal(calls,4);
-  const html=c._dailyTargetHtml();
+  const html=c._dailyTargetRowHtml("zh");
   assert.match(html,/checked/);
   assert.doesNotMatch(html,/<input[^>]*disabled/);
 });

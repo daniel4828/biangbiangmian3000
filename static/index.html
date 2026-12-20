@@ -10,13 +10,13 @@
   <link rel="manifest" href="/static/manifest.webmanifest">
   <meta name="theme-color" content="#f1f5f9">
   <script src="/static/theme.js?v=4"></script>
-  <link rel="stylesheet" href="/static/style.css?v=33">
+  <link rel="stylesheet" href="/static/style.css?v=34">
   <!-- Dictionary-result styling, shared with the standalone /dict page
        (#1055): the header search box renders lookups with shared.js's
        renderDictResult(), so both pages must load the same sheet. -->
   <link rel="stylesheet" href="/static/dict-result.css?v=1">
   <!-- Mobile shell: tokens, tab bar, More sheet (T60). After the other sheets so it wins. -->
-  <link rel="stylesheet" href="/static/mobile.css?v=8">
+  <link rel="stylesheet" href="/static/mobile.css?v=9">
   <link rel="stylesheet" href="/static/style-variants.css?v=1">
 </head>
 <body>
@@ -33,10 +33,6 @@
     <img id="header-logo" src="/static/logo.svg" alt="Home" width="32" height="32"
          onclick="goHome()" title="Home">
     <h1 id="header-title">biangbiangmian3000</h1>
-    <!-- Language tabs (#436, moved into the header #816). Filled by
-         _renderHeaderLangTabs(); only visible on the deck list, since switching
-         language re-scopes the whole home page. -->
-    <div id="header-lang-tabs" class="lang-tabs lang-tabs-header" style="display:none"></div>
   </div>
   <!-- Review counts — shown only during review, hidden otherwise -->
   <div class="counts-row" id="counts-row" style="display:none">
@@ -952,8 +948,8 @@
 
     <div class="modal-footer">
       <button class="btn-secondary" onclick="setDefaultPreset()" id="btn-set-default" title="New decks will clone these settings">Set as default</button>
-      <button class="btn-secondary" onclick="closeModal()">Cancel</button>
-      <button class="btn-primary"   onclick="saveOptions()">Save</button>
+      <span id="opt-save-status" class="opt-save-status" aria-live="polite"></span>
+      <button class="btn-primary" onclick="closeModal()">Done</button>
     </div>
 
   </div>
@@ -993,12 +989,12 @@
      tests/frontend_source.py reads this order. -->
 <script src="/static/app.js?v=42"></script>
 <script src="/static/js/word-tools.js?v=1"></script>
-<script src="/static/js/home.js?v=6"></script>
+<script src="/static/js/home.js?v=7"></script>
 <script src="/static/js/browse.js?v=3"></script>
-<script src="/static/js/settings.js?v=10"></script>
+<script src="/static/js/settings.js?v=11"></script>
 <script src="/static/js/key-capture.js?v=1"></script>
-<script src="/static/js/tools.js?v=4"></script>
-<script src="/static/js/review.js?v=12"></script>
+<script src="/static/js/tools.js?v=5"></script>
+<script src="/static/js/review.js?v=13"></script>
 <script src="/static/js/story-setup.js?v=3"></script>
 <script src="/static/js/misc.js?v=6"></script>
 <script src="/static/js/stats.js?v=1"></script>
