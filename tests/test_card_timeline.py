@@ -65,12 +65,6 @@ def test_review_points_use_real_intervals(tmp_db):
     _check_real_gaps(card)
 
 
-def test_session_timelines_use_real_intervals(tmp_db):
-    card_id = _make_card([None, 5])
-    card = database.get_session_timelines([card_id])["cards"][0]
-    _check_real_gaps(card)
-
-
 def test_legacy_null_last_interval_keeps_replayed_gap(tmp_db):
     card_id = _make_card([None, None])
     card = database.get_card_timeline_data(card_id)["cards"][0]

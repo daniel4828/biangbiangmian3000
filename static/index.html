@@ -68,7 +68,6 @@
     </div>
     <span id="review-rr-badge" class="review-rr-badge" style="display:none" title="Daily retention rate"></span>
     <span id="avg-time-badge" class="review-rr-badge" style="display:none" title="Average time per card this session"></span>
-    <button class="undo-btn" id="session-graph-btn" onclick="openSessionSummary()" title="Graph of cards reviewed this session"><svg class="ui-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7.5 15l4-4.5 3 3L20 7.5"/></svg> Session</button>
   </div>
   <div class="header-right">
     <!-- Background-task indicator (#821). Hidden while nothing is running;
@@ -202,8 +201,6 @@
                       <!-- #1783：Scheduler 从卡片背面搬进菜单（不常用的东西都在 ⋯ 里）。 -->
                       <button class="wd-menu-item" onclick="toggleReviewCardMenu(event); toggleFsrsInspector()"
                               data-shortcut-action="fsrs-inspector" data-shortcut-title="FSRS scheduler details">Scheduler details (⇧S)</button>
-                      <!-- Phones only (T61): the Session chip is not in the compact header there. -->
-                      <button class="wd-menu-item review-phone-only" onclick="openSessionSummary()">Session summary</button>
                       <button class="wd-menu-item" onclick="reviewCardAction('bury')">Bury until tomorrow</button>
                       <button class="wd-menu-item" id="review-suspend-btn" onclick="reviewCardAction('suspend')">Suspend (⌘S)</button>
                       <button class="wd-menu-item" onclick="reviewCardAction('leech')">Mark as leech (⇧L)</button>
@@ -504,7 +501,6 @@
     <p id="done-soon-hint" style="display:none;color:var(--muted)"></p>
     <div style="display:flex;flex-direction:column;gap:12px;align-items:center">
       <button id="done-story-btn" class="btn-primary" onclick="openStoryModal()">View Full Story</button>
-      <button class="btn-secondary" onclick="openSessionSummary()"><svg class="ui-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7.5 15l4-4.5 3 3L20 7.5"/></svg> Session Graph</button>
       <button class="btn-secondary" onclick="goHome()">Back to Decks</button>
     </div>
   </div>
@@ -1529,16 +1525,6 @@
   </div>
   <div id="reasoning-body" class="reasoning-body"></div>
   <a id="reasoning-source-link" href="#" target="_blank" rel="noopener" style="display:none" class="edit-label">打开原文 ↗ / Open article ↗</a>
-</div>
-
-<!-- Session summary graph modal: interval timelines of all cards reviewed -->
-<div id="session-summary-overlay" onclick="closeSessionSummary()" style="display:none"></div>
-<div id="session-summary-modal" style="display:none">
-  <div class="edit-modal-header">
-    <span class="edit-modal-title">📈 Session — reviewed cards</span>
-    <button class="edit-modal-close" onclick="closeSessionSummary()">✕</button>
-  </div>
-  <div id="session-summary-body" class="session-summary-body"></div>
 </div>
 
 <!-- Hanzi regenerate confirm modal -->
