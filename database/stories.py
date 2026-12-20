@@ -402,6 +402,48 @@ def get_latest_sentence_for_word(word_id: int) -> dict | None:
     return d
 
 
+def get_latest_sentences_for_words(word_ids) -> dict[int, dict]:
+    """get_latest_sentence_for_word() for many words at once: {word_id: sentence}.
+
+    One connection and one ranking query instead of one connection + query per
+    word; each sentence is hydrated once even when it covers several words.
+    Words without a sentence are absent. Same pick as the single version:
+    newest story first, then the highest sentence id.
+    """
+    ids = sorted({int(w) for w in word_ids if w is not None})
+    if not ids:
+        return {}
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            """SELECT * FROM (
+                   SELECT ss.*, s.date AS story_date, s.lang AS story_lang,
+                          sw.word_id AS _for_word,
+                          ROW_NUMBER() OVER (PARTITION BY sw.word_id
+                                             ORDER BY s.generated_at DESC, ss.id DESC) AS _rank
+                   FROM story_sentence_words sw
+                   JOIN story_sentences ss ON ss.id = sw.sentence_id
+                   JOIN stories s ON s.id = ss.story_id
+                   WHERE sw.word_id IN (SELECT value FROM json_each(?))
+                     AND ss.followup_word_id IS NULL)
+               WHERE _rank = 1""",
+            (json.dumps(ids),)).fetchall()
+        hydrated: dict[int, dict] = {}
+        result: dict[int, dict] = {}
+        for r in rows:
+            sid = r["id"]
+            if sid not in hydrated:
+                d = {k: r[k] for k in r.keys() if k not in ("_for_word", "_rank")}
+                h = _hydrate_sentence(conn, d)
+                h["story_date"] = r["story_date"]
+                hydrated[sid] = h
+            # Each word gets its own copy: callers change the dict (lang, position).
+            result[r["_for_word"]] = dict(hydrated[sid])
+        return result
+    finally:
+        conn.close()
+
+
 def get_today_story_gen_params(date_str: str, lang: str | None) -> dict | None:
     """gen_params of the newest real (non-'again') story of `date_str` in `lang`.
 

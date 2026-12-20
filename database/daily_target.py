@@ -249,6 +249,27 @@ def _pull_conj_cards(lang: str) -> int:
         return 0
 
 
+def _fill_rows(conn, lang, end_iso, saved_deck_ids, auto_ids) -> list[dict]:
+    """The cards the fill can look at, instead of every card of the language.
+
+    Only these rows are ever used below: cards due before the end of the Anki
+    day (the queue), leeches and Saved cards (the candidates, and the Saved
+    siblings of the creating-share swap), and today's added cards. `due < end`
+    is a superset of the queue test in ensure_daily_target, which still decides
+    exactly. Loading every card of the language made each "next card"
+    request slow (#1753).
+    """
+    return [dict(r) for r in conn.execute(
+        """SELECT c.*, e.word_zh, e.lang FROM cards c
+           JOIN entries e ON e.id=c.word_id
+           WHERE c.deleted_at IS NULL AND e.lang=?
+             AND ((c.state != 'suspended' AND c.due < ?)
+                  OR c.is_leech
+                  OR c.deck_id IN (SELECT value FROM json_each(?))
+                  OR c.id IN (SELECT value FROM json_each(?)))""",
+        (lang, end_iso, json.dumps(saved_deck_ids), json.dumps(sorted(auto_ids))))]
+
+
 def ensure_daily_target(lang: str = 'zh') -> int:
     """Atomically reserve and activate only today's shortfall; return added count.
 
@@ -292,10 +313,8 @@ def ensure_daily_target(lang: str = 'zh') -> int:
         presets = {r['id']: dict(r) for r in conn.execute('SELECT * FROM deck_presets')}
         deck_map = {d['id']: d for d in decks}
         auto_ids = _batch_ids(conn, today, lang)
-        rows = [dict(r) for r in conn.execute(
-            """SELECT c.*, e.word_zh, e.lang FROM cards c
-               JOIN entries e ON e.id=c.word_id
-               WHERE c.deleted_at IS NULL AND e.lang=?""", (lang,))]
+        saved_deck_ids = [d['id'] for d in decks if d['name'] == 'Saved']
+        rows = _fill_rows(conn, lang, end_dt.isoformat(), saved_deck_ids, auto_ids)
         active = []
         candidates = {'leech': [], 'saved': []}
         # #1552: hidden creating cards of irregular verbs must not be refilled
@@ -334,12 +353,14 @@ def ensure_daily_target(lang: str = 'zh') -> int:
         # Added cards are explicitly exempt, never by modifying a preset.
         new_done = {}
         for r in conn.execute(
-            """SELECT DISTINCT c.id,c.deck_id,c.category FROM cards c
-               JOIN entries e ON e.id=c.word_id
-               WHERE e.lang=? AND EXISTS (SELECT 1 FROM review_log rl WHERE rl.card_id=c.id
-                   AND rl.reviewed_at >= datetime(?, 'utc') AND rl.reviewed_at < datetime(?, 'utc'))
-               AND NOT EXISTS (SELECT 1 FROM review_log rl WHERE rl.card_id=c.id
-                   AND rl.reviewed_at < datetime(?, 'utc'))""", (lang, start, end, start)):
+            # Start from today's review_log rows (index on reviewed_at), not
+            # from every card of the language.
+            """SELECT DISTINCT c.id,c.deck_id,c.category FROM review_log rl
+               JOIN cards c ON c.id=rl.card_id JOIN entries e ON e.id=c.word_id
+               WHERE e.lang=? AND rl.reviewed_at >= datetime(?, 'utc')
+                   AND rl.reviewed_at < datetime(?, 'utc')
+               AND NOT EXISTS (SELECT 1 FROM review_log old WHERE old.card_id=c.id
+                   AND old.reviewed_at < datetime(?, 'utc'))""", (lang, start, end, start)):
             d = deck_map.get(r['deck_id'])
             if (d and d['id'] not in blocked
                     and d['lang'] == lang
@@ -365,16 +386,26 @@ def ensure_daily_target(lang: str = 'zh') -> int:
                                     else presets[pid]['new_per_day'])
             return limit_cache[key]
 
+        caps_cache = {}
+
         def _caps(deck_id, category):
             # Gleiche Limits wie die Warteschlange: Blatt-Deck (inkl. #1372-Bindung) + „All“.
-            d = deck_map.get(deck_id) or dict(conn.execute('SELECT * FROM decks WHERE id=?', (deck_id,)).fetchone())
-            pid = bindings.get((d.get('lang') or 'zh', category), d['preset_id'])
-            leaf = _limit(pid, category)
-            return leaf, (_limit(root['preset_id'], category) if root else leaf)
+            key = (deck_id, category)
+            if key not in caps_cache:
+                d = deck_map.get(deck_id) or dict(conn.execute('SELECT * FROM decks WHERE id=?', (deck_id,)).fetchone())
+                pid = bindings.get((d.get('lang') or 'zh', category), d['preset_id'])
+                leaf = _limit(pid, category)
+                caps_cache[key] = leaf, (_limit(root['preset_id'], category) if root else leaf)
+            return caps_cache[key]
+
+        # new_done does not change below: sum it per category once.
+        cat_done_by_cat = {}
+        for (_did, cat), n in new_done.items():
+            cat_done_by_cat[cat] = cat_done_by_cat.get(cat, 0) + n
 
         def _has_room(deck_id, category):
             leaf_limit, root_limit = _caps(deck_id, category)
-            cat_done = sum(n for (did, cat), n in new_done.items() if cat == category)
+            cat_done = cat_done_by_cat.get(category, 0)
             key = (deck_id, category)
             if (used_leaf.get(key, 0) < max(0, leaf_limit - new_done.get(key, 0))
                     and used_cat.get(category, 0) < max(0, root_limit - cat_done)):
@@ -393,14 +424,8 @@ def ensure_daily_target(lang: str = 'zh') -> int:
             if c['state'] != 'new' or c['id'] in done_ids:
                 eligible.append(c)
                 continue
-            key = (c['deck_id'], c['category'])
-            leaf_limit, root_limit = _caps(c['deck_id'], c['category'])
-            cat_done = sum(n for (did, cat), n in new_done.items() if cat == c['category'])
-            if (used_leaf.get(key, 0) < max(0, leaf_limit - new_done.get(key, 0))
-                    and used_cat.get(c['category'], 0) < max(0, root_limit - cat_done)):
+            if _has_room(c['deck_id'], c['category']):
                 eligible.append(c)
-                used_leaf[key] = used_leaf.get(key, 0) + 1
-                used_cat[c['category']] = used_cat.get(c['category'], 0) + 1
         # Count the cards that remain usable after normal sibling burial.
         # This changes the target estimate, never the scheduler's bury policy.
         from .cards import resolve_bury_flags
@@ -448,10 +473,7 @@ def ensure_daily_target(lang: str = 'zh') -> int:
                                        visible_ids={c['id'] for c in usable},
                                        exclude_ids=hidden_vocab_ids)
             if swapped:
-                rows = [dict(r) for r in conn.execute(
-                    """SELECT c.*, e.word_zh, e.lang FROM cards c
-                       JOIN entries e ON e.id=c.word_id
-                       WHERE c.deleted_at IS NULL AND e.lang=?""", (lang,))]
+                rows = _fill_rows(conn, lang, end_dt.isoformat(), saved_deck_ids, auto_ids)
         planned = done_ids | {c['id'] for c in usable}
         target_count = _parse_target(_read_setting(conn, _key(_COUNT_KEY, lang), None))
         gap = max(0, target_count - len(planned))
