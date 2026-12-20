@@ -61,6 +61,24 @@ function renderMarkdown(text) {
 // load time. (Moved here from the removed player.js, #1748.)
 const RATE_MIN = 0.5, RATE_MAX = 2;
 
+// ── Small line icons (#1777) ─────────────────────────────────────────────────
+// Plain stroke pictograms instead of emoji (⚙ ▶ ⏸ ⏳ render as coloured emoji
+// on iOS and did not fit the app). They take currentColor, so CSS colours them.
+const _UI_ICON_PATHS = {
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
+  pause: '<path d="M9 6v12M15 6v12"/>',
+  'chevron-right': '<path d="M9 6l6 6-6 6"/>',
+  'chevron-down': '<path d="M6 9l6 6 6-6"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  lock: '<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+};
+function uiIcon(name, size = 16) {
+  const p = _UI_ICON_PATHS[name];
+  if (!p) throw new Error(`Unknown icon: ${name}`);
+  return `<svg class="ui-icon" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+}
+
 // ── State ──────────────────────────────────────────────────────────────────
 let deckId      = null;
 let rootDeckId      = null;   // set when studying all categories (mixed mode)
@@ -1644,7 +1662,7 @@ function _renderTasks(tasks) {
     head.className = 'task-row-head';
     const label = document.createElement('span');
     label.className = 'task-row-label';
-    label.textContent = `${t.icon || '⚙'} ${t.label || ''}`;
+    label.textContent = t.label || '';  // #1777: no emoji icons
     head.appendChild(label);
     const age = _taskAge(t.started_at);
     if (age) {

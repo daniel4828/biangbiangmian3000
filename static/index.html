@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <!-- Pinch zoom is allowed (T60); double-tap zoom is off via touch-action in mobile.css. -->
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <script src="/static/nozoom.js"></script>
   <title>biangbiangmian3000</title>
   <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
@@ -75,7 +76,7 @@
          _renderTasks() fills the badge and the dropdown from GET /api/tasks. -->
     <div id="tasks-wrap" style="display:none">
       <button id="tasks-btn" onclick="toggleTasksPanel()" title="Background tasks">
-        <span class="tasks-spinner">⚙</span><span id="tasks-count">0</span>
+        <span class="tasks-spinner"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" opacity=".25"/><path d="M20 12a8 8 0 0 0-8-8"/></svg></span><span id="tasks-count">0</span>
       </button>
       <div id="tasks-panel" style="display:none">
         <div class="tasks-panel-title">Running in the background</div>
@@ -989,7 +990,7 @@
      Hidden in the review shell and while the keyboard is open. -->
 <nav class="tabbar" id="tabbar" aria-label="Main">
   <button type="button" class="tab" id="tab-learn" data-tab="learn" aria-label="Learn">
-    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M9 10l2 2 4-4"/></svg><span class="tab-badge" id="tab-learn-badge" hidden></span></span>
+    <span class="tab-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="7.5" width="13" height="13" rx="2"/><path d="M7.5 7.5V5.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/></svg><span class="tab-badge" id="tab-learn-badge" hidden></span></span>
     <span class="tab-label">Learn</span>
   </button>
   <button type="button" class="tab" id="tab-words" data-tab="words">

@@ -256,7 +256,7 @@ function aggregateCounts(deck, category) {
 function lrnHtml(c) {
   const soon = (c?.learning_soon || 0);
   return `<span class="n-lrn">${c?.learning || 0}</span>`
-       + (soon > 0 ? `<span class="n-soon" title="${soon} in a learning step, not due yet">⏳${soon}</span>` : '');
+       + (soon > 0 ? `<span class="n-soon" title="${soon} in a learning step, not due yet">${uiIcon('clock', 11)}${soon}</span>` : '');
 }
 
 // Same split for the review-screen counters (fixed elements, so the ⏳ badge is
@@ -268,7 +268,7 @@ function setLrnCounter(numId, soonId, c) {
   if (num) num.textContent = c?.learning || 0;
   if (soonEl) {
     const soon = c?.learning_soon || 0;
-    soonEl.textContent = soon > 0 ? `⏳${soon}` : '';
+    soonEl.innerHTML = soon > 0 ? `${uiIcon('clock', 11)}${soon}` : '';
     soonEl.title = soon > 0 ? `${soon} in a learning step, not due yet` : '';
   }
 }
@@ -302,7 +302,7 @@ function _catRRSpan(val) {
 // aggregating deck's id), which meant every future addition (like this ↺
 // button) had to be pasted in twice.
 function _catPillGroup(id, cat, label, safeName, c, allSusp, noStory, rr) {
-  const badgeIcon = allSusp ? '▶' : '⏸';
+  const badgeIcon = uiIcon(allSusp ? 'play' : 'pause', 10);
   const badgeClass = allSusp ? 'cat-susp-badge cat-badge-suspended' : 'cat-susp-badge cat-badge-active';
   const pillClass = allSusp ? 'cat-pill cat-pill-dimmed' : 'cat-pill';
   const title = allSusp ? `Unsuspend all ${label} cards` : `Suspend all ${label} cards`;
@@ -312,7 +312,7 @@ function _catPillGroup(id, cat, label, safeName, c, allSusp, noStory, rr) {
   const regenBtn = (!noStory && !_offlineMode)
     ? `<button class="cat-pill-regen" onclick="event.stopPropagation();regenerateStoryFromList(${id},'${cat}')" title="Regenerate ${label} story">↺</button>`
     : '';
-  return `<span class="cat-pill-group"><button class="${badgeClass}" onclick="event.stopPropagation();toggleCategorySuspension(${id},'${cat}')" title="${title}">${badgeIcon}</button><span class="cat-pill-wrap"><button class="${pillClass}" onclick="event.stopPropagation();startReview(${id},'${cat}','${safeName}',${!!noStory})"><span class="cat-pill-label">${label}</span><span class="cat-pill-counts">${countHtml(c)}</span>${_catRRSpan(rr)}</button><button class="cat-pill-gear" onclick="event.stopPropagation();openOptions(${id},'${cat}')" title="Options">⚙</button>${regenBtn}</span></span>`;
+  return `<span class="cat-pill-group"><button class="${badgeClass}" onclick="event.stopPropagation();toggleCategorySuspension(${id},'${cat}')" title="${title}">${badgeIcon}</button><span class="cat-pill-wrap"><button class="${pillClass}" onclick="event.stopPropagation();startReview(${id},'${cat}','${safeName}',${!!noStory})"><span class="cat-pill-label">${label}</span><span class="cat-pill-counts">${countHtml(c)}</span>${_catRRSpan(rr)}</button><button class="cat-pill-gear" onclick="event.stopPropagation();openOptions(${id},'${cat}')" title="Options" aria-label="Options">${uiIcon('gear', 15)}</button>${regenBtn}</span></span>`;
 }
 
 // Build 3 inline pills (L/R/C) for any deck. Uses direct cat leaves if present, else aggregates.
@@ -348,13 +348,13 @@ function buildCategoryButtons(deck) {
 // from the left edge to the right; swipe left or tap outside to close).
 const _SIDE_MENU_ITEMS = `
 <button class="nav-btn" onclick="openAddWordModal()" title="Add a new word (⌘A)">＋ Add Word</button>
-      <a class="nav-btn" href="/dict" title="Dictionary lookup">📖 Dictionary</a>
-      <button class="nav-btn" onclick="openAsk()" title="Dictionary chat">💬 Ask</button>
-      <button class="nav-btn" onclick="openRandomWords()" title="10 random words for today">🎲 Random</button>
+      <a class="nav-btn" href="/dict" title="Dictionary lookup">Dictionary</a>
+      <button class="nav-btn" onclick="openAsk()" title="Dictionary chat">Ask</button>
+      <button class="nav-btn" onclick="openRandomWords()" title="10 random words for today">Random</button>
       <button class="nav-btn" onclick="openBrowse()" title="Shortcut: B">Browse Cards</button>
       <button class="nav-btn" onclick="openStats()">Stats</button>
-      <button class="nav-btn" onclick="openArchive()" title="Every generated story and every study session">📜 Archive</button>
-      <button class="nav-btn" onclick="openSettings()" title="Customize shortcuts">⚙ Settings</button>
+      <button class="nav-btn" onclick="openArchive()" title="Every generated story and every study session">Archive</button>
+      <button class="nav-btn" onclick="openSettings()" title="Customize shortcuts">Settings</button>
       <button class="nav-btn" onclick="openCostModal()">API Costs</button>
       <button class="nav-btn" onclick="openImportModal()" title="Shortcut: Command+I">Import</button>
       <button class="nav-btn" onclick="openQuickAddCard()" title="Shortcut: A">Add Card</button>
@@ -366,7 +366,7 @@ const _SIDE_MENU_ITEMS = `
 function _sideMenuItems() {
   if (!window.BBM_ACCOUNT) return _SIDE_MENU_ITEMS;
   return _SIDE_MENU_ITEMS + `
-      <button class="nav-btn" onclick="openSettings(); openSettingsPage('account')">👤 Account</button>
+      <button class="nav-btn" onclick="openSettings(); openSettingsPage('account')">Account</button>
       <button class="nav-btn" onclick="logout()">Sign out</button>`;
 }
 
@@ -604,13 +604,13 @@ function _homeLanguageRows(allDeck, regularDecks) {
     const label = _HOME_LANG_LABELS[g.lang] || _LANG_TAB_LABELS[g.lang] || g.lang;
     html += `
       <div class="tree-row tree-parent home-lang-row" data-lang="${g.lang}">
-        <span class="tree-toggle" onclick="toggleHomeLang('${g.lang}')">${open ? '▼' : '▶'}</span>
+        <span class="tree-toggle" onclick="toggleHomeLang('${g.lang}')">${uiIcon(open ? 'chevron-down' : 'chevron-right', 14)}</span>
         <span class="tree-name-wrap">
           <span class="tree-name" onclick="startReviewLang('${g.lang}')" style="cursor:pointer;font-weight:600">${label}</span>
           ${!_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryLang('${g.lang}')" title="Regenerate ${label} story">↺</button>` : ''}
         </span>
         <span class="deck-counts"><span class="n-new">${c.new}</span>${lrnHtml(c)}<span class="n-rev">${c.review}</span></span>
-        <button class="gear-btn" onclick="event.stopPropagation();openLangQueueMix('${g.lang}')" title="Categories & queue mix">⚙</button>
+        <button class="gear-btn" onclick="event.stopPropagation();openLangQueueMix('${g.lang}')" title="Categories & queue mix" aria-label="Categories & queue mix">${uiIcon('gear', 18)}</button>
         <div class="cat-pills-row">${_langPillsHtml(allDeck, g, label)}</div>
       </div>`;
     if (open) html += renderDeckRows(g.decks, 1, deckSortMode);
@@ -646,7 +646,7 @@ function renderDeckRows(decks, depth, sortMode) {
     const isCollapsed = collapsed.has(deck.id);
     const indent = depth * 18;
 
-    const toggleIcon = hasStructChildren ? (isCollapsed ? '▶' : '▼') : '';
+    const toggleIcon = hasStructChildren ? uiIcon(isCollapsed ? 'chevron-right' : 'chevron-down', 14) : '';
     const safeName  = deck.name.replace(/'/g, "\\'");
     const c = deck.counts || { new: 0, learning: 0, review: 0 };
     const deckCounts = `<span class="deck-counts">${_mixNewBtn(deck.id, deck.new_review_order_override)}<span class="n-new">${c.new}</span>${lrnHtml(c)}<span class="n-rev">${c.review}</span></span>`;
@@ -658,7 +658,7 @@ function renderDeckRows(decks, depth, sortMode) {
           <span class="tree-toggle"></span>
           <span class="tree-name-wrap">
             <span class="tree-name">${deck.name}</span>
-            <span class="deck-lock-badge" title="Locked until ${deck.unlock_date}">🔒 unlocks ${deck.unlock_date}</span>
+            <span class="deck-lock-badge" title="Locked until ${deck.unlock_date}">${uiIcon('lock', 12)} unlocks ${deck.unlock_date}</span>
           </span>
         </div>`;
       const lockedChildRows = hasStructChildren && !isCollapsed
@@ -682,7 +682,7 @@ function renderDeckRows(decks, depth, sortMode) {
         ${deckCounts}
         ${rrBadge}
         <div class="deck-menu-wrap">
-          <button class="gear-btn" onclick="event.stopPropagation();toggleDeckMenu(event,${deck.id},'${safeName}',${!!deck.filtered},${!!deck.deck_all_suspended})" title="Deck options">⚙</button>
+          <button class="gear-btn" onclick="event.stopPropagation();toggleDeckMenu(event,${deck.id},'${safeName}',${!!deck.filtered},${!!deck.deck_all_suspended})" title="Deck options" aria-label="Deck options">${uiIcon('gear', 18)}</button>
         </div>
         <div class="cat-pills-row">${buildCategoryButtons(deck)}</div>
       </div>`;

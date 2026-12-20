@@ -133,7 +133,7 @@ function settingsSearch(q) {
   if (!query) { box.innerHTML = ''; return; }
   const res = _settingsSearchResults(query);
   box.innerHTML = res.length ? res.map(r => `
-    <button class="settings-search-page" onclick="openSettingsPage('${r.key}')">${r.page.icon} ${r.page.title} ›</button>
+    <button class="settings-search-page" onclick="openSettingsPage('${r.key}')">${r.page.icon ? r.page.icon + ' ' : ''}${r.page.title} ›</button>
     ${r.html}`).join('') : '<p class="keymap-hint">No setting found.</p>';
   if (box.querySelector('#pregen-config-body')) _loadPregenSettings();
   if (box.querySelector('#ai-backend-body')) _loadAiBackend();
@@ -1071,7 +1071,7 @@ function renderSettings() {
   if (window.BBM_ACCOUNT && window.BBM_ACCOUNT.is_admin) pages.people = _peoplePage();
   // Shortcuts get their own top-level page (#1395): no detour via Review,
   // no collapsed <details> — every shortcut is visible and editable at once.
-  const shortcutsPage = { title: 'Shortcuts', icon: '⌨️', desc: 'All keyboard shortcuts', html: `
+  const shortcutsPage = { title: 'Shortcuts', icon: '', desc: 'All keyboard shortcuts', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Keyboard shortcuts ${_scopeTag('device')}</h2>
       <p class="keymap-hint">Click a key, then press the new key — Shift is allowed (e.g. Shift+F), Ctrl/Cmd/Alt combos are not. Press Backspace or ✕ to remove a shortcut. Rating keys 1–4 and Esc are fixed, as are ⌥⇧D (delete card) and ⌘S (suspend card) during review.</p>
@@ -1079,7 +1079,7 @@ function renderSettings() {
       ${groups}
       <button class="keymap-reset-all" onclick="resetKeymapAll()">Reset all to defaults</button>
     </div>` };
-  pages.review = { title: 'Review', icon: '🃏', desc: 'Day start, Again, speed', html: `
+  pages.review = { title: 'Review', icon: '', desc: 'Day start, Again, speed', html: `
     <p class="keymap-hint">Daily card target and card priority are set per language: <button class="settings-inline-link" onclick="openSettingsPage('languages')">Languages ›</button></p>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Day boundary ${_scopeTag('account')}</h2>
@@ -1109,7 +1109,7 @@ function renderSettings() {
       <div class="keymap-row"><span class="keymap-label">Show speed button</span>
         <label class="switch-wrap"><input type="checkbox" class="settings-switch" ${_reviewSpeedControlEnabled() ? 'checked' : ''} onchange="setReviewSpeedControl(this.checked)"></label></div>
     </div>` };
-  pages.cards = { title: 'Cards', icon: '🪪', desc: 'Open sections', html: `
+  pages.cards = { title: 'Cards', icon: '', desc: 'Open sections', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Section defaults ${_scopeTag('device')}</h2>
       <p class="keymap-hint">Initial state of each section when a card or word page opens.</p>
@@ -1133,7 +1133,7 @@ function renderSettings() {
     es: 'Voice, daily target, tense of the day, verbs',
     fr: 'Voice, daily target, verbs',
   };
-  pages.languages = { title: 'Languages', icon: '🌐', desc: 'Chinese, Spanish, French: voices, daily target, verbs', html: `
+  pages.languages = { title: 'Languages', icon: '', desc: 'Chinese, Spanish, French: voices, daily target, verbs', html: `
     <p class="keymap-hint">Each language has its own page. A language that is switched off disappears from the app and its cards stay out of review; words and progress are kept.</p>
     <div class="settings-index">${Object.entries(SETTINGS_LANGS).map(([lang, l]) => `
       <button class="settings-index-row" onclick="openSettingsPage('lang-${lang}')">
@@ -1145,7 +1145,7 @@ function renderSettings() {
   for (const [lang, l] of Object.entries(SETTINGS_LANGS)) {
     pages[`lang-${lang}`] = { title: l.name, icon: l.icon, desc: langDescs[lang], parent: 'languages', html: _langPageHtml(lang) };
   }
-  pages.stories = { title: 'Stories & AI', icon: '📖', desc: 'Morning stories, Ask AI, GPT', html: `
+  pages.stories = { title: 'Stories & AI', icon: '', desc: 'Morning stories, Ask AI, GPT', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Morning pre-generation ${_scopeTag('account')}</h2>
       <p class="keymap-hint">Story type generated automatically each morning, per category. Off = repeat whatever you last generated manually. Saved automatically.</p>
@@ -1160,7 +1160,7 @@ function renderSettings() {
       <p class="keymap-hint">Where GPT models run. <b>API</b> = OpenAI API, paid per token (default). <b>Codex subscription</b> = your ChatGPT/Codex plan, no API cost; falls back to the API if it fails. Other providers are not affected.</p>
       <div id="ai-backend-body">Loading…</div>
     </div>` : ''}` };
-  pages.appearance = { title: 'Appearance', icon: '🎨', desc: 'Theme, style, home page', html: `
+  pages.appearance = { title: 'Appearance', icon: '', desc: 'Theme, style, home page', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Theme ${_scopeTag('device')}</h2>
       <p class="keymap-hint">System follows your device's light/dark setting.</p>
@@ -1196,7 +1196,7 @@ function renderSettings() {
   pages.shortcuts = shortcutsPage;
   // T44: server logs are admin-only; without them the Advanced page would be empty.
   if (_canSeeServerLogs()) {
-    pages.advanced = { title: 'Advanced', icon: '🛠', desc: 'Server logs', html: `
+    pages.advanced = { title: 'Advanced', icon: '', desc: 'Server logs', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Server logs</h2>
       <p class="keymap-hint">View the last lines of the server log (helpful for debugging story generation, TTS, etc). Shortcut: Option+L (Alt+L).</p>
@@ -1215,7 +1215,7 @@ function renderSettings() {
     <div id="settings-search-results"></div>
     <div class="settings-index">${Object.entries(pages).filter(([, p]) => !p.parent).map(([key, p]) => `
       <button class="settings-index-row" onclick="openSettingsPage('${key}')">
-        <span class="settings-index-icon">${p.icon}</span>
+        ${p.icon ? `<span class="settings-index-icon">${p.icon}</span>` : ''}
         <span class="settings-index-text"><span class="settings-index-title">${p.title}</span><span class="settings-index-desc">${p.desc}</span></span>
         <span class="settings-index-chevron">›</span>
       </button>`).join('')}
@@ -1343,7 +1343,7 @@ async function askAccountQuota() {
 function _accountPage() {
   const a = window.BBM_ACCOUNT;
   const name = a.display_name || a.username;
-  return { title: 'Account', icon: '👤', desc: 'Sign-in, password, devices', html: `
+  return { title: 'Account', icon: '', desc: 'Sign-in, password, devices', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Signed in ${_scopeTag('account')}</h2>
       <div class="keymap-label">${_escHtml(name)}</div>
@@ -1450,7 +1450,7 @@ const _people = {
 };
 
 function _peoplePage() {
-  return { title: 'People', icon: '👥', desc: 'Invitations and accounts', html: `
+  return { title: 'People', icon: '', desc: 'Invitations and accounts', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Invite someone ${_scopeTag('account')}</h2>
       <div id="people-invite-body">${_peopleInviteHtml()}</div>
