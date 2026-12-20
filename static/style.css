@@ -145,18 +145,6 @@ header h1 {
   header h1 { font-size: 15px; }
   #header-logo { width: 26px; height: 26px; }
 }
-#header-regen-btn {
-  background: none;
-  border: none;
-  font-size: 16px;
-  cursor: pointer;
-  color: var(--muted);
-  padding: 2px 6px;
-  border-radius: 6px;
-  line-height: 1;
-  margin-left: 4px;
-}
-#header-regen-btn:hover { background: var(--border); color: var(--primary); }
 
 /* ── Header search box (#1055) ──────────────────────────
    Replaces the ＋ that lived in this slot: the first question about a word
@@ -1016,6 +1004,8 @@ body.ra-fullscreen-open #error-banner {
 }
 .undo-btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
 .undo-btn:disabled { opacity: 0.35; cursor: default; }
+#undo-btn { display: inline-flex; align-items: center; gap: 4px; }
+#undo-btn svg { flex-shrink: 0; }
 
 /* Rating buttons */
 .rating-row {
@@ -6929,7 +6919,6 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
   }
   /* Apple's minimum comfortable touch target is 44px; these were 32px-ish
      circles/emoji sized for a mouse. */
-  #header-regen-btn,
   #sync-btn {
     min-width: 40px;
     min-height: 40px;

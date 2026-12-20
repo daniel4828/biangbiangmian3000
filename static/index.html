@@ -68,7 +68,6 @@
     </div>
     <span id="review-rr-badge" class="review-rr-badge" style="display:none" title="Daily retention rate"></span>
     <span id="avg-time-badge" class="review-rr-badge" style="display:none" title="Average time per card this session"></span>
-    <button class="undo-btn" id="undo-btn" onclick="undoReview()" title="Undo last rating [Z]" aria-label="Undo last rating" disabled>↩ Undo</button>
     <button class="undo-btn" id="session-graph-btn" onclick="openSessionSummary()" title="Graph of cards reviewed this session">📈 Session</button>
   </div>
   <div class="header-right">
@@ -87,7 +86,8 @@
     <button id="sync-btn" onclick="openSyncPopup()" title="Sync with the server" style="display:none">⟳</button>
     <!-- ＋ / 📖 / 🎲 moved to the deck-list nav row (#816) so the header can
          hold the language tabs. -->
-    <button id="header-regen-btn" onclick="regenerateStory()" title="Regenerate story" style="display:none">↺</button>
+    <!-- #1785：右上角是 Undo（原来是「重新生成故事」↺，那个在首页也能做）。只在复习时显示。 -->
+    <button class="undo-btn" id="undo-btn" onclick="undoReview()" title="Undo last rating [Z]" aria-label="Undo last rating" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span class="undo-label">Undo</span></button>
     <!-- The header slot that held ＋ from #829/#958 is a search box since
          #1055. Meeting a word, the first question is usually "do I already
          have this one?", and answering it meant leaving whatever screen he
@@ -204,7 +204,6 @@
                               data-shortcut-action="fsrs-inspector" data-shortcut-title="FSRS scheduler details">Scheduler details (⇧S)</button>
                       <!-- Phones only (T61): the Session chip is not in the compact header there. -->
                       <button class="wd-menu-item review-phone-only" onclick="openSessionSummary()">Session summary</button>
-                      <button class="wd-menu-item review-phone-only" onclick="toggleReviewCardMenu(event); undoReview()">Undo last rating</button>
                       <button class="wd-menu-item" onclick="reviewCardAction('bury')">Bury until tomorrow</button>
                       <button class="wd-menu-item" id="review-suspend-btn" onclick="reviewCardAction('suspend')">Suspend (⌘S)</button>
                       <button class="wd-menu-item" onclick="reviewCardAction('leech')">Mark as leech (⇧L)</button>

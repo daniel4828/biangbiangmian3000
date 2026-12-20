@@ -1204,10 +1204,10 @@ function showView(name) {
   // vocabulary is exactly what still works without a network. The two AI rows
   // inside its panel are the part that goes away offline, and
   // _renderHeaderSearchPanel handles that itself.
-  const headerRegenBtn = document.getElementById('header-regen-btn');
-  // Offline mode hides both regenerate affordances — they can only fail (#612).
-  if (headerRegenBtn) headerRegenBtn.style.display =
-    (name === 'review' && !unfinishedMode && !quickMode && !_offlineMode) ? '' : 'none';
+  // #1785: the header ↺ (regenerate story) is gone — Undo sits there now, shown only in review.
+  const undoBtn = document.getElementById('undo-btn');
+  if (undoBtn) undoBtn.style.display = name === 'review' ? '' : 'none';
+  // Offline mode hides the regenerate affordance — it can only fail (#612).
   if (name === 'review') {
     const regenBtn = document.querySelector('.regen-btn');
     if (regenBtn) regenBtn.style.display = (unfinishedMode || quickMode || _offlineMode) ? 'none' : '';
