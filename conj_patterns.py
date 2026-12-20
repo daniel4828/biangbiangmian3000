@@ -582,13 +582,10 @@ def ensure_pullforward(lang: str = LANG) -> int:
     cfg = verb_slots.config(lang)
     if not s["enabled"] or limit <= 0 or not cfg:
         return 0
-    ctx = database.load_pull_context(lang, batch_key)
-    if ctx is None:
-        return 0
-    budget = limit - len(ctx["batch_ids"])
-    if budget <= 0:
-        return 0
-    today = ctx["today"]
+    # Due patterns first (#1771): without one nothing can be pulled, so the
+    # expensive card context (every card of the language) is not loaded. This
+    # runs on every home page and every "next card" request.
+    today = database.anki_today().isoformat()
     states = database.get_conj_states(lang)
     due = [(0 if mode == "prod" else 1, row["due"], key, mode)
            for (key, mode), row in states.items()
@@ -596,6 +593,13 @@ def ensure_pullforward(lang: str = LANG) -> int:
            and row["due"][:10] <= today]
     if not due:
         return 0
+    ctx = database.load_pull_context(lang, batch_key)
+    if ctx is None:
+        return 0
+    budget = limit - len(ctx["batch_ids"])
+    if budget <= 0:
+        return 0
+    today = ctx["today"]
     due.sort()
     due_list = [(key, mode) for _, _, key, mode in due]
 

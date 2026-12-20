@@ -35,6 +35,12 @@ ALLOWED = {
         "app-wide, to be exposed through admin routes only)",
     ("ai.py", "ex.submit(_get_alibaba_balance)"):
         "provider balance fetch: env key + HTTP only, no account data",
+    ("warmup.py", "threading.Thread(target=_warm_all"):
+        "startup warm-up (#1771): loads jieba / lexicon files, process-wide caches, "
+        "no account data",
+    ("warmup.py", "threading.Thread(target=_run"):
+        "startup warm-up (#1771): runs at app startup without an account; reads the "
+        "database only when multi-user mode is off (single database)",
     ("codex_sub.py", "threading.Thread(target=_reader"):
         "pipe reader of a subprocess's stdout feeding a queue; touches no account data",
     ("matrix_bridge.py", "threading.Thread(target=_loop"):

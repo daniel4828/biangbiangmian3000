@@ -232,6 +232,9 @@ try:
             import matrix_bridge
             if matrix_bridge.start_loop():
                 logger.info("matrix_bridge: poll loop started")
+        # Slow first-use caches (jieba, verb lexicons) in the background (#1771)
+        import warmup
+        warmup.warm_at_startup()
         yield  # startup done; below runs at shutdown
         if os.environ.get("DEV_CLEAR_DB"):
             import shutil

@@ -672,7 +672,8 @@ def _count_new_introduced_today_multi(conn, deck_ids: list[int], category: str, 
     return row[0]
 
 
-def parent_new_remaining(parent_id: int, deck_ids: list[int], category: str) -> int | None:
+def parent_new_remaining(parent_id: int, deck_ids: list[int], category: str,
+                         langs_of: dict | None = None) -> int | None:
     """New cards a parent deck still allows today for one category (#1595).
 
     Same cap the review queue applies (count_due_multi / count_due_by_category
@@ -680,8 +681,10 @@ def parent_new_remaining(parent_id: int, deck_ids: list[int], category: str) -> 
     today across its leaves. Without it the home-page pill of a language root
     summed every dated leaf's own limit (3 dates x 50 = 150) although the
     queue only ever hands out 50. None = no cap (single leaf / no preset).
+    langs_of: {deck_id: lang} the caller already has (#1771: the home page
+    asked the database once per parent deck and category).
     """
-    deck_ids = _root_lang_deck_ids(parent_id, deck_ids)
+    deck_ids = _root_lang_deck_ids(parent_id, deck_ids, langs_of=langs_of)
     if len(deck_ids) <= 1:
         return None
     preset = get_preset_for_deck(parent_id, category)
@@ -695,7 +698,7 @@ def parent_new_remaining(parent_id: int, deck_ids: list[int], category: str) -> 
     return max(0, preset["new_per_day"] - done)
 
 
-def _root_lang_deck_ids(root_deck_id, deck_ids, conn=None) -> list[int]:
+def _root_lang_deck_ids(root_deck_id, deck_ids, conn=None, langs_of=None) -> list[int]:
     """Leaves a root deck's new/day cap applies to (#1736): only those sharing
     the root's language. The shared root All carries the Chinese preset;
     capping Français/Español with it made their own settings meaningless.
@@ -703,7 +706,10 @@ def _root_lang_deck_ids(root_deck_id, deck_ids, conn=None) -> list[int]:
     deck_ids = list(deck_ids)
     if not deck_ids:
         return deck_ids
-    langs = deck_langs([root_deck_id, *deck_ids], conn)
+    if langs_of is not None and root_deck_id in langs_of and all(d in langs_of for d in deck_ids):
+        langs = langs_of
+    else:
+        langs = deck_langs([root_deck_id, *deck_ids], conn)
     root_lang = langs.get(root_deck_id, "zh")
     return [d for d in deck_ids if langs.get(d, "zh") == root_lang]
 
