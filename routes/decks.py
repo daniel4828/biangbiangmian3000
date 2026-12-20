@@ -98,7 +98,9 @@ def _attach_counts(flat_decks: list) -> None:
     sum_keys = ("new", "learning", "review", "learning_future", "learning_soon")
 
     # Language-wide new budget per category (#1599), computed once per request.
-    langs_of = database.deck_langs({k[0] for k in all_counts})
+    # Every deck shown, parents included: asked once instead of per parent
+    # deck and category (#1771, 370 ms of the home page with 120 dated decks).
+    langs_of = database.deck_langs({k[0] for k in all_counts} | {d["id"] for d in flat_decks})
     lang_rem_cache: dict = {}
 
     def _lang_rem(cat: str) -> dict:
@@ -125,10 +127,11 @@ def _attach_counts(flat_decks: list) -> None:
             rem = _lang_rem(cat)
             per_lang = {lg: (min(n, rem[lg]) if lg in rem else n)
                         for lg, n in new_by_lang[cat].items()}
-            remaining = database.parent_new_remaining(deck_id, cat_ids[cat], cat)
+            remaining = database.parent_new_remaining(deck_id, cat_ids[cat], cat,
+                                                      langs_of=langs_of)
             if remaining is not None:
                 # #1736: the parent's cap only clamps its own language's part
-                root_lang = database.deck_langs([deck_id]).get(deck_id, "zh")
+                root_lang = langs_of.get(deck_id, "zh")
                 if root_lang in per_lang and per_lang[root_lang] > remaining:
                     per_lang[root_lang] = remaining
             cc["new"] = sum(per_lang.values())

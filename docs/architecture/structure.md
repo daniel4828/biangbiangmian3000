@@ -67,6 +67,7 @@
 │                          #   微软 Edge 免密钥那条试过又删了（#1142→#1146）：auth 端点 404，换 UA 也一样，
 │                          #   留着只是自检里多一行红字 + 每次多一个白跑的往返。**开不了的门不是后备**
 │                          #   `GET /api/translate-selftest` 逐条通道自检，报错里带拦截页标题（诊断就是那一句）
+├── warmup.py              # 启动后后台预加载 jieba 和动词词汇表索引（#1771）：单用户模式按有牌组、未关闭的语言；多用户只预加载 jieba；绝不抛异常
 ├── tts.py                 # edge-tts 封装（离线模式下只读缓存，#612；缓存保留 7 天，#1752）
 ├── app_tz.py              # 进程时区（#1456）：默认 Europe/Berlin，APP_TIMEZONE 可覆盖；database/core.py 导入即生效，不改系统时区
 ├── routes/dictionary.py   # AI 词典 API（#746）：/api/dict/lookup + 历史；结果存 dict_queries（database/dictionary.py）
