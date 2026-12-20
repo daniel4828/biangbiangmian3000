@@ -135,3 +135,17 @@ os.environ["NO_PROXY"] = os.environ["no_proxy"] = "*"
 
 _socket.socket.connect = _guarded_connect
 _socket.socket.connect_ex = _guarded_connect_ex
+
+
+@pytest.fixture(autouse=True)
+def _story_stream_uses_call_api(monkeypatch):
+    """The story call streams in production (#1759, ai._story_call_live), but
+    tests stub AI on ai._call_api (CLAUDE.md). Route the stream through it,
+    looked up at call time so a test's own _call_api patch applies. Tests of
+    the streaming itself patch ai._stream_story_deltas after this fixture."""
+    import ai
+
+    def _via_call_api(model, messages, max_tokens, purpose):
+        yield ai._call_api(model, messages, max_tokens, purpose=purpose)
+
+    monkeypatch.setattr(ai, "_stream_story_deltas", _via_call_api)

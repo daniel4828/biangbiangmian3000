@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.webmanifest">
   <meta name="theme-color" content="#f1f5f9">
   <script src="/static/theme.js?v=4"></script>
-  <link rel="stylesheet" href="/static/style.css?v=32">
+  <link rel="stylesheet" href="/static/style.css?v=33">
   <!-- Dictionary-result styling, shared with the standalone /dict page
        (#1055): the header search box renders lookups with shared.js's
        renderDictResult(), so both pages must load the same sheet. -->
@@ -146,6 +146,9 @@
       <div id="loading-progress-bar"></div>
     </div>
     <div id="loading-sub"></div>
+    <!-- #1759: step list with live counters + elapsed time (story loading) -->
+    <ol id="loading-steps" style="display:none" aria-live="polite"></ol>
+    <div id="loading-elapsed" style="display:none"></div>
     <!-- Headlines currently being summarized (filled by the progress poll) -->
     <div id="loading-articles" style="display:none"></div>
     <!-- Generation log (issue #642): cumulative step-by-step lines from the
@@ -988,14 +991,14 @@
 <!-- app.js is split into classic scripts (#1668). Order matters: each file may only
      use, at load time, names defined in itself or an earlier file; boot.js must stay last.
      tests/frontend_source.py reads this order. -->
-<script src="/static/app.js?v=41"></script>
+<script src="/static/app.js?v=42"></script>
 <script src="/static/js/word-tools.js?v=1"></script>
 <script src="/static/js/home.js?v=6"></script>
 <script src="/static/js/browse.js?v=3"></script>
 <script src="/static/js/settings.js?v=10"></script>
 <script src="/static/js/key-capture.js?v=1"></script>
 <script src="/static/js/tools.js?v=4"></script>
-<script src="/static/js/review.js?v=11"></script>
+<script src="/static/js/review.js?v=12"></script>
 <script src="/static/js/story-setup.js?v=3"></script>
 <script src="/static/js/misc.js?v=6"></script>
 <script src="/static/js/stats.js?v=1"></script>

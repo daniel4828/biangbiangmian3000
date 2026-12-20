@@ -294,6 +294,67 @@ main.browse-open {
 #loading-sub { font-size: 12px; color: var(--muted); margin-top: 8px; min-height: 18px; }
 #loading-sub.error { color: var(--red-ink, #b91c1c); font-size: 13px; }
 #loading-sub.warn  { color: #d97706; font-size: 13px; }
+/* Step list on the story loading screen (#1759): one row per stage with a
+   live counter, so a long wait shows what is happening right now. */
+#loading-steps {
+  list-style: none;
+  margin: 18px auto 0;
+  padding: 12px 14px;
+  width: 100%;
+  max-width: 320px;
+  box-sizing: border-box;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card-bg, var(--bg));
+}
+#loading-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 14px;
+  color: var(--muted);
+  transition: color 0.2s;
+}
+#loading-steps li + li { border-top: 1px solid var(--border); }
+#loading-steps .ls-label { flex: 1; }
+#loading-steps .ls-detail {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#loading-steps .ls-icon {
+  width: 18px; height: 18px;
+  flex: 0 0 18px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; line-height: 1; font-weight: 700;
+}
+#loading-steps li.active { color: var(--text); font-weight: 600; }
+#loading-steps li.active .ls-icon {
+  border-color: var(--border);
+  border-top-color: var(--primary);
+  animation: spin 0.75s linear infinite;
+}
+#loading-steps li.done .ls-icon { border-color: #16a34a; background: #16a34a; color: #fff; }
+#loading-steps li.done .ls-icon::after { content: '✓'; }
+#loading-steps li.warn { color: #d97706; }
+#loading-steps li.warn .ls-icon { border-color: #d97706; color: #d97706; }
+#loading-steps li.warn .ls-icon::after { content: '!'; }
+#view-loading.with-steps { padding-top: 28px; }
+#view-loading.with-steps #loading-spinner { display: none; }
+#loading-elapsed {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  #loading-steps li.active .ls-icon { animation: none; border-color: var(--primary); }
+}
 /* News flow: headlines being summarized, listed under the progress line */
 #loading-articles {
   font-size: 12px;
