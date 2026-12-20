@@ -432,11 +432,11 @@ body.onboarding > header, body.onboarding > main { display: none !important; }
 header .hs-model-pill[hidden] { display: none !important; }
 @media (pointer: coarse) {
   /* .cat-susp-badge is already position:absolute, which anchors ::after too */
-  .deck-sort-btn, .bury-btn, .cat-pill, .gear-btn,
+  .deck-sort-btn, .cat-pill, .gear-btn,
   .cat-pill-gear, .cat-pill-regen, .hcal-seg-btn {
     position: relative;
   }
-  .deck-sort-btn::after, .bury-btn::after, .cat-pill::after,
+  .deck-sort-btn::after, .cat-pill::after,
   .gear-btn::after, .cat-susp-badge::after { content: ""; position: absolute; inset: -6px; }
   .cat-pill-gear::after, .cat-pill-regen::after, .hcal-seg-btn::after {
     content: ""; position: absolute; inset: -8px -2px;

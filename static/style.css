@@ -2543,18 +2543,6 @@ a.nav-btn { text-decoration: none; }
 @media (hover: none) {
   .deck-regen-btn { min-width: 36px; min-height: 44px; }
 }
-.bury-btn {
-  background: none;
-  border: none;
-  font-size: 15px;
-  cursor: pointer;
-  color: var(--muted);
-  padding: 2px 4px;
-  border-radius: 6px;
-  line-height: 1;
-}
-.bury-btn:hover { background: var(--border); }
-
 .mix-new-btn {
   background: none;
   border: none;
