@@ -163,9 +163,7 @@
 :root[data-style="bold"][data-theme="dark"] header {
   border-bottom: 3px solid #f472b6;
 }
-:root[data-style="bold"]:not([data-theme="dark"]) .tree-card,
 :root[data-style="bold"]:not([data-theme="dark"]) .keymap-panel,
-:root[data-style="bold"][data-theme="dark"] .tree-card,
 :root[data-style="bold"][data-theme="dark"] .keymap-panel {
   box-shadow: var(--shadow);
 }

@@ -1316,7 +1316,10 @@
 <div id="add-word-modal" style="display:none">
   <div class="edit-modal-header">
     <span class="edit-modal-title">Add a word</span>
-    <button class="edit-modal-close" onclick="closeAddWordModal()">✕</button>
+    <!-- pointerdown (#1773): with the keyboard open, the first tap blurred the
+         input, the keyboard went down and the sheet dropped before the click
+         landed, so ✕ never fired. Closing on pointerdown happens first. -->
+    <button class="edit-modal-close" onpointerdown="event.preventDefault(); closeAddWordModal()" onclick="closeAddWordModal()" aria-label="Close">✕</button>
   </div>
   <div id="add-word-body">
     <!-- Language picker (#726): only rendered when more than one language is

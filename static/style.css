@@ -2324,6 +2324,11 @@ a.news-source-line:hover {
 .unfinished-entry:hover { background: var(--blue-bg, #dbeafe); }
 .filtered-tree-card .tree-row { background: var(--primary-soft); }
 .filtered-tree-card .tree-row:hover { background: var(--blue-bg, #dbeafe); }
+/* #1773: the decks sit directly on the page, no card or tinted tile behind
+   them; the rows keep only their separators. */
+.tree-card, .filtered-tree-card { background: none; box-shadow: none; border-radius: 0; }
+.tree-card .tree-row, .filtered-tree-card .tree-row { background: transparent; }
+.tree-card .tree-parent:hover, .filtered-tree-card .tree-row:hover { background: var(--hover-bg); }
 .filtered-name {
   font-size: 15px;
   font-weight: 700;
