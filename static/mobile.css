@@ -108,6 +108,24 @@ body.tabbar-on.hs-hidden main.browse-open { padding-bottom: var(--nav-total); }
   #side-menu, #side-menu-backdrop { display: none !important; }
   #side-menu-btn { min-height: var(--tap-min); min-width: 40px; }
   #back-btn { min-height: var(--tap-min); min-width: var(--tap-min); }
+
+  /* #1761: no top bar on phones/tablets outside review; the tab bar and the Me page replace it.
+     Only the floating controls stay (search composer, tasks, sync). */
+  body.has-tabbar:not(.review-open) header {
+    position: fixed; top: 0; right: 0; left: auto; display: block;
+    padding: calc(6px + var(--safe-top)) calc(8px + var(--safe-right)) 0 0;
+    background: none; border: 0; box-shadow: none; pointer-events: none;
+  }
+  body.has-tabbar:not(.review-open) header::before { display: none; }
+  body.has-tabbar:not(.review-open) header .header-left,
+  body.has-tabbar:not(.review-open) header .counts-row,
+  body.has-tabbar:not(.review-open) header #review-rr-badge,
+  body.has-tabbar:not(.review-open) header #avg-time-badge,
+  body.has-tabbar:not(.review-open) header #undo-btn,
+  body.has-tabbar:not(.review-open) header #session-graph-btn { display: none !important; }
+  body.has-tabbar:not(.review-open) header .header-right { pointer-events: none; }
+  body.has-tabbar:not(.review-open) header .header-right > * { pointer-events: auto; }
+  body.has-tabbar:not(.review-open) main { margin-top: var(--safe-top); }
 }
 @media (pointer: coarse) {
   #header-regen-btn, #sync-btn, #tasks-btn { min-height: var(--tap-min); min-width: var(--tap-min); }
@@ -221,8 +239,7 @@ body.tabbar-on.hs-hidden main.browse-open { padding-bottom: var(--nav-total); }
     padding: 4px 8px;
   }
   body.review-open #side-menu-btn,
-  body.review-open #header-logo,
-  body.review-open #header-lang-tabs { display: none !important; }
+  body.review-open #header-logo { display: none !important; }
   /* The floating search composer would cover the card and the dock. */
   body.review-open header #header-search-wrap { display: none; }
   /* Settings has its own search field; the composer covered the settings list (T64 walk-through). */

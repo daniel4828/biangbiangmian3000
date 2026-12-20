@@ -50,19 +50,15 @@ const activeLang = () => 'zh';
 let _currentView = 'browse';
 let _multiLangSession = false;
 _renderHeaderLangTabs();
-assert.equal(tabs.style.display, 'flex');
 assert.equal(document.body.dataset.lang, 'zh');
 _currentView = 'review';
 _multiLangSession = true;
 // renderDecks can refresh the header directly during an active review.
 _renderHeaderLangTabs();
-assert.equal(tabs.style.display, 'none');
-assert.equal(tabs.innerHTML, '');
 assert.equal(document.body.dataset.lang, undefined);
 _currentView = 'browse';
 _multiLangSession = false;
 _renderHeaderLangTabs();
-assert.equal(tabs.style.display, 'flex');
 assert.equal(document.body.dataset.lang, 'zh');
 """
     subprocess.run(["node", "-e", script], check=True)

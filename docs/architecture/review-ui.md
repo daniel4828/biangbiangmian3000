@@ -64,3 +64,10 @@ removed in #1758（按钮 `#gloss-toggle-btn`、Option 键、左滑、`/api/tran
 ## 重组句子翻译常驻（#1494）
 
 Creating 正面工具栏在「译文」旁提供 👀 按钮，复用 `alwaysTranslation` localStorage 偏好。开启后立即显示翻译，并保留到下一张卡及刷新；关闭只改变后续默认，不隐藏当前翻译。手动隐藏翻译仍会取消常驻偏好。没有翻译时不显示按钮。
+
+## 设置页结构（#1761）
+
+- **Languages 页**（`static/js/settings.js`）：顶层只有一个 `languages` 页，里面列出 Chinese / Spanish / French，每种语言一个子页 `lang-zh` / `lang-es` / `lang-fr`（`pages` 里带 `parent: 'languages'`；设置首页的列表跳过带 `parent` 的页，子页的返回按钮回到父页；搜索仍遍历所有页）。每个子页的面板顺序：Language（开关，中文不可关）、Voice、Daily card target、Card priority per word、Hint stages，然后是语言专属内容——中文：Kontextsummary；西语：Tense of the day + 动词面板；法语：动词面板。`_langPageHtml(lang)` 生成。
+- 从别的页搬走的：Review 页不再有每日目标/同词卡优先级（只留一行指向 Languages 的提示）；Cards 页不再有 Hint stages；Stories 页不再有 Kontextsummary。Hint stages 的函数（`review.js`）带可选 `lang` 参数，默认 `activeLang()`。
+- **全部自动保存，没有 Save 按钮**：设置页的输入在 `onchange` 时保存（日界线、动词槽位权重、Ask AI 提示词（失焦保存）、早晨预生成）。牌组选项弹窗（`tools.js`）：弹窗内 `opt-*` 控件的 `change`（立即）/`input`（600ms 防抖）触发 `_scheduleOptionsSave`；`_collectOptionsJob()` 同步快照所有字段（`closeModal()` 会清空 `opt*` 全局，而保存可能还在跑），`_sendOptionsJob(job)` 只读快照、按顺序发送；`closeModal()`、`switchPreset()`、`setDefaultPreset()` 先 `_flushOptionsSave()`，没有改动就不写。预设下拉（`#opt-preset-select`）不触发保存，它自己走 `switchPreset`。关闭弹窗后若保存过才刷新牌组树。
+- **窄屏（<1000px）没有顶栏**（`mobile.css`，`body.has-tabbar:not(.review-open) header`）：header 只剩浮动控件（搜索、任务指示、同步）。原来 ☰ 打开的 More 菜单项现在列在设置首页底部（`.settings-more`，只在窄屏显示）。复习中的紧凑顶栏不变。头部语言标签（`#header-lang-tabs`）已删除，`_renderHeaderLangTabs()` 只剩 `_applyLangTheme()`。

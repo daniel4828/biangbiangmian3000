@@ -572,6 +572,7 @@ function _moveCatOrder(btn, dir) {
   else list.insertBefore(items[swapIdx], li);
   const newOrder = [...list.children].map(el => el.dataset.cat);
   _setCategoryOrderUI(newOrder);
+  _scheduleOptionsSave(0);  // programmatic change: no change/input event fires (#1761)
 }
 
 function _getCategoryOrderUI() {
@@ -789,6 +790,7 @@ function _bindQueueMix() {
   document.getElementById('opt-mix-even-btn').addEventListener('click', () => {
     _setMixInputs({learning: [0, 100], review: [0, 100], new: [0, 100]});
     _renderQueueMixPreview();
+    _scheduleOptionsSave(0);  // programmatic change: no change/input event fires (#1761)
   });
 }
 
@@ -983,6 +985,7 @@ async function openLangQueueMix(lang) {
   optDeckId = null;
   optCategory = null;
   optLang = null;
+  _optLoading = true;
   try {
     const resp = await api('GET', `/api/lang-queue-mix?lang=${encodeURIComponent(lang)}`);
     optQueueMixLang = lang;
@@ -1000,6 +1003,8 @@ async function openLangQueueMix(lang) {
   } catch (e) {
     optQueueMixLang = null;
     showError('Could not load queue mix: ' + e.message);
+  } finally {
+    _optLoading = false;
   }
 }
 
@@ -1009,6 +1014,7 @@ async function openOptions(deckId, cat = null) {
   optDeckId = deckId;
   optCategory = cat;
   optLang = null;
+  _optLoading = true;
   try {
     if (cat) {
       const [resp, presets] = await Promise.all([
@@ -1042,10 +1048,15 @@ async function openOptions(deckId, cat = null) {
     optCategory = null;
     optLang = null;
     showError('Could not load options: ' + e.message);
+  } finally {
+    _optLoading = false;
   }
 }
 
 async function switchPreset(value) {
+  // Edits made so far belong to the preset they were typed for: let them land first.
+  await _flushOptionsSave();
+  _optLoading = true;
   try {
     if (optCategory) {
       const resp = await api('PUT', '/api/category-preset', {
@@ -1067,6 +1078,8 @@ async function switchPreset(value) {
     loadPresetFields(preset);
   } catch (e) {
     showError('Failed to switch preset: ' + e.message);
+  } finally {
+    _optLoading = false;
   }
 }
 
@@ -1140,30 +1153,39 @@ async function deletePreset() {
   }
 }
 
-function closeModal() {
-  document.getElementById('modal-overlay').classList.remove('open');
-  optDeckId = null;
-  optCategory = null;
-  optLang = null;
-  optQueueMixLang = null;
+// ── Deck options save themselves (#1761) ────────────────────────────────────
+// No Save button: every change in the dialog is collected into a job (a
+// snapshot, because closeModal() nulls the opt* globals while a save may still
+// run) and sent in order. Edits to fields are debounced, selects/checkboxes
+// save at once, closing the dialog flushes what is pending.
+let _optSaveTimer = null;
+let _optSaveChain = Promise.resolve();
+let _optSavedSomething = false;
+let _optDirty = false;     // an edit is waiting to be sent
+let _optLoading = false;   // true while the dialog fills its fields: those writes are not edits
+
+function _setOptSaveStatus(text) {
+  const el = document.getElementById('opt-save-status');
+  if (el) el.textContent = text;
 }
 
-async function saveOptions() {
+// Snapshot of everything one save needs, or null when no dialog is open.
+// Numeric fields that are not a number yet (field cleared mid-typing) set
+// `invalid`: the job is then not sent, and the status says so.
+function _collectOptionsJob() {
+  if (!optQueueMixLang && !optDeckId) return null;
+  const job = {
+    mixLang: optQueueMixLang, deckId: optDeckId, cat: optCategory, lang: optLang,
+    presetId: currentPresetId, langQ: _optLangQ(), invalid: false,
+  };
   if (optQueueMixLang) {
-    try {
-      const mix = document.getElementById('opt-queue-mix-enabled').checked ? _readQueueMix() : null;
-      const switches = {};
-      for (const cat of ['reading', 'listening', 'creating'])
-        switches[`${cat}_enabled`] = document.getElementById(`opt-${cat}-enabled`).checked ? 1 : 0;
-      await api('PUT', `/api/lang-queue-mix?lang=${encodeURIComponent(optQueueMixLang)}`, { queue_mix: mix, switches });
-      closeModal();
-      loadDecks({ keepView: _currentView !== 'decks' });
-    } catch (e) {
-      showError('Save failed: ' + e.message);
-    }
-    return;
+    const switches = {};
+    for (const cat of ['reading', 'listening', 'creating'])
+      switches[`${cat}_enabled`] = document.getElementById(`opt-${cat}-enabled`).checked ? 1 : 0;
+    job.mix = document.getElementById('opt-queue-mix-enabled').checked ? _readQueueMix() : null;
+    job.switches = switches;
+    return job;
   }
-  if (!optDeckId) return;
   // Scheduling fields (saved on the preset bound to the category) vs deck-level
   // fields (display order, burying, category switches), #1372.
   const schedFields = {
@@ -1206,43 +1228,119 @@ async function saveOptions() {
     listening_enabled:      document.getElementById('opt-listening-enabled').checked ? 1 : 0,
     creating_enabled:       document.getElementById('opt-creating-enabled').checked ? 1 : 0,
   };
+  const numeric = ['new_per_day', 'reviews_per_day', 'graduating_interval', 'easy_interval',
+    'learned_interval', 'leech_threshold', 'learning_leech_threshold'];
+  if (numeric.some(k => Number.isNaN(schedFields[k]))) job.invalid = true;
+  if (optCategory) {
+    job.schedFields = schedFields;
+    job.catOverride = _splitCategoryFields(schedFields);  // also resets schedFields to the base values
+    if (_optCatMixLoaded) {
+      const catMode = document.getElementById('opt-queue-mix-cat-mode').value;
+      job.catMix = { mode: catMode, queue_mix: catMode === 'custom' ? _readQueueMix() : null };
+    }
+    if (_optNewOrderLoaded) {
+      job.newOrder = { order: document.getElementById('opt-new-order-cat').value };
+    }
+  } else {
+    job.deckFields = deckFields;
+  }
+  return job;
+}
+
+// Sends one snapshot. Reads only `job`, never the opt* globals. Catches its
+// own errors (shown to the user), so the save chain never rejects.
+async function _sendOptionsJob(job) {
+  if (job.invalid) {
+    _setOptSaveStatus('Not saved: enter a number');
+    return;
+  }
   try {
-    if (optCategory) {
-      const presetId = currentPresetId;
-      const catOverride = _splitCategoryFields(schedFields);
-      await api('PUT', `/api/presets/${presetId}`, schedFields);
-      if (Object.values(catOverride).some(v => v != null)) {
-        await api('PUT', `/api/presets/${presetId}/categories/${optCategory}`, catOverride);
+    if (job.mixLang) {
+      await api('PUT', `/api/lang-queue-mix?lang=${encodeURIComponent(job.mixLang)}`,
+        { queue_mix: job.mix, switches: job.switches });
+    } else if (job.cat) {
+      await api('PUT', `/api/presets/${job.presetId}`, job.schedFields);
+      if (Object.values(job.catOverride).some(v => v != null)) {
+        await api('PUT', `/api/presets/${job.presetId}/categories/${job.cat}`, job.catOverride);
       } else {
-        await api('DELETE', `/api/presets/${presetId}/categories/${optCategory}`);
+        await api('DELETE', `/api/presets/${job.presetId}/categories/${job.cat}`);
       }
-      if (_optCatMixLoaded) {
-        const catMode = document.getElementById('opt-queue-mix-cat-mode').value;
+      if (job.catMix) {
         await api('PUT',
-          `/api/category-queue-mix?lang=${encodeURIComponent(optLang)}&category=${encodeURIComponent(optCategory)}`,
-          { mode: catMode, queue_mix: catMode === 'custom' ? _readQueueMix() : null });
+          `/api/category-queue-mix?lang=${encodeURIComponent(job.lang)}&category=${encodeURIComponent(job.cat)}`,
+          job.catMix);
       }
-      if (_optNewOrderLoaded) {
+      if (job.newOrder) {
         await api('PUT',
-          `/api/category-new-order?lang=${encodeURIComponent(optLang)}&category=${encodeURIComponent(optCategory)}`,
-          { order: document.getElementById('opt-new-order-cat').value });
+          `/api/category-new-order?lang=${encodeURIComponent(job.lang)}&category=${encodeURIComponent(job.cat)}`,
+          job.newOrder);
       }
     } else {
-      await api('PUT', `/api/decks/${optDeckId}/preset${_optLangQ()}`, deckFields);
+      await api('PUT', `/api/decks/${job.deckId}/preset${job.langQ}`, job.deckFields);
     }
-    closeModal();
-    // Options can be opened mid-review (the `o` shortcut), and loadDecks()
-    // would otherwise showView('decks') and throw the session away. Refresh
-    // the deck tree in the background instead — the backend already
-    // invalidated the queue, so the rebuilt one picks up the new settings.
-    loadDecks({ keepView: _currentView !== 'decks' });
+    _optSavedSomething = true;
+    _setOptSaveStatus('Saved ✓');
   } catch (e) {
     showError('Save failed: ' + e.message);
+    _setOptSaveStatus('Not saved');
   }
+}
+
+// Snapshots the dialog now and queues the save behind earlier ones.
+function _flushOptionsSave() {
+  clearTimeout(_optSaveTimer);
+  _optSaveTimer = null;
+  if (!_optDirty) return _optSaveChain;  // nothing edited: closing the dialog must not write
+  _optDirty = false;
+  const job = _collectOptionsJob();
+  if (!job) return _optSaveChain;
+  _setOptSaveStatus('Saving…');
+  _optSaveChain = _optSaveChain.then(() => _sendOptionsJob(job));
+  return _optSaveChain;
+}
+
+function _scheduleOptionsSave(delay) {
+  if (_optLoading) return;
+  _optDirty = true;
+  clearTimeout(_optSaveTimer);
+  _optSaveTimer = setTimeout(_flushOptionsSave, delay);
+}
+
+// Any edit inside the dialog saves. The preset select switches presets on its
+// own (switchPreset): saving there would write the old fields into the new preset.
+(function _wireOptionsAutosave() {
+  const overlay = document.getElementById('modal-overlay');
+  const box = overlay && overlay.querySelector('.modal-box');
+  if (!box) return;
+  const relevant = ev => ev.target && ev.target.id && ev.target.id.startsWith('opt-')
+    && ev.target.id !== 'opt-preset-select';
+  box.addEventListener('change', ev => { if (relevant(ev)) _scheduleOptionsSave(0); });
+  box.addEventListener('input', ev => { if (relevant(ev)) _scheduleOptionsSave(600); });
+})();
+
+function closeModal() {
+  const pending = _flushOptionsSave();  // snapshot before the globals are nulled
+  document.getElementById('modal-overlay').classList.remove('open');
+  optDeckId = null;
+  optCategory = null;
+  optLang = null;
+  optQueueMixLang = null;
+  pending.then(() => {
+    _setOptSaveStatus('');
+    if (_optSavedSomething) {
+      _optSavedSomething = false;
+      // Options can be opened mid-review (the `o` shortcut), and loadDecks()
+      // would otherwise showView('decks') and throw the session away. Refresh
+      // the deck tree in the background instead — the backend already
+      // invalidated the queue, so the rebuilt one picks up the new settings.
+      loadDecks({ keepView: _currentView !== 'decks' });
+    }
+  });
 }
 
 async function setDefaultPreset() {
   if (!optDeckId) return;
+  await _flushOptionsSave();
   try {
     await api('POST', `/api/decks/${optDeckId}/preset/set-default`);
     allPresets = await api('GET', '/api/presets');

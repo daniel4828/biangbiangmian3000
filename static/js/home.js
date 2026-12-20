@@ -72,22 +72,7 @@ function _applyLangTheme() {
 }
 
 function _renderHeaderLangTabs() {
-  _applyLangTheme();
-  const box = document.getElementById('header-lang-tabs');
-  if (!box) return;
-  // Home uses language decks (#1390); review identifies the card by its breadcrumb (#1424).
-  if (_availableLangs.length <= 1 || _currentView === 'decks' || _currentView === 'review') {
-    box.style.display = 'none';
-    box.innerHTML = '';
-    return;
-  }
-  const cur = activeLang();
-  box.innerHTML = _availableLangs.map(l => {
-        const label = _LANG_TAB_LABELS[l] || l;
-        const active = l === cur ? ' lang-tab-active' : '';
-        return `<button class="lang-tab${active}" onclick="setActiveLang('${l}')">${label}</button>`;
-      }).join('');
-  box.style.display = 'flex';
+  _applyLangTheme();  // the header language tabs were removed in #1761
 }
 
 function flatten(nodes, depth = 0) {
