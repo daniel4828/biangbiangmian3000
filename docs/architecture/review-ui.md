@@ -57,6 +57,10 @@
 
 卡片头只有一个药丸按钮 `#review-rate-btn`（显示 `1.35×`，与已存默认值不同时变蓝）。点开是速度选择器 `#review-rate-picker`（`story-setup.js` 的 `_rrp*`，照搬 lernapp 播放器的 `speedPicker()`）：大号数值、横向刻度尺（0.5–2，0.05 吸附，手指滑/鼠标拖/方向键）、圆形快捷键 0.75/0.9/1/1.25/1.5、`☆ Save as default (LANG)` 存当前卡片语言的默认值（#1700）。改动立即生效，点外面或 Esc 关闭，卡片隐藏语速时自动关闭。快捷键 `nudgeReviewTtsRate()` 不变。
 
+## 「译」浮动按钮 / gloss-on 整块德语翻译模式
+
+removed in #1758（按钮 `#gloss-toggle-btn`、Option 键、左滑、`/api/translate-sentences`、`sentence_translations` 缓存的读写代码均已删除；表本身留在 schema.sql）。点词查义（`.gloss-word` / `.tap-word`）不受影响。
+
 ## 重组句子翻译常驻（#1494）
 
 Creating 正面工具栏在「译文」旁提供 👀 按钮，复用 `alwaysTranslation` localStorage 偏好。开启后立即显示翻译，并保留到下一张卡及刷新；关闭只改变后续默认，不隐藏当前翻译。手动隐藏翻译仍会取消常驻偏好。没有翻译时不显示按钮。

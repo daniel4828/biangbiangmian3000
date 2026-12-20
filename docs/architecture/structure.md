@@ -28,7 +28,7 @@
 │   ├── onboarding.py      # 新成员首次使用状态与引导写入（T62）：三条 LIMIT 1 查询 + 一个事务里的 `apply_onboarding()`
 │   └── review_ops.py      # 复习操作表（T21/T22）：重试保护（客户端 op_id）与持久化 Undo，作用在当前账号自己的库上
 ├── routes/                # FastAPI 路由模块
-│   ├── browse.py / decks.py / imports.py / review.py / story.py / words.py（known-words / new-words / translate-sentences，#1748 前在 knowledge.py）
+│   ├── browse.py / decks.py / imports.py / review.py / story.py / words.py（known-words / new-words / translate-selftest，#1748 前在 knowledge.py；translate-sentences 已于 #1758 移除）
 │   ├── account.py         # 账号路由（T31，仅多用户模式，否则 404）：登录/登出、邀请、找回、自己的账号、管理员功能
 │   ├── onboarding.py      # 新成员首次使用引导（T62）：`GET/POST /api/onboarding`
 │   ├── tasks.py           # 顶栏后台任务指示器（#821）：`GET /api/tasks` 聚合各子系统已有的进度状态
