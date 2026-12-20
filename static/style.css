@@ -4179,6 +4179,13 @@ a.nav-btn { text-decoration: none; }
   font-size: 13px;
   flex: 1;
 }
+/* Small grey explanation under a label (was an inline style on every row). */
+.opt-hint { font-weight: 400; font-size: 11px; color: var(--muted); }
+/* A row that only matters while the switch above it is on: indented with a
+   thin guide line so the dependency is visible; hidden while that switch is off. */
+.opt-sub { margin-left: 6px; padding-left: 12px; border-left: 2px solid var(--border); }
+.opt-sub2 { margin-left: 20px; }
+div.opt-hint.opt-sub { margin-bottom: 8px; }
 .opt-input {
   width: 72px;
   padding: 6px 8px;
