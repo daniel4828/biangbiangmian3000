@@ -726,7 +726,7 @@ async function _loadKahnemanChapters() {
   try {
     const data = await api('GET', '/api/kahneman/chapters');
     if (!data.available || !data.chapters.length) {
-      loading.textContent = 'No chapters found. Run python extract_kahneman.py first.';
+      loading.textContent = 'No chapters found.';
       return;
     }
     _kahnemanChapters = data.chapters;

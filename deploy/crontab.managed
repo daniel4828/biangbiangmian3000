@@ -8,5 +8,7 @@
 # 2026-12-15 停用（#1741，Daniel 不再需要）：复习收尾提醒、早晨预生成。
 # 只是注释掉；恢复 = 去掉行首的「# [停用 #1741] 」再合并。
 # （播客检查、Signal 收件、whisper 转录 worker、邮件收件的行已随功能一起删除，#1748。）
+# 语音缓存只保留 7 天（#1752）：每天德国时间约 04:30 删 7 天没用过的 mp3（crontab 是上海时间，11:30 = 04:30 德国冬令时）。
+30 11 * * * cd @REPO_DIR@ && /usr/bin/python3 scripts/prune_tts_cache.py >> @REPO_DIR@/data/tts-prune.log 2>&1
 # 轮询任务（以前是 anki crontab 里的手工行，#1730 起由仓库管理）。
 # [停用 #1741] */5 * * * * cd @REPO_DIR@ && set -a && . ./.env && set +a && /usr/bin/python3 scripts/due_check.py >> @REPO_DIR@/data/due-check.log 2>&1

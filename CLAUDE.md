@@ -30,12 +30,11 @@ Plan: `~/Documents/app-standards/android.md`.
 | `docs/architecture/adding-words.md` | YAML 导入、界面内加词（唯一入口 `/api/add-word-ai`）、★ List、已有词重置 | 动加词/导入/`/add` |
 | `docs/architecture/stories.md` | 故事模式（story/qa/paste…）、取消生成、🌐 跨语言复习、All 选择、Archive、加星句子 | 动 `ai.py` 的故事生成、`routes/story.py` |
 | `docs/architecture/knowledge.md` | 知识库（摄取、摘要、rendition、标签、搜索、列表、Signal/邮件入口）、首页播客入口、生词标注、全文视图、信箱、书籍阅读器 | 动 `annotate/`、`zh_annotate.py`（其余知识库/播客/书籍/信箱代码已于 #1748 删除，本文件仅作历史参考） |
-| `docs/architecture/audio.md` | 听读模式：cue 结构、四条时间轴路径、闲时队列、播放器、有声书 | 听读功能代码已于 #1748 删除，本文件仅作历史参考 |
 | `docs/architecture/review-ui.md` | 听力提示阶段、主题、任务指示器、复习收尾提醒、侧边菜单、语速控件 | 动复习界面这些部件 |
 | `docs/architecture/dictionary.md` | AI 词典 `/dict`（流式、Repeat）、Mac 快捷窗口 `/quick` | 动词典/快捷窗口 |
 | `docs/architecture/api.md` | 全部 API 接口清单 | 加/改接口（改完同步更新它） |
 
-其他已有设计文档：`docs/multilang.md`、`docs/knowledge-base.md`、`docs/yaml-format.md`。
+其他已有设计文档：`docs/multilang.md`、`docs/yaml-format.md`。
 
 **最常用的命令**：开发 `bash run.dev.sh`（`data/dev.db`，AI 关闭）；测试 `pytest tests/`（约 11 秒）。
 

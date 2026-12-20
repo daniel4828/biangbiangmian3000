@@ -81,7 +81,7 @@ GET  /api/starred-sentences[?lang=&limit=]           → 全部加星句子，�
 GET  /api/story-prompt/{story_id}                    → 生成该故事的完整提示词（#697）；故事不存在 404
                                                        **不能**写成 /api/story/{id}/prompt——GET /api/story/{deck_id}/{category} 注册在前会把它当 category='prompt' 吃掉
 
-# 知识库 / 播客 / 有声书 / 信箱：已于 #1748 移除（/api/knowledge/*、/api/podcast/*、/api/audio/*、/api/mailbox/*、/save 全部删除；数据留在库里不动）
+# 知识库 / 播客 / 有声书 / 信箱：已于 #1748 移除（/api/knowledge/*、/api/podcast/*、/api/audio/*、/api/mailbox/*、/save 全部删除；相关表由 `deploy/alte-daten-loeschen.sh` 删除，#1752）
 GET  /api/translate-selftest[?lang=zh&text=]          → 翻译通道自检（#1142）：逐条通道各问一次，返回 {working:[通道名], results:[{transport,ok,ms,result|error,cooldown_seconds?}]}
                                                        翻译全线静音时开这个页面——拦截页标题就在 error 里；lang 非法 → 400
 POST /api/new-words                                   → body {text, lang?='zh', mode?='new'|'all'} → {words:[{word,pinyin,definition_de,hsk}]}（#1006）
@@ -108,7 +108,7 @@ GET  /api/costs/call/{id}                            → {prompt, response}（�
 POST /api/import                                     → 触发 YAML 导入（Access class: owner）
 GET  /add[?word=生态&day=today|tomorrow|list&lang=zh|fr] → 独立加词页（#668，可收藏/存主屏；不加载 app.js）；带 word 参数时打开即自动提交（#686，供 iOS 快捷指令用），提交后从地址栏抹掉该参数以免刷新重复扣费；lang（#726）每种语言一个快捷指令
 
-# 书籍阅读器（#836）：已于 #1748（D13）移除（/api/books/* 全部删除 → 404；book* 表和数据留在库里不动）
+# 书籍阅读器（#836）：已于 #1748（D13）移除（/api/books/* 全部删除 → 404；book* 表已由 #1752 删除）
 
 # 信箱（#960）：已于 #1748 移除（/api/mailbox/* 全部删除）
 

@@ -5,12 +5,11 @@ Text-to-speech wrapper using edge-tts. Audio is played in the browser
 preload()          — pre-generate audio in background without playing
 preload_all_async()— pre-generate a batch in parallel; awaitable
 
-Cache strategy: persistent files in data/tts/<sha256(text)>.mp3
-  - Survives server restarts — same sentence is never generated twice
+Cache strategy: files in data/tts/<sha256(text)>.mp3, kept for 7 days (#1752)
+  - Survives server restarts; audio in use is never generated twice
   - Atomic write (tmp → rename) prevents partial files
-  - No size limit (mp3 files are ~30–100 KB each)
-  - Small in-memory set tracks which paths we've verified this process,
-    to skip the os.path.exists call for hot items
+  - Every use refreshes the file's mtime (at most once a day); the daily cron
+    scripts/prune_tts_cache.py deletes files not used for CACHE_DAYS days
   - Per-path single-flight lock (#1181): concurrent requests for the same
     uncached sentence (e.g. the frontend's bulk fetch racing preload_all_async)
     serialize on one generation instead of two coroutines racing to write the
@@ -22,6 +21,7 @@ import hashlib
 import logging
 import os
 import threading
+import time
 import uuid
 import weakref
 
@@ -42,10 +42,12 @@ logger = logging.getLogger(__name__)
 VOICE = "zh-CN-XiaoxiaoNeural"
 TTS_CACHE_DIR = "data/tts"
 
-# In-process set of paths confirmed to exist — avoids repeated stat() calls.
-# Deliberately SHARED between accounts (#1748, T40): the cache path is a hash of
-# text+voice, i.e. a pure language resource without any account data.
-_hot: set[str] = set()
+# The cache is deliberately SHARED between accounts (#1748, T40): the path is a
+# hash of text+voice, i.e. a pure language resource without any account data.
+
+# Audio not used for this many days is deleted by scripts/prune_tts_cache.py (#1752).
+CACHE_DAYS = 7
+_TOUCH_AFTER_S = 24 * 3600  # refresh mtime on use at most once a day
 
 # Per-session TTS progress: key → {"done": int, "total": int}. Keys embed deck
 # ids, which collide between accounts, so this is account-scoped (#1748, T40).
@@ -134,6 +136,49 @@ def _cache_path(text: str, voice: str = VOICE) -> str:
     return os.path.join(TTS_CACHE_DIR, f"{key}.mp3")
 
 
+def _hit(path: str) -> bool:
+    """True if the cached file exists. Marks it as used (mtime) so the daily
+    prune keeps audio that is still played (#1752)."""
+    try:
+        mtime = os.stat(path).st_mtime
+    except FileNotFoundError:
+        return False
+    now = time.time()
+    if now - mtime > _TOUCH_AFTER_S:
+        try:
+            os.utime(path, (now, now))
+        except OSError as e:  # read-only cache (offline copy): still a hit
+            logger.debug("tts  could not refresh mtime: %s", e)
+    return True
+
+
+def prune_cache(days: int = CACHE_DAYS, cache_dir: str | None = None) -> tuple[int, int]:
+    """Delete cached mp3 files not used for `days` days. Returns
+    (files deleted, bytes freed). Leftover .tmp files older than a day go too."""
+    cache_dir = cache_dir or TTS_CACHE_DIR
+    now = time.time()
+    cutoff = now - days * 86400
+    deleted = freed = 0
+    try:
+        names = os.listdir(cache_dir)
+    except FileNotFoundError:
+        return 0, 0
+    for name in names:
+        path = os.path.join(cache_dir, name)
+        limit = cutoff if name.endswith(".mp3") else (now - 86400 if name.endswith(".tmp") else None)
+        if limit is None:
+            continue
+        try:
+            st = os.stat(path)
+            if st.st_mtime < limit:
+                os.unlink(path)
+                deleted += 1
+                freed += st.st_size
+        except FileNotFoundError:
+            continue
+    return deleted, freed
+
+
 class NotCachedOffline(Exception):
     """Offline mode + cache miss — the audio simply doesn't exist here (#612)."""
 
@@ -171,8 +216,7 @@ async def _ensure_cached(text: str, voice: str = VOICE) -> str:
     loser finds its tmp file already moved out from under it.
     """
     path = _cache_path(text, voice)
-    if path in _hot or os.path.exists(path):
-        _hot.add(path)
+    if _hit(path):
         return path
 
     if is_offline():
@@ -184,8 +228,7 @@ async def _ensure_cached(text: str, voice: str = VOICE) -> str:
     async with lock:
         # Re-check now that we hold the lock — an earlier waiter may have
         # just finished generating this exact file.
-        if path in _hot or os.path.exists(path):
-            _hot.add(path)
+        if _hit(path):
             _gen_locks.get(loop, {}).pop(path, None)
             return path
 
@@ -209,7 +252,6 @@ async def _ensure_cached(text: str, voice: str = VOICE) -> str:
                 pass
             _gen_locks.get(loop, {}).pop(path, None)
             raise
-        _hot.add(path)
         _gen_locks.get(loop, {}).pop(path, None)
         limits.record_tts_chars(len(text))
         logger.debug("tts  cached     %s", os.path.basename(path))
@@ -229,8 +271,7 @@ async def preload_all_async(texts: list[str], progress_key: str | None = None,
     """
     voice = voice_for(lang)
     total = len(texts)
-    missing = [t for t in texts if _cache_path(t, voice) not in _hot
-               and not os.path.exists(_cache_path(t, voice))]
+    missing = [t for t in texts if not _hit(_cache_path(t, voice))]
     already_cached = total - len(missing)
 
     if progress_key is not None:

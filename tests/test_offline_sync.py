@@ -145,8 +145,6 @@ def test_slim_strips_bulk_from_the_snapshot_only(server_db, tmp_path):
     conn = sqlite3.connect(server_db)
     conn.execute("INSERT INTO api_call_log (model, input_tokens, output_tokens, prompt) "
                  "VALUES ('m', 1, 1, '很长的提示词')")
-    conn.execute("INSERT INTO podcast_episodes (video_id, title, youtube_url, "
-                 "transcript_zh, summary_de) VALUES ('v', 't', 'u', '长转录', '摘要')")
     conn.execute("INSERT INTO stories (deck_id, date, category, prompt_text) "
                  "VALUES (2, '2026-08-02', 'reading', '很长的提示词')")
     conn.commit()
@@ -156,14 +154,10 @@ def test_slim_strips_bulk_from_the_snapshot_only(server_db, tmp_path):
 
     snap = sqlite3.connect(snapshot)
     assert snap.execute("SELECT COUNT(*) FROM api_call_log").fetchone()[0] == 0
-    assert snap.execute("SELECT transcript_zh FROM podcast_episodes").fetchone()[0] is None
     assert snap.execute("SELECT prompt_text FROM stories").fetchone()[0] is None
-    # the small, still-useful podcast fields survive
-    assert snap.execute("SELECT summary_de FROM podcast_episodes").fetchone()[0] == '摘要'
 
     prod = sqlite3.connect(server_db)
     assert prod.execute("SELECT COUNT(*) FROM api_call_log").fetchone()[0] == 1
-    assert prod.execute("SELECT transcript_zh FROM podcast_episodes").fetchone()[0] == '长转录'
     assert prod.execute("SELECT prompt_text FROM stories").fetchone()[0] == '很长的提示词'
 
 

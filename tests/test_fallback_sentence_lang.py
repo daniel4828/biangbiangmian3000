@@ -85,12 +85,3 @@ def test_patch_missing_spanish_is_not_french():
     sentences = []
     ai._patch_missing(sentences, [7], {7: {"word_id": 7, "word_zh": "creer"}}, lang="es")
     assert sentences[0]["sentence_zh"] == "Aprendí la palabra creer."
-
-
-def test_fallback_sentences_multi_uses_each_card_lang():
-    cards = [{"word_id": 1, "word_zh": "努力", "word_lang": "zh"},
-             {"word_id": 2, "word_zh": "hablar", "word_lang": "es"}]
-    with patch("ai._fill_translations", lambda sentences, **kw: None):
-        result = ai._fallback_sentences(cards, lang=ai.MULTI_LANG)
-    assert _sentence_for(result, 1) == "我学了努力这个词。"
-    assert _sentence_for(result, 2) == "Aprendí la palabra hablar."

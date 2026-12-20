@@ -358,14 +358,6 @@ def _active_admins(conn) -> int:
     ).fetchone()[0]
 
 
-def update_password_hash(account_id: str, new_hash: str) -> None:
-    """Replace the hash without touching password_changed_at (rehash on login)."""
-    with transaction() as conn:
-        conn.execute(
-            "UPDATE accounts SET password_hash=? WHERE id=?", (new_hash, account_id)
-        )
-
-
 def change_password(*, account_id, new_hash, keep_token_hash=None, now=None) -> None:
     now = _now(now)
     with transaction() as conn:
@@ -614,11 +606,6 @@ def record_failures(keys: list[str], now: int, *, keep_seconds: int = 86400) -> 
         conn.execute("DELETE FROM login_attempts WHERE at<=?", (now - keep_seconds,))
 
 
-def clear_failures(key: str) -> None:
-    with transaction() as conn:
-        conn.execute("DELETE FROM login_attempts WHERE key=?", (key,))
-
-
 # ---------------------------------------------------------------------------
 # Sessions
 # ---------------------------------------------------------------------------
@@ -859,14 +846,6 @@ def get_codex_tokens(account_id: str, day: str) -> float:
             (account_id, day),
         ).fetchone()
     return float(row["tokens"]) if row else 0.0
-
-
-def list_codex_tokens(day: str) -> dict[str, float]:
-    with reader() as conn:
-        rows = conn.execute(
-            "SELECT account_id, tokens FROM codex_usage WHERE day=?", (day,)
-        ).fetchall()
-    return {r["account_id"]: float(r["tokens"]) for r in rows}
 
 
 # ---------------------------------------------------------------------------

@@ -322,7 +322,6 @@ def test_story_generation_progress_and_cancel_are_account_private(accts, monkeyp
     def fake_generate_and_store(deck_id, category, today, cards, **kwargs):
         who = account_context.require().id        # proves the thread has the account
         pkey = kwargs["progress_key"]
-        ai.log_progress(pkey, f"log-{who}")
         ai._set_progress(pkey, phase="request", msg=who, percent=40)
         try:
             while not gates[who].wait(0.02):
@@ -354,7 +353,6 @@ def test_story_generation_progress_and_cancel_are_account_private(accts, monkeyp
     # Each account sees only its own progress, log and generating flag.
     with account_context.use(alice):
         assert ai._story_progress[key]["msg"] == "alice"
-        assert ai._story_log[key] == ["log-alice"]
         assert key in story_routes._generating
         assert [t["id"] for t in task_routes._story_tasks()] == [f"story:{key}"]
 

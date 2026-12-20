@@ -143,6 +143,11 @@ def build_legacy_db(path, seed=20260101) -> dict:
                             t += timedelta(days=rng.randint(1, 20), minutes=rng.randint(0, 600))
                             state = "review"
             # Media references (archived feature, data stays): one file exists, one is gone.
+            # init_db() no longer creates the table (#1752); an old production DB still has it.
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS audio_tracks (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "owner_kind TEXT, owner_id INTEGER, lang TEXT, audio_path TEXT, "
+                "cues_json TEXT, source TEXT)")
             for n, rel in enumerate(("audio/present.mp3", "audio/gone.mp3")):
                 conn.execute(
                     "INSERT INTO audio_tracks (owner_kind, owner_id, lang, audio_path, cues_json, source) "

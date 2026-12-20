@@ -37,7 +37,6 @@ def _use_real_ensure_cached(monkeypatch):
 @pytest.fixture(autouse=True)
 def _isolated_cache_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(tts, "TTS_CACHE_DIR", str(tmp_path))
-    monkeypatch.setattr(tts, "_hot", set())
 
 
 class _FakeCommunicate:
@@ -101,7 +100,6 @@ def test_failure_does_not_leave_tmp_files_or_wedge_the_lock():
     asyncio.run(run_failure())
 
     path = tts._cache_path("会失败的句子")
-    assert path not in tts._hot
     assert not os.path.exists(path)
     leftover_tmp = [f for f in os.listdir(tts.TTS_CACHE_DIR) if f.endswith(".tmp")] \
         if os.path.isdir(tts.TTS_CACHE_DIR) else []
@@ -115,3 +113,18 @@ def test_failure_does_not_leave_tmp_files_or_wedge_the_lock():
 
     result = asyncio.run(run_retry())
     assert os.path.exists(result)
+
+
+def test_prune_cache_deletes_only_audio_unused_for_a_week(tmp_path):
+    """#1752: audio is kept 7 days after its last use; a hit refreshes it."""
+    import time
+    old, fresh, used = (tmp_path / n for n in ("old.mp3", "fresh.mp3", "used.mp3"))
+    for p in (old, fresh, used):
+        p.write_bytes(b"x" * 10)
+    week_ago = time.time() - 8 * 86400
+    os.utime(old, (week_ago, week_ago))
+    os.utime(used, (week_ago, week_ago))
+    assert tts._hit(str(used))          # played again → mtime refreshed
+    deleted, freed = tts.prune_cache(7, str(tmp_path))
+    assert (deleted, freed) == (1, 10)
+    assert not old.exists() and fresh.exists() and used.exists()
