@@ -504,7 +504,14 @@ body.ra-fullscreen-open #error-banner {
 :root[data-theme="dark"] .n-rev { color: #4ade80; }
 .n-zero { color: var(--border); }
 /* Learning cards whose step isn't due yet — pending, not reviewable now (#1032) */
-.n-soon { color: var(--muted); font-weight: 600; margin-left: 2px; }
+/* #1789: Lernschritt-Karten, die noch warten = kleine tiefgestellte Zahl direkt am
+   roten Learning-Wert (wie ein Index), keine Uhr mehr. */
+.n-soon {
+  color: var(--muted); font-weight: 600; font-size: 0.62em;
+  margin-left: 1px; vertical-align: sub; line-height: 0;
+}
+.cnt-lrn-row { display: inline-flex; align-items: baseline; }
+.cnt-lrn-row .n-soon { vertical-align: baseline; position: relative; top: 0.3em; }
 
 /* ── Review ──────────────────────────────────────────── */
 #view-review { display: none; }
@@ -8237,6 +8244,4 @@ body[data-view="ask"] main {
 .cat-pill-gear .ui-icon { margin: 0 1px; }
 .cat-susp-badge .ui-icon { width: 9px; height: 9px; stroke-width: 3; }
 .tree-toggle { cursor: pointer; }
-.n-soon { display: inline-flex; align-items: center; gap: 1px; }
-.n-soon .ui-icon { stroke-width: 2.4; }
 .deck-lock-badge { display: inline-flex; align-items: center; gap: 3px; }
