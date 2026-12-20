@@ -496,22 +496,20 @@ function renderDecks(decks) {
   }
 
   // T62: first-use states. An account with no cards gets the empty state instead of
-  // the deck list; without any review the heatmap and the chart are only noise.
+  // the deck list. The calendar heatmap and the evolution chart no longer live
+  // here: they moved to the Progress page (#1764, see openStats), so the home
+  // page is purely the learning page.
   const firstUse = window.BBM_FIRST_USE || null;
   if (firstUse && firstUse.has_cards === false) {
     document.getElementById('view-decks').innerHTML = emptyStateHtml('learnNoWords');
     _renderHeaderLangTabs();
     return;
   }
-  const noReviews = !!firstUse && firstUse.has_reviews === false;
   document.getElementById('view-decks').innerHTML =
     homeFirstUseHtml(allDeck) +
     filteredSection +
-    (noReviews ? '' : '<div id="home-calendar" class="hcal-card"></div>' +
-                      '<div id="home-evolution" class="hcal-card"></div>') + regularSection;
+    regularSection;
   _renderHeaderLangTabs();
-  if (typeof initHomeCalendar === 'function') initHomeCalendar();
-  if (typeof initHomeEvolution === 'function') initHomeEvolution();
 }
 
 
