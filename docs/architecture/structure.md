@@ -48,7 +48,7 @@
 │
 │   # ── AI、内容与语音 ──
 ├── ai.py                  # AI 提供商调用（每种提示词类型一个函数）
-├── （podcast.py / knowledge/ / audio/ / audio_worker.py / books/ 已于 #1748 删除；表和数据由 `deploy/alte-daten-loeschen.sh` 删除（#1752）；历史设计见 `docs/architecture/knowledge.md`）
+├── （podcast.py / knowledge/ / audio/ / audio_worker.py / books/ 已于 #1748 删除；表和数据已由一次性脚本 `deploy/alte-daten-loeschen.sh` 在生产上删除（#1752，2026-12-21 运行后脚本已删）；历史设计见 `docs/architecture/knowledge.md`）
 ├── annotate/              # 生词标注分派（#804，原为知识库用）：__init__.py 按 languages 的 annotator 字段分派，zh 走 zh_annotate（原样不动），romance.py 是法语/西语实现（entry_forms 精确匹配，零词干还原）+ stopwords_fr/es.txt 功能词表
 ├── verb_grammar/          # 每种语言的动词语法（#1717）：es/fr + *_patterns + labels；引擎在 verb_slots/conj_patterns
 ├── verb_slots.py          # 动词时态×人称轮换（#1295，es/fr）：为动词卡挑最少用过的槽位，故事句子必须用该变位形

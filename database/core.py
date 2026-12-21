@@ -911,7 +911,8 @@ def _init_db_impl() -> None:
 
     # The tables of the removed podcast/knowledge/mailbox/book/audio features
     # were dropped from schema.sql in #1752; existing databases lose them via
-    # deploy/alte-daten-loeschen.sh. init_db() must never touch them.
+    # the one-off deploy/alte-daten-loeschen.sh (run on production 2026-12-21,
+    # then deleted). init_db() must never touch them.
 
     # pregen_enabled seeding (issue #528): the master switch for morning
     # pre-generation. Unconditional INSERT OR IGNORE so existing
