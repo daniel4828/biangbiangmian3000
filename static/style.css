@@ -5435,7 +5435,7 @@ details[open] .cat-override-summary::before { content: '▼ '; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.62rem;
+  font-size: 0.7rem;
   font-weight: 800;
   width: 16px;
   height: 16px;
@@ -5452,15 +5452,16 @@ details[open] .cat-override-summary::before { content: '▼ '; }
 .cal-chip-hard  { background: #f97316; }
 .cal-chip-good  { background: #22c55e; }
 .cal-chip-easy  { background: #3b82f6; }
-/* Future due chips — hollow square; the letter inside marks the category (L/R/C) */
+/* Future due chips — hollow square; the glyph inside marks the category (听/读/创) */
 .cal-chip-due { background: transparent; border: 1.5px solid var(--muted, #94a3b8); color: var(--muted, #94a3b8); }
 .cal-legend {
   display: flex;
   gap: 8px;
-  margin-top: 6px;
+  margin: 0 0 8px;
   flex-wrap: wrap;
   justify-content: center;
 }
+.cal-legend [hidden] { display: none; }
 .cal-legend-sep { width: 1px; background: var(--border); margin: 0 2px; align-self: stretch; }
 .cal-legend-swatch {
   display: inline-block;
