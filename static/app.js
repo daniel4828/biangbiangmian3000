@@ -481,34 +481,12 @@ let _calYear     = null;
 let _calMonth    = null;   // 0-based
 let _calCategory = null;   // current card's category — shown on today even if not in dues
 let _calTimeline = null;   // {cards} from /api/cards/{id}/timeline — for per-day state borders
-let _calFocusCat = null;   // focus category — its chips stay full, other categories fade
-
-// Fade level for non-focus category chips — user-adjustable, persisted.
-let _calFade = (() => {
-  const v = parseFloat(localStorage.getItem('calFade'));
-  return v >= 0.15 && v <= 1 ? v : 0.3;
-})();
-function _calFadeApply() { document.documentElement.style.setProperty('--cal-fade', _calFade); }
-function setCalFade(v) {
-  _calFade = parseFloat(v);
-  localStorage.setItem('calFade', _calFade);
-  _calFadeApply();
-  document.querySelectorAll('.cal-fade-input').forEach(el => {
-    if (parseFloat(el.value) !== _calFade) el.value = _calFade;
-  });
-}
-function _calFadeSliderHtml() {
-  return `<label class="cal-fade-ctl" title="Other-category opacity">
-    <span>Fade</span>
-    <input type="range" class="cal-fade-input" min="0.15" max="1" step="0.05"
-           value="${_calFade}" oninput="setCalFade(this.value)">
-  </label>`;
-}
 
 const _RATING_CLASS = { 1: 'again', 2: 'hard', 3: 'good', 4: 'easy' };
 const _CAT_CLASS    = { listening: 'listening', reading: 'reading', creating: 'creating' };
 
 const _CAT_LETTER = { listening: '听', reading: '读', creating: '创' };
+const _CAT_INITIAL = { listening: 'L', reading: 'R', creating: 'C' };
 
 function _buildCalDayMap() {
   // Deduplicate: per (date, category) keep only the last review
@@ -536,7 +514,6 @@ function _buildCalDayMap() {
 function _renderCal(timelineId = 'cal-timeline', panelId = 'review-cal-panel') {
   const timelineEl = document.getElementById(timelineId);
   if (!timelineEl) return;
-  _calFadeApply();
 
   // Per-(category, date) card state, for the colored chip borders. Built from
   // the timeline data so each review chip shows the state the card was in then.
@@ -615,22 +592,20 @@ function _renderCal(timelineId = 'cal-timeline', panelId = 'review-cal-panel') {
         for (const r of ratings) {
           const rCls = _RATING_CLASS[r.rating] || 'good';
           const st = stateByCatDate[r.category]?.[dateStr];
-          const faded = (_calFocusCat && r.category !== _calFocusCat) ? ' cal-chip-faded' : '';
-          const cls = `cal-chip cal-chip-${rCls}${st ? ' cal-chip-state' : ''}${faded}`;
+          const cls = `cal-chip cal-chip-${rCls}${st ? ' cal-chip-state' : ''}`;
           const style = st ? ` style="border-color:${_STATE_COLOR[st]}"` : '';
           const stTip = st ? ` · ${_CGRAPH_LABEL[st] || st}` : '';
-          // No category glyph: the active category shows full colour, others fade.
-          html += `<span class="${cls}"${style} title="${r.category}: ${rCls}${stTip}"></span>`;
+          // The letter inside the chip marks the category (L / R / C).
+          html += `<span class="${cls}"${style} title="${r.category}: ${rCls}${stTip}">${_CAT_INITIAL[r.category] || ''}</span>`;
         }
         for (const f of visibleDues) {
           const cCls = _CAT_CLASS[f.category] || '';
-          const faded = (_calFocusCat && f.category !== _calFocusCat) ? ' cal-chip-faded' : '';
-          html += `<span class="cal-chip cal-chip-due cal-chip-due-${cCls}${faded}" title="${f.category} due"></span>`;
+          html += `<span class="cal-chip cal-chip-due cal-chip-due-${cCls}" title="${f.category} due">${_CAT_INITIAL[f.category] || ''}</span>`;
         }
         html += '</div>';
       } else if (isToday && _calCategory) {
         const cCls = _CAT_CLASS[_calCategory] || '';
-        html += `<div class="cal-chips"><span class="cal-chip cal-chip-due cal-chip-due-${cCls}" title="${_calCategory} today"></span></div>`;
+        html += `<div class="cal-chips"><span class="cal-chip cal-chip-due cal-chip-due-${cCls}" title="${_calCategory} today">${_CAT_INITIAL[_calCategory] || ''}</span></div>`;
       } else {
         html += `<span class="cal-day-num${isToday ? ' cal-day-num-today' : ''}">${d}</span>`;
       }
@@ -746,10 +721,7 @@ function _renderCardTile() {
   }
   // Scroll the calendar's own container (not the outer panel) so the graph
   // above it stays visible instead of being pushed out of view.
-  const fadeRow = document.getElementById('cal-fade-row');
-  if (fadeRow) fadeRow.innerHTML = _calFadeSliderHtml();
   _calTimeline = _ctlData;
-  _calFocusCat = _ctlCategory;
   if (_calData) _renderCal('cal-timeline', 'card-calendar');
 }
 
@@ -764,29 +736,34 @@ function _fmtIval(days) {
 // Shared SVG renderer: x = time, y = interval (days), colored by card state
 function _cardGraphHtml(card) {
   const pts = (card?.points || []).slice();
-  if (card?.scheduled) pts.push({ ...card.scheduled, scheduled: true });
   if (!pts.length) return '<div class="cgraph-empty">No reviews yet.</div>';
 
   const W = 340, H = 150, PT = 8, PB = 6, PL = 6, PR = 8;
   const t = s => new Date(s.replace(' ', 'T')).getTime();
+  const now = Date.now();
   const t0 = t(pts[0].at);
-  let t1 = t(pts[pts.length - 1].at);
-  if (t1 <= t0) t1 = t0 + 86400000;
+  let t1 = Math.max(t(pts[pts.length - 1].at), now);  // x range runs up to now
+  if (t1 - t0 < 86400000) t1 = t0 + 86400000;
   let ymax = Math.max(1, ...pts.map(p => p.gap));
   ymax = ymax <= 5 ? Math.ceil(ymax) : ymax <= 30 ? Math.ceil(ymax / 5) * 5 : Math.ceil(ymax / 10) * 10;
 
-  const x = p => PL + (t(p.at) - t0) / (t1 - t0) * (W - PL - PR);
+  const xt = ms => PL + (ms - t0) / (t1 - t0) * (W - PL - PR);
+  const x = p => xt(t(p.at));
   const y = p => PT + (1 - p.gap / ymax) * (H - PT - PB);
 
   let svg = [0.5, 1].map(f => {
     const gy = (PT + (1 - f) * (H - PT - PB)).toFixed(1);
     return `<line x1="${PL}" y1="${gy}" x2="${W - PR}" y2="${gy}" stroke="var(--border)" stroke-width="0.6"/>`;
   }).join('');
+  // Vertical "today" marker
+  const todayX = xt(now);
+  svg += `<line x1="${todayX.toFixed(1)}" y1="${PT}" x2="${todayX.toFixed(1)}" y2="${H - PB}"
+            stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="3 3" opacity="0.9"/>`;
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i];
     const color = _CGRAPH_COLOR[b.state] || 'var(--muted)';
     svg += `<line x1="${x(a).toFixed(1)}" y1="${y(a).toFixed(1)}" x2="${x(b).toFixed(1)}" y2="${y(b).toFixed(1)}"
-              stroke="${color}" stroke-width="2.8" stroke-linecap="round"${b.scheduled ? ' stroke-dasharray="5 4"' : ''}/>`;
+              stroke="${color}" stroke-width="2.8" stroke-linecap="round"/>`;
   }
   // Small tick under every data point so the x-axis marks the days with data
   const baseY = (H - PB).toFixed(1);
@@ -796,36 +773,34 @@ function _cardGraphHtml(card) {
   svg += pts.map(p => {
     const color = _CGRAPH_COLOR[p.state] || 'var(--muted)';
     const day = p.at.slice(0, 10);
-    const tip = p.scheduled
-      ? `${day} · due · interval ${_fmtIval(p.gap)}`
-      : `${day} · interval ${_fmtIval(p.gap)} · ${_CGRAPH_RATING[p.rating] || ''} · ${_CGRAPH_LABEL[p.state] || p.state}`;
+    const tip = `${day} · interval ${_fmtIval(p.gap)} · ${_CGRAPH_RATING[p.rating] || ''} · ${_CGRAPH_LABEL[p.state] || p.state}`;
     return `<circle cx="${x(p).toFixed(1)}" cy="${y(p).toFixed(1)}" r="4"
-              fill="${p.scheduled ? 'var(--card)' : color}" stroke="${color}" stroke-width="2.2"><title>${tip}</title></circle>`;
+              fill="${color}" stroke="${color}" stroke-width="2.2"><title>${tip}</title></circle>`;
   }).join('');
 
   const legend = Object.keys(_CGRAPH_LABEL).map(k =>
     `<span class="evo-leg"><span class="hcal-leg-sw" style="background:${_CGRAPH_COLOR[k]}"></span>${_CGRAPH_LABEL[k]}</span>`).join('');
-  const fmtD = s => { const [m, d] = s.slice(5, 10).split('-'); return `${+m}/${+d}`; };
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const fmtD = s => { const [m, d] = s.slice(5, 10).split('-'); return `${MONTHS[+m - 1]} ${+d}`; };
 
-  // Label each data point's date along the x-axis, thinning so labels never
-  // overlap (keep one only if far enough from the last kept), always keeping
-  // the first and last point.
-  const MIN_GAP = 30;  // viewBox units between adjacent labels
-  const keep = [];
+  // Label review dates along the x-axis, thinned so labels never overlap
+  // (keep one only if far enough from the last kept), plus an always-kept
+  // "Today" label; date labels too close to "Today" are dropped.
+  const MIN_GAP = 44;  // viewBox units between adjacent labels
+  const labels = [];
   let lastX = -Infinity;
   for (const p of pts) {
     const px = x(p);
-    if (px - lastX >= MIN_GAP) { keep.push({ p, px }); lastX = px; }
+    if (px - lastX >= MIN_GAP && Math.abs(px - todayX) >= MIN_GAP) {
+      labels.push({ text: fmtD(p.at), px, cls: '' });
+      lastX = px;
+    }
   }
-  const lastPt = pts[pts.length - 1];
-  if (!keep.length || keep[keep.length - 1].p !== lastPt) {
-    const lpx = x(lastPt);
-    if (keep.length && lpx - keep[keep.length - 1].px < MIN_GAP) keep.pop();
-    keep.push({ p: lastPt, px: lpx });
-  }
-  const xlabels = keep.map(({ p, px }) => {
-    const pct = Math.min(97.5, Math.max(2.5, px / W * 100));  // clamp so edge labels aren't clipped
-    return `<span class="cgraph-xlabel" style="left:${pct.toFixed(2)}%">${fmtD(p.at)}</span>`;
+  labels.push({ text: 'Today', px: todayX, cls: ' cgraph-xlabel-today' });
+  const xlabels = labels.map(({ text, px, cls }) => {
+    const pct = Math.min(100, Math.max(0, px / W * 100));
+    const edge = pct > 90 ? ' cgraph-xlabel-r' : pct < 10 ? ' cgraph-xlabel-l' : '';
+    return `<span class="cgraph-xlabel${cls}${edge}" style="left:${pct.toFixed(2)}%">${text}</span>`;
   }).join('');
 
   return `
@@ -833,7 +808,7 @@ function _cardGraphHtml(card) {
       <span class="cgraph-ymax">${ymax}d</span>
       <svg class="cgraph-svg" viewBox="0 0 ${W} ${H}">${svg}</svg>
       <div class="cgraph-xaxis">${xlabels}</div>
-      <div class="cgraph-legend">${legend}<span class="evo-leg">╌╌ scheduled</span></div>
+      <div class="cgraph-legend">${legend}</div>
     </div>`;
 }
 
@@ -878,22 +853,19 @@ function _wdRenderCardTile() {
     <div class="wd-card-tile">
       <div class="card-tile-head">
         <div class="hcal-seg">${catBtns}</div>
-        ${_calFadeSliderHtml()}
       </div>
       <div id="wd-tile-graph">${_cardGraphHtml(card)}</div>
       <div class="card-calendar wd-cal-scroll" id="wd-cal-scroll"><div id="wd-cal-timeline"></div></div>
     </div>`;
   if (_wdCalData) {
-    const saved = _calData, savedCat = _calCategory, savedTl = _calTimeline, savedFocus = _calFocusCat;
+    const saved = _calData, savedCat = _calCategory, savedTl = _calTimeline;
     _calData = _wdCalData;
     _calCategory = null;
     _calTimeline = _wdTlData;
-    _calFocusCat = _wdCat;
     _renderCal('wd-cal-timeline', 'wd-cal-scroll');
     _calData = saved;
     _calCategory = savedCat;
     _calTimeline = savedTl;
-    _calFocusCat = savedFocus;
   }
 }
 
