@@ -3204,7 +3204,10 @@ function initHeaderSearch() {
     headerSearchSubmit();
   });
   document.getElementById('hs-mic')?.addEventListener('click', _hsToggleMic);
-  document.getElementById('hs-collapse')?.addEventListener('click', () => setSearchComposerHidden(true));
+  document.getElementById('hs-collapse')?.addEventListener('click', () => {
+    if (_hsReviewFolds()) _setReviewComposerOpen(false);  // #1839: review only
+    else setSearchComposerHidden(true);
+  });
   if (window.visualViewport) {
     visualViewport.addEventListener('resize', _hsLayout);
     visualViewport.addEventListener('scroll', _hsLayout);
@@ -3911,7 +3914,7 @@ function _stripLeadingArticle(word, lang) {
 // (l'ancien, d'or, j'aime) still finds the word after the apostrophe; after
 // it a letter/digit/apostrophe blocks. Apostrophes inside the candidate match
 // either style (' and ’). allowPlural mirrors the server (ai._word_in_sentence,
-// issue #1836): an optional trailing s/es.
+// issue #1839): an optional trailing s/es.
 function _findWordBoundaryMatch(text, candidate, searchFrom, allowPlural = false) {
   if (!candidate) return null;
   const escaped = candidate
