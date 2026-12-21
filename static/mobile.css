@@ -251,7 +251,9 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
 
   /* Compact header: back, deck name, remaining counts, (regen / tasks) on one line. */
   body.review-open header {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    /* #1812: the counts take all the free width (spread out), the deck name
+       only what it needs (ellipsis past ~28% of the screen). */
+    grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas: "left counts right";
     column-gap: 6px; row-gap: 0;
     padding: 4px 8px;
@@ -263,8 +265,30 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
   /* Settings has its own search field; the composer covered the settings list (T64 walk-through). */
   body[data-view="settings"] header #header-search-wrap { display: none; }
   body.review-open #back-btn { min-height: var(--tap-min, 44px); min-width: var(--tap-min, 44px); font-size: 24px; }
-  body.review-open .counts-row { flex-wrap: nowrap; justify-content: flex-end; gap: 2px; }
+  body.review-open #header-title { max-width: 28vw; }
+  /* #1812: spread every counter evenly over the free width (was squeezed to the
+     right). #cnt-by-cat dissolves into the row so 创/听/RR/avg get the same gaps
+     as 2/11/10; the divider moves onto the last total. All items stretch to the
+     same height, so the "current level" and "current category" highlights are
+     the same size. */
+  body.review-open .counts-row {
+    flex-wrap: nowrap; justify-content: space-between; align-items: stretch; gap: 2px;
+    min-width: 0;
+  }
+  body.review-open .counts-row > *,
+  body.review-open .cnt-cat-item { flex: 1 1 auto; }
+  body.review-open #cnt-by-cat:not([style*="none"]) { display: contents !important; }
+  body.review-open #cnt-item-rev:has(~ #cnt-by-cat:not([style*="none"])) {
+    border-right: 1px solid var(--border); border-radius: 0; margin-right: 2px;
+  }
+  body.review-open .cnt-item,
+  body.review-open .cnt-cat-item,
+  body.review-open .review-rr-badge {
+    box-sizing: border-box; min-height: 40px; justify-content: center; align-items: center;
+  }
   body.review-open .cnt-item { position: relative; min-width: 32px; padding: 2px 4px; }
+  body.review-open .cnt-item-active,
+  body.review-open .cnt-cat-item-active { border-radius: 8px; padding: 2px 4px; }
   body.review-open .cnt-item b { font-size: 17px; }
   /* Labels stay for screen readers ("5 new"); sighted users read the colours. */
   body.review-open .cnt-label {
@@ -273,14 +297,13 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
   }
   /* #1777: the per-category remaining counts (创 / 听 …) stay on phones too,
      compact, right after the totals. */
-  body.review-open #cnt-by-cat { gap: 4px; padding-left: 6px; margin-left: 2px; }
-  body.review-open .cnt-cat-item { gap: 0; padding: 1px 3px; }
+  body.review-open .cnt-cat-item { gap: 0; padding: 2px 4px; }
   body.review-open .cnt-cat-zh { font-size: 11px; }
   body.review-open .cnt-cat-nums { font-size: 12px; white-space: nowrap; }
   body.review-open .cnt-cat-rr { display: none; }
   /* #1804: RR + avg stay on phones, as two small lines like the 创/听 counters
      (before they were hidden here; the boxed version covered the ← arrow). */
-  body.review-open .review-rr-badge { padding: 0 2px; }
+  body.review-open .review-rr-badge { padding: 2px; }
   body.review-open .review-rr-badge .hs-label { font-size: 11px; }
   body.review-open .review-rr-badge .hs-val { font-size: 14px; }
   body.review-open .wd-menu-btn { min-height: var(--tap-min, 44px); min-width: var(--tap-min, 44px); font-size: 20px; }

@@ -82,5 +82,11 @@ test('phones: review header badges are compact two-line labels (#1804)', () => {
   const css = read('mobile.css');
   // No longer hidden, and never glued onto the 44px tap-size rule again.
   assert.doesNotMatch(css, /body\.review-open #review-rr-badge,/);
-  assert.match(css, /body\.review-open \.review-rr-badge \{ padding: 0 2px; \}/);
+  assert.match(css, /body\.review-open \.review-rr-badge \{ padding: 2px; \}/);
+});
+
+test('phones: review counters spread out, highlights same height (#1812)', () => {
+  const css = read('mobile.css');
+  assert.match(css, /body\.review-open \.counts-row \{\s*flex-wrap: nowrap; justify-content: space-between; align-items: stretch;/);
+  assert.match(css, /body\.review-open #cnt-by-cat:not\(\[style\*="none"\]\) \{ display: contents !important; \}/);
 });
