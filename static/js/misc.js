@@ -1609,8 +1609,10 @@ document.addEventListener('keydown', async e => {
       if (btns.length && !btns[0].disabled) rate(Number(e.key));
     } else if (e.key === _key('new-sentence') && !backVisible) {
       // New sentence: regenerate a fresh sentence and requeue this card (front only)
+      // #1804: the button lives in the ⋯ menu now (hidden most of the time),
+      // so no visibility check; this block already runs only in review.
       const nsBtn = document.getElementById('new-sentence-btn');
-      if (nsBtn && nsBtn.offsetParent !== null && !nsBtn.disabled) {
+      if (nsBtn && !nsBtn.disabled) {
         e.preventDefault(); requeueNewSentence();
       }
     } else if (e.key === _key('undo')) {

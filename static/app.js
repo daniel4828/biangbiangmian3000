@@ -927,8 +927,8 @@ function _updateAvgTimeBadge() {
   if (_sessionRatedCount === 0) { el.style.display = 'none'; return; }
   const avgS = Math.round(_sessionTotalMs / _sessionRatedCount / 1000);
   const label = avgS < 60 ? `${avgS}s` : `${Math.floor(avgS / 60)}m${avgS % 60}s`;
-  el.textContent = `avg ${label}/card`;
-  el.style.display = 'inline';
+  el.innerHTML = `<span class="hs-label">avg</span><span class="hs-val">${label}</span>`;
+  el.style.display = '';
 }
 
 // ── Story info row (Sentence x/y · Topic) ───────────────────────────────────
