@@ -3204,6 +3204,7 @@ function initHeaderSearch() {
     headerSearchSubmit();
   });
   document.getElementById('hs-mic')?.addEventListener('click', _hsToggleMic);
+  document.getElementById('hs-collapse')?.addEventListener('click', () => setSearchComposerHidden(true));
   if (window.visualViewport) {
     visualViewport.addEventListener('resize', _hsLayout);
     visualViewport.addEventListener('scroll', _hsLayout);
