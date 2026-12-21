@@ -307,6 +307,25 @@ def extract_all_words(text: str) -> list[dict]:
         return []
 
 
+def segment_words(text: str) -> list[dict]:
+    """Segmentation only (#1838): the same words extract_all_words picks, in
+    the same order, but no glosses, pinyin or translator call — so it answers
+    fast. The listening hint needs only the word boundaries.
+
+    Best-effort: any failure returns []."""
+    if not text or not text.strip():
+        return []
+    try:
+        words: list[str] = []
+        for w, _pos in _segment(text):
+            if _ALL_CJK.match(w) and w not in words:
+                words.append(w)
+        return [{"word": w} for w in words]
+    except Exception as e:
+        logger.warning("zh_annotate: segment_words failed — %s", e)
+        return []
+
+
 # (annotate_zh_summary / strip_chinese_annotations / strip_inline_glosses served
 # only the removed podcast summaries and were removed with them, #1748.)
 

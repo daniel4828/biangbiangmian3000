@@ -114,6 +114,22 @@ def test_person_and_place_names_are_extracted(monkeypatch):
     assert "浙江" in words and "瓶颈" in words
 
 
+# --- segmentation only (#1838) -----------------------------------------------
+
+def test_segment_words_returns_bare_words_without_translating(monkeypatch):
+    def boom(*a, **kw):
+        raise AssertionError("segment_words must not call the translator")
+    monkeypatch.setattr(zh_annotate, "_gloss_de_many", boom)
+
+    result = zh_annotate.segment_words("我们今天去学校。")
+    assert result
+    assert all(set(d) == {"word"} for d in result)
+    words = [d["word"] for d in result]
+    assert "学校" in words
+    assert "。" not in words
+    assert zh_annotate.segment_words("  ") == []
+
+
 # --- one batched request, no negative caching (#1140) ------------------------
 # Regression: a FULL text sent to /api/new-words fired one Google request per
 # new word. Hundreds of sequential requests get throttled, every gloss comes

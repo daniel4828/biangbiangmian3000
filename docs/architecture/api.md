@@ -85,7 +85,7 @@ GET  /api/story-prompt/{story_id}                    → 生成该故事的完�
 # 知识库 / 播客 / 有声书 / 信箱：已于 #1748 移除（/api/knowledge/*、/api/podcast/*、/api/audio/*、/api/mailbox/*、/save 全部删除；相关表由 `deploy/alte-daten-loeschen.sh` 删除，#1752）
 GET  /api/translate-selftest[?lang=zh&text=]          → 翻译通道自检（#1142）：逐条通道各问一次，返回 {working:[通道名], results:[{transport,ok,ms,result|error,cooldown_seconds?}]}
                                                        翻译全线静音时开这个页面——拦截页标题就在 error 里；lang 非法 → 400
-POST /api/new-words                                   → body {text, lang?='zh', mode?='new'|'all'} → {words:[{word,pinyin,definition_de,hsk}]}（#1006）
+POST /api/new-words                                   → body {text, lang?='zh', mode?='new'|'all'|'segments'} → {words:[{word,pinyin,definition_de,hsk}]}（#1006）；`segments` 只做分词，返回 `{words:[{word}]}`，不翻译、不查词条，非中文返回 `[]`（#1838）
                                                        只调 `annotate.annotate_summary()`（mode='new'，只调用方：复习听力提示滑块的中间档、与阅读模式同一个判定）不写第二套生词判定；空文本返回空表不算错误
                                                        mode='all'（#1018）→ `annotate.all_words()`：不按"是否生词"过滤，返回文本里**全部**切分出来的词（含已认识的），零 AI，翻译走 `translator.translate_batch()`
                                                        调用方：`static/app.js` 的 `_makeWordsTappable()`——Cmd/左滑显示全部释义（#996）第二遍渲染，用它给生词表以外的词也套上（不可点击的）释义 span；生词仍走第一遍，保留 ★List/✓Known 点词面板

@@ -3416,7 +3416,9 @@ function _hintPreviousWordPositions(zh, lang, targetPositions, isMaskable) {
   const isZh = lang === 'zh';
   const hay = isZh ? zh : zh.toLowerCase();
   let best = 0;
-  for (const w of (_allWordsSync(zh, lang) || [])) {
+  // Segmentation-only list (#1838) arrives long before the glossed one.
+  const words = _allWordsSync(zh, lang) || _segWordsSync(zh, lang) || [];
+  for (const w of words) {
     const needle = isZh ? (w.word || '') : (w.word || '').toLowerCase();
     const idx = end - needle.length;
     if (!needle || idx < 0 || needle.length <= best) continue;
@@ -3430,7 +3432,7 @@ function _hintPreviousWordPositions(zh, lang, targetPositions, isMaskable) {
     // character to the target, e.g. 重新掌权, or the word list is missing).
     // Fall back so the hint is never silently empty.
     let bestStart = -1;
-    for (const w of (_allWordsSync(zh, lang) || [])) {
+    for (const w of words) {
       const needle = isZh ? (w.word || '') : (w.word || '').toLowerCase();
       if (!needle) continue;
       for (let start = hay.indexOf(needle); start !== -1; start = hay.indexOf(needle, start + 1)) {
@@ -3577,11 +3579,22 @@ async function _initListenHint() {
   slider.value = _hintEnabledStages().indexOf(saved);
   document.getElementById('listen-hint-pct').textContent = _hintLabelFor(saved);
   _updateHintStar(saved);
-  _renderListenHint(saved);
   const zh = _hintSentenceText();
+  const lang = currentCardLang();
+  // #1838: the segmentation-only list answers fast; start it right away so the
+  // word before the blank doesn't wait for the glossed list.
+  if (zh && _allWordsSync(zh, lang) === undefined && _segWordsSync(zh, lang) === undefined) {
+    _fetchSegWords(zh, lang).then(() => {
+      const sl = document.getElementById('listen-hint-slider');
+      if (_hintSentenceText() === zh && sl && _allWordsSync(zh, lang) === undefined) {
+        onListenHintSlider(sl.value);
+      }
+    });
+  }
+  _renderListenHint(saved);
   // Fetched at every stop, not just at stop 1: the words that stay visible are
   // tappable (★ List / ✓ Known), which needs the list either way.
-  if (zh) await _loadHintNewWords(zh, currentCardLang());
+  if (zh) await _loadHintNewWords(zh, lang);
 }
 
 function saveListenHintDefault() {
