@@ -141,7 +141,7 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
   body.has-tabbar:not(.review-open) header .header-left,
   body.has-tabbar:not(.review-open) header .counts-row,
   body.has-tabbar:not(.review-open) header #review-rr-badge,
-  body.has-tabbar:not(.review-open) header #avg-time-badge,
+  body.has-tabbar:not(.review-open) header #avg-time-badge { display: none !important; }
   body.has-tabbar:not(.review-open) header .header-right { pointer-events: none; }
   body.has-tabbar:not(.review-open) header .header-right > * { pointer-events: auto; }
   body.has-tabbar:not(.review-open) main { margin-top: var(--safe-top); }
@@ -275,6 +275,8 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
   body.review-open .cnt-cat-zh { font-size: 11px; }
   body.review-open .cnt-cat-nums { font-size: 12px; white-space: nowrap; }
   body.review-open .cnt-cat-rr { display: none; }
+  /* #1804: RR + avg stay on phones, as two small lines like the 创/听 counters
+     (before they were hidden here; the boxed version covered the ← arrow). */
   body.review-open .review-rr-badge { padding: 0 2px; }
   body.review-open .review-rr-badge .hs-label { font-size: 11px; }
   body.review-open .review-rr-badge .hs-val { font-size: 14px; }

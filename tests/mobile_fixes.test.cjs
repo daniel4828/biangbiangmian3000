@@ -61,3 +61,26 @@ test('settings sub-pages use the navigation history', () => {
 test('deck-tree pill rows wrap on narrow screens', () => {
   assert.match(read('mobile.css'), /@media \(max-width: 768px\) \{\s*\.cat-pills-row \{ flex-wrap: wrap;/);
 });
+
+// Removing the last selector of a list (#1799) glued the rest of the list onto
+// the next rule, so on phones the hidden top bar (☰ ← logo title) came back on
+// top of the deck list. Pin the rules that hide it.
+function ruleFor(css, selector) {
+  const i = css.indexOf(selector);
+  assert.ok(i >= 0, `${selector} not found`);
+  return css.slice(i, css.indexOf('}', i) + 1);
+}
+
+test('phones: top bar items stay hidden outside review', () => {
+  const css = read('mobile.css');
+  const rule = ruleFor(css, 'body.has-tabbar:not(.review-open) header .header-left,');
+  assert.match(rule, /display:\s*none\s*!important/);
+  assert.doesNotMatch(rule, /\.header-right/);
+});
+
+test('phones: review header badges are compact two-line labels (#1804)', () => {
+  const css = read('mobile.css');
+  // No longer hidden, and never glued onto the 44px tap-size rule again.
+  assert.doesNotMatch(css, /body\.review-open #review-rr-badge,/);
+  assert.match(css, /body\.review-open \.review-rr-badge \{ padding: 0 2px; \}/);
+});
