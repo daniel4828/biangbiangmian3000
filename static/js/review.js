@@ -565,7 +565,14 @@ async function startReviewMixed(id, name, noStory = false, quick = false, existi
     }
   }
   try {
-    const todayData = await _withDeckOpenBusy(() => api('GET', `/api/today-mixed/${id}${_langQP('?')}`));
+    // One busy overlay for both requests, and the story check runs at the same
+    // time as the queue: two overlays in a row showed "Loading cards…", then
+    // nothing for a moment, then the overlay again.
+    const wantStory = !noStory && !quick && !_existingSentencesSession;
+    const [todayData, storyInfo] = await _withDeckOpenBusy(() => Promise.all([
+      api('GET', `/api/today-mixed/${id}${_langQP('?')}`),
+      wantStory ? api('GET', `/api/story/${id}/unified/count${_langQP('?')}`) : null,
+    ]));
     if (!todayData.card) {
       rootDeckId = null;
       showView('done');
@@ -583,7 +590,7 @@ async function startReviewMixed(id, name, noStory = false, quick = false, existi
     const total = (c.new || 0) + (c.learning || 0) + (c.review || 0);
     const learning = c.learning_future || 0;
     const firstCat = todayData.card.category;
-    const { has_story, generating, estimated_tokens } = await _withDeckOpenBusy(() => api('GET', `/api/story/${id}/unified/count${_langQP('?')}`));
+    const { has_story, generating, estimated_tokens } = storyInfo;
     if (has_story || generating) {
       await _doStartReviewMixed(null, 2, null, null, 50, 'story');
     } else {
