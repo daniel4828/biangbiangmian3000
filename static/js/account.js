@@ -50,6 +50,10 @@ async function clearAccountBrowserState() {
       failed.push('(caches)');
     }
   }
+  // #1826: the IndexedDB cache (Words list) belongs to the account too.
+  if (typeof localCacheClear === 'function') {
+    if (!(await localCacheClear())) failed.push('(indexedDB)');
+  }
   return failed;
 }
 

@@ -24,6 +24,7 @@ PUT    /api/admin/settings/members-use-subscription {enabled} → {members_use_s
 POST   /api/admin/invitations {note} → {invitation, link}（链接只返回一次）；GET /api/admin/invitations ；DELETE /api/admin/invitations/{id}
 POST   /api/admin/accounts/{id}/disable|enable ；POST /api/admin/accounts/{id}/admin {is_admin}
 POST   /api/admin/accounts/{id}/recovery → {link, expires_in}（对 owner 只有 owner 自己能做）
+GET    /sw.js                                        → Service Worker 脚本（member；application/javascript，Cache-Control: no-cache；#1826，见 browser-cache.md）
 # 公开路径：/login /logout /invite/* /recover/* manifest 与图标 /static/logo.svg /static/nozoom.js /api/health；
 # 其余未登录：/api/* → 401 JSON，页面 → 303 /login。Cookie 登录的 POST/PUT/PATCH/DELETE 必须同源（Origin/Referer），否则 403 csrf
 # 访问类别（T41，MULTI_USER=1）：每条路由在 `route_policy.py` 里有明确类别 public / member / owner / admin；

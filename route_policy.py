@@ -38,6 +38,7 @@ POLICY: dict[str, str] = {
     # --- main.py -------------------------------------------------------------
     "/login": PUBLIC,
     "/": MEMBER,
+    "/sw.js": MEMBER,              # service worker script (#1826)
     "/add": MEMBER,
     "/dict": MEMBER,
     "/quick": MEMBER,

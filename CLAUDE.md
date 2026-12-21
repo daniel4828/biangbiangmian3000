@@ -31,6 +31,7 @@ Plan: `~/Documents/app-standards/android.md`.
 | `docs/architecture/stories.md` | 故事模式（story/qa/paste…）、取消生成、🌐 跨语言复习、All 选择、Archive、加星句子 | 动 `ai.py` 的故事生成、`routes/story.py` |
 | `docs/architecture/knowledge.md` | 知识库（摄取、摘要、rendition、标签、搜索、列表、Signal/邮件入口）、首页播客入口、生词标注、全文视图、信箱、书籍阅读器 | 动 `annotate/`、`zh_annotate.py`（其余知识库/播客/书籍/信箱代码已于 #1748 删除，本文件仅作历史参考） |
 | `docs/architecture/review-ui.md` | 听力提示阶段、主题、任务指示器、复习收尾提醒、侧边菜单、语速控件 | 动复习界面这些部件 |
+| `docs/architecture/browser-cache.md` | Service Worker（静态文件、TTS 音频）、IndexedDB 词表、localStorage 缓存、什么故意不缓存 | 动 Service Worker、本地缓存 |
 | `docs/architecture/dictionary.md` | AI 词典 `/dict`（流式、Repeat）、Mac 快捷窗口 `/quick` | 动词典/快捷窗口 |
 | `docs/architecture/api.md` | 全部 API 接口清单 | 加/改接口（改完同步更新它） |
 
