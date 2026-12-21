@@ -142,7 +142,7 @@ async function startReview(id, cat, name, noStory = false, quick = false, multi 
       await _doStartReview(null, 2);
       return;
     }
-    const [{ count, has_story, generating, estimated_tokens }, todayCounts] = await _withDeckOpenBusy(() => Promise.all([
+    const [{ count, has_story, generating, estimated_tokens, today_sentences }, todayCounts] = await _withDeckOpenBusy(() => Promise.all([
       api('GET', `/api/story/${deckId}/${category}/count${_langQP('?')}`),
       api('GET', `/api/today/${deckId}/${category}${_langQP('?')}`),
     ]));
@@ -150,6 +150,19 @@ async function startReview(id, cat, name, noStory = false, quick = false, multi 
     if (has_story || generating || count === 0) {
       await _doStartReview(null, 2);
     } else {
+      // Sentences from today already exist (#1817): offer them before generating.
+      if (today_sentences > 0) {
+        const choice = await _askStoryChoice(name, today_sentences, count);
+        if (choice === null) {
+          showView('decks');
+          return;
+        }
+        if (choice === 'existing') {
+          _existingSentencesSession = true;
+          await _doStartReviewExistingCat();
+          return;
+        }
+      }
       await openStorySetup(count, { learningCount: learning, estimatedTokens: estimated_tokens });
     }
   } catch (e) {
@@ -541,9 +554,11 @@ function startReviewMixedSingle(id, name, noStory = false) {
 }
 
 // ── Start mixed (all-category) review session ────────────────────────────────
-async function startReviewMixed(id, name, noStory = false, quick = false, existing = false) {
+// existing: null = ask if sentences from today exist (#1817), true = use existing
+// sentences, false = explicitly a new story (the All modal already asked).
+async function startReviewMixed(id, name, noStory = false, quick = false, existing = null) {
   navPush('review');
-  _existingSentencesSession = !!existing && !noStory && !quick;
+  _existingSentencesSession = existing === true && !noStory && !quick;
   quickMode  = quick;
   rootDeckId = id;
   deckId     = id;
@@ -594,6 +609,21 @@ async function startReviewMixed(id, name, noStory = false, quick = false, existi
     if (has_story || generating) {
       await _doStartReviewMixed(null, 2, null, null, 50, 'story');
     } else {
+      // Sentences from today already exist (#1817): offer them. existing === false
+      // means the All modal already said "New story" - don't ask twice.
+      if (existing === null && storyInfo.today_sentences > 0) {
+        const choice = await _askStoryChoice(name, storyInfo.today_sentences, total);
+        if (choice === null) {
+          rootDeckId = null;
+          showView('decks');
+          return;
+        }
+        if (choice === 'existing') {
+          _existingSentencesSession = true;
+          await _doStartReviewExisting(todayData);
+          return;
+        }
+      }
       openStorySetup(total, { isMixed: true, learningCount: learning, estimatedTokens: estimated_tokens });
     }
   } catch (e) {
@@ -616,6 +646,55 @@ async function _doStartReviewExisting(todayData) {
     rootDeckId = null;
     showView('decks');
   }
+}
+
+// Single deck/category variant of the above (#1817): "Use today's sentences".
+async function _doStartReviewExistingCat() {
+  setLoading('Loading sentences…');
+  try {
+    const todayData = await api('GET', `/api/today/${deckId}/${category}${_langQP('?')}`);
+    if (!todayData.card) { showView('done'); return; }
+    story = await api('GET', `/api/story/${deckId}/${category}/existing${_langQP('?')}`);
+    _prefetchStoryAudio(story?.sentences);
+    showView('review');
+    loadCard(todayData.card, todayData.counts);
+  } catch (e) {
+    showError('Failed to start session: ' + e.message);
+    showView('decks');
+  }
+}
+
+// ── Any deck: use today's sentences or generate a new story (#1817) ─────────
+// Resolves 'existing', 'new' or null (cancelled via ✕, overlay or Escape).
+var _storyChoiceResolve = null;
+function _storyChoiceEsc(e) {
+  if (e.key !== 'Escape') return;
+  e.stopPropagation(); e.preventDefault();
+  _storyChoiceFinish(null);
+}
+function _storyChoiceFinish(value) {
+  document.removeEventListener('keydown', _storyChoiceEsc, true);
+  document.getElementById('story-choice-modal-overlay').style.display = 'none';
+  document.getElementById('story-choice-modal').style.display = 'none';
+  const r = _storyChoiceResolve;
+  _storyChoiceResolve = null;
+  if (r) r(value);
+}
+function _storyChoiceCancel() { _storyChoiceFinish(null); }
+function _askStoryChoice(title, todaySentences, total) {
+  if (_storyChoiceResolve) _storyChoiceFinish(null);
+  return new Promise(resolve => {
+    _storyChoiceResolve = resolve;
+    document.getElementById('story-choice-title').textContent = title;
+    document.getElementById('story-choice-info').textContent =
+      `${todaySentences} of ${total} cards already have a sentence from today.`;
+    document.getElementById('story-choice-new-sub').textContent = `One story for all ${total} cards.`;
+    document.getElementById('story-choice-existing').onclick = () => _storyChoiceFinish('existing');
+    document.getElementById('story-choice-new').onclick = () => _storyChoiceFinish('new');
+    document.getElementById('story-choice-modal-overlay').style.display = 'block';
+    document.getElementById('story-choice-modal').style.display = 'flex';
+    document.addEventListener('keydown', _storyChoiceEsc, true);
+  });
 }
 
 // ── All row: choose new story vs. existing sentences (#1723) ────────────────
@@ -675,11 +754,11 @@ function confirmAllStart(existing) {
   }
   if (a.multi) {
     _multiLangSession = true;
-    return startReviewMixed(a.id, 'Languages', false, false, existing);
+    return startReviewMixed(a.id, 'Languages', false, false, !!existing);
   }
   _multiLangSession = false;
   _setLangQuiet(a.lang);
-  return startReviewMixed(_homeAllId, _LANG_TAB_LABELS[a.lang] || a.lang, false, false, existing);
+  return startReviewMixed(_homeAllId, _LANG_TAB_LABELS[a.lang] || a.lang, false, false, !!existing);
 }
 
 async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', noStory = false, chapterIds = null, articles = null, episodeIds = null) {
@@ -4569,7 +4648,10 @@ async function resumeReviewIfInterrupted() {
     if (!unfinishedMode && !rootDeckId && !quickMode) {
       // The sentence of today's story; without it the card still shows its word.
       try {
-        story = await api('GET', `/api/story/${deckId}/${category}?no_generate=true${_langQP('&')}`);
+        // "Use today's sentences" session (#1817): the virtual story, not the stored one.
+        story = _existingSentencesSession
+          ? await api('GET', `/api/story/${deckId}/${category}/existing${_langQP('?')}`)
+          : await api('GET', `/api/story/${deckId}/${category}?no_generate=true${_langQP('&')}`);
       } catch (e) { console.warn('resume: story not loaded', e); }
     } else if (_existingSentencesSession && rootDeckId) {
       try {

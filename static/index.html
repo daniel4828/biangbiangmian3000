@@ -1219,6 +1219,22 @@
   </button>
 </div>
 
+<!-- Any deck with sentences from today (#1817): use them or generate a new story -->
+<div id="story-choice-modal-overlay" onclick="_storyChoiceCancel()" style="display:none"></div>
+<div id="story-choice-modal" style="display:none">
+  <div class="edit-modal-header">
+    <span class="edit-modal-title" id="story-choice-title"></span>
+    <button class="edit-modal-close" onclick="_storyChoiceCancel()">✕</button>
+  </div>
+  <p id="story-choice-info" class="story-choice-info"></p>
+  <button class="all-start-option" id="story-choice-existing">
+    <b>Use today's sentences</b><small>Only part of the story: cards without one show another sentence or just the word. No AI.</small>
+  </button>
+  <button class="all-start-option" id="story-choice-new">
+    <b>New story</b><small id="story-choice-new-sub"></small>
+  </button>
+</div>
+
 <!-- Unfinished-deck start modal: pick card scope + story mode each time -->
 <div id="unfinished-modal-overlay" onclick="closeUnfinishedModal()" style="display:none"></div>
 <div id="unfinished-modal" style="display:none">
