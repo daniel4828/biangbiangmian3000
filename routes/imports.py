@@ -732,9 +732,17 @@ def _verb_slot_weights_payload(lang: str) -> dict:
     defaults = verb_slots.default_weights(lang)
     if not defaults:
         raise HTTPException(status_code=400, detail="Verb slot weights are not available")
+    out_labels = {"tenses": {t: labels.tense(t, lang) for t in defaults["tenses"]},
+                  "persons": {p: common.PERSON_DE.get(p, p) for p in defaults["persons"]}}
+    if "imp_persons" in defaults:
+        # who is addressed in the imperative (#1605)
+        imp_names = {"es": {"2s": "tú", "3s": "usted", "1p": "nosotros",
+                            "2p": "vosotros", "3p": "ustedes"},
+                     "fr": {"2s": "tu", "1p": "nous", "2p": "vous"}}.get(lang, {})
+        out_labels["imp_persons"] = {p: imp_names.get(p, common.PERSON_DE.get(p, p))
+                                     for p in defaults["imp_persons"]}
     return {"weights": verb_slots.weights(lang), "defaults": defaults,
-            "labels": {"tenses": {t: labels.tense(t, lang) for t in defaults["tenses"]},
-                       "persons": {p: common.PERSON_DE.get(p, p) for p in defaults["persons"]}}}
+            "labels": out_labels}
 
 
 @router.get("/api/{lang}/verb-slot-weights")

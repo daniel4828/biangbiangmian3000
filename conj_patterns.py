@@ -148,7 +148,7 @@ def focus_groups(lemma: str, tense: str, lang: str = LANG) -> list[list[str]]:
 
 def pick_person(group: list[str], tense: str, usage: dict | None = None,
                 local: dict | None = None, weights: dict | None = None,
-                lang: str = LANG) -> str:
+                lang: str = LANG, imp_weights: dict | None = None) -> str:
     """The person of `group` to drill next.
 
     Unweighted (weights None): fewest uses of the slot ("{tense}:{person}") in
@@ -175,7 +175,8 @@ def pick_person(group: list[str], tense: str, usage: dict | None = None,
     if weights:
         def w(person: str) -> float:
             try:
-                return max(verb_slots.person_weight(weights, tense, person, lang), 0.0)
+                return max(verb_slots.person_weight(weights, tense, person, lang,
+                                                    imp_weights), 0.0)
             except (TypeError, ValueError):
                 return 1.0
         pool = [p for p in group if w(p) > 0] or list(group)
@@ -198,12 +199,13 @@ def pick_person(group: list[str], tense: str, usage: dict | None = None,
 
 def focus_persons(lemma: str, tense: str, lang: str = LANG,
                   usage: dict | None = None, local: dict | None = None,
-                  weights: dict | None = None) -> list[str]:
+                  weights: dict | None = None,
+                  imp_weights: dict | None = None) -> list[str]:
     """One person per focus_groups() group, chosen by pick_person with the verb's
     own slot `usage` ({slot: (count, last)}; None = first person of each group)
     and the story-local picks `local`. [] for a regular verb (caller uses the
     person pointer)."""
-    return [pick_person(g, tense, usage, local, weights, lang)
+    return [pick_person(g, tense, usage, local, weights, lang, imp_weights)
             for g in focus_groups(lemma, tense, lang)]
 
 
@@ -535,7 +537,8 @@ def pattern_status(lang: str, key: str, mode: str, states: dict, stats: dict,
 # ---------------------------------------------------------------------------
 
 def _word_pattern_keys(word_zh: str, cfg: dict, w_tense: dict, w_person: dict,
-                       cache: dict, lang: str = LANG) -> frozenset:
+                       cache: dict, lang: str = LANG,
+                       w_imp: dict | None = None) -> frozenset:
     """Pattern keys the verb card `word_zh` can produce in a story: the same
     option set as verb_slots.assign_slots (enabled slots with weight > 0; form
     cards only their fixed tense). Empty for any non-verb. Cached per word."""
@@ -547,7 +550,7 @@ def _word_pattern_keys(word_zh: str, cfg: dict, w_tense: dict, w_person: dict,
         if parsed:
             lemma, tense = parsed
             for person in verb_slots.form_card_persons(lemma, tense, lang):
-                if verb_slots.person_weight(w_person, tense, person, lang) > 0:
+                if verb_slots.person_weight(w_person, tense, person, lang, w_imp) > 0:
                     pat = pattern_for(lemma, tense, person, lang)
                     if pat:
                         keys.add(pat["key"])
@@ -556,7 +559,8 @@ def _word_pattern_keys(word_zh: str, cfg: dict, w_tense: dict, w_person: dict,
             for tense in cfg["tenses"]:
                 for person in cfg["persons"]:
                     if (w_tense.get(tense, 1.0)
-                            * verb_slots.person_weight(w_person, tense, person, lang)) <= 0:
+                            * verb_slots.person_weight(w_person, tense, person, lang,
+                                                       w_imp)) <= 0:
                         continue
                     if verb_slots.target_form(lemma, tense, person, lang) is None:
                         continue
@@ -608,7 +612,8 @@ def ensure_pullforward(lang: str = LANG) -> int:
     cache: dict = {}
 
     def keys_of(word_zh):
-        return _word_pattern_keys(word_zh, cfg, w_tense, w_person, cache, lang)
+        return _word_pattern_keys(word_zh, cfg, w_tense, w_person, cache, lang,
+                                  wts.get("imp_persons") or None)
 
     cards = ctx["cards"]
     by_id = {c["id"]: c for c in cards}
