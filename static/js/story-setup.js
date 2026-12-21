@@ -1247,7 +1247,11 @@ function toggleEditCardMenu(e) {
 function toggleReviewCardMenu(e) {
   e.stopPropagation();
   const menu = document.getElementById('review-card-menu');
-  menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+  const opening = menu.style.display === 'none';
+  // #1804: "New sentence" only makes sense on the front (before the flip).
+  const ns = document.getElementById('new-sentence-btn');
+  if (opening && ns) ns.style.display = document.getElementById('side-back')?.style.display === 'flex' ? 'none' : '';
+  menu.style.display = opening ? 'block' : 'none';
 }
 
 async function reviewCardAction(action) {

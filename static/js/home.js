@@ -200,7 +200,9 @@ function _updateReviewRRBadge(deckOrId) {
   }
   // Overall badge
   if (badge) {
-    badge.textContent = 'RR ' + _formatRR(rr.overall);
+    // #1804: two lines like the 创/听 counters: small label, coloured value.
+    const tone = rr.overall === null ? '' : rr.overall >= 0.9 ? ' rr-high' : rr.overall >= 0.8 ? ' rr-mid' : ' rr-low';
+    badge.innerHTML = `<span class="hs-label">RR</span><span class="hs-val${tone}">${_formatRR(rr.overall)}</span>`;
     badge.className = 'review-rr-badge' + (rr.overall === null ? ' rr-no-data' : '');
     badge.title = rr.overall === null ? 'No reviews yet today' : _rrTooltip(rr);
     badge.style.display = '';

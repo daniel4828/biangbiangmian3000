@@ -78,9 +78,9 @@ test('phones: top bar items stay hidden outside review', () => {
   assert.doesNotMatch(rule, /\.header-right/);
 });
 
-test('phones: review header badges stay hidden', () => {
+test('phones: review header badges are compact two-line labels (#1804)', () => {
   const css = read('mobile.css');
-  const rule = ruleFor(css, 'body.review-open #review-rr-badge,');
-  assert.match(rule, /display:\s*none\s*!important/);
-  assert.doesNotMatch(rule, /wd-menu-btn/);
+  // No longer hidden, and never glued onto the 44px tap-size rule again.
+  assert.doesNotMatch(css, /body\.review-open #review-rr-badge,/);
+  assert.match(css, /body\.review-open \.review-rr-badge \{ padding: 0 2px; \}/);
 });
