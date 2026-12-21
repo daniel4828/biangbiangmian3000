@@ -58,6 +58,7 @@ function shellSyncChrome() {
 function shellOnViewChange(name) {
   _shellView = name;
   document.body.classList.toggle('review-open', name === 'review');
+  if (name !== 'review') document.body.classList.remove('hs-review-open');  // #1839
   const tab = _SHELL_TAB_FOR_VIEW[name] || null;
   document.querySelectorAll('#tabbar .tab[data-tab]').forEach(b => {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');

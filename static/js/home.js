@@ -475,11 +475,26 @@ function _initSearchComposerToggle() {
   tab.setAttribute('aria-label', 'Show search');
   tab.title = 'Show search';
   tab.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
-  tab.onclick = () => setSearchComposerHidden(false);
+  tab.onclick = () => {
+    // #1839: in review on touch screens the composer is folded away on its own
+    // (it would cover the card); the tab opens it for this review only.
+    if (_hsReviewFolds()) { _setReviewComposerOpen(true); return; }
+    setSearchComposerHidden(false);
+  };
   document.body.appendChild(tab);
   let hidden = false;
   try { hidden = localStorage.getItem('searchComposerHidden') === '1'; } catch {}
   if (hidden) document.body.classList.add('hs-hidden');
+}
+function _hsReviewFolds() {
+  return document.body.classList.contains('review-open') && window.matchMedia('(pointer: coarse)').matches;
+}
+function _setReviewComposerOpen(open) {
+  document.body.classList.toggle('hs-review-open', open);
+  const inp = _headerSearchInput();
+  if (!inp) return;
+  if (open) inp.focus();
+  else if (document.activeElement === inp) inp.blur();
 }
 function setSearchComposerHidden(hidden) {
   document.body.classList.toggle('hs-hidden', hidden);
