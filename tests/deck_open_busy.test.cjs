@@ -46,5 +46,13 @@ test('hidden even when the request fails', async () => {
 
 test('used by both deck entry points', () => {
   const s = source.slice(source.indexOf('async function startReview('), source.indexOf('async function _doStartReviewMixed'));
-  assert.ok((s.match(/_withDeckOpenBusy\(/g) || []).length >= 3);
+  assert.ok((s.match(/_withDeckOpenBusy\(/g) || []).length >= 2);
+});
+
+test('a language deck shows the overlay once, not twice in a row', () => {
+  // Two busy calls back to back made the overlay go away for a moment and
+  // come back ("loads, blinks, loads again").
+  const s = source.slice(source.indexOf('async function startReviewMixed('), source.indexOf('async function _doStartReviewExisting'));
+  assert.equal((s.match(/_withDeckOpenBusy\(/g) || []).length, 1);
+  assert.match(s, /unified\/count/);
 });
