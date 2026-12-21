@@ -172,6 +172,10 @@
     <!-- T61: small non-blocking notice while a rating is retried after a network failure. -->
     <div id="review-offline-note" class="review-offline-note" role="status" aria-live="polite" hidden>Offline — retrying…</div>
 
+    <!-- #1815：Undo 悬浮在底栏正上方的右边（正面和背面都在），方便拇指；
+         手机上「再听一遍」也悬浮在它左边，底栏只放 Show Answer / 评分按钮。 -->
+    <button type="button" class="float-btn" id="undo-btn" onclick="undoReview()" title="Undo last rating [Z]" aria-label="Undo last rating" disabled><svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+
     <!-- Three-panel layout: [calendar] [card] [vocab detail] -->
     <div class="review-layout">
 
@@ -300,8 +304,6 @@
               <button id="sentence-reasoning-btn-front" class="sentence-reasoning-btn" title="为什么选这句? (快捷键: g)" onclick="openReasoning()"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></button>
             </div>
             <div class="front-actions-row">
-              <!-- #1804：Undo 在左下角（原来这里是「New sentence」，那个搬进了 ⋯ 菜单）。 -->
-              <button type="button" class="front-newsentence-btn" id="undo-btn" onclick="undoReview()" title="Undo last rating [Z]" aria-label="Undo last rating" disabled><svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
               <button type="button" class="reveal-btn" id="reveal-btn" onclick="revealAnswer()">Show Answer</button>
               <!-- #1783：再听一遍，放在底栏（正面只在 Listening 显示）。 -->
               <button type="button" class="dock-play-btn" id="meta-play-btn" onclick="playSentence()" style="display:none"

@@ -900,7 +900,7 @@ body.ra-fullscreen-open #error-banner {
 #word-bank-slider-pct { min-width: 1.2em; text-align: center; }
 /* #1796: line icons inside the small review buttons */
 .hint-save-btn .ui-icon, .always-trans-eye .ui-icon,
-.sentence-reasoning-btn .ui-icon, .front-newsentence-btn .ui-icon,
+.sentence-reasoning-btn .ui-icon,
 .btn-secondary .ui-icon, .rrp-save .ui-icon { vertical-align: -3px; }
 .card-star-btn.active { color: #f5a623; }
 #view-done .icon .ui-icon { color: var(--good, #16a34a); }
@@ -963,19 +963,6 @@ body.ra-fullscreen-open #error-banner {
 /* Front-of-card "new sentence" button sits beside Show Answer. */
 .front-actions-row { display: flex; gap: 8px; align-items: stretch; }
 .front-actions-row .reveal-btn { flex: 1; width: auto; }
-.front-newsentence-btn {
-  flex: 0 0 auto;
-  padding: 12px 14px;
-  border: 1.5px solid var(--border);
-  border-radius: 10px;
-  background: none;
-  font-size: 16px;
-  cursor: pointer;
-  color: var(--text);
-  transition: border-color 0.15s, color 0.15s;
-}
-.front-newsentence-btn:hover { border-color: var(--primary); color: var(--primary); }
-.front-newsentence-btn:disabled { opacity: 0.4; cursor: default; }
 
 /* Regenerate button (inline in counts row) */
 .regen-btn {
@@ -1035,6 +1022,19 @@ body.ra-fullscreen-open #error-banner {
 }
 .cat-pill-rr.rr-none { color: var(--muted); }
 
+/* #1815: Undo floats bottom-right over the review (phones: right above the dock). */
+.float-btn {
+  -webkit-appearance: none; appearance: none;
+  position: fixed; right: 24px; bottom: 24px; z-index: var(--z-bar);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 48px; height: 48px; padding: 0;
+  border: 1.5px solid var(--border); border-radius: 14px;
+  background: var(--card); color: var(--text);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+  cursor: pointer; touch-action: manipulation;
+}
+.float-btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+.float-btn:active:not(:disabled) { transform: scale(.96); }
 #undo-btn:disabled { opacity: 0.35; cursor: default; }
 
 /* Rating buttons */
