@@ -1034,7 +1034,8 @@ function _getAudioEl() {
 function _stopSharedPlayback() {
   _playSeq++;
   const a = _sharedAudio;
-  if (a) { a.onended = null; a.onerror = null; try { a.pause(); } catch (_) {} }
+  if (a) { a.onended = null; a.onerror = null; a.onplaying = null; try { a.pause(); } catch (_) {} }
+  _setAudioLoading(false);
 }
 
 // Unlock the shared element on the first pointerdown by play()ing a silent clip
@@ -1693,9 +1694,19 @@ function _prefetchStoryAudio(sentences) {
   for (const s of sentences) _warmAudio(_ttsUrl(s?.sentence_zh, s?.lang || lang));
 }
 
+// #1809: 听力音频还没开始播放时，卡片顶部显示细加载条，喇叭按钮轻微闪动
+let _audioLoadingUrl = null;
+function _setAudioLoading(on, url = null) {
+  _audioLoadingUrl = on ? url : null;
+  const el = document.getElementById('review-card');
+  if (el) el.classList.toggle('audio-loading', !!on);
+}
+
 function playSentence() {
   const url = _sentenceAudioUrl();
   if (!url) return;
+  // 同一句还在加载：再点一次不要重启加载
+  if (_sharedAudio && _audioLoadingUrl === url) return;
   _listenCount++;
   _updateListenCounters();
   _stopSharedPlayback();
@@ -1707,7 +1718,12 @@ function playSentence() {
   a.src = url;
   a.defaultPlaybackRate = _reviewTtsRate;   // 换 src 会触发 load，load 会把 playbackRate 重置成 defaultPlaybackRate
   a.playbackRate = _reviewTtsRate;
-  a.play().catch(() => {});
+  _setAudioLoading(true, url);
+  const seq = _playSeq;  // _stopSharedPlayback() 已经加过一
+  const clear = () => { if (seq === _playSeq) _setAudioLoading(false); };
+  a.onplaying = clear;
+  a.onerror = clear;
+  a.play().catch(clear);
 }
 
 // ── Regenerate story ─────────────────────────────────────────────────────────

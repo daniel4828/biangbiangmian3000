@@ -857,6 +857,7 @@ async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, gram
 // ── Load a card ─────────────────────────────────────────────────────────────
 function loadCard(c, counts) {
   card = c;
+  _setAudioLoading(false);   // #1809：清掉上一张卡的加载条
   wordDetails = null;
   _resetConjRating();   // no conjugation choice may leak to the next card
   renderCardKindTag(); // 新卡立刻显示类别字母（暂停状态等 wordDetails 到了再更新）
@@ -1143,6 +1144,7 @@ function loadCard(c, counts) {
       // Deferred — fetch callback will call playSentence() once story is loaded.
       // Must mirror the story-fetch guard above exactly: in quickMode that fetch
       // never runs, so deferring here meant nobody ever played the word (#1204).
+      _setAudioLoading(true);   // #1809：故事还在取，加载条先亮起来
     } else {
       const snap = c;
       if (card === snap) playSentence();

@@ -593,6 +593,29 @@ body.ra-fullscreen-open #error-banner {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  position: relative;
+}
+
+/* #1809: 听力音频加载中——卡片顶部的细加载条，不挡内容 */
+.review-card.audio-loading::before {
+  content: '';
+  position: absolute; top: 0; left: 0; right: 0; height: 3px;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: linear-gradient(90deg, transparent 0%, var(--primary) 50%, transparent 100%) no-repeat;
+  background-size: 40% 100%;
+  animation: audio-loading-slide 1.1s ease-in-out infinite;
+  opacity: 0.75;
+  pointer-events: none;
+}
+@keyframes audio-loading-slide {
+  from { background-position: -60% 0; }
+  to   { background-position: 160% 0; }
+}
+.review-card.audio-loading .dock-play-btn { animation: audio-loading-pulse 1.1s ease-in-out infinite; }
+@keyframes audio-loading-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) {
+  .review-card.audio-loading::before { animation: none; background-size: 100% 100%; opacity: 0.4; }
+  .review-card.audio-loading .dock-play-btn { animation: none; opacity: 0.6; }
 }
 
 /* Card meta row: sentence counter + type badge */
