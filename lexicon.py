@@ -200,11 +200,33 @@ _form_index: dict[str, dict] = {}
 _forms_of_index: dict[str, dict] = {}
 
 
+_PERSON_TENSES = ("ind_pres", "ind_pret", "ind_impf", "ind_fut")
+
+
+def _prefer_irregular(form: str, old: str, tag, lang: str) -> bool:
+    """Two forms for one slot (acostar: acosto/acuesto, errar: erro/yerro):
+    True when `form` sounds irregular and `old` sounds regular, so the verb gets
+    its irregular tag and is drilled in its common irregular form. Spanish only.
+    Never raises."""
+    try:
+        if lang != "es":
+            return False
+        import verb_slots  # lazy: verb_slots imports lexicon
+        g = verb_slots.grammar(lang)
+        lemma, tense, person = tag[0], tag[1], tag[2]
+        return (g._cell_regular(form, lemma, tense, person) is False
+                and g._cell_regular(old, lemma, tense, person) is True)
+    except Exception:
+        return False
+
+
 def form_for(lemma: str, tense: str, person: str, lang: str) -> str | None:
     """The conjugated form of `lemma` for (tense, person), or None. Never raises.
 
     Reverse of verb_tags(): when several forms share a slot (voseo variants,
-    alternative spellings) the first one in file order wins. Imperatives take
+    alternative spellings) the first one in file order wins, except that in the
+    indicative person tenses an irregular-sounding form beats a regular-sounding
+    one (acuesto over acosto). Imperatives take
     the SHORTEST form instead (#1540): Wiktionary also tags pronoun-attached
     variants (estate, dese, mantente) as the plain slot, and they come first."""
     try:
@@ -216,6 +238,8 @@ def form_for(lemma: str, tense: str, person: str, lang: str) -> str | None:
                     key = (t[0], t[1], t[2])
                     old = index.get(key)
                     if old is None or (t[1] in ("imp_aff", "imp_neg") and len(form) < len(old)):
+                        index[key] = form
+                    elif t[1] in _PERSON_TENSES and _prefer_irregular(form, old, t, lang):
                         index[key] = form
             _form_index[lang] = index
         return index.get(((lemma or "").lower(), tense, person))

@@ -273,7 +273,7 @@ def test_review_sentence_highlight(lang, target, forms, text, highlight):
 
 
 @pytest.mark.parametrize(("sentence", "answer"), [
-    ("Cada noche, Lucía se acosta temprano.", "se acosta"),
+    ("Cada noche, Lucía se acuesta temprano.", "se acuesta"),
     ("Lucía se ha acostado temprano.", "se ha acostado"),
 ])
 def test_spanish_reflexive_target_without_stored_forms(sentence, answer, monkeypatch):

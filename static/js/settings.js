@@ -522,7 +522,8 @@ function _slotWeightsHtml(lang) {
     }).join('');
     return `<div class="keymap-label"><b>${title}</b></div>${rows}`;
   };
-  return `${group('tenses', 'Tenses')}${group('persons', 'Persons')}
+  const imp = _slotWeights[lang].labels.imp_persons ? group('imp_persons', 'Persons (Imperativo)') : '';
+  return `${group('tenses', 'Tenses')}${group('persons', 'Persons')}${imp}
     <p class="keymap-hint settings-row-hint">Changes are saved automatically.</p>
     <div class="keymap-row">
       <button class="keymap-reset-all" onclick="resetSlotWeights('${lang}')" ${_slotWeightsBusy ? 'disabled' : ''}>Reset to defaults</button>
@@ -530,18 +531,19 @@ function _slotWeightsHtml(lang) {
 }
 
 function _slotWeightInput(lang, el) {
-  if (!_slotDraft[lang]) _slotDraft[lang] = { tenses: {}, persons: {} };
+  if (!_slotDraft[lang]) _slotDraft[lang] = { tenses: {}, persons: {}, imp_persons: {} };
   _slotDraft[lang][el.dataset.slotPart][el.dataset.slotCode] = el.value;
 }
 
 async function saveSlotWeights(lang) {
   if (!_slotWeights[lang] || _slotWeightsBusy) return;
-  const body = { tenses: {}, persons: {} };
+  const body = { tenses: {}, persons: {}, imp_persons: {} };
   document.querySelectorAll(`input[data-slot-part][data-slot-lang="${lang}"]`).forEach(el => {
     const raw = el.value.trim();
     body[el.dataset.slotPart][el.dataset.slotCode] = raw === '' ? NaN : Number(raw);
   });
-  for (const part of ['tenses', 'persons']) {
+  if (!_slotWeights[lang].labels.imp_persons) delete body.imp_persons;
+  for (const part of Object.keys(body)) {
     for (const [code, v] of Object.entries(body[part])) {
       if (!Number.isFinite(v)) {
         showError(`Weight for ${_slotWeights[lang].labels[part][code]} must be a number`);

@@ -1,4 +1,5 @@
 """Verb slot rotation for Spanish story sentences (#1295)."""
+import json
 import random
 from unittest.mock import patch
 
@@ -269,6 +270,48 @@ def test_imperative_rotation_uses_imperative_person_weights():
 def test_indicative_rotation_keeps_general_person_weights():
     share = _persons_share("ind_pres")
     assert max(share, key=share.get) == "3s"
+
+
+def test_imperative_person_weights_are_editable(tmp_db):
+    d = verb_slots.default_weights("es")
+    assert "1s" not in d["imp_persons"]
+    assert d["imp_persons"]["2s"] > d["imp_persons"]["3s"]
+    # old payloads / stored data without imp_persons stay valid (defaults)
+    clean = verb_slots.validate_weights("es", {"tenses": {}, "persons": {}})
+    assert clean["imp_persons"] == d["imp_persons"]
+    database.set_app_setting(verb_slots.SETTING_KEY, '{"tenses": {}, "persons": {"3s": 2}}')
+    assert verb_slots.weights("es")["imp_persons"] == d["imp_persons"]
+    # an override changes the imperative weights, rescaled to the general sum
+    pw = d["persons"]
+    imp = {"2s": 1, "3s": 3, "1p": 0, "2p": 0, "3p": 0}
+    w2s = verb_slots.person_weight(pw, "imp_aff", "2s", "es", imp)
+    w3s = verb_slots.person_weight(pw, "imp_aff", "3s", "es", imp)
+    assert w3s == pytest.approx(3 * w2s)
+    assert verb_slots.person_weight(pw, "ind_pres", "3s", "es", imp) == pw["3s"]
+    # stored override is picked up by weights() and validated
+    ok = verb_slots.validate_weights("es", {"tenses": {}, "persons": {}, "imp_persons": {"3s": 99}})
+    assert ok["imp_persons"]["3s"] == 99.0
+    for bad in ({"imp_persons": {"1s": 1}}, {"imp_persons": {"3s": -1}},
+                {"imp_persons": {p: 0 for p in d["imp_persons"]}}):
+        with pytest.raises(ValueError):
+            verb_slots.validate_weights("es", {"tenses": {}, "persons": {}, **bad})
+    database.set_app_setting(verb_slots.SETTING_KEY, json.dumps(ok))
+    assert verb_slots.weights("es")["imp_persons"]["3s"] == 99.0
+
+
+def test_imperative_rotation_follows_edited_imp_weights():
+    forms = verb_slots._IMP_PERSONS
+
+    def fake_form(lemma, t, person, lang="es"):
+        return f"{lemma}-{t}-{person}" if t == "imp_aff" and person in forms else None
+
+    w = {"tenses": {t: (1.0 if t == "imp_aff" else 0.0) for t in _TENSES},
+         "persons": verb_slots.default_weights("es")["persons"],
+         "imp_persons": {"2s": 0, "3s": 1, "1p": 0, "2p": 0, "3p": 0}}
+    cards = [_card(i, "hablar") for i in range(1, 21)]
+    with patch.object(verb_slots, "target_form", fake_form):
+        out = verb_slots.assign_slots(cards, "es", usage={}, rng=random.Random(3), weights=w)
+    assert {v["slot"] for v in out.values()} == {"imp_aff:3s"}
 
 
 def test_default_weights_follow_config():

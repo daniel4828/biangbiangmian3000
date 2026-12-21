@@ -384,19 +384,30 @@ def default_weights(lang: str) -> dict:
     if not cfg:
         return {}
     tw, pw = cfg.get("tense_weights") or {}, cfg.get("person_weights") or {}
-    return {
+    out = {
         "tenses": {t: float(tw.get(t, _FALLBACK_TENSE_WEIGHTS.get(t, 1.0))) for t in cfg["tenses"]},
         "persons": {p: float(pw.get(p, 1.0)) for p in cfg["persons"]},
     }
+    # Imperative persons (#1605) are editable too: key "imp_persons", only for
+    # languages that configure imperative_person_weights.
+    iw = cfg.get("imperative_person_weights")
+    g = grammar(lang)
+    if iw and g is not None:
+        out["imp_persons"] = {p: float(iw.get(p, 1.0)) for p in g.IMP_PERSONS
+                              if p in cfg["persons"]}
+    return out
 
 
 IMPERATIVE_TENSES = ("imp_aff", "imp_neg")
 
 
-def person_weight(person_weights: dict, tense: str, person: str, lang: str = "es") -> float:
+def person_weight(person_weights: dict, tense: str, person: str, lang: str = "es",
+                  imp_weights: dict | None = None) -> float:
     """Weight of `person` inside `tense` (#1605). Normally person_weights[person]
     (default 1.0). In the imperative there is no yo and 3s/3p mean usted/ustedes,
-    so the configured `imperative_person_weights` apply instead, rescaled so
+    so the imperative person weights apply instead (`imp_weights` = the editable
+    weights(lang)["imp_persons"]; None = the configured
+    `imperative_person_weights`), rescaled so
     their sum over the imperative persons equals the sum of the general weights
     over the same persons: the imperative's overall share (tense weight x person
     weight) stays unchanged. Never raises (falls back to the general weight)."""
@@ -405,7 +416,7 @@ def person_weight(person_weights: dict, tense: str, person: str, lang: str = "es
     if tense not in IMPERATIVE_TENSES:
         return plain
     try:
-        imp = (config(lang) or {}).get("imperative_person_weights")
+        imp = imp_weights or (config(lang) or {}).get("imperative_person_weights")
         if not imp:
             return plain
         persons = grammar(lang).IMP_PERSONS
@@ -441,8 +452,10 @@ def weights(lang: str) -> dict:
         if not isinstance(stored, dict):
             logger.warning("verb slot weights: stored value is not an object, using defaults")
             return out
-        for part in ("tenses", "persons"):
+        for part in [k for k in ("tenses", "persons", "imp_persons") if k in out]:
             sub = stored.get(part)
+            if part == "imp_persons" and sub is None:
+                continue  # stored before the imperative had its own weights
             if not isinstance(sub, dict):
                 logger.warning("verb slot weights: %r missing or broken, using defaults", part)
                 continue
@@ -467,8 +480,10 @@ def validate_weights(lang: str, data) -> dict:
     if not isinstance(data, dict):
         raise ValueError("body must be an object with 'tenses' and 'persons'")
     out = {}
-    for part in ("tenses", "persons"):
+    for part in [k for k in ("tenses", "persons", "imp_persons") if k in defaults]:
         sub = data.get(part)
+        if part == "imp_persons" and sub is None:
+            sub = {}  # optional: older clients only send tenses + persons
         if not isinstance(sub, dict):
             raise ValueError(f"'{part}' must be an object")
         merged = dict(defaults[part])
@@ -509,6 +524,16 @@ def focus_person_weights(lang: str) -> dict | None:
         return None
 
 
+def focus_imp_weights(lang: str) -> dict | None:
+    """The editable imperative person weights (weights(lang)["imp_persons"]) for
+    Zeit-des-Tages mode, or None (= the configured defaults). Never raises."""
+    try:
+        return dict((weights(lang) or {}).get("imp_persons") or {}) or None
+    except Exception as e:
+        logger.warning("imperative person weights unavailable — %s", e)
+        return None
+
+
 def _assign_focus(cards: list[dict], focus_tense: str, lang: str) -> dict[int, dict]:
     """Slots in focus mode (#1434). Every card rotates over the persons on its
     OWN (#1475): the person this word has drilled least in the tense (its story
@@ -543,6 +568,7 @@ def _assign_focus(cards: list[dict], focus_tense: str, lang: str) -> dict[int, d
     local: dict[str, int] = {}
 
     pw = focus_person_weights(lang)
+    imp_w = focus_imp_weights(lang)
     verb_mix = None
     try:
         import tense_focus
@@ -573,7 +599,7 @@ def _assign_focus(cards: list[dict], focus_tense: str, lang: str) -> dict[int, d
         if pw:
             def w(person: str) -> float:
                 try:
-                    return max(person_weight(pw, tense, person, lang), 0.0)
+                    return max(person_weight(pw, tense, person, lang, imp_w), 0.0)
                 except (TypeError, ValueError):
                     return 1.0
             pool = [x for x in avail if w(x) > 0] or list(avail)
@@ -637,7 +663,8 @@ def _assign_focus(cards: list[dict], focus_tense: str, lang: str) -> dict[int, d
             try:
                 plan = [x for x in conj_patterns.focus_persons(lemma, tense, lang,
                                                                usage=usage, local=local,
-                                                               weights=pw)
+                                                               weights=pw,
+                                                               imp_weights=imp_w)
                         if x in allowed and target_form(lemma, tense, x, lang)]
             except Exception as e:
                 logger.warning("focus persons of %r failed — %s", lemma, e)
@@ -712,6 +739,7 @@ def assign_slots(cards: list[dict], lang: str, usage: dict | None = None,
             weights = globals()["weights"](lang)  # the parameter shadows the function
         w_tense = (weights or {}).get("tenses") or {}
         w_person = (weights or {}).get("persons") or {}
+        w_imp = (weights or {}).get("imp_persons") or None
         rng = rng or random.Random()
         counts = {k: v[0] for k, v in usage.items()}
         last = {k: (v[1] or "") for k, v in usage.items()}
@@ -731,7 +759,7 @@ def assign_slots(cards: list[dict], lang: str, usage: dict | None = None,
                     form = target_form(lemma, tense, person, lang)
                     if form:
                         options.append((f"{tense}:{person}", form,
-                                        person_weight(w_person, tense, person, lang)))
+                                        person_weight(w_person, tense, person, lang, w_imp)))
             elif is_slottable_verb(word, lang):
                 lemma = word.strip().lower()
                 for slot in slots:
@@ -740,7 +768,7 @@ def assign_slots(cards: list[dict], lang: str, usage: dict | None = None,
                     if form:
                         options.append((slot, form,
                                         w_tense.get(tense, 1.0)
-                                        * person_weight(w_person, tense, person, lang)))
+                                        * person_weight(w_person, tense, person, lang, w_imp)))
             else:
                 continue
             options = [o for o in options if o[2] > 0]  # weight 0 = never
