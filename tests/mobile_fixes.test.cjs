@@ -90,3 +90,12 @@ test('phones: review counters spread out, highlights same height (#1812)', () =>
   assert.match(css, /body\.review-open \.counts-row \{\s*flex-wrap: nowrap; justify-content: space-between; align-items: stretch;/);
   assert.match(css, /body\.review-open #cnt-by-cat:not\(\[style\*="none"\]\) \{ display: contents !important; \}/);
 });
+
+test('phones: Undo and Play again float above the dock, dock is full width (#1815)', () => {
+  const css = read('mobile.css');
+  assert.match(css, /body\.review-open #view-review \.rating-row \{ grid-template-columns: repeat\(4, 1fr\); \}/);
+  assert.match(css, /body\.review-open #undo-btn,\s*body\.review-open #view-review \.dock-play-btn \{\s*position: fixed;/);
+  // Undo sits outside side-front/side-back so it shows on both sides.
+  const html = read('index.html');
+  assert.ok(html.indexOf('id="undo-btn"') < html.indexOf('id="side-front"'));
+});
