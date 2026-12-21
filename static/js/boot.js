@@ -4,6 +4,9 @@
 // browser state (it may reload the page once after wiping that state).
 (async () => {
 await initAccountState();
+// #1821: show the last deck list right away (account state is settled now);
+// loadDecks() below refreshes it in place.
+try { showHomeFromCache(); } catch (e) { console.warn('cached home not shown', e); }
 // Index 0 of the nav history (#1009). Without a state object on the entry the
 // app starts from, the first popstate would arrive with `null` and we could
 // not tell "back to the start" from "some other page's entry".

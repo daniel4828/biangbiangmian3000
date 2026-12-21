@@ -4,8 +4,65 @@
 // keepView: refresh the deck data in place without switching to the home view.
 // Background work (adding a word during a review, #695) needs the due counts
 // updated, but must never yank the user out of whatever they are doing.
+// ── Instant home (#1821) ─────────────────────────────────────────────────────
+// The deck list used to wait behind a full-screen "Loading decks…" for two
+// rounds of requests (/api/langs etc., then /api/decks, which counts every due
+// card). Now the last list is kept in localStorage and shown at once, with its
+// numbers dimmed and a small spinner until the fresh counts arrive. The cache
+// is account state: initAccountState() wipes it when the account changes.
+const _HOME_CACHE_KEY = 'homeDecksCache';
+
+function _saveHomeCache(data) {
+  try { localStorage.setItem(_HOME_CACHE_KEY, JSON.stringify(data)); }
+  catch (e) { console.warn('home cache not saved', e); }   // quota/private mode: next start just loads
+}
+
+function _readHomeCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem(_HOME_CACHE_KEY) || 'null');
+    return c && Array.isArray(c.decks) && Array.isArray(c.langs) ? c : null;
+  } catch (e) {
+    console.warn('home cache unreadable', e);
+    return null;
+  }
+}
+
+// Shows the cached list (stale) or, with no cache, the logo and a spinner where
+// the list will be. Returns true when the decks view is on screen.
+function showHomeFromCache() {
+  const view = document.getElementById('view-decks');
+  if (!view) return false;
+  const c = _readHomeCache();
+  if (c) {
+    _availableLangs = c.langs.length ? c.langs : ['zh'];
+    _langsInUse = c.langsInUse && c.langsInUse.length ? c.langsInUse : _availableLangs.slice();
+    _offlineMode = !!c.offline;
+    if (c.catOrder && !_catOrder) _catOrder = c.catOrder;
+    _retentionData = c.retention || null;
+    _cachedDecks = c.decks;
+    _homeDecks = c.decks;
+    try {
+      renderDecks(c.decks);
+    } catch (e) {
+      console.warn('cached home could not be drawn', e);
+      return false;
+    }
+  } else {
+    view.innerHTML = _homeBrandHtml() + '<div class="home-pending"><div class="spinner"></div></div>';
+  }
+  view.classList.add('home-stale');
+  showView('decks');
+  return true;
+}
+
 async function loadDecks({ keepView = false } = {}) {
-  if (!keepView) setLoading('Loading decks…');
+  // Already on the home screen (e.g. back from a review): refresh in place.
+  const onHome = document.getElementById('view-decks')?.style.display === 'block';
+  if (!keepView && !onHome) {
+    if (!showHomeFromCache()) setLoading('Loading decks…');
+  } else if (!keepView) {
+    document.getElementById('view-decks').classList.add('home-stale');
+  }
   try {
     const [langs, mode, ls] = await Promise.all([
       api('GET', '/api/langs').catch(() => ['zh']),
@@ -40,8 +97,14 @@ async function loadDecks({ keepView = false } = {}) {
       if (d.id != null) _deckLangById[d.id] = d.lang || 'zh';
     }
     renderDecks(decks);
+    document.getElementById('view-decks').classList.remove('home-stale');
+    if (!(window.BBM_FIRST_USE && window.BBM_FIRST_USE.has_cards === false)) {
+      _saveHomeCache({ langs: _availableLangs, langsInUse: _langsInUse, offline: _offlineMode,
+                       catOrder: _catOrder, decks, retention });
+    }
     if (!keepView) showView('decks');
   } catch (e) {
+    document.getElementById('view-decks')?.classList.remove('home-stale');
     // A background refresh failing is not worth an error screen — the user
     // never asked for it, and the banner already reports the word's outcome.
     if (keepView) { console.warn('background deck refresh failed', e); return; }
@@ -429,6 +492,10 @@ function setHomeUnfinishedEnabled(on) {
   if (_homeDecks) renderDecks(_homeDecks);
 }
 
+function _homeBrandHtml() {
+  return `<div class="home-brand" aria-hidden="true"><img src="/static/logo.svg" alt="" width="72" height="72"><span>biangbiangmian3000</span></div>`;
+}
+
 function renderDecks(decks) {
   _ensureSideMenu();
   if (typeof shellUpdateDueBadge === 'function') shellUpdateDueBadge(decks);
@@ -488,7 +555,7 @@ function renderDecks(decks) {
     return;
   }
   // #1819: on phones the list sits at the bottom; the logo fills the space above.
-  const brand = `<div class="home-brand" aria-hidden="true"><img src="/static/logo.svg" alt="" width="72" height="72"><span>biangbiangmian3000</span></div>`;
+  const brand = _homeBrandHtml();
   document.getElementById('view-decks').innerHTML =
     brand +
     homeFirstUseHtml(allDeck) +
