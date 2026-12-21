@@ -116,7 +116,9 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
   .filtered-tree-card { display: flex; flex-direction: column-reverse; }
   .filtered-tree-card .home-group + .home-group { border-top: none; border-bottom: 1px solid var(--border); }
   main.decks-open { display: flex; flex-direction: column; }
-  main.decks-open #view-decks { margin-top: auto; }
+  /* #1819: the view fills main; the logo is centred in the free space above the list. */
+  main.decks-open #view-decks { flex: 1 0 auto; display: flex !important; flex-direction: column; }
+  main.decks-open .home-brand { display: flex; margin: auto 0; }
   /* #1763: no floating composer on phones; the Ask tab is the dictionary chat. */
   header #header-search-wrap { display: none !important; }
   /* Ask view (#1763): pinned between the top edge and the tab bar; with the
