@@ -185,6 +185,49 @@ def test_fr_word_boundary_not_substring():
     assert rejoined(order) == zh
 
 
+def test_fr_elision_before_target():
+    """Issue #1836: apostrophe before the word (l'ancien) is a valid boundary."""
+    zh = "Paul visite l'ancien moulin avec Léa."
+    order = build_order(zh, [], "ancien", forms=[], lang="fr")
+    assert targets(order) == ["ancien"]
+    assert rejoined(order) == zh
+
+
+def test_fr_elision_typographic_apostrophe():
+    zh = "Paul visite l’ancien moulin avec Léa."
+    order = build_order(zh, [], "ancien", forms=[], lang="fr")
+    assert targets(order) == ["ancien"]
+    assert rejoined(order) == zh
+
+
+def test_fr_straight_form_matches_typographic_sentence():
+    zh = "Je m’appelle Paul."
+    order = build_order(zh, [], "s'appeler", forms=["m'appelle"], lang="fr")
+    assert targets(order) == ["m’appelle"]
+    assert rejoined(order) == zh
+
+
+def test_fr_standalone_or_after_article():
+    zh = "Un collier en or."
+    order = build_order(zh, [], "or", forms=[], lang="fr")
+    assert targets(order) == ["or"]
+    assert rejoined(order) == zh
+
+
+def test_es_plural_without_stored_forms():
+    zh = "Los niños están cansados."
+    order = build_order(zh, [], "cansado", forms=[], lang="es")
+    assert targets(order) == ["cansados"]
+    assert rejoined(order) == zh
+
+
+def test_es_contracted_article_del():
+    zh = "Hablé del problema."
+    order = build_order(zh, [], "el problema", forms=[], lang="es")
+    assert targets(order) == ["problema"]
+    assert rejoined(order) == zh
+
+
 def test_fr_capitalized_sentence_start():
     """Match is case-insensitive but returns the sentence's own capitalization."""
     zh = "Le chat dort."
