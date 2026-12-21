@@ -245,7 +245,7 @@
                       aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
               <button class="card-toggle-btn card-star-btn" id="toggle-star-btn-front" onclick="toggleSentenceStar()" style="display:none" title="Star this sentence as a good example (Shift+F)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
               <button class="card-toggle-btn card-flag-btn" id="toggle-flag-btn-front" onclick="toggleSentenceFlag()" style="display:none" title="Flag this sentence as a bad example (Shift+G)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 21V4"/><path d="M5.5 4.5h11l-2 4 2 4h-11"/></svg></button>
-              <button class="card-toggle-btn" id="toggle-question-btn-front" onclick="revealAnswer(); toggleSentenceChat()" style="display:none" title="Ask AI about this sentence (shows the answer first)">？</button>
+              <button class="card-toggle-btn" id="toggle-question-btn-front" onclick="revealAnswer(); toggleSentenceChat()" style="display:none" title="Ask AI about this sentence (shows the answer first)" aria-label="Ask AI about this sentence (shows the answer first)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 20.5l1.5-4.6A8.4 8.4 0 1 1 21 11.5z"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.6-2.4 2.2-2.4 2.2"/><path d="M12 15.2h.01"/></svg></button>
             </div>
             <div class="sentence-en-front-row" id="sentence-en-front-row" style="display:none">
               <div class="sentence-en-front" id="sentence-en-front"></div>
@@ -276,7 +276,7 @@
                 <input type="range" id="word-bank-slider" min="0" max="6" value="0"
                        oninput="onWordBankSlider(this.value)">
                 <span class="listen-hint-pct" id="word-bank-slider-pct">0</span>
-                <button class="hint-save-btn" id="word-bank-save-btn" onclick="saveWordBankDefault()" title="Save as default"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
+                <button class="hint-save-btn" id="word-bank-save-btn" onclick="saveWordBankDefault()" title="Save as default"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button>
               </div>
               <div class="input-label">Reconstruct the sentence</div>
               <div id="grammar-hint-wb" class="grammar-hint-tag" style="display:none"></div>
@@ -315,7 +315,7 @@
                 <input type="range" id="listen-hint-slider" min="0" max="2" value="1"
                        oninput="onListenHintSlider(this.value)">
                 <span class="listen-hint-pct" id="listen-hint-pct">New words only</span>
-                <button class="hint-save-btn" id="hint-save-btn" onclick="saveListenHintDefault()" title="Save as default"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
+                <button class="hint-save-btn" id="hint-save-btn" onclick="saveListenHintDefault()" title="Save as default"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button>
               </div>
             </div>
           </div>
@@ -371,9 +371,9 @@
               <!-- Ask AI about this sentence (#853): grammar/naturalness questions,
                    right where the sentence is. -->
               <button class="card-toggle-btn" id="toggle-question-btn" onclick="toggleSentenceChat()"
-                      style="display:none" title="Ask AI about this sentence">？</button>
+                      style="display:none" title="Ask AI about this sentence" aria-label="Ask AI about this sentence"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 20.5l1.5-4.6A8.4 8.4 0 1 1 21 11.5z"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.6-2.4 2.2-2.4 2.2"/><path d="M12 15.2h.01"/></svg></button>
               <button class="card-toggle-btn" id="toggle-tense-question-btn" onclick="askTenseQuestion()"
-                      style="display:none" title="Ask why this tense is used">⏱ Zeitform?</button>
+                      style="display:none" title="Ask why this tense is used"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg> Zeitform?</button>
             </div>
             <!-- Inline chat about this sentence (#1362): opens below the toggle bar,
                  no overlay, so the page keeps scrolling. -->
