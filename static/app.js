@@ -83,7 +83,9 @@ const _UI_ICON_PATHS = {
   chart: '<path d="M4 4v16h16"/><path d="M7.5 15l4-4.5 3 3L20 7.5"/>',
   'check-circle': '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
   pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
-  'chat-question': '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 20.5l1.5-4.6A8.4 8.4 0 1 1 21 11.5z"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.6-2.4 2.2-2.4 2.2"/><path d="M12 15.2h.01"/>',
+  // #1817: home deck list sort button (replaces the "Decks / Sort: A→Z" label row)
+  sort: '<path d="M7 4v16"/><path d="M3 8l4-4 4 4"/><path d="M17 20V4"/><path d="M13 16l4 4 4-4"/>',
+  'chat-question':'<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 20.5l1.5-4.6A8.4 8.4 0 1 1 21 11.5z"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.6-2.4 2.2-2.4 2.2"/><path d="M12 15.2h.01"/>',
 };
 function uiIcon(name, size = 16) {
   const p = _UI_ICON_PATHS[name];
@@ -1058,6 +1060,7 @@ function showView(name) {
     (name === 'browse' || name === 'ask') ? 'flex' : 'block';
   document.querySelector('main').classList.toggle('browse-open', name === 'browse');
   document.querySelector('main').classList.toggle('review-open', name === 'review');
+  document.querySelector('main').classList.toggle('decks-open', name === 'decks');
   const countsRow = document.getElementById('counts-row');
   if (countsRow) countsRow.style.display = name === 'review' ? 'flex' : 'none';
   _renderHeaderLangTabs();

@@ -1490,12 +1490,14 @@ body.ra-fullscreen-open #error-banner {
 
 #setup-modal-overlay,
 #all-start-modal-overlay,
+#story-choice-modal-overlay,
 #unfinished-modal-overlay {
   position: fixed; inset: 0;
   background: rgba(0,0,0,0.4);
   z-index: 100;
 }
 #all-start-modal,
+#story-choice-modal,
 #unfinished-modal {
   position: fixed;
   top: 50%; left: 50%;
@@ -1521,6 +1523,7 @@ body.ra-fullscreen-open #error-banner {
 }
 .all-start-option:hover { border-color: var(--accent, #4a7); }
 .all-start-option small { opacity: 0.7; }
+.story-choice-info { margin: 0; color: var(--muted); font-size: 14px; }
 .unf-group { display: flex; flex-direction: column; gap: 8px; }
 .unf-group-label {
   font-size: 12px;
@@ -2330,6 +2333,12 @@ a.news-source-line:hover {
 .tree-card, .filtered-tree-card { background: none; box-shadow: none; border-radius: 0; }
 .tree-card .tree-row, .filtered-tree-card .tree-row { background: transparent; }
 .tree-card .tree-parent:hover, .filtered-tree-card .tree-row:hover { background: var(--hover-bg); }
+/* #1817: minimal home list: only a sort icon on top, groups (All, each language
+   with its expanded decks) separated by a line. */
+.home-toolbar { display: flex; justify-content: flex-end; padding: 0 4px 4px; }
+.deck-sort-icon { border: none; padding: 4px 6px; display: inline-flex; align-items: center; }
+.home-group .tree-row:last-child { border-bottom: none; }
+.home-group + .home-group { border-top: 1px solid var(--border); }
 .filtered-name {
   font-size: 15px;
   font-weight: 700;

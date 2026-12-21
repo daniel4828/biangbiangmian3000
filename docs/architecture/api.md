@@ -69,7 +69,7 @@ POST /api/decks/{id}/toggle-all-suspension
 
 # 故事 & 语音（均支持可选 ?lang=）
 GET  /api/story/{deck_id}/{category}                 → 今日活跃故事（如无则生成）
-POST /api/story/{deck_id}/{category}/regenerate ；GET .../history ；GET .../count
+POST /api/story/{deck_id}/{category}/regenerate ；GET .../history ；GET .../count（返回 `count`/`has_story`/`generating`/`estimated_tokens`，以及 `today_sentences`：这些卡的词里已有今天故事句子的词数，#1817，前端据此询问「用今天的句子 / 新故事」）
 POST /api/story/{deck_id}/{category}/cancel          → 中止正在跑的生成（#828）；没有在跑返回 {cancelled:false}（不假装取消过）
 GET  /api/tts-file ；POST /api/preload-session/{deck_id}/{category}
 GET  /api/tts-progress/{deck_id}/{category} ；GET /api/story-progress/{deck_id}/{category}

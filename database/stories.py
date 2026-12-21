@@ -444,6 +444,27 @@ def get_latest_sentences_for_words(word_ids) -> dict[int, dict]:
         conn.close()
 
 
+def count_words_with_sentence_on(word_ids, date_str: str) -> int:
+    """How many distinct words of word_ids have a sentence in a story dated date_str (#1817)."""
+    ids = sorted({int(w) for w in word_ids if w is not None})
+    if not ids:
+        return 0
+    conn = get_db()
+    try:
+        row = conn.execute(
+            """SELECT COUNT(DISTINCT sw.word_id)
+               FROM story_sentence_words sw
+               JOIN story_sentences ss ON ss.id = sw.sentence_id
+               JOIN stories s ON s.id = ss.story_id
+               WHERE sw.word_id IN (SELECT value FROM json_each(?))
+                 AND ss.followup_word_id IS NULL
+                 AND s.date = ?""",
+            (json.dumps(ids), date_str)).fetchone()
+        return int(row[0])
+    finally:
+        conn.close()
+
+
 def get_today_story_gen_params(date_str: str, lang: str | None) -> dict | None:
     """gen_params of the newest real (non-'again') story of `date_str` in `lang`.
 

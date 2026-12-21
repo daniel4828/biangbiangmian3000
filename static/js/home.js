@@ -447,9 +447,11 @@ function renderDecks(decks) {
       const c = vd.counts;
       const total = (c.new || 0) + (c.learning || 0) + (c.review || 0);
       filteredHtml += `
+        <div class="home-group">
         <div class="filtered-row unfinished-entry" onclick="openUnfinishedModal()">
           <span class="filtered-name">${vd.name}</span>
           <span class="filtered-count">${total}</span>
+        </div>
         </div>`;
     }
   }
@@ -460,9 +462,10 @@ function renderDecks(decks) {
   }
   const deckSortMode = localStorage.getItem('deckSortMode') || 'name';
   const sortLabel = deckSortMode === 'due' ? 'Sort: Due ↓' : deckSortMode === 'name-desc' ? 'Sort: Z→A' : 'Sort: A→Z';
+  const sortToolbar = `<div class="home-toolbar"><button class="deck-sort-btn deck-sort-icon" onclick="toggleDeckSort()" title="${sortLabel}" aria-label="${sortLabel}">${uiIcon('sort', 16)}</button></div>`;
   let filteredSection = '';
   if (filteredHtml) {
-    filteredSection = `<div class="section-label section-label-row">Decks<button class="deck-sort-btn" onclick="toggleDeckSort()">${sortLabel}</button></div><div class="tree-card filtered-tree-card">${filteredHtml}</div>`;
+    filteredSection = `${sortToolbar}<div class="tree-card filtered-tree-card">${filteredHtml}</div>`;
   }
 
   // ── Regular Decks section ─────────────────────────────────────────────────
@@ -471,7 +474,7 @@ function renderDecks(decks) {
   const regularHtml = allDeck ? '' : renderDeckRows(regularDecks, 0, deckSortMode);
   let regularSection = '';
   if (regularHtml.trim()) {
-    regularSection = `<div class="section-label section-label-row">Decks<button class="deck-sort-btn" onclick="toggleDeckSort()">${sortLabel}</button></div><div class="tree-card">${regularHtml}</div>`;
+    regularSection = `${sortToolbar}<div class="tree-card">${regularHtml}</div>`;
   }
 
   // T62: first-use states. An account with no cards gets the empty state instead of
@@ -585,6 +588,7 @@ function _homeLanguageRows(allDeck, regularDecks) {
   // #1723: All asks first — new story, or reuse already generated sentences.
   const allClick = `openAllStartChoice(${multi}, ${allDeck.id}, '${groups[0]?.lang || 'zh'}')`;
   let html = `
+      <div class="home-group home-group-all">
       <div class="tree-row tree-parent">
         <span class="tree-toggle"></span>
         <span class="tree-name-wrap">
@@ -596,6 +600,7 @@ function _homeLanguageRows(allDeck, regularDecks) {
         <div class="cat-pills-row">${multi
           ? _allMultiCatPills(allDeck, groups)
           : (groups[0] ? _langPillsHtml(allDeck, groups[0], _HOME_LANG_LABELS[groups[0].lang] || _LANG_TAB_LABELS[groups[0].lang] || groups[0].lang) : '')}</div>
+      </div>
       </div>`;
 
   // ── One deck per language, expandable to that language's decks ──
@@ -609,7 +614,7 @@ function _homeLanguageRows(allDeck, regularDecks) {
     }
     const open = expanded.has(g.lang);
     const label = _HOME_LANG_LABELS[g.lang] || _LANG_TAB_LABELS[g.lang] || g.lang;
-    html += `
+    let groupHtml = `
       <div class="tree-row tree-parent home-lang-row" data-lang="${g.lang}">
         <span class="tree-toggle" onclick="toggleHomeLang('${g.lang}')">${uiIcon(open ? 'chevron-down' : 'chevron-right', 14)}</span>
         <span class="tree-name-wrap">
@@ -620,7 +625,8 @@ function _homeLanguageRows(allDeck, regularDecks) {
         <button class="gear-btn" onclick="event.stopPropagation();openLangQueueMix('${g.lang}')" title="Categories & queue mix" aria-label="Categories & queue mix">${uiIcon('gear', 18)}</button>
         <div class="cat-pills-row">${_langPillsHtml(allDeck, g, label)}</div>
       </div>`;
-    if (open) html += renderDeckRows(g.decks, 1, deckSortMode);
+    if (open) groupHtml += renderDeckRows(g.decks, 1, deckSortMode);
+    html += `<div class="home-group">${groupHtml}</div>`;
   }
   return html;
 }

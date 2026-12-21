@@ -1462,7 +1462,11 @@ def _generate_briefing_story_sentences(
 
 @router.get("/api/story/{deck_id}/{category}/count")
 def story_count(deck_id: int, category: str, lang: str | None = None):
-    """Return sentence count, whether a cached story exists today, and token estimate."""
+    """Return sentence count, whether a cached story exists today, and token estimate.
+
+    today_sentences: how many of the cards' words already have a sentence in a
+    story dated today (#1817) - the client offers "use today's sentences" then.
+    """
     today = database.anki_today().isoformat()
     lang = lang or database.get_deck_lang(deck_id)
     has_story = database.get_active_story(today, category, deck_id, lang=lang) is not None
@@ -1474,6 +1478,8 @@ def story_count(deck_id: int, category: str, lang: str | None = None):
         "has_story": has_story,
         "generating": generating,
         "estimated_tokens": ai.estimate_story_tokens(len(cards)),
+        "today_sentences": database.count_words_with_sentence_on(
+            [c["word_id"] for c in cards], today),
     }
 
 
