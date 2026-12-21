@@ -113,7 +113,27 @@ def test_stream_ok(popen):
     assert turn["threadId"] == "T1"
     assert "Hallo Welt" in turn["input"][0]["text"]
     assert turn["effort"] == "low"
+    assert "serviceTier" not in turn
     assert proc.killed and proc.stdin.closed
+
+
+def test_stream_fast_sets_service_tier_and_effort(popen):
+    proc = popen(_script())
+    list(codex_sub.stream("gpt-6-luna", MSGS, fast=True, effort="none"))
+    turn = proc.stdin.messages()[3]["params"]
+    assert turn["serviceTier"] == "priority"
+    assert turn["effort"] == "none"
+
+
+def test_build_args_service_tier():
+    args = codex_sub.build_args("codex", "/c", "/o", "gpt-6-luna", "none", service_tier="fast")
+    i = args.index('service_tier="fast"')
+    assert args[i - 1] == "-c"
+    assert args[-1] == "-"
+    plain = codex_sub.build_args("codex", "/c", "/o", "gpt-6-luna", "none")
+    assert not any("service_tier" in a for a in plain)
+    with pytest.raises(ValueError):
+        codex_sub.build_args("codex", "/c", "/o", "gpt-6-luna", "none", service_tier="x;y")
 
 
 def test_stream_turn_failed(popen):
@@ -189,6 +209,38 @@ def test_stream_api_uses_codex_stream(sub_mode, monkeypatch):
     assert logged[0]["model"] == "codex:gpt-6-luna"
     assert logged[0]["response"] == "ab"
     assert logged[0]["input_tokens"] == 3
+
+
+def test_stream_api_dictionary_requests_fast_tier(sub_mode, monkeypatch):
+    seen = []
+
+    def fake(model, messages, thinking=False, timeout=300, usage_out=None, **kw):
+        seen.append(kw)
+        yield "a"
+
+    monkeypatch.setattr(codex_sub, "stream", fake)
+    monkeypatch.setattr(database, "log_api_call", lambda **kw: None)
+    assert list(ai._stream_api("gpt-6-luna", MSGS, 100, "dictionary")) == ["a"]
+    assert list(ai._stream_api("gpt-6-luna", MSGS, 100, "story")) == ["a"]
+    assert seen[0]["fast"] is True
+    assert seen[0]["effort"] == ai._gpt_reasoning_effort("gpt-6-luna", False)
+    assert "fast" not in seen[1] and "effort" not in seen[1]
+
+
+def test_call_api_dictionary_chat_requests_fast_tier(sub_mode, monkeypatch):
+    seen = []
+
+    def fake(model, messages, thinking=False, timeout=300, **kw):
+        seen.append(kw)
+        return "{}", {}
+
+    monkeypatch.setattr(codex_sub, "complete", fake)
+    monkeypatch.setattr(database, "log_api_call", lambda **kw: None)
+    ai._call_api("gpt-6-luna", MSGS, 100, "dictionary_chat")
+    ai._call_api("gpt-6-luna", MSGS, 100, "story")
+    assert seen[0]["fast"] is True
+    assert seen[0]["effort"] == ai._gpt_reasoning_effort("gpt-6-luna", False)
+    assert "fast" not in seen[1]
 
 
 def test_stream_api_falls_back_when_codex_fails_early(sub_mode, monkeypatch):

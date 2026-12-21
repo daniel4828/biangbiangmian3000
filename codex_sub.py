@@ -3,6 +3,9 @@
 Ruft die `codex exec`-CLI auf. 🔴 `-m <model>` wird IMMER explizit übergeben:
 Codex' eigenes Standardmodell ist extrem teuer und darf nie greifen. Lehnt Codex
 das Modell ab, ist das ein Fehler — kein Wiederholen ohne `-m`.
+
+#1852: `fast=True` fordert die Codex-Schnellstufe an (exec: `-c service_tier="fast"`,
+app-server: `serviceTier: "priority"`); sie verbraucht mehr Abo-Kontingent.
 """
 import json
 import logging
@@ -52,11 +55,14 @@ def _env(bin_path: str) -> dict:
     return env
 
 
-def build_args(bin_path: str, cwd: str, out_file: str, model: str, effort: str) -> list:
+def build_args(bin_path: str, cwd: str, out_file: str, model: str, effort: str,
+               service_tier: str | None = None) -> list:
     if not model or not _SAFE_RE.match(model):
         raise ValueError(f"invalid codex model: {model!r}")
     if not effort or not _SAFE_RE.match(effort):
         raise ValueError(f"invalid codex effort: {effort!r}")
+    if service_tier and not _SAFE_RE.match(service_tier):
+        raise ValueError(f"invalid codex service tier: {service_tier!r}")
     args = [bin_path, "exec"]
     for f in CODEX_DISABLED_FEATURES:
         args += ["--disable", f]
@@ -72,8 +78,10 @@ def build_args(bin_path: str, cwd: str, out_file: str, model: str, effort: str) 
         "-o", out_file,
         "-m", model,
         "-c", f'model_reasoning_effort="{effort}"',
-        "-",
     ]
+    if service_tier:
+        args += ["-c", f'service_tier="{service_tier}"']
+    args.append("-")
     return args
 
 
@@ -122,15 +130,17 @@ def _build_prompt(messages: list) -> str:
 
 
 def complete(model: str, messages: list, thinking: bool = False,
-             timeout: float = 300) -> tuple[str, dict]:
+             timeout: float = 300, fast: bool = False,
+             effort: str | None = None) -> tuple[str, dict]:
     bin_path = codex_bin()
     if not bin_path:
         raise CodexError("codex CLI not found")
-    effort = "medium" if thinking else "low"
+    effort = effort or ("medium" if thinking else "low")
     prompt = _build_prompt(messages)
     with tempfile.TemporaryDirectory(prefix="bbm-codex-") as cwd:
         out_file = os.path.join(cwd, "answer.txt")
-        args = build_args(bin_path, cwd, out_file, model, effort)
+        args = build_args(bin_path, cwd, out_file, model, effort,
+                          service_tier="fast" if fast else None)
         try:
             proc = subprocess.run(args, input=prompt, cwd=cwd, capture_output=True,
                                   text=True, timeout=timeout, env=_env(bin_path))
@@ -173,8 +183,12 @@ def _send(proc, obj: dict) -> None:
 
 
 def stream(model: str, messages: list, thinking: bool = False, timeout: float = 300,
-           usage_out: dict | None = None, on_rate_limits=None):
+           usage_out: dict | None = None, on_rate_limits=None,
+           fast: bool = False, effort: str | None = None):
     """Echtes Streaming über `codex app-server`: yieldet Text-Deltas.
+
+    `fast` (#1852): Codex-Schnellstufe (`serviceTier: "priority"` im turn/start,
+    verbraucht mehr Abo-Kontingent); `effort` überschreibt die Reasoning-Stufe.
 
     Wirft CodexError bei jedem Fehler (auch leere Antwort). Beim Abbruch durch
     den Konsumenten wird der Prozess aufgeräumt.
@@ -184,7 +198,7 @@ def stream(model: str, messages: list, thinking: bool = False, timeout: float = 
     nicht ab (wird protokolliert)."""
     if not model or not _SAFE_RE.match(model):
         raise ValueError(f"invalid codex model: {model!r}")
-    effort = "medium" if thinking else "low"
+    effort = effort or ("medium" if thinking else "low")
     if not _SAFE_RE.match(effort):
         raise ValueError(f"invalid codex effort: {effort!r}")
     bin_path = codex_bin()
@@ -258,9 +272,12 @@ def stream(model: str, messages: list, thinking: bool = False, timeout: float = 
                     tid = (result.get("thread") or {}).get("id")
                     if not tid:
                         raise CodexError("codex thread/start returned no thread id")
-                    _send(proc, {"id": 3, "method": "turn/start", "params": {
+                    turn_params = {
                         "threadId": tid, "input": [{"type": "text", "text": prompt}],
-                        "effort": effort}})
+                        "effort": effort}
+                    if fast:
+                        turn_params["serviceTier"] = "priority"
+                    _send(proc, {"id": 3, "method": "turn/start", "params": turn_params})
                 continue
             if method == "item/agentMessage/delta":
                 d = params.get("delta")
