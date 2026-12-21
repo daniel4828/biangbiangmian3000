@@ -82,7 +82,7 @@ GET  /api/starred-sentences[?lang=&limit=]           → 全部加星句子，�
 GET  /api/story-prompt/{story_id}                    → 生成该故事的完整提示词（#697）；故事不存在 404
                                                        **不能**写成 /api/story/{id}/prompt——GET /api/story/{deck_id}/{category} 注册在前会把它当 category='prompt' 吃掉
 
-# 知识库 / 播客 / 有声书 / 信箱：已于 #1748 移除（/api/knowledge/*、/api/podcast/*、/api/audio/*、/api/mailbox/*、/save 全部删除；相关表由 `deploy/alte-daten-loeschen.sh` 删除，#1752）
+# 知识库 / 播客 / 有声书 / 信箱：已于 #1748 移除（/api/knowledge/*、/api/podcast/*、/api/audio/*、/api/mailbox/*、/save 全部删除；相关表已由一次性脚本 `deploy/alte-daten-loeschen.sh` 删除（2026-12-21 运行后脚本已删），#1752）
 GET  /api/translate-selftest[?lang=zh&text=]          → 翻译通道自检（#1142）：逐条通道各问一次，返回 {working:[通道名], results:[{transport,ok,ms,result|error,cooldown_seconds?}]}
                                                        翻译全线静音时开这个页面——拦截页标题就在 error 里；lang 非法 → 400
 POST /api/new-words                                   → body {text, lang?='zh', mode?='new'|'all'|'segments'} → {words:[{word,pinyin,definition_de,hsk}]}（#1006）；`segments` 只做分词，返回 `{words:[{word}]}`，不翻译、不查词条，非中文返回 `[]`（#1838）

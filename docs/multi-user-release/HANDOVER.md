@@ -36,7 +36,7 @@ See `TESTING.md`.
 ## Next actions
 1. Wait for the script output from the product owner; check it (every adoption line [OK], health, set valid).
 2. Finish #1750, PR, CI, merge (follow-ups after the release merge go through normal PRs; the product owner approved the release).
-3. After the switch: `deploy/bbm-chat-einrichten.sh` (Postbote), real-phone check, delete `deploy/multiuser-umstellung.sh` via PR (R13).
+3. After the switch: `deploy/bbm-chat-einrichten.sh` (Postbote), real-phone check, delete `deploy/multiuser-umstellung.sh` via PR (R13). Done 2026-12-21: the switch and `deploy/alte-daten-loeschen.sh` ran on production, both scripts deleted; `deploy/bbm-chat-einrichten.sh` also ran (room "🀄 BBM" created) and was deleted.
 
 ## Safety and release constraints
 No merge to `main`, deployment or live migration without explicit authorization from the product owner. This overrides R1/R3 in `CLAUDE.md`. Never use `data/srs.db` for tests.
