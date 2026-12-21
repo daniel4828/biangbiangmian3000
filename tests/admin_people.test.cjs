@@ -18,6 +18,7 @@ function load(account, extra = {}) {
   };
   const ctx = vm.createContext({
     window: { BBM_ACCOUNT: account }, document, console,
+    crypto: require('node:crypto').webcrypto,
     api: () => new Promise(() => {}),
     KEYMAP_SCOPE_GROUPS: [], KEYMAP_ACTIONS: [], KEYMAP_DEFAULTS: {}, _keymap: {},
     _keyLabel: k => String(k), _key: () => null,
@@ -95,6 +96,54 @@ test('invitation link shown after create', async () => {
   assert.ok(body.innerHTML.includes('value="https://x.example/invite/tok&quot;en"'));
   assert.ok(body.innerHTML.includes('Copy'));
   assert.ok(body.innerHTML.includes('expires in 7 days'));
+});
+
+test('create account: link shown escaped, fields reset', async () => {
+  const calls = [];
+  const ctx = load(ADMIN, {
+    api: async (method, url, body) => {
+      calls.push([method, url, body]);
+      if (method === 'POST') {
+        return { account: { username: '<b>ben</b>' }, link: 'https://x.example/login#u=ben&p="x&v=1' };
+      }
+      return { accounts: [] };
+    },
+  });
+  const body = { innerHTML: '' };
+  ctx.__els['people-create-body'] = body;
+  vm.runInContext(`_people.newName = ' ben '; _people.newPassword = 'long enough pw';`, ctx);
+  await vm.runInContext('createPeopleAccount()', ctx);
+  const post = calls.find(c => c[0] === 'POST');
+  assert.equal(JSON.stringify(post),
+    JSON.stringify(['POST', '/api/admin/accounts', { username: 'ben', password: 'long enough pw' }]));
+  assert.ok(body.innerHTML.includes('value="https://x.example/login#u=ben&amp;p=&quot;x&amp;v=1"'));
+  assert.ok(body.innerHTML.includes('Link for &lt;b&gt;ben&lt;/b&gt;.'));
+  assert.equal(vm.runInContext('_people.newName', ctx), '');
+  assert.ok(!body.innerHTML.includes('long enough pw'));
+  assert.notEqual(vm.runInContext('_people.newPassword', ctx), 'long enough pw');
+});
+
+test('create account error keeps typed values and escapes the message', async () => {
+  const ctx = load(ADMIN, { api: async () => { throw new Error('<taken>'); } });
+  const body = { innerHTML: '' };
+  ctx.__els['people-create-body'] = body;
+  vm.runInContext(`_people.newName = 'b"en'; _people.newPassword = 'typed password';`, ctx);
+  await vm.runInContext('createPeopleAccount()', ctx);
+  assert.ok(body.innerHTML.includes('&lt;taken&gt;'));
+  assert.ok(body.innerHTML.includes('value="b&quot;en"'));
+  assert.ok(body.innerHTML.includes('value="typed password"'));
+  assert.ok(!body.innerHTML.includes('people-created-link'));
+});
+
+test('suggested password: 12 characters from the alphabet', () => {
+  const ctx = load(ADMIN);
+  const html = vm.runInContext('_peopleCreateHtml()', ctx);
+  const pw = vm.runInContext('_people.newPassword', ctx);
+  assert.match(pw, /^[abcdefghjkmnpqrstuvwxyz23456789K]{12}$/);
+  assert.ok(html.includes(`value="${pw}"`));
+  vm.runInContext(`_people.newPassword = '';`, ctx);
+  vm.runInContext('_peopleCreateHtml()', ctx);
+  assert.equal(vm.runInContext('_people.newPassword', ctx), '');  // emptied stays empty
 });
 
 test('server error detail shown inline, escaped', async () => {

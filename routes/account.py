@@ -5,8 +5,9 @@ single-user /login stays in main.py and delegates to login_form/login_submit
 below when MULTI_USER is on). Business rules live in auth.py, control-database
 SQL in database/accounts.py, request authentication in web_auth.py.
 
-Server-rendered pages escape every inserted value. Tokens only ever appear in
-URLs handed to the user once; they are never logged.
+Server-rendered pages escape every inserted value. Tokens (and the password in
+an admin's account link) only ever appear in URLs handed out once; they are
+never logged.
 """
 import collections
 import html
@@ -407,8 +408,21 @@ class AdminBody(BaseModel):
     is_admin: bool
 
 
+class AccountBody(BaseModel):
+    username: str
+    password: str
+
+
 def _link(request: Request, path: str, token: str) -> str:
     return web_auth.public_base_url(request) + f"{path}/{token}"
+
+
+def _login_link(request: Request, username: str, password: str) -> str:
+    # The credentials go in the fragment: browsers never send it to the server,
+    # so it stays out of server and proxy logs. The trailing "&v=1" keeps the
+    # link ending in an alphanumeric: chat apps cut trailing "." etc. off links.
+    return (web_auth.public_base_url(request)
+            + f"/login#u={quote(username, safe='')}&p={quote(password, safe='')}&v=1")
 
 
 def _admin_view(a: dict) -> dict:
@@ -436,6 +450,15 @@ def _invitation_view(inv: dict, now: int) -> dict:
 @admin_router.get("/accounts")
 def admin_accounts():
     return {"accounts": [_admin_view(a) for a in accounts_db.list_accounts()]}
+
+
+@admin_router.post("/accounts")
+def admin_create_account(body: AccountBody, request: Request):
+    me = _me(request)
+    account = auth.create_account(
+        username=body.username.strip(), password=body.password, created_by=me["id"])
+    return {"account": _admin_view(account),
+            "link": _login_link(request, account["username"], body.password)}
 
 
 @admin_router.post("/invitations")

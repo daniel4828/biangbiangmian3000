@@ -301,6 +301,24 @@ def insert_owner(*, account_id, username, username_key, display_name,
     return _account(row)
 
 
+def insert_member(*, account_id, username, username_key, display_name,
+                  password_hash, db_path, files_root, created_by, now=None) -> dict:
+    """Create a regular account on behalf of an admin (`created_by`)."""
+    now = _now(now)
+    with transaction() as conn:
+        _insert_account(
+            conn, account_id=account_id, username=username,
+            username_key=username_key, display_name=display_name,
+            password_hash=password_hash, is_admin=False, is_owner=False,
+            db_path=db_path, files_root=files_root, now=now,
+        )
+        _audit(conn, now, created_by, "account_created", account_id)
+        row = conn.execute(
+            f"SELECT {_PUBLIC_COLS} FROM accounts WHERE id=?", (account_id,)
+        ).fetchone()
+    return _account(row)
+
+
 def get_account(account_id: str) -> dict | None:
     with reader() as conn:
         row = conn.execute(

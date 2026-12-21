@@ -217,6 +217,22 @@ def accept_invitation(*, token: str, username: str, password: str,
     )
 
 
+def create_account(*, username: str, password: str, created_by: str,
+                   display_name: str = "", now: int | None = None) -> dict:
+    """Create a member account directly (admin). The learning DB is NOT created
+    here: web_auth's middleware creates it on the first request."""
+    name = validate_username(username)
+    validate_password(password, name)
+    account_id = _new_id()
+    db_path, files_root = _account_paths(account_id)
+    return accounts.insert_member(
+        account_id=account_id, username=name, username_key=username_key(name),
+        display_name=_display_name(display_name, name),
+        password_hash=_hasher.hash(password),
+        db_path=db_path, files_root=files_root, created_by=created_by, now=now,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Login and sessions
 # ---------------------------------------------------------------------------

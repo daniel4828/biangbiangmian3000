@@ -6,7 +6,7 @@
 
 ```
 # 账号（仅 MULTI_USER=1；否则全部 404）。错误：{code, detail}，AuthError.code → 400/403/404/409/429
-GET/POST /login ；POST /logout                       → 表单登录 / 注销（撤销会话、清 Cookie）
+GET/POST /login ；POST /logout                       → 表单登录 / 注销（撤销会话、清 Cookie）；登录页从 URL fragment `#u=…&p=…` 预填用户名和密码并立即清掉 fragment，不自动提交（#1858）
 GET/POST /invite/{token}                             → 接受邀请（用户名、显示名、密码两次）→ 建账号和库 → 登录
 GET/POST /recover/{token}                            → 找回：设新密码，撤销全部会话
 GET    /api/account                                  → {multi_user:true, id, username, display_name, is_admin, is_owner}；单用户模式 200 {multi_user:false}（T42）。所有 /api/* 响应默认带 Cache-Control: no-store；POST /logout 带 Clear-Site-Data
@@ -22,6 +22,7 @@ GET    /api/admin/quota                              → {members_use_subscripti
 POST   /api/admin/quota-requests/{id}/approve ；…/deny → {request}（仅 owner，非 owner 管理员 403，免得管理员给自己加份额；批准 = 当天 +MEMBER_CODEX_GRANT_PCT；幂等，已决定的原样返回；未知/过期 404；写审计 quota_approved/quota_denied）
 PUT    /api/admin/settings/members-use-subscription {enabled} → {members_use_subscription}（仅 owner；控制库设置，默认开；写审计）
 POST   /api/admin/invitations {note} → {invitation, link}（链接只返回一次）；GET /api/admin/invitations ；DELETE /api/admin/invitations/{id}
+POST   /api/admin/accounts {username,password} → {account, link}（#1858）：管理员直接建成员账号；link 是 `<base>/login#u=…&p=…&v=1`，账号密码放在 fragment 里（浏览器不发给服务器，不进日志；`&v=1` 防止聊天软件截掉末尾标点），只返回一次；用户名重复 409、弱密码/用户名不合法 400、非管理员 403；写审计 account_created；密码不记日志
 POST   /api/admin/accounts/{id}/disable|enable ；POST /api/admin/accounts/{id}/admin {is_admin}
 POST   /api/admin/accounts/{id}/recovery → {link, expires_in}（对 owner 只有 owner 自己能做）
 GET    /sw.js                                        → Service Worker 脚本（member；application/javascript，Cache-Control: no-cache；#1826，见 browser-cache.md）

@@ -5,8 +5,9 @@ Everything runs against isolated databases in tmp_path: the control database
 synthetic owner database. Legacy single-user behaviour is covered by
 tests/test_auth.py, which stays unchanged.
 """
+import json
 import logging
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -299,6 +300,48 @@ def test_owner_protected_and_admin_rules(world, alice, ben):
     r = ben.post(f"/api/admin/accounts/{ben_id}/admin", json={"is_admin": False}, headers=ORIGIN)
     assert r.status_code == 200
     assert ben.get("/api/admin/accounts").status_code == 403  # takes effect at once
+
+
+# --- admin creates accounts (#1858) ---------------------------------------------
+
+def create_account(client, username, password, headers=ORIGIN):
+    return client.post("/api/admin/accounts",
+                       json={"username": username, "password": password}, headers=headers)
+
+
+def test_admin_creates_account_with_login_link(world, alice, caplog):
+    password = "a+b &c#d%=ü."
+    with caplog.at_level(logging.DEBUG):
+        r = create_account(alice, " carl ", password)
+        assert r.status_code == 200, r.text
+        link = r.json()["link"]
+        parts = urlsplit(link)
+        assert parts.path == "/login" and parts.query == ""
+        assert parse_qs(parts.fragment) == {"u": ["carl"], "p": [password], "v": ["1"]}
+        assert link.endswith("&v=1")
+        carl = logged_in("carl", password)
+        assert carl.get("/api/decks").status_code == 200
+        assert carl.get("/api/account").json()["is_admin"] is False
+    assert r.json()["account"]["username"] == "carl"
+    assert r.json()["account"]["is_admin"] is False
+    audit = alice.get("/api/admin/audit").json()["audit"]
+    assert "account_created" in {e["action"] for e in audit}
+    assert password not in json.dumps(audit, ensure_ascii=False)
+    assert password not in caplog.text
+
+
+def test_admin_create_account_errors(world, alice, ben):
+    r = create_account(alice, "BEN", PW3)
+    assert r.status_code == 409 and r.json()["code"] == "username_taken"
+    r = create_account(alice, "carl", "short")
+    assert r.status_code == 400 and r.json()["code"] == "weak_password"
+    r = create_account(alice, "c<x>", PW3)
+    assert r.status_code == 400 and r.json()["code"] == "invalid_username"
+    assert create_account(ben, "carl", PW3).status_code == 403
+    assert create_account(alice, "carl", PW3, headers={}).status_code == 403
+    r = create_account(alice, "carl", PW3, headers={"Origin": "http://evil.example"})
+    assert r.status_code == 403 and r.json()["code"] == "csrf"
+    assert accounts.get_account_by_key("carl") is None
 
 
 # --- CSRF / public paths / unauthenticated ------------------------------------

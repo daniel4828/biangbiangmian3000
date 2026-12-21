@@ -17,6 +17,7 @@ function load(account) {
   };
   const ctx = vm.createContext({
     window: { BBM_ACCOUNT: account }, document, console,
+    crypto: require('node:crypto').webcrypto,  // People page suggests a password
     api: () => new Promise(() => {}),  // never answers: loaders stay "Loading…"
     KEYMAP_SCOPE_GROUPS: [], KEYMAP_ACTIONS: [], KEYMAP_DEFAULTS: {}, _keymap: {},
     _keyLabel: k => String(k), _key: () => null,
