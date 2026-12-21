@@ -338,6 +338,24 @@ class TestNewWords:
             client.post("/api/new-words", json={"text": "un chat", "lang": "fr"})
         assert m.call_args[0] == ("un chat", "fr")
 
+    def test_segments_mode_is_fast_and_untranslated(self, populated_db, monkeypatch):
+        """#1838: boundaries only — the translator must never be touched."""
+        import zh_annotate
+
+        def boom(*a, **kw):
+            raise AssertionError("segments mode must not translate")
+        monkeypatch.setattr(zh_annotate, "_gloss_de_many", boom)
+
+        r = client.post("/api/new-words",
+                        json={"text": "我们今天去学校。", "lang": "zh", "mode": "segments"})
+        assert r.status_code == 200
+        words = r.json()["words"]
+        assert words and all(set(w) == {"word"} for w in words)
+
+        r = client.post("/api/new-words",
+                        json={"text": "un chat noir", "lang": "fr", "mode": "segments"})
+        assert r.json() == {"words": []}
+
     def test_empty_text_is_not_an_error(self, populated_db):
         """A card can be on screen before its sentence has loaded."""
         with patch("annotate.annotate_summary") as m:

@@ -74,3 +74,18 @@ def all_words(text: str, lang: str) -> list[dict]:
     except Exception as e:
         logger.warning("annotate: all_words dispatch failed for lang=%s — %s", lang, e)
     return []
+
+
+def segment_words(text: str, lang: str) -> list[dict]:
+    """Word boundaries only, no glosses (#1838). Only Chinese needs the server
+    (jieba); for other languages the client's letter-run split is already
+    exact, so the answer is []. Never raises."""
+    if not text or not text.strip():
+        return []
+    try:
+        if languages.get_lang_config(lang).get("annotator") == "zh":
+            import zh_annotate
+            return zh_annotate.segment_words(text)
+    except Exception as e:
+        logger.warning("annotate: segment_words dispatch failed for lang=%s — %s", lang, e)
+    return []

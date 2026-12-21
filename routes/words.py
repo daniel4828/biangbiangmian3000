@@ -61,7 +61,7 @@ def delete_known_word(word: str, lang: str = "zh"):
 class NewWordsRequest(BaseModel):
     text: str
     lang: str = "zh"
-    mode: str = "new"   # "new" | "all" (#1018)
+    mode: str = "new"   # "new" | "all" | "segments"
 
 
 @router.post("/api/new-words")
@@ -83,10 +83,16 @@ def new_words(body: NewWordsRequest):
     mode="all" (#1018): every word of the text gets a gloss, not just the
     ones Daniel doesn't know yet — the "show every gloss" gesture (#996)
     extended past the new-word table. Same never-raises contract via
-    annotate.all_words()."""
+    annotate.all_words().
+
+    mode="segments" (#1838): word boundaries only ({word} per item), no
+    glosses, no entry lookup — fast, so the listening hint can place the word
+    before the blank without waiting for mode="all"."""
     text = (body.text or "").strip()
     if not text:
         return {"words": []}
+    if body.mode == "segments":
+        return {"words": annotate.segment_words(text, body.lang)}
     if body.mode == "all":
         return {"words": _with_entry_ids(annotate.all_words(text, body.lang), body.lang)}
     _, words = annotate.annotate_summary(text, body.lang)

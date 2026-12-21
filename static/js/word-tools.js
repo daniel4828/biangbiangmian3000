@@ -322,6 +322,30 @@ function _fetchAllWords(text, lang) {
   return promise;
 }
 
+// Segmentation-only list (#1838): no glosses, so it lands long before the
+// mode='all' answer. The listening hint only needs the word boundaries.
+let _segWordsCache = new Map();
+let _segWordsResolved = new Map();
+
+function _segWordsSync(text, lang) { return _segWordsResolved.get(_allWordsKey(text, lang)); }
+
+function _fetchSegWords(text, lang) {
+  const key = _allWordsKey(text, lang);
+  if (_segWordsCache.has(key)) return _segWordsCache.get(key);
+  const promise = api('POST', '/api/new-words', { text, lang, mode: 'segments' })
+    .then(r => {
+      const words = r.words || [];
+      _segWordsResolved.set(key, words);
+      return words;
+    })
+    .catch(() => {
+      _segWordsResolved.set(key, []);
+      return [];
+    });
+  _segWordsCache.set(key, promise);
+  return promise;
+}
+
 // Second pass: wraps whatever text in `root` is NOT already inside a
 // .tap-word span (the new-word pass above already claimed those — re-matching
 // them would double the translation into the hidden gloss text it left
