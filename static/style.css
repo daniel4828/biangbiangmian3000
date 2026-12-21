@@ -6705,106 +6705,29 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
   header #header-search-input { font-size: 16px; }
 }
 
-/* Inline sentence chat (#1362) — opens under the card toggle bar, no overlay */
-.sentence-chat {
-  margin: 8px 0;
-  padding: 10px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  color: var(--text);
-  animation: sc-open 0.18s ease-out;
-}
-.sentence-chat[hidden] { display: none; }
-@keyframes sc-open {
-  from { opacity: 0; transform: translateY(-6px); }
-  to { opacity: 1; transform: none; }
-}
-.sentence-chat-log {
-  position: relative; /* offsetParent for scrolling an answer's top into view */
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 50vh;
-  overflow-y: auto;
-}
-.sentence-chat-log:not(:empty) { margin-bottom: 10px; }
-.sc-msg {
-  max-width: 88%;
-  padding: 8px 12px;
-  border-radius: 12px;
+/* "Why this tense?" note (#1840) — short plain text under the card toggle
+   bar. In the flow, so it only pushes what's below it down. Not a chat. */
+.tense-note {
+  margin: 6px 0 10px;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid color-mix(in srgb, var(--primary) 45%, var(--border));
   font-size: 14px;
   line-height: 1.55;
-  white-space: pre-wrap;
+  color: var(--text);
+  text-align: left;
   overflow-wrap: anywhere;
+  animation: tense-note-open 0.18s ease-out;
 }
-.sc-msg.sc-user {
-  align-self: flex-end;
-  background: color-mix(in srgb, var(--primary) 18%, var(--card));
-  border: 1px solid color-mix(in srgb, var(--primary) 40%, var(--border));
+.tense-note[hidden] { display: none; }
+.tense-note.tense-note-pending { color: var(--muted); }
+.tense-note.tense-note-error { color: var(--again); }
+.tense-note p { margin: 0; }
+.tense-note p + p { margin-top: 6px; }
+.tense-note ul { margin: 2px 0; padding-left: 20px; }
+@keyframes tense-note-open {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-.sc-msg.sc-ai {
-  align-self: flex-start;
-  white-space: normal;
-  background: var(--bg);
-  border: 1px solid var(--border);
-}
-.sc-msg.sc-pending {
-  align-self: flex-start;
-  background: var(--bg);
-  color: var(--muted);
-}
-.sc-msg.sc-error {
-  align-self: flex-start;
-  color: var(--again);
-  border: 1px solid var(--again);
-  background: var(--bg);
-}
-.sentence-chat-quick { margin-bottom: 8px; }
-.sentence-chat-quick button {
-  padding: 6px 12px;
-  min-height: 36px;
-  font-size: 13px;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  cursor: pointer;
-}
-.sentence-chat-quick button:disabled { opacity: 0.45; cursor: default; }
-.sentence-chat-row {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
-}
-#sentence-chat-input {
-  flex: 1;
-  min-width: 0;
-  padding: 10px 12px;
-  min-height: 44px;
-  font-size: 16px; /* iOS: no zoom on focus */
-  font-family: inherit;
-  resize: vertical;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-}
-#sentence-chat-input:focus { outline: none; border-color: var(--primary); }
-#sentence-chat-input:disabled { opacity: 0.6; }
-#sentence-chat-send {
-  flex: 0 0 auto;
-  padding: 0 18px;
-  min-height: 44px;
-  font-size: 15px;
-  font-weight: 700;
-  background: var(--primary);
-  color: var(--on-primary, #fff);
-  border: none;
-  border-radius: 10px;
-  cursor: pointer;
-}
-#sentence-chat-send:disabled { opacity: 0.45; cursor: default; }
 
 /* Settings → Ask AI */
 .sentence-prompt-textarea {
@@ -6827,9 +6750,9 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
   white-space: pre-wrap;
   color: var(--text);
 }
-.sc-msg.sc-ai p, .sentence-test-answer p { margin: 0; }
-.sc-msg.sc-ai ul, .sentence-test-answer ul { margin: 2px 0; padding-left: 20px; }
-.sc-msg.sc-ai code, .sentence-test-answer code { font-size: 0.92em; padding: 0 3px; border-radius: 4px; background: var(--card); }
+.sentence-test-answer p { margin: 0; }
+.sentence-test-answer ul { margin: 2px 0; padding-left: 20px; }
+.sentence-test-answer code { font-size: 0.92em; padding: 0 3px; border-radius: 4px; background: var(--card); }
 .sentence-test-answer.sq-error { color: var(--again); }
 
 #sync-modal-overlay {
