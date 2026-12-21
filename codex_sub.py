@@ -28,6 +28,13 @@ CODEX_DISABLED_FEATURES = (
     "sleep_tool", "memories",
 )
 
+# #1856: Isolierter app-server-Thread — ersetzt Codex' Standard-Agentenprompt (~40 KB)
+# und die eingebauten Werkzeugdefinitionen durch zwei kurze Texte.
+ISOLATED_BASE_INSTRUCTIONS = (
+    "You are a text-only dictionary backend. You have no tools and no workspace. "
+    "Answer the user's message directly, exactly in the format it asks for.")
+ISOLATED_DEVELOPER_INSTRUCTIONS = "Output only the requested answer, nothing else."
+
 _SAFE_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _PROD_BIN = "/opt/node26/bin/codex"
 
@@ -184,11 +191,13 @@ def _send(proc, obj: dict) -> None:
 
 def stream(model: str, messages: list, thinking: bool = False, timeout: float = 300,
            usage_out: dict | None = None, on_rate_limits=None,
-           fast: bool = False, effort: str | None = None):
+           fast: bool = False, effort: str | None = None, isolated: bool = False):
     """Echtes Streaming über `codex app-server`: yieldet Text-Deltas.
 
     `fast` (#1852): Codex-Schnellstufe (`serviceTier: "priority"` im turn/start,
     verbraucht mehr Abo-Kontingent); `effort` überschreibt die Reasoning-Stufe.
+    `isolated` (#1856): isolierter Thread ohne Agentenprompt/Werkzeuge (experimentelle
+    API); lehnt codex ihn ab, folgt im selben Prozess ein normales thread/start.
 
     Wirft CodexError bei jedem Fehler (auch leere Antwort). Beim Abbruch durch
     den Konsumenten wird der Prozess aufgeräumt.
@@ -228,8 +237,16 @@ def stream(model: str, messages: list, thinking: bool = False, timeout: float = 
 
         threading.Thread(target=_reader, daemon=True).start()
 
-        _send(proc, {"id": 1, "method": "initialize",
-                     "params": {"clientInfo": {"name": "biangbiangmian3000", "version": "1"}}})
+        init_params: dict = {"clientInfo": {"name": "biangbiangmian3000", "version": "1"}}
+        if isolated:
+            init_params["capabilities"] = {"experimentalApi": True}
+        _send(proc, {"id": 1, "method": "initialize", "params": init_params})
+
+        def _start_thread_normal():
+            _send(proc, {"id": 2, "method": "thread/start", "params": {
+                "model": model, "ephemeral": True, "sandbox": "read-only",
+                "approvalPolicy": "never", "cwd": tmp.name}})
+
         tid = None
         deltas = 0
         last_usage: dict = {}
@@ -257,6 +274,10 @@ def stream(model: str, messages: list, thinking: bool = False, timeout: float = 
             if "error" in msg and "method" not in msg:
                 err = msg["error"]
                 detail = err.get("message") if isinstance(err, dict) else err
+                if msg.get("id") == 20:
+                    logger.warning("codex isolated thread/start refused (%s) — retrying without isolation", detail)
+                    _start_thread_normal()
+                    continue
                 raise CodexError(f"codex JSON-RPC error: {detail}")
             method = msg.get("method")
             params = msg.get("params") or {}
@@ -265,10 +286,16 @@ def stream(model: str, messages: list, thinking: bool = False, timeout: float = 
                 result = msg.get("result") or {}
                 if rid == 1:
                     _send(proc, {"method": "initialized"})
-                    _send(proc, {"id": 2, "method": "thread/start", "params": {
-                        "model": model, "ephemeral": True, "sandbox": "read-only",
-                        "approvalPolicy": "never", "cwd": tmp.name}})
-                elif rid == 2:
+                    if isolated:
+                        _send(proc, {"id": 20, "method": "thread/start", "params": {
+                            "model": model, "ephemeral": True, "approvalPolicy": "never",
+                            "sandbox": "read-only",
+                            "baseInstructions": ISOLATED_BASE_INSTRUCTIONS,
+                            "developerInstructions": ISOLATED_DEVELOPER_INSTRUCTIONS,
+                            "isolatedDynamicTools": True, "environments": []}})
+                    else:
+                        _start_thread_normal()
+                elif rid in (2, 20):
                     tid = (result.get("thread") or {}).get("id")
                     if not tid:
                         raise CodexError("codex thread/start returned no thread id")

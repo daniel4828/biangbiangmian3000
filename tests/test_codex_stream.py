@@ -114,7 +114,49 @@ def test_stream_ok(popen):
     assert "Hallo Welt" in turn["input"][0]["text"]
     assert turn["effort"] == "low"
     assert "serviceTier" not in turn
+    assert "capabilities" not in sent[0]["params"]
     assert proc.killed and proc.stdin.closed
+
+
+def test_stream_isolated_thread_start(popen):
+    lines = [_j(id=20, result={"thread": {"id": "T1"}}) if '"id": 2,' in l else l
+             for l in _script()]
+    proc = popen(lines)
+    out = list(codex_sub.stream("gpt-6-luna", MSGS, isolated=True))
+    assert out == ["Hal", "lo"]
+    sent = proc.stdin.messages()
+    assert [m.get("method") for m in sent] == ["initialize", "initialized", "thread/start", "turn/start"]
+    assert sent[0]["params"]["capabilities"]["experimentalApi"] is True
+    p = sent[2]["params"]
+    assert sent[2]["id"] == 20
+    assert p["isolatedDynamicTools"] is True
+    assert p["environments"] == []
+    assert p["baseInstructions"] == codex_sub.ISOLATED_BASE_INSTRUCTIONS
+    assert p["developerInstructions"]
+    assert "cwd" not in p
+    assert sent[3]["params"]["threadId"] == "T1"
+
+
+def test_stream_isolated_refused_falls_back(popen):
+    lines = [
+        _j(id=1, result={}),
+        _j(id=20, error={"message": "nope"}),
+        _j(id=2, result={"thread": {"id": "T1"}}),
+        _j(id=3, result={}),
+        _j(method="item/agentMessage/delta", params={"delta": "Hal"}),
+        _j(method="item/agentMessage/delta", params={"delta": "lo"}),
+        _j(method="thread/tokenUsage/updated", params={"tokenUsage": {"last": {
+            "inputTokens": 7, "cachedInputTokens": 2, "outputTokens": 4}}}),
+        _j(method="turn/completed", params={"turn": {"status": "completed", "error": None}}),
+    ]
+    proc = popen(lines)
+    out = list(codex_sub.stream("gpt-6-luna", MSGS, isolated=True))
+    assert out == ["Hal", "lo"]
+    starts = [m for m in proc.stdin.messages() if m.get("method") == "thread/start"]
+    assert len(starts) == 2
+    assert starts[0]["params"]["isolatedDynamicTools"] is True
+    assert "isolatedDynamicTools" not in starts[1]["params"]
+    assert "cwd" in starts[1]["params"]
 
 
 def test_stream_fast_sets_service_tier_and_effort(popen):
@@ -223,24 +265,37 @@ def test_stream_api_dictionary_requests_fast_tier(sub_mode, monkeypatch):
     assert list(ai._stream_api("gpt-6-luna", MSGS, 100, "dictionary")) == ["a"]
     assert list(ai._stream_api("gpt-6-luna", MSGS, 100, "story")) == ["a"]
     assert seen[0]["fast"] is True
+    assert seen[0]["isolated"] is True
     assert seen[0]["effort"] == ai._gpt_reasoning_effort("gpt-6-luna", False)
     assert "fast" not in seen[1] and "effort" not in seen[1]
 
 
 def test_call_api_dictionary_chat_requests_fast_tier(sub_mode, monkeypatch):
-    seen = []
+    stream_seen = []
+    complete_seen = []
 
-    def fake(model, messages, thinking=False, timeout=300, **kw):
-        seen.append(kw)
+    def fake_stream(model, messages, thinking=False, timeout=300, usage_out=None, **kw):
+        stream_seen.append(kw)
+        if usage_out is not None:
+            usage_out.update({"input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1})
+        yield "{"
+        yield "}"
+
+    def fake_complete(model, messages, thinking=False, timeout=300, **kw):
+        complete_seen.append(kw)
         return "{}", {}
 
-    monkeypatch.setattr(codex_sub, "complete", fake)
+    monkeypatch.setattr(codex_sub, "stream", fake_stream)
+    monkeypatch.setattr(codex_sub, "complete", fake_complete)
     monkeypatch.setattr(database, "log_api_call", lambda **kw: None)
-    ai._call_api("gpt-6-luna", MSGS, 100, "dictionary_chat")
+    assert ai._call_api("gpt-6-luna", MSGS, 100, "dictionary_chat") == "{}"
     ai._call_api("gpt-6-luna", MSGS, 100, "story")
-    assert seen[0]["fast"] is True
-    assert seen[0]["effort"] == ai._gpt_reasoning_effort("gpt-6-luna", False)
-    assert "fast" not in seen[1]
+    assert len(stream_seen) == 1
+    assert stream_seen[0]["fast"] is True
+    assert stream_seen[0]["isolated"] is True
+    assert stream_seen[0]["effort"] == ai._gpt_reasoning_effort("gpt-6-luna", False)
+    assert len(complete_seen) == 1
+    assert "fast" not in complete_seen[0] and "isolated" not in complete_seen[0]
 
 
 def test_stream_api_falls_back_when_codex_fails_early(sub_mode, monkeypatch):

@@ -268,7 +268,7 @@ _CODEX_FAST_PURPOSES = frozenset({"dictionary", "dictionary_chat", "dictionary_c
 def _codex_fast_kwargs(model: str, purpose: str, thinking: bool) -> dict:
     if thinking or purpose not in _CODEX_FAST_PURPOSES:
         return {}
-    return {"fast": True, "effort": _gpt_reasoning_effort(model, False)}
+    return {"fast": True, "effort": _gpt_reasoning_effort(model, False), "isolated": True}
 
 
 def _call_codex(model: str, messages: list, max_tokens: int, purpose: str,
@@ -281,9 +281,19 @@ def _call_codex(model: str, messages: list, max_tokens: int, purpose: str,
     # raised here and is NOT caught below (no fallback to the paid API).
     codex_quota.check_quota()
     t0 = time.time()
+    fast_kw = _codex_fast_kwargs(model, purpose, thinking)
     try:
-        text, usage = codex_sub.complete(model, messages, thinking, timeout=150,
-                                          **_codex_fast_kwargs(model, purpose, thinking))
+        if fast_kw:
+            # #1856: exec kann keinen isolierten Thread, darum auch nicht-streamende
+            # Wörterbuch-Aufrufe über app-server (Deltas einsammeln).
+            usage: dict = {}
+            stream_kwargs = ({"on_rate_limits": codex_quota.note_rate_limits}
+                             if account_context.multi_user_enabled() else {})
+            text = "".join(codex_sub.stream(model, messages, thinking, timeout=150,
+                                            usage_out=usage, **stream_kwargs,
+                                            **fast_kw)).strip()
+        else:
+            text, usage = codex_sub.complete(model, messages, thinking, timeout=150)
     except (codex_sub.CodexError, ValueError) as e:
         logger.warning("[codex:%s] subscription call failed (%s) — falling back to API (purpose=%s)",
                        model, e, log_privacy.safe_purpose(purpose))
