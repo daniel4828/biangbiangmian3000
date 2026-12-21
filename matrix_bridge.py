@@ -7,7 +7,7 @@ via codex_quota.decide_request. Everything here is a no-op when not configured;
 the owner can always decide in the app instead.
 
 Environment variables (documented here, mirrored in docs/architecture/config.md):
-  BBM_MATRIX_TOKEN   access token of the bot user @bbm (written by deploy/bbm-chat-einrichten.sh)
+  BBM_MATRIX_TOKEN   access token of the bot user @bbm (written to .env by the one-off deploy/bbm-chat-einrichten.sh, run 2026-12-21 and deleted)
   BBM_MATRIX_ROOM    room id of the private chat "BBM"
   BBM_MATRIX_URL     Synapse base URL (default http://127.0.0.1:8008)
   BBM_MATRIX_DANIEL  Matrix id whose messages count as decisions (default @daniel:danielschreiber.eu)

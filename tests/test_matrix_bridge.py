@@ -1,13 +1,10 @@
 """Matrix bridge (T66): parsing, polling, texts, transaction ids. No network."""
-import os
-import re
 import urllib.parse
 
 import pytest
 
 import matrix_bridge as mb
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DANIEL = "@daniel:danielschreiber.eu"
 
 
@@ -295,17 +292,3 @@ def test_grant_from_decide_result_in_confirmation(fake):
     fake.msg(5, "ok")
     mb.poll_once(lambda rid, st: {"grant_pct": 15})
     assert fake.sent[0][1] == "✅ Anna: +15 % für heute."
-
-
-# ---------------------------------------------------------------- deploy script
-
-def test_setup_script_safe():
-    path = os.path.join(ROOT, "deploy", "bbm-chat-einrichten.sh")
-    assert os.path.isfile(path)
-    text = open(path, encoding="utf-8").read()
-    assert "set -euo pipefail" in text
-    assert "BBM_MATRIX_TOKEN" in text and "BBM_MATRIX_ROOM" in text
-    assert "把以上全部输出发给 Claude。" in text.strip().splitlines()[-1]
-    leaking = [ln for ln in text.splitlines()
-               if re.match(r"\s*(echo|printf)\b", ln) and re.search(r"\$\{?\w*(TOKEN|PASSWORD)", ln, re.I)]
-    assert not leaking, leaking
