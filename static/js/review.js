@@ -3894,7 +3894,7 @@ function renderSentence() {
 // plus a couple of the AI is also allowed to use e.g. "l'"/"des").
 const _ROMANCE_ARTICLE_PREFIXES = {
   fr: ["le ", "la ", "les ", "l'", "l’", "un ", "une ", "des ", "du ", "de la ", "de l'", "de l’"],
-  es: ["el ", "la ", "los ", "las ", "un ", "una ", "unos ", "unas "],
+  es: ["el ", "la ", "los ", "las ", "un ", "una ", "unos ", "unas ", "del ", "al "],
 };
 
 function _stripLeadingArticle(word, lang) {
@@ -3907,12 +3907,18 @@ function _stripLeadingArticle(word, lang) {
 }
 
 // \b is unreliable on accented letters, so boundaries are hand-rolled:
-// neither neighbor may be a letter/digit/apostrophe (the latter so "l'or"
-// doesn't count as a boundary-having match for "or").
-function _findWordBoundaryMatch(text, candidate, searchFrom) {
+// before the word only a letter/digit blocks the match, so French elision
+// (l'ancien, d'or, j'aime) still finds the word after the apostrophe; after
+// it a letter/digit/apostrophe blocks. Apostrophes inside the candidate match
+// either style (' and ’). allowPlural mirrors the server (ai._word_in_sentence,
+// issue #1836): an optional trailing s/es.
+function _findWordBoundaryMatch(text, candidate, searchFrom, allowPlural = false) {
   if (!candidate) return null;
-  const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(?<![\\p{L}\\p{N}'’])${escaped}(?![\\p{L}\\p{N}'’])`, 'giu');
+  const escaped = candidate
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/['’]/g, "['’]");
+  const plural = allowPlural ? '(?:s|es)?' : '';
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}${plural}(?![\\p{L}\\p{N}'’])`, 'giu');
   let m;
   while ((m = re.exec(text))) {
     if (m.index >= searchFrom) return [m.index, m.index + m[0].length];
@@ -3940,9 +3946,11 @@ function _locateTargetPart(zh, part, forms, lang, searchFrom) {
     const range = _findWordBoundaryMatch(zh, candidate, searchFrom);
     if (range) return range;
   }
+  const pluralRange = _findWordBoundaryMatch(zh, part, searchFrom, true);
+  if (pluralRange) return pluralRange;
   const stripped = _stripLeadingArticle(part, lang);
   if (stripped) {
-    const range = _findWordBoundaryMatch(zh, stripped, searchFrom);
+    const range = _findWordBoundaryMatch(zh, stripped, searchFrom, true);
     if (range) return range;
   }
   return null;
