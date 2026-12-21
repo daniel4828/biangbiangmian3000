@@ -1017,12 +1017,50 @@ function _triggerClapAnimation() {
 // many Again cards are still pending when the queue runs dry (#844).
 let _lastCounts = null;
 
-// m <= 0 → "不到 1 分钟"，否则 "约 N 分钟"（#1182）。
-function _fmtSoonMinutes(m) {
-  return m <= 0 ? '不到 1 分钟' : `约 ${m} 分钟`;
+// The "all done" screen speaks the language just reviewed (#1846): the card
+// that was last on screen, else the language tab in use. Unknown → Chinese.
+function _doneLang() {
+  const lang = (typeof card !== 'undefined' && card?.word_lang) || activeLang();
+  return _DONE_TEXT[lang] ? lang : 'zh';
 }
+const _DONE_TEXT = {
+  zh: {
+    title: '全部完成！',
+    sub: '暂时没有需要复习的卡片了。',
+    // m <= 0 → "不到 1 分钟"，否则 "约 N 分钟"（#1182）。
+    mins: m => m <= 0 ? '不到 1 分钟' : `约 ${m} 分钟`,
+    soon: n => `还有 ${n} 张卡在学习步骤里，稍后会回来。`,
+    one: (n, f) => `还有 ${n} 张卡在学习步骤里，${f}后回来。`,
+    range: (n, f, l) => `还有 ${n} 张卡在学习步骤里，第一张${f}后回来，最后一张${l}后。`,
+  },
+  es: {
+    title: '¡Todo hecho!',
+    sub: 'Por ahora no quedan tarjetas por repasar.',
+    mins: m => m <= 0 ? 'menos de 1 minuto' : m === 1 ? 'aprox. 1 minuto' : `aprox. ${m} minutos`,
+    soon: n => n === 1 ? 'Queda 1 tarjeta en los pasos de aprendizaje; vuelve pronto.'
+                       : `Quedan ${n} tarjetas en los pasos de aprendizaje; vuelven pronto.`,
+    one: (n, f) => n === 1 ? `Queda 1 tarjeta en los pasos de aprendizaje; vuelve en ${f}.`
+                           : `Quedan ${n} tarjetas en los pasos de aprendizaje; vuelven en ${f}.`,
+    range: (n, f, l) => `Quedan ${n} tarjetas en los pasos de aprendizaje; la primera vuelve en ${f} y la última en ${l}.`,
+  },
+  fr: {
+    title: 'Tout est fait !',
+    sub: 'Plus aucune carte à réviser pour le moment.',
+    mins: m => m <= 0 ? 'moins d’1 minute' : m === 1 ? 'environ 1 minute' : `environ ${m} minutes`,
+    soon: n => n === 1 ? 'Encore 1 carte en apprentissage ; elle revient bientôt.'
+                       : `Encore ${n} cartes en apprentissage ; elles reviennent bientôt.`,
+    one: (n, f) => n === 1 ? `Encore 1 carte en apprentissage ; elle revient dans ${f}.`
+                           : `Encore ${n} cartes en apprentissage ; elles reviennent dans ${f}.`,
+    range: (n, f, l) => `Encore ${n} cartes en apprentissage ; la première revient dans ${f}, la dernière dans ${l}.`,
+  },
+};
 
 function _renderDoneHint() {
+  const t = _DONE_TEXT[_doneLang()];
+  const title = document.getElementById('done-title');
+  if (title) title.textContent = t.title;
+  const sub = document.getElementById('done-sub');
+  if (sub) sub.textContent = t.sub;
   const el = document.getElementById('done-soon-hint');
   if (!el) return;
   const n = _lastCounts?.learning_soon || 0;
@@ -1035,12 +1073,12 @@ function _renderDoneHint() {
   const last = _lastCounts?.learning_soon_last_min;
   // 旧服务端或字段缺失时退回原句，不猜时间。
   if (typeof first !== 'number' || typeof last !== 'number') {
-    el.textContent = `还有 ${n} 张卡在学习步骤里，稍后会回来。`;
+    el.textContent = t.soon(n);
     return;
   }
   el.textContent = (n === 1 || first === last)
-    ? `还有 ${n} 张卡在学习步骤里，${_fmtSoonMinutes(first)}后回来。`
-    : `还有 ${n} 张卡在学习步骤里，第一张${_fmtSoonMinutes(first)}后回来，最后一张${_fmtSoonMinutes(last)}后。`;
+    ? t.one(n, t.mins(first))
+    : t.range(n, t.mins(first), t.mins(last));
 }
 
 function showView(name) {
