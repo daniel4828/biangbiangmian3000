@@ -1419,7 +1419,7 @@ document.addEventListener('keydown', async e => {
   // already own the bare letters.
   if (e.code === 'KeyK' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
     const hsInput = _headerSearchInput();
-    if (hsInput) { e.preventDefault(); hsInput.focus(); hsInput.select(); }
+    if (hsInput) { e.preventDefault(); setSearchComposerHidden(false); hsInput.focus(); hsInput.select(); }
     return;
   }
 

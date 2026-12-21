@@ -8161,6 +8161,29 @@ body.side-menu-open #side-menu-backdrop { opacity: 1; pointer-events: auto; }
 #view-settings-content .settings-search-page { display: block; margin: 14px 0 4px; padding: 0; background: none; border: none; color: var(--primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .hcal-seg-lang .hcal-seg-btn { padding-left: 8px; padding-right: 8px; }
 
+/* AI search composer can be tucked away to the right (› button, or a swipe on
+   phones); a small tab on the right edge brings it back. All widths. */
+#hs-edge-tab { display: none; }
+body.hs-hidden:not(.dict-result-open) header #header-search-wrap {
+  transform: translateX(calc(100% + var(--search-bar-side) + 8px));
+  opacity: 0; pointer-events: none;
+}
+body.hs-hidden:not(.dict-result-open) #hs-edge-tab {
+  display: grid; place-items: center;
+  position: fixed; right: 0; z-index: 89;
+  bottom: calc(var(--kb-offset, 0px) + var(--composer-gap) + 36px);
+  width: 26px; height: 52px; padding: 0 0 0 2px;
+  border: 1px solid var(--border); border-right: none;
+  border-radius: 14px 0 0 14px;
+  background: var(--card); color: var(--muted);
+  box-shadow: 0 2px 10px rgba(15,23,42,.14);
+  cursor: pointer;
+  transition: background .15s;
+}
+body.hs-hidden:not(.dict-result-open) #hs-edge-tab:hover { background: var(--hover-bg, rgba(0,0,0,.05)); color: var(--primary); }
+body.hs-hidden main { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+body.hs-hidden #mini-player { bottom: max(8px, env(safe-area-inset-bottom)); }
+
 /* Ask tab (#1763): full-screen dictionary chat (js/ask.js). The floating
    composer is hidden here at every width (the view has its own input). On
    phones mobile.css pins the view between the top edge and the tab bar. */
