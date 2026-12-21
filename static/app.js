@@ -82,6 +82,8 @@ const _UI_ICON_PATHS = {
   bulb: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
   chart: '<path d="M4 4v16h16"/><path d="M7.5 15l4-4.5 3 3L20 7.5"/>',
   'check-circle': '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
+  pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+  'chat-question': '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 20.5l1.5-4.6A8.4 8.4 0 1 1 21 11.5z"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.6-2.4 2.2-2.4 2.2"/><path d="M12 15.2h.01"/>',
 };
 function uiIcon(name, size = 16) {
   const p = _UI_ICON_PATHS[name];
@@ -733,50 +735,41 @@ function _fmtIval(days) {
   return `${Math.round(mins / 60)}h`;
 }
 
-// Shared SVG renderer: x = time, y = interval (days), colored by card state
+// Shared SVG renderer, one-axis timeline: x = real time, dots = reviews coloured by state, hollow circle = today
 function _cardGraphHtml(card) {
   const pts = (card?.points || []).slice();
   if (!pts.length) return '<div class="cgraph-empty">No reviews yet.</div>';
 
-  const W = 340, H = 150, PT = 8, PB = 6, PL = 6, PR = 8;
+  const W = 340, H = 36, BY = 18, PL = 8, PR = 8;
   const t = s => new Date(s.replace(' ', 'T')).getTime();
   const now = Date.now();
   const t0 = t(pts[0].at);
   let t1 = Math.max(t(pts[pts.length - 1].at), now);  // x range runs up to now
   if (t1 - t0 < 86400000) t1 = t0 + 86400000;
-  let ymax = Math.max(1, ...pts.map(p => p.gap));
-  ymax = ymax <= 5 ? Math.ceil(ymax) : ymax <= 30 ? Math.ceil(ymax / 5) * 5 : Math.ceil(ymax / 10) * 10;
 
   const xt = ms => PL + (ms - t0) / (t1 - t0) * (W - PL - PR);
   const x = p => xt(t(p.at));
-  const y = p => PT + (1 - p.gap / ymax) * (H - PT - PB);
 
-  let svg = [0.5, 1].map(f => {
-    const gy = (PT + (1 - f) * (H - PT - PB)).toFixed(1);
-    return `<line x1="${PL}" y1="${gy}" x2="${W - PR}" y2="${gy}" stroke="var(--border)" stroke-width="0.6"/>`;
-  }).join('');
-  // Vertical "today" marker
+  // Faint axis over the whole range; the gap from the last review to today
+  // stays visible as empty axis (no segment drawn there).
+  let svg = `<line x1="${PL}" y1="${BY}" x2="${W - PR}" y2="${BY}" stroke="var(--border)" stroke-width="1"/>`;
   const todayX = xt(now);
-  svg += `<line x1="${todayX.toFixed(1)}" y1="${PT}" x2="${todayX.toFixed(1)}" y2="${H - PB}"
-            stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="3 3" opacity="0.9"/>`;
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i];
     const color = _CGRAPH_COLOR[b.state] || 'var(--muted)';
-    svg += `<line x1="${x(a).toFixed(1)}" y1="${y(a).toFixed(1)}" x2="${x(b).toFixed(1)}" y2="${y(b).toFixed(1)}"
-              stroke="${color}" stroke-width="2.8" stroke-linecap="round"/>`;
+    svg += `<line x1="${x(a).toFixed(1)}" y1="${BY}" x2="${x(b).toFixed(1)}" y2="${BY}"
+              stroke="${color}" stroke-width="4" stroke-linecap="round"/>`;
   }
-  // Small tick under every data point so the x-axis marks the days with data
-  const baseY = (H - PB).toFixed(1);
-  svg += pts.map(p =>
-    `<line x1="${x(p).toFixed(1)}" y1="${baseY}" x2="${x(p).toFixed(1)}" y2="${(H - PB + 3).toFixed(1)}"
-           stroke="var(--muted)" stroke-width="0.8" opacity="0.7"/>`).join('');
   svg += pts.map(p => {
     const color = _CGRAPH_COLOR[p.state] || 'var(--muted)';
     const day = p.at.slice(0, 10);
     const tip = `${day} · interval ${_fmtIval(p.gap)} · ${_CGRAPH_RATING[p.rating] || ''} · ${_CGRAPH_LABEL[p.state] || p.state}`;
-    return `<circle cx="${x(p).toFixed(1)}" cy="${y(p).toFixed(1)}" r="4"
-              fill="${color}" stroke="${color}" stroke-width="2.2"><title>${tip}</title></circle>`;
+    return `<circle cx="${x(p).toFixed(1)}" cy="${BY}" r="5"
+              fill="${color}" stroke="${color}" stroke-width="1.5"><title>${tip}</title></circle>`;
   }).join('');
+  // Today: hollow circle on top
+  svg += `<circle cx="${todayX.toFixed(1)}" cy="${BY}" r="5.5"
+            fill="var(--card)" stroke="var(--accent)" stroke-width="2"><title>Today</title></circle>`;
 
   const legend = Object.keys(_CGRAPH_LABEL).map(k =>
     `<span class="evo-leg"><span class="hcal-leg-sw" style="background:${_CGRAPH_COLOR[k]}"></span>${_CGRAPH_LABEL[k]}</span>`).join('');
@@ -805,7 +798,6 @@ function _cardGraphHtml(card) {
 
   return `
     <div class="cgraph-wrap">
-      <span class="cgraph-ymax">${ymax}d</span>
       <svg class="cgraph-svg" viewBox="0 0 ${W} ${H}">${svg}</svg>
       <div class="cgraph-xaxis">${xlabels}</div>
       <div class="cgraph-legend">${legend}</div>

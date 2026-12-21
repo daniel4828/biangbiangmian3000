@@ -692,7 +692,7 @@ body.ra-fullscreen-open #error-banner {
 .rrp-save { -webkit-appearance: none; appearance: none; width: 100%; height: 40px;
   border-radius: 10px; border: 1px solid var(--border, #e2e8f0); background: none;
   color: var(--text-muted, #64748b); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
-.rrp-save.saved { color: #f5a623; border-color: #f5a623; }
+.rrp-save.saved { color: var(--primary); border-color: var(--primary); }
 /* Phones: wrapping put the header back at four lines (#1289). Keep both rows on
    one line each instead — the text sides truncate, "Speed" goes (the slider
    and its 1× readout say it), the slider narrows. */
@@ -899,10 +899,10 @@ body.ra-fullscreen-open #error-banner {
 #word-bank-slider { flex: 1; accent-color: var(--primary, #4a90d9); cursor: pointer; }
 #word-bank-slider-pct { min-width: 1.2em; text-align: center; }
 /* #1796: line icons inside the small review buttons */
-.card-toggle-btn .ui-icon, .hint-save-btn .ui-icon, .always-trans-eye .ui-icon,
+.hint-save-btn .ui-icon, .always-trans-eye .ui-icon,
 .sentence-reasoning-btn .ui-icon, .front-newsentence-btn .ui-icon,
 .btn-secondary .ui-icon, .rrp-save .ui-icon { vertical-align: -3px; }
-.hint-save-btn.saved, .card-star-btn.active { color: #f5a623; }
+.card-star-btn.active { color: #f5a623; }
 #view-done .icon .ui-icon { color: var(--good, #16a34a); }
 .listen-hint-label {
   font-size: 12px;
@@ -933,11 +933,11 @@ body.ra-fullscreen-open #error-banner {
   line-height: 1;
   transition: color 0.15s;
 }
-.hint-save-btn:hover { color: #f5a623; }
+.hint-save-btn:hover { color: var(--primary); }
 /* Blanking-mode switch next to the Hint slider (#874). Carries its mode name as
    text: an unlabelled icon here would leave the slider's numbers meaningless,
    since the same value means different things per mode. */
-.hint-save-btn.saved { color: #f5a623; }
+.hint-save-btn.saved { color: var(--primary); }
 #card-mode-badge {
   font-size: 10px;
   font-weight: 600;
@@ -1768,36 +1768,39 @@ body.ra-fullscreen-open #error-banner {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   margin: 4px 0 2px;
 }
 .card-toggle-btn {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  min-width: 40px;
+  padding: 0 12px;
+  box-sizing: border-box;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
-  padding: 4px 11px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
-  opacity: 0.75;
-  transition: opacity 0.15s, color 0.15s, border-color 0.15s;
+  transition: color 0.15s, border-color 0.15s;
   user-select: none;
 }
-.card-toggle-btn:hover { opacity: 1; }
+.card-toggle-btn .ui-icon { display: block; }
 .card-toggle-btn.active { /* highlighted = content is currently showing */
-  opacity: 1;
   color: var(--primary);
   border-color: var(--primary);
 }
 /* Star (#692): gold rather than the primary colour — it marks a judgement about
    the sentence, not a visibility toggle like its neighbours. */
-.card-star-btn { font-size: 14px; padding: 3px 10px; }
 .card-star-btn.active { color: #e0a300; border-color: #e0a300; }
 /* Flag (#854): mirror of the star, red rather than gold — the other judgement
    about the sentence (a bad example, not a good one). */
-.card-flag-btn { font-size: 14px; padding: 3px 10px; }
 .card-flag-btn.active { color: var(--red-ink, #c0392b); border-color: var(--red-ink, #c0392b); }
 
 /* Examples */
@@ -5928,7 +5931,6 @@ body[data-lang] header { border-bottom-color: var(--lang-accent, var(--border));
 }
 .cgraph-wrap { position: relative; }
 .cgraph-svg { display: block; width: 100%; height: auto; }
-.cgraph-ymax { position: absolute; top: 0; left: 4px; font-size: 11px; color: var(--muted); }
 /* Per-data-point x-axis date labels (thinned to avoid overlap) */
 .cgraph-xaxis { position: relative; width: 100%; height: 16px; margin-top: 3px; }
 .cgraph-xlabel {

@@ -1457,13 +1457,13 @@ function saveReviewTtsRateDefault() {
   _syncReviewRateUI();
 }
 
-// 当前速度是否等于已存的默认值，决定 ☆/★。
+// 当前速度是否等于已存的默认值，决定按钮文字和颜色（图钉，#1811）。
 function _updateReviewRateStar() {
   const btn = document.getElementById('review-rate-save-btn');
   if (!btn) return;
   const isSaved = _reviewTtsRate === _reviewTtsRateDefault();
   const lang = String(_reviewRateLang()).toUpperCase();
-  btn.innerHTML = `${uiIcon(isSaved ? 'star-fill' : 'star', 14)} ${isSaved ? 'Default' : 'Save as default'} (${lang})`;
+  btn.innerHTML = `${uiIcon('pin', 14)} ${isSaved ? 'Default' : 'Save as default'} (${lang})`;
   btn.classList.toggle('saved', isSaved);
 }
 
