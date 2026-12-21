@@ -360,7 +360,18 @@ async function openBrowse({ status = 'saved' } = {}) {
   // can never show up under the Chinese tab.
   const langKey = _langQ();
   const qp = _langQP('&');
-  const cached = browseWords.length > 0 && _browseCacheLang === langKey;
+  let cached = browseWords.length > 0 && _browseCacheLang === langKey;
+  if (!cached) {
+    // #1826: last full list from IndexedDB; the background refresh below
+    // replaces it with the server's current state.
+    const stored = await localCacheGet('browseWords:' + langKey);
+    if (stale()) return;
+    if (stored && Array.isArray(stored.words) && stored.words.length > 0) {
+      browseWords = stored.words;
+      _browseCacheLang = langKey;
+      cached = true;
+    }
+  }
   _browseRetryStatus = status;
   if (!cached) { browseWords = []; _browseCacheLang = null; }
   _browseSelected.clear();
@@ -473,6 +484,8 @@ async function _browseLoadRest(gen, langKey, qp, first) {
     if (all === null || stale()) return;
     if (refresh) { browseWords = all; _browseCacheLang = langKey; }
     _browseLoading = false;
+    // #1826: persist the complete list for the next cold start (fire-and-forget).
+    localCacheSet('browseWords:' + langKey, { words: browseWords, savedAt: Date.now() });
     _browseLoadStatus(null);
     _browseRerender();
   } catch (e) {
@@ -1714,23 +1727,52 @@ async function openStats() {
   // full-screen loading page; a later navigation drops this result.
   const ticket = viewTicket();
   showView('stats');
-  const loader = viewLoaderShow('stats', 'Loading stats…');
+  // #1826: last /api/stats result from localStorage, shown at once (dimmed)
+  // while the fresh numbers load.
+  let cachedStats = null;
+  try {
+    const raw = localStorage.getItem('statsCache');
+    if (raw) cachedStats = JSON.parse(raw);
+  } catch (e) { console.warn('stats cache unreadable', e); }
+  const statsView = document.getElementById('view-stats');
+  let loader;
+  if (cachedStats) {
+    try {
+      renderStats(cachedStats);
+      applyProgressEmptyState();
+    } catch (e) {
+      // An old cache shape must not block the fresh load.
+      console.warn('cached stats not drawn', e);
+      cachedStats = null;
+    }
+  }
+  if (cachedStats) {
+    if (statsView) statsView.classList.add('stats-stale');
+    loader = { done() {}, error() {} };
+  } else {
+    loader = viewLoaderShow('stats', 'Loading stats…');
+  }
+  const unstale = () => { if (statsView) statsView.classList.remove('stats-stale'); };
   try {
     const [data] = await Promise.all([
       api('GET', '/api/stats'),
       // T62: fresh "no reviews yet" fact for the empty state.
       refreshFirstUseState().catch(e => { console.warn('first-use state unavailable', e); }),
     ]);
-    if (!viewTicketLive(ticket)) { loader.done(); return; }
+    if (!viewTicketLive(ticket)) { unstale(); loader.done(); return; }
     renderStats(data);
     // Calendar heatmap + evolution chart live on the Progress page (#1764).
     if (typeof initHomeCalendar === 'function') initHomeCalendar();
     if (typeof initHomeEvolution === 'function') initHomeEvolution();
     applyProgressEmptyState();
+    unstale();
     loader.done();
+    try { localStorage.setItem('statsCache', JSON.stringify(data)); }
+    catch (e) { console.warn('stats cache not saved', e); }
   } catch (e) {
+    unstale();
     if (!viewTicketLive(ticket)) { loader.done(); console.warn('stats load failed after navigating away', e); return; }
     showError('Stats failed: ' + e.message);
-    loader.error('Could not load stats: ' + e.message, openStats);
+    if (!cachedStats) loader.error('Could not load stats: ' + e.message, openStats);
   }
 }

@@ -4,6 +4,9 @@
 // browser state (it may reload the page once after wiping that state).
 (async () => {
 await initAccountState();
+// #1826: service worker (static + audio cache), fire-and-forget: never blocks boot.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(e => console.warn('service worker not registered', e));
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 // #1821: show the last deck list right away (account state is settled now);
 // loadDecks() below refreshes it in place.
 try { showHomeFromCache(); } catch (e) { console.warn('cached home not shown', e); }

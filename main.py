@@ -211,7 +211,7 @@ try:
     from fastapi import Depends, FastAPI, Form, Request
     from fastapi.staticfiles import StaticFiles
     from fastapi.responses import (
-        HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse,
+        FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse,
     )
     from starlette.middleware.gzip import GZipMiddleware
     import uvicorn
@@ -491,6 +491,14 @@ try:
     @app.get("/")
     def root(request: Request):
         return static_assets.html_response(request, "index.html")
+
+    # Service worker (#1826): served from the root so its scope covers the whole
+    # app; no-cache so a changed worker is picked up on the next page load.
+    @app.get("/sw.js")
+    def service_worker():
+        return FileResponse(pathlib.Path(__file__).parent / "static" / "sw.js",
+                            media_type="application/javascript",
+                            headers={"Cache-Control": "no-cache"})
 
     # Standalone quick-add page (#668): a bookmarkable URL that opens straight
     # into "type a word, AI generates the full entry" without loading the whole

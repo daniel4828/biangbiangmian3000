@@ -2351,6 +2351,9 @@ a.news-source-line:hover {
   border: 2px solid var(--border); border-top-color: var(--primary); border-radius: 50%;
   animation: spin 0.75s linear infinite;
 }
+/* #1826: cached stats shown while the fresh ones load. */
+#view-stats > * { transition: opacity 0.2s; }
+#view-stats.stats-stale > * { opacity: 0.6; }
 .home-toolbar { display: flex; justify-content: flex-end; padding: 0 4px 4px; }
 .deck-sort-icon { border: none; padding: 4px 6px; display: inline-flex; align-items: center; }
 .home-group .tree-row:last-child { border-bottom: none; }
