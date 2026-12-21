@@ -4842,22 +4842,16 @@ function _syncCardToggleBar() {
     _syncFlagBtn();
   }
 
-  // Ask-AI button (#853): same "does this card even have a sentence" gate as
-  // the star button, plus it needs AI to actually be reachable — no point
-  // showing a button that will just 400 in offline/hard-offline mode.
-  const questionBtn = document.getElementById('toggle-question-btn');
-  const questionAvail = starAvail && !_offlineMode;
-  if (questionBtn) questionBtn.style.display = questionAvail ? '' : 'none';
-  // Quick "tense?" buttons: Romance decks only, and only with the ？ button.
-  const tenseAvail = questionAvail && currentCardLang() !== 'zh';
-  for (const id of ['toggle-tense-question-btn', 'sentence-chat-tense']) {
-    const el = document.getElementById(id);
-    if (el) el.style.display = tenseAvail ? '' : 'none';
-  }
-  _bindSentenceChat();
-  // New card/sentence → fresh chat; re-syncs on the same card keep it (#1362).
-  if (_sentenceChatKey() !== _sentenceChat.key) _resetSentenceChat();
-  if (!questionAvail) _setSentenceChatOpen(false);
+  // "Why this tense?" (#1485/#1840): Romance decks only, needs a stored
+  // sentence. With a stored reason it works offline too; without one it asks
+  // the AI, which needs to be reachable.
+  const tenseBtn = document.getElementById('toggle-tense-question-btn');
+  const questionAvail = starAvail && currentCardLang() !== 'zh'
+    && (!!(sentence?.tense_reason || '').trim() || !_offlineMode);
+  if (tenseBtn) tenseBtn.style.display = questionAvail ? '' : 'none';
+  // New card/sentence → note closed and cleared; re-syncs on the same card keep it.
+  if (_tenseNoteKey() !== _tenseNote.key) _resetTenseNote();
+  if (!questionAvail) _setTenseNoteOpen(false);
 
   bar.style.display = (pinAvail || transAvail || starAvail || flagAvail || questionAvail) ? '' : 'none';
 }
@@ -4872,7 +4866,6 @@ function _syncCardToggleBarFront() {
   const transAvail = !!document.getElementById('sentence-en-front')?.textContent;
   const starAvail = !!sentence?.id;
   const flagAvail = starAvail;
-  const questionAvail = starAvail && !_offlineMode;
 
   const show = (id, avail) => {
     const el = document.getElementById(id);
@@ -4881,11 +4874,10 @@ function _syncCardToggleBarFront() {
   show('toggle-trans-btn-front', transAvail);
   show('toggle-star-btn-front', starAvail);
   show('toggle-flag-btn-front', flagAvail);
-  show('toggle-question-btn-front', questionAvail);
   _syncStarBtn();
   _syncFlagBtn();
 
-  bar.style.display = (transAvail || starAvail || flagAvail || questionAvail) ? '' : 'none';
+  bar.style.display = (transAvail || starAvail || flagAvail) ? '' : 'none';
 }
 
 // ── Starred sentences (#692) ─────────────────────────────────────────────────
@@ -4923,115 +4915,65 @@ async function toggleSentenceStar() {
   _syncStarBtn();
 }
 
-// ── Ask AI about this sentence (#853) ────────────────────────────────────────
-// #1362: multi-turn inline chat panel under the toggle bar (no modal). The
-// history lives only in memory and is dropped when the card changes.
+// ── Why this tense? (#1485, #1840) ───────────────────────────────────────────
+// Was a multi-turn chat (#853/#1362); now one button that opens a short text
+// under the toggle bar. No input field, so no keyboard and no page jump. The
+// reason usually comes with the sentence (tense_reason); only when it's missing
+// do we ask the AI once and keep the answer for this card.
 
-let _sentenceChat = { key: null, messages: [] };
+let _tenseNote = { key: null, text: '', loading: false };
 
-function _sentenceChatKey() {
+function _tenseNoteKey() {
   return `${card?.id}|${sentence?.sentence_zh}`;
 }
 
-function _bindSentenceChat() {
-  const input = document.getElementById('sentence-chat-input');
-  const send = document.getElementById('sentence-chat-send');
-  if (!input || !send || input.dataset.bound) return;
-  input.dataset.bound = '1';
-  send.addEventListener('click', sendSentenceChat);
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      sendSentenceChat();
-    } else if (e.key === 'Escape') {
-      e.stopPropagation();
-      _setSentenceChatOpen(false);
-    }
-  });
-}
-
-function _setSentenceChatOpen(open) {
-  const panel = document.getElementById('sentence-chat');
-  if (!panel) return;
-  panel.hidden = !open;
-  for (const id of ['toggle-question-btn', 'toggle-question-btn-front']) {
-    document.getElementById(id)?.classList.toggle('active', open);
+function _setTenseNoteOpen(open) {
+  const note = document.getElementById('tense-note');
+  if (!note) return;
+  note.hidden = !open;
+  const btn = document.getElementById('toggle-tense-question-btn');
+  if (btn) {
+    btn.classList.toggle('active', open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
-  if (open) document.getElementById('sentence-chat-input')?.focus();
 }
 
-function toggleSentenceChat() {
+function _resetTenseNote() {
+  _tenseNote = { key: _tenseNoteKey(), text: '', loading: false };
+  const note = document.getElementById('tense-note');
+  if (note) { note.replaceChildren(); note.classList.remove('tense-note-error', 'tense-note-pending'); }
+  _setTenseNoteOpen(false);
+}
+
+function _renderTenseNote(text, kind) {
+  const note = document.getElementById('tense-note');
+  if (!note) return;
+  note.classList.toggle('tense-note-error', kind === 'error');
+  note.classList.toggle('tense-note-pending', kind === 'pending');
+  // AI text is Markdown: renderMarkdown() escapes all HTML first, then adds
+  // only its own tags — so model text can never inject markup.
+  if (kind) note.textContent = text;
+  else note.innerHTML = renderMarkdown(text);
+}
+
+const _TENSE_QUESTION = 'Warum wird in diesem Satz diese Zeitform benutzt? Antworte kurz.';
+
+async function toggleTenseNote() {
   if (!sentence?.sentence_zh) return;
-  _bindSentenceChat();
-  const panel = document.getElementById('sentence-chat');
-  _setSentenceChatOpen(panel.hidden);
-}
+  const note = document.getElementById('tense-note');
+  if (!note) return;
+  if (!note.hidden) { _setTenseNoteOpen(false); return; }
+  if (_tenseNoteKey() !== _tenseNote.key) _resetTenseNote();
+  const state = _tenseNote;
+  _setTenseNoteOpen(true);
+  if (state.text) { _renderTenseNote(state.text); return; }
 
-function _resetSentenceChat() {
-  _sentenceChat = { key: _sentenceChatKey(), messages: [] };
-  const log = document.getElementById('sentence-chat-log');
-  if (log) log.replaceChildren();
-  const input = document.getElementById('sentence-chat-input');
-  if (input) { input.value = ''; input.disabled = false; }
-  _setSentenceChatBusy(false);
-  _setSentenceChatOpen(false);
-}
-
-function _addSentenceChatBubble(cls, text) {
-  const log = document.getElementById('sentence-chat-log');
-  const el = document.createElement('div');
-  el.className = 'sc-msg ' + cls;
-  // AI answers are Markdown: renderMarkdown() escapes all HTML first, then
-  // adds only its own tags — so model text can never inject markup.
-  if (cls === 'sc-ai') el.innerHTML = renderMarkdown(text);
-  else el.textContent = text;
-  log.appendChild(el);
-  // An AI answer is read from the top: show its first line, not its end
-  // (#1362). Everything else (own question, "…") sticks to the bottom.
-  if (cls === 'sc-ai') log.scrollTop = el.offsetTop; // log is the offsetParent
-  else log.scrollTop = log.scrollHeight;
-  return el;
-}
-
-const _TENSE_QUESTION = 'Warum wird in diesem Satz diese Zeitform benutzt?';
-
-function askTenseQuestion() {
-  if (!sentence?.sentence_zh) return;
-  _bindSentenceChat();
-  _setSentenceChatOpen(true);
-  // #1485: the reason was written together with the translation — show it
-  // directly (no AI request). Both turns go into the history, so follow-up
-  // questions still reach the AI with that context. Only once per card.
   const reason = (sentence.tense_reason || '').trim();
-  const chat = _sentenceChat;
-  const asked = chat.messages.some(m => m.role === 'user' && m.content === _TENSE_QUESTION);
-  if (reason && !asked) {
-    chat.messages.push({ role: 'user', content: _TENSE_QUESTION });
-    chat.messages.push({ role: 'assistant', content: reason });
-    _addSentenceChatBubble('sc-user', _TENSE_QUESTION);
-    _addSentenceChatBubble('sc-ai', reason);
-    return;
-  }
-  sendSentenceChat(_TENSE_QUESTION);
-}
+  if (reason) { state.text = reason; _renderTenseNote(reason); return; }
 
-async function sendSentenceChat(quickText) {
-  if (!sentence?.sentence_zh) return;
-  const input = document.getElementById('sentence-chat-input');
-  const send = document.getElementById('sentence-chat-send');
-  const fromInput = typeof quickText !== 'string';
-  const text = (fromInput ? input.value : quickText).trim();
-  if (!text || input.disabled) return;
-
-  const chat = _sentenceChat;
-  chat.messages.push({ role: 'user', content: text });
-  _addSentenceChatBubble('sc-user', text);
-  // A quick button leaves a half-typed draft in the input untouched.
-  if (fromInput) input.value = '';
-  _setSentenceChatBusy(true);
-  const pending = _addSentenceChatBubble('sc-pending', '…');
-  const userBubble = pending.previousElementSibling;
-
+  if (state.loading) return;
+  state.loading = true;
+  _renderTenseNote('…', 'pending');
   try {
     // Raw fetch (not api()) so a 400/500 shows the server's actual reason.
     const res = await fetch('/api/sentence-question', {
@@ -5039,7 +4981,7 @@ async function sendSentenceChat(quickText) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         sentence_zh: sentence.sentence_zh,
-        messages: chat.messages,
+        messages: [{ role: 'user', content: _TENSE_QUESTION }],
         word_zh: card?.word_zh,
         lang: currentCardLang(),
       }),
@@ -5047,32 +4989,14 @@ async function sendSentenceChat(quickText) {
     if (res.status === 401) { location.href = '/login'; return; }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || res.statusText);
-    if (_sentenceChat !== chat) return; // card changed while waiting
-    chat.messages.push({ role: 'assistant', content: data.answer });
-    pending.remove();
-    _addSentenceChatBubble('sc-ai', data.answer);
+    if (_tenseNote !== state) return; // card changed while waiting
+    state.text = data.answer || '';
+    _renderTenseNote(state.text);
   } catch (e) {
-    if (_sentenceChat !== chat) return;
-    // Failed turn is not kept in history; give the text back to the input.
-    chat.messages.pop();
-    userBubble?.remove();
-    pending.remove();
-    if (fromInput) input.value = text;
-    _addSentenceChatBubble('sc-error', 'Failed: ' + e.message);
+    if (_tenseNote !== state) return;
+    _renderTenseNote('Failed: ' + e.message, 'error');
   } finally {
-    if (_sentenceChat === chat) {
-      _setSentenceChatBusy(false);
-      if (!document.getElementById('sentence-chat').hidden) input.focus({ preventScroll: true }); // don't jump the page to the input
-    }
-  }
-}
-
-// Input, Send and both quick buttons are locked together while a request runs.
-function _setSentenceChatBusy(busy) {
-  for (const id of ['sentence-chat-input', 'sentence-chat-send',
-                    'sentence-chat-tense', 'toggle-tense-question-btn']) {
-    const el = document.getElementById(id);
-    if (el) el.disabled = busy;
+    state.loading = false;
   }
 }
 

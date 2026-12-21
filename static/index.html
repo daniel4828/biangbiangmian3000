@@ -244,13 +244,12 @@
                  the pinyin of the full sentence would spoil the answer. -->
             <div class="card-toggle-bar" id="card-toggle-bar-front" style="display:none">
               <button class="card-toggle-btn" id="toggle-trans-btn-front" onclick="toggleCreatingFrontTranslation()"
-                      data-shortcut-action="translation" data-shortcut-title="Toggle translation" title="Toggle translation (t)">译文</button>
+                      data-shortcut-action="translation" data-shortcut-title="Toggle translation" title="Toggle translation (t)" aria-label="Toggle translation"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h8"/><path d="M8 3v2"/><path d="M5 8.5c1.2 3 3.6 5 6.5 6"/><path d="M11 5c-.6 4.4-3 7.8-7 9.5"/><path d="M12.5 21l4.25-10 4.25 10"/><path d="M14 17.5h5.5"/></svg></button>
               <button class="card-toggle-btn" id="always-trans-btn-front" onclick="toggleAlwaysTranslation()"
                       style="display:none" title="Always show translation" aria-label="Always show translation"
                       aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
               <button class="card-toggle-btn card-star-btn" id="toggle-star-btn-front" onclick="toggleSentenceStar()" style="display:none" title="Star this sentence as a good example (Shift+F)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
               <button class="card-toggle-btn card-flag-btn" id="toggle-flag-btn-front" onclick="toggleSentenceFlag()" style="display:none" title="Flag this sentence as a bad example (Shift+G)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 21V4"/><path d="M5.5 4.5h11l-2 4 2 4h-11"/></svg></button>
-              <button class="card-toggle-btn" id="toggle-question-btn-front" onclick="revealAnswer(); toggleSentenceChat()" style="display:none" title="Ask AI about this sentence (shows the answer first)" aria-label="Ask AI about this sentence (shows the answer first)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 20.5l1.5-4.6A8.4 8.4 0 1 1 21 11.5z"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.6-2.4 2.2-2.4 2.2"/><path d="M12 15.2h.01"/></svg></button>
             </div>
             <div class="sentence-en-front-row" id="sentence-en-front-row" style="display:none">
               <div class="sentence-en-front" id="sentence-en-front"></div>
@@ -360,7 +359,7 @@
                  while it's showing; both mirror the keys and stay in sync. -->
             <div class="card-toggle-bar" id="card-toggle-bar" style="display:none">
               <button class="card-toggle-btn" id="toggle-pinyin-btn" onclick="togglePinyin()" style="display:none">拼音</button>
-              <button class="card-toggle-btn" id="toggle-trans-btn" onclick="toggleTranslation()" style="display:none">译文</button>
+              <button class="card-toggle-btn" id="toggle-trans-btn" onclick="toggleTranslation()" style="display:none" title="Toggle translation (t)" aria-label="Toggle translation"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h8"/><path d="M8 3v2"/><path d="M5 8.5c1.2 3 3.6 5 6.5 6"/><path d="M11 5c-.6 4.4-3 7.8-7 9.5"/><path d="M12.5 21l4.25-10 4.25 10"/><path d="M14 17.5h5.5"/></svg></button>
               <!-- Star a well-written sentence as a positive example for prompt tuning (#692) -->
               <button class="card-toggle-btn card-star-btn" id="toggle-star-btn" onclick="toggleSentenceStar()"
                       style="display:none"
@@ -371,27 +370,14 @@
                       style="display:none"
                       data-shortcut-action="flag-sentence" data-shortcut-title="Flag this sentence as a bad example"
                       title="Flag this sentence as a bad example (Shift+G)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 21V4"/><path d="M5.5 4.5h11l-2 4 2 4h-11"/></svg></button>
-              <!-- Ask AI about this sentence (#853): grammar/naturalness questions,
-                   right where the sentence is. -->
-              <button class="card-toggle-btn" id="toggle-question-btn" onclick="toggleSentenceChat()"
-                      style="display:none" title="Ask AI about this sentence" aria-label="Ask AI about this sentence"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 20.5l1.5-4.6A8.4 8.4 0 1 1 21 11.5z"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.6-2.4 2.2-2.4 2.2"/><path d="M12 15.2h.01"/></svg></button>
-              <button class="card-toggle-btn" id="toggle-tense-question-btn" onclick="askTenseQuestion()"
-                      style="display:none" title="Ask why this tense is used"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg> Zeitform?</button>
+              <!-- Why this tense? (#1485, chat removed #1840): icon-only clock with
+                   a question mark; the short explanation opens below, no input. -->
+              <button class="card-toggle-btn" id="toggle-tense-question-btn" onclick="toggleTenseNote()"
+                      style="display:none" title="Why this tense?" aria-label="Why this tense?" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11a8.5 8.5 0 1 0-8.6 9.5"/><path d="M11.5 7v5l2.5 1.5"/><path d="M15.6 16.2a2.3 2.3 0 0 1 4.4.9c0 1.5-2.2 1.9-2.2 1.9"/><path d="M17.8 21.6h.01"/></svg></button>
             </div>
-            <!-- Inline chat about this sentence (#1362): opens below the toggle bar,
-                 no overlay, so the page keeps scrolling. -->
-            <div id="sentence-chat" class="sentence-chat" hidden>
-              <div id="sentence-chat-log" class="sentence-chat-log"></div>
-              <div class="sentence-chat-quick">
-                <button id="sentence-chat-tense" type="button" onclick="askTenseQuestion()"
-                        style="display:none">⏱ Zeitform?</button>
-              </div>
-              <div class="sentence-chat-row">
-                <textarea id="sentence-chat-input" rows="1" placeholder="Frage zu diesem Satz…"
-                          autocomplete="off"></textarea>
-                <button id="sentence-chat-send" type="button">Send</button>
-              </div>
-            </div>
+            <!-- Tense explanation (#1840): plain short text, pushes the content
+                 below it down; nothing above moves, no keyboard. -->
+            <div id="tense-note" class="tense-note" hidden></div>
 
             <!-- 2. Pinyin row (hidden by default; press p to toggle) -->
             <div class="pinyin-row" id="pinyin-row"></div>
