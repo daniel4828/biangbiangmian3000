@@ -487,7 +487,10 @@ function renderDecks(decks) {
     _renderHeaderLangTabs();
     return;
   }
+  // #1819: on phones the list sits at the bottom; the logo fills the space above.
+  const brand = `<div class="home-brand" aria-hidden="true"><img src="/static/logo.svg" alt="" width="72" height="72"><span>biangbiangmian3000</span></div>`;
   document.getElementById('view-decks').innerHTML =
+    brand +
     homeFirstUseHtml(allDeck) +
     filteredSection +
     regularSection;
