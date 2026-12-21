@@ -1463,7 +1463,7 @@ function _updateReviewRateStar() {
   if (!btn) return;
   const isSaved = _reviewTtsRate === _reviewTtsRateDefault();
   const lang = String(_reviewRateLang()).toUpperCase();
-  btn.innerHTML = `${uiIcon('pin', 14)} ${isSaved ? 'Default' : 'Save as default'} (${lang})`;
+  btn.innerHTML = `${uiIcon(isSaved ? 'pin-fill' : 'pin', 14)} ${isSaved ? 'Default' : 'Save as default'} (${lang})`;
   btn.classList.toggle('saved', isSaved);
 }
 

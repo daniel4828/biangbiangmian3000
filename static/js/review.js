@@ -3557,7 +3557,7 @@ function _updateHintStar(currentVal) {
   const btn = document.getElementById('hint-save-btn');
   if (!btn) return;
   const isSaved = currentVal === _hintSavedDefault();
-  btn.innerHTML = uiIcon('pin');
+  btn.innerHTML = uiIcon(isSaved ? 'pin-fill' : 'pin');
   btn.classList.toggle('saved', isSaved);
 }
 
@@ -3598,7 +3598,7 @@ function _updateWordBankStar(val) {
   const btn = document.getElementById('word-bank-save-btn');
   if (!btn) return;
   const isSaved = val === _wordBankTileDefault();
-  btn.innerHTML = uiIcon('pin');
+  btn.innerHTML = uiIcon(isSaved ? 'pin-fill' : 'pin');
   btn.classList.toggle('saved', isSaved);
 }
 
