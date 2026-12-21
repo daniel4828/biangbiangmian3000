@@ -435,7 +435,9 @@ const _SIDE_MENU_ITEMS = `
 // is set at boot (account.js) before the menu is built.
 function _sideMenuItems() {
   if (!window.BBM_ACCOUNT) return _SIDE_MENU_ITEMS;
-  return _SIDE_MENU_ITEMS + `
+  const usage = window.BBM_ACCOUNT.is_admin ? `
+      <button class="nav-btn" onclick="openSettings(); openSettingsPage('usage')">AI Usage</button>` : '';
+  return _SIDE_MENU_ITEMS + usage + `
       <button class="nav-btn" onclick="openSettings(); openSettingsPage('account')">Account</button>
       <button class="nav-btn" onclick="logout()">Sign out</button>`;
 }

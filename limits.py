@@ -10,6 +10,10 @@ multi-user installation gets two daily limits. The owner and single-user mode
   MEMBER_AI_MODELS      default gpt-6-luna  comma list of models members may use;
                         any other requested model is replaced by the first one
 
+AI_DAILY_BUDGET_USD and TTS_DAILY_NEW_CHARS are only the fallback: the limits
+the owner sets in the UI (usage_limits.py, #1859) win, a per-account value over
+the default for all members.
+
 "Day" is the calendar day of the application time zone (Europe/Berlin, set by
 app_tz): midnight to midnight. Deliberately NOT database.anki_today(): that
 day ends at the configurable cut-off hour (default 05:00), which is a learning
@@ -35,6 +39,7 @@ from fastapi.responses import JSONResponse
 
 import account_context
 import database
+import usage_limits
 
 logger = logging.getLogger(__name__)
 
@@ -108,12 +113,31 @@ def _env_number(name: str, default, cast):
     return value
 
 
-def ai_budget_usd() -> float:
+def env_ai_budget_usd() -> float:
+    """Fallback from the environment / code, without the UI limits."""
     return _env_number("AI_DAILY_BUDGET_USD", DEFAULT_AI_DAILY_BUDGET_USD, float)
 
 
-def tts_limit_chars() -> int:
+def env_tts_limit_chars() -> int:
     return _env_number("TTS_DAILY_NEW_CHARS", DEFAULT_TTS_DAILY_NEW_CHARS, int)
+
+
+def _context_account_id(account_id: str | None) -> str | None:
+    if account_id is not None:
+        return account_id
+    account = account_context.current()
+    return account.id if account else None
+
+
+def ai_budget_usd(account_id: str | None = None) -> float:
+    """Daily USD budget of the account (None: the current one; without any
+    account only the default applies)."""
+    return usage_limits.resolve("api_usd", _context_account_id(account_id), env_ai_budget_usd())
+
+
+def tts_limit_chars(account_id: str | None = None) -> int:
+    return usage_limits.resolve("tts_chars", _context_account_id(account_id),
+                                env_tts_limit_chars())
 
 
 def is_limited() -> bool:

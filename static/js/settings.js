@@ -3,7 +3,7 @@
 let _capturingAction = null;
 let _settingsMsg = '';
 let _dayCutoffHour = 5;
-let _settingsPage = null; // null = index; else 'review'|'cards'|'languages'|'lang-zh'|'lang-es'|'lang-fr'|'stories'|'appearance'|'shortcuts'|'advanced'|'account'|'people'
+let _settingsPage = null; // null = index; else 'review'|'cards'|'languages'|'lang-zh'|'lang-es'|'lang-fr'|'stories'|'appearance'|'shortcuts'|'advanced'|'account'|'people'|'usage'
 let _settingsQuery = '';  // settings search box on the index page
 let _settingsPages = {};  // last pages object built by renderSettings(), searched by settingsSearch()
 
@@ -89,6 +89,12 @@ const SETTINGS_SEARCH_KEYWORDS = {
   'Irregular verb cards': 'unregelmassige verben konjugation verbformen gewichte zeitformen zeiten personen haufigkeit verbos irregulares conjugacion tiempos verbales pesos personas 不规则动词 变位 时态 权重 人称',
   'Ask AI prompt': 'ki fragen frage prompt chatgpt kunstliche intelligenz preguntar ia pregunta 问 ai 提问 提示词 人工智能',
   'Server logs': 'protokoll logs fehler debug fehlersuche registro errores depurar 日志 错误 调试',
+  'Subscription now': 'verbrauch token tokens limit 5 stunden prozent abo abonnement codex kosten consumo suscripcion porcentaje limite 用量 订阅 额度 百分比',
+  'People': 'verbrauch pro person nutzer benutzer konto token kosten limit prozent consumo usuarios personas limite 用量 用户 账号 额度',
+  'Limits for everyone': 'limits grenzen kontingent tageslimit verbrauch token prozent kosten budget limite cuota 限额 额度 用量 预算',
+  'By action': 'verbrauch pro aktion token kosten prozent consumo por accion coste 用量 操作 花费',
+  'By model': 'verbrauch pro modell token kosten prozent consumo por modelo coste 用量 模型 花费',
+  'Latest actions': 'letzte aktionen verlauf einzeln aufruf verbrauch token kosten ultimas acciones historial consumo 最近 记录 调用 用量',
 };
 function _settingsNorm(t) {
   return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -135,6 +141,7 @@ function settingsSearch(q) {
     ${r.html}`).join('') : '<p class="keymap-hint">No setting found.</p>';
   if (box.querySelector('#pregen-config-body')) _loadPregenSettings();
   if (box.querySelector('#ai-backend-body')) _loadAiBackend();
+  if (box.querySelector('[id^="usage-"]')) _showUsageInSearch();  // usage.js (#1859)
 }
 function openSettingsPage(key) {
   // Record the screen being left (list or another page) so Back walks to it.
@@ -143,6 +150,7 @@ function openSettingsPage(key) {
   renderSettings();
   if (key === 'account') _loadAccountPage();  // fills its own containers, no re-render
   if (key === 'people') _loadPeoplePage();
+  if (key === 'usage') _loadUsagePage();
   window.scrollTo(0, 0);
   const m = document.querySelector('main');
   if (m) m.scrollTop = 0;
@@ -1055,6 +1063,7 @@ function renderSettings() {
   if (window.BBM_ACCOUNT) pages.account = _accountPage();
   // Invitations and accounts: admins only (the server enforces it too).
   if (window.BBM_ACCOUNT && window.BBM_ACCOUNT.is_admin) pages.people = _peoplePage();
+  if (window.BBM_ACCOUNT && window.BBM_ACCOUNT.is_admin && typeof _usagePage === 'function') pages.usage = _usagePage();
   // Shortcuts get their own top-level page (#1395): no detour via Review,
   // no collapsed <details> — every shortcut is visible and editable at once.
   const shortcutsPage = { title: 'Shortcuts', icon: '', desc: 'All keyboard shortcuts', html: `
@@ -1452,6 +1461,7 @@ function _peoplePage() {
     <div class="keymap-panel">
       <h2 class="keymap-heading">AI share today ${_scopeTag('account')}</h2>
       <div id="people-quota-body">${_peopleQuotaHtml()}</div>
+      <button type="button" class="settings-inline-link usage-link" onclick="openSettingsPage('usage')">All usage and limits ›</button>
     </div>` };
 }
 
