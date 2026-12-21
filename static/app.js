@@ -681,27 +681,37 @@ const _STATE_COLOR = {
 };
 const _CGRAPH_COLOR = _STATE_COLOR;
 
-// Chinese label + colour shown when a card's state changes during review.
+// Label + colour shown when a card's state changes during review.
 // 'suspended' here always means a leech (review can only suspend via leech).
+// The label is in the language of the card being learned (#1831); unknown
+// languages fall back to Chinese.
 const _STATE_ANIM = {
-  new:       { text: '新词',     color: _STATE_COLOR.new },
-  learning:  { text: '学习中',   color: _STATE_COLOR.learning },
-  review:    { text: '学会了',   color: _STATE_COLOR.review },
-  relearn:   { text: '重新学习', color: _STATE_COLOR.relearn },
-  suspended: { text: '难词！',   color: 'var(--amber-ink, #b45309)' },
+  new:       { color: _STATE_COLOR.new },
+  learning:  { color: _STATE_COLOR.learning },
+  review:    { color: _STATE_COLOR.review },
+  relearn:   { color: _STATE_COLOR.relearn },
+  suspended: { color: 'var(--amber-ink, #b45309)' },
 };
+const _STATE_ANIM_TEXT = {
+  zh: { new: '新词',   learning: '学习中',     review: '学会了',       relearn: '重新学习',   suspended: '难词！' },
+  es: { new: 'Nueva',  learning: 'Aprendiendo', review: '¡Aprendida!', relearn: 'Repasar',    suspended: '¡Difícil!' },
+  fr: { new: 'Nouveau', learning: 'En cours',  review: 'Appris !',     relearn: 'À revoir',   suspended: 'Difficile !' },
+};
+function _stateAnimText(key, lang) {
+  return (_STATE_ANIM_TEXT[lang] || _STATE_ANIM_TEXT.zh)[key];
+}
 
-// Floating Chinese state-change cue: fades + scales in, drifts up, removes itself.
+// Floating state-change cue: fades + scales in, drifts up, removes itself.
 function showStateChangeAnim(transition) {
   let key = transition?.to;
   // Graduating to 'review' but below learned_interval isn't "learned" yet —
-  // show the learning cue instead of "学会了".
+  // show the learning cue instead of the "learned" one.
   if (key === 'review' && transition?.learned === false) key = 'learning';
   const info = _STATE_ANIM[key];
   if (!info) return;
   const el = document.createElement('div');
   el.className = 'state-anim';
-  el.textContent = info.text;
+  el.textContent = _stateAnimText(key, currentCardLang());
   el.style.color = info.color;
   // Fixed overlays use viewport coordinates; center on the sentence panel
   // rather than the window, which also includes the navigation sidebar.
