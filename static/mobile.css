@@ -267,9 +267,11 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
   body.review-open header {
     /* #1812: the counts take all the free width (spread out), the deck name
        only what it needs (ellipsis past ~28% of the screen). */
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    /* #1829: the counters always get their full width; the deck name shrinks
+       (ellipsis, down to nothing) first, the ← arrow never. */
+    grid-template-columns: minmax(var(--tap-min, 44px), max-content) minmax(max-content, 1fr) auto;
     grid-template-areas: "left counts right";
-    column-gap: 6px; row-gap: 0;
+    column-gap: 4px; row-gap: 0;
     padding: 4px 8px;
   }
   body.review-open #side-menu-btn,
@@ -279,7 +281,8 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
   /* Settings has its own search field; the composer covered the settings list (T64 walk-through). */
   body[data-view="settings"] header #header-search-wrap { display: none; }
   body.review-open #back-btn { min-height: var(--tap-min, 44px); min-width: var(--tap-min, 44px); font-size: 24px; }
-  body.review-open #header-title { max-width: 28vw; }
+  body.review-open #header-title { max-width: 28vw; min-width: 0; }
+  body.review-open header .header-left { min-width: 0; overflow: hidden; }
   /* #1812: spread every counter evenly over the free width (was squeezed to the
      right). #cnt-by-cat dissolves into the row so 创/听/RR/avg get the same gaps
      as 2/11/10; the divider moves onto the last total. All items stretch to the
@@ -300,7 +303,7 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
   body.review-open .review-rr-badge {
     box-sizing: border-box; min-height: 40px; justify-content: center; align-items: center;
   }
-  body.review-open .cnt-item { position: relative; min-width: 32px; padding: 2px 4px; }
+  body.review-open .cnt-item { position: relative; min-width: 28px; padding: 2px 4px; }
   body.review-open .cnt-item-active,
   body.review-open .cnt-cat-item-active { border-radius: 8px; padding: 2px 4px; }
   body.review-open .cnt-item b { font-size: 17px; }
