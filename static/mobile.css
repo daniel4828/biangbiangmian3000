@@ -232,7 +232,10 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
    shortcuts are untouched (nothing here changes behaviour). */
 :root {
   --tap-action: 60px;
-  --review-dock-h: calc(var(--tap-action) + 2 * var(--tap-gap) + var(--safe-bottom));
+  /* #1821: the dock sits lower — only 40% of the home-indicator inset under it
+     (still clear of the indicator line), not the whole 34pt of empty space. */
+  --dock-safe-bottom: calc(env(safe-area-inset-bottom, 0px) * 0.4);
+  --review-dock-h: calc(var(--tap-action) + 2 * var(--tap-gap) + var(--dock-safe-bottom));
 }
 
 /* "Offline - retrying" notice: small, never blocks a button. */
@@ -338,7 +341,7 @@ body.tabbar-on #mini-player { bottom: calc(var(--nav-total) + 8px); }
     box-sizing: border-box;
     height: var(--review-dock-h);
     margin: 0;
-    padding: var(--tap-gap) calc(12px + var(--safe-right)) calc(var(--tap-gap) + var(--safe-bottom)) calc(12px + var(--safe-left));
+    padding: var(--tap-gap) calc(12px + var(--safe-right)) calc(var(--tap-gap) + var(--dock-safe-bottom)) calc(12px + var(--safe-left));
     gap: var(--tap-gap);
     background: var(--card);
     border-top: 1px solid var(--border);
@@ -525,6 +528,10 @@ header .hs-model-pill[hidden] { display: none !important; }
     z-index: 97; pointer-events: none;
   }
   body.review-open header { margin-top: var(--safe-top); top: var(--safe-top); }
+  /* #1821: on the review screen the header goes right under the status bar —
+     the extra 48px band left a big empty gap there. */
+  body.review-open { --safe-top: env(safe-area-inset-top, 0px); }
+  html:has(body.review-open)::after { height: env(safe-area-inset-top, 0px); }
 }
 .people-link { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; min-width: 0; }
 .people-link input, .people-note { flex: 1 1 160px; min-width: 0; width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 8px 10px; }
