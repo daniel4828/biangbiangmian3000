@@ -491,7 +491,6 @@ const _RATING_CLASS = { 1: 'again', 2: 'hard', 3: 'good', 4: 'easy' };
 const _CAT_CLASS    = { listening: 'listening', reading: 'reading', creating: 'creating' };
 
 const _CAT_LETTER = { listening: '听', reading: '读', creating: '创' };
-const _CAT_INITIAL = { listening: 'L', reading: 'R', creating: 'C' };
 
 function _buildCalDayMap() {
   // Deduplicate: per (date, category) keep only the last review
@@ -600,17 +599,17 @@ function _renderCal(timelineId = 'cal-timeline', panelId = 'review-cal-panel') {
           const cls = `cal-chip cal-chip-${rCls}${st ? ' cal-chip-state' : ''}`;
           const style = st ? ` style="border-color:${_STATE_COLOR[st]}"` : '';
           const stTip = st ? ` · ${_CGRAPH_LABEL[st] || st}` : '';
-          // The letter inside the chip marks the category (L / R / C).
-          html += `<span class="${cls}"${style} title="${r.category}: ${rCls}${stTip}">${_CAT_INITIAL[r.category] || ''}</span>`;
+          // The glyph inside the chip marks the category (听 / 读 / 创).
+          html += `<span class="${cls}"${style} title="${r.category}: ${rCls}${stTip}">${_CAT_LETTER[r.category] || ''}</span>`;
         }
         for (const f of visibleDues) {
           const cCls = _CAT_CLASS[f.category] || '';
-          html += `<span class="cal-chip cal-chip-due cal-chip-due-${cCls}" title="${f.category} due">${_CAT_INITIAL[f.category] || ''}</span>`;
+          html += `<span class="cal-chip cal-chip-due cal-chip-due-${cCls}" title="${f.category} due">${_CAT_LETTER[f.category] || ''}</span>`;
         }
         html += '</div>';
       } else if (isToday && _calCategory) {
         const cCls = _CAT_CLASS[_calCategory] || '';
-        html += `<div class="cal-chips"><span class="cal-chip cal-chip-due cal-chip-due-${cCls}" title="${_calCategory} today">${_CAT_INITIAL[_calCategory] || ''}</span></div>`;
+        html += `<div class="cal-chips"><span class="cal-chip cal-chip-due cal-chip-due-${cCls}" title="${_calCategory} today">${_CAT_LETTER[_calCategory] || ''}</span></div>`;
       } else {
         html += `<span class="cal-day-num${isToday ? ' cal-day-num-today' : ''}">${d}</span>`;
       }
@@ -738,6 +737,11 @@ function _renderCardTile() {
   // above it stays visible instead of being pushed out of view.
   _calTimeline = _ctlData;
   if (_calData) _renderCal('cal-timeline', 'card-calendar');
+  // Legend: only list categories that are enabled.
+  const on = typeof _enabledCategories === 'function' ? _enabledCategories() : null;
+  document.querySelectorAll('#cal-legend [data-cat]').forEach(el => {
+    el.hidden = !!on && !on[el.dataset.cat];
+  });
 }
 
 // Format a scheduled interval (in days) for tooltips: sub-day → min/h, else days.
