@@ -556,6 +556,10 @@ header .hs-model-pill[hidden] { display: none !important; }
   body.has-tabbar:not(.review-open) header {
     padding-top: calc(6px + env(safe-area-inset-top, 0px)); z-index: 98;
   }
+  /* The rule above outranks style.css's `body.dict-result-open header` (#1321),
+     so in the home-screen app the composer fell under the popup's dim overlay
+     (z 900): dimmed and untappable. Lift it again while the popup is open. */
+  body.has-tabbar.dict-result-open:not(.review-open) header { z-index: 902; }
   /* #1821: on the review screen the header goes right under the status bar —
      the extra 48px band left a big empty gap there. */
   body.review-open { --safe-top: env(safe-area-inset-top, 0px); }
