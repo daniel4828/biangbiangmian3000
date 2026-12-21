@@ -96,7 +96,8 @@ test('server strings are escaped everywhere', () => {
         cached_input_tokens: 0, output_tokens: 1, codex_pct: null, cost_usd: null }] }],
     actions_total: 1,
   }));
-  run(ctx, `_usage.open.add('u"2|${bad}|${bad}')`);
+  run(ctx, `{ const a = _usage.data.actions[0];
+    _usage.open.add([a.account_id, a.started_at, a.label, a.input_tokens, a.output_tokens].join('|')); }`);
   for (const fn of ['_usagePlanHtml', '_usagePeopleHtml', '_usageByActionHtml', '_usageByModelHtml', '_usageLatestHtml']) {
     const html = run(ctx, `${fn}()`);
     assert.ok(!html.includes('<img'), fn);
@@ -189,7 +190,7 @@ test('limit editor: bad values are blocked, PUT gets numbers and null for empty'
   });
   withData(ctx, data());
   run(ctx, `editUsageLimits('u2')`);
-  assert.ok(run(ctx, '_usagePeopleHtml()').includes('10 (default)'));
+  assert.ok(run(ctx, '_usagePeopleHtml()').includes('placeholder="10"'));
   assert.ok(run(ctx, '_usagePeopleHtml()').includes('≈ 500,000 tokens per day'));
 
   for (const [field, value, bad] of [['codex_pct', '501', false], ['api_usd', '-1', false],
