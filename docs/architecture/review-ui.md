@@ -13,6 +13,13 @@
 - 所有会遮挡文字的阶段默认保留目标词前一个词作为回忆提示；Stages 设置可关闭，浏览器用 `listenHintPreviousWord` 保存。
 - 浏览器 `listenHintStages` 保存顺序及启用状态；`listenHintState` 保存稳定阶段 ID，兼容旧 0/1/2 默认值。取消默认阶段时使用第一个可用阶段；重新启用可恢复原默认。设置只在当前浏览器保存，且按语言分开（#1426）：`listenHintStages`、`listenHintState`、`listenHintPreviousWord` 三项都存为 `<key>:<lang>`；设置页用当前语言标签页，复习时用卡片语言。无后缀的旧键只作为回退读取（旧设置成为各语言的起始值），不再写入。
 
+## 听力音频加载条（#1809）
+
+- 听力卡的音频（取故事 + TTS 生成）可能要等很久；这期间 `#review-card` 带 `audio-loading` 类：卡片顶部一条 3px 的流动细条，喇叭按钮（`.dock-play-btn`）轻微闪动。卡片内容（统计、日历）照常可见可点，不加遮罩。
+- `story-setup.js` 的 `_setAudioLoading(on, url)` 是唯一开关。`playSentence()` 开始加载时打开，`onplaying` / `onerror` / `play()` 被拒时关闭；`_stopSharedPlayback()`（所有播放器的必经点）末尾关闭，`loadCard()` 开头也清一次。
+- 同一句还在加载时再点喇叭会被忽略（`_audioLoadingUrl === url`），不会重启加载，也不增加听力计数。
+- 故事还在取（`playSentence` 延后调用）时，`loadCard()` 先开条，等取回后 `playSentence` 接手。`prefers-reduced-motion` 下条不动，只显示淡色静态条。
+
 ## 主界面主题（#1271）
 
 主界面顶栏的 `System / Light / Dark` 原生选择器在所有视图和手机上可用，默认跟随系统。`static/theme.js` 在样式表之前同步执行，把 `localStorage.theme` 的选择解析为根元素 `data-theme` 和 `color-scheme`，避免首次渲染闪白；只有选择 `System` 时才响应系统配色变化。存储不可用时仍允许当前页面切换。
