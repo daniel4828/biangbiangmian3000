@@ -1554,7 +1554,6 @@ function revealAnswer() {
   // Default visibility: shown when "always show translation" is on, else hidden (press u to toggle).
   _sentFrEl.style.display = (_alwaysTranslation && _sentFrEl.textContent) ? '' : 'none';
   _sentDeEl.style.display = (_alwaysTranslation && _sentDeEl.textContent) ? '' : 'none';
-  _syncTransEye();
   _syncCardToggleBar();
 
   // Kahneman concept box (compact: part + chapter title only) + reasoning light
@@ -5063,50 +5062,19 @@ function toggleTranslation() {
   const show = !anyVisible;
   fr.style.display = (show && fr.textContent) ? '' : 'none';
   de.style.display = (show && de.textContent) ? '' : 'none';
-  // Hiding the translation with u while "always show" is on deactivates the preference.
-  if (!show && _alwaysTranslation) {
-    _alwaysTranslation = false;
-    localStorage.setItem('alwaysTranslation', '0');
-  }
-  _syncTransEye();
+  // The last choice is the default for the next cards (#1844, replaces the eye).
+  _setAlwaysTranslation(show);
   _syncCardToggleBar();
 }
 
-// Persistent "always show translation" preference (survives across sessions).
+// Persistent "show translation" preference (survives across sessions). Since
+// #1844 there's no separate eye toggle: whatever the user last chose with the
+// translation button (or t) sticks for the following cards.
 let _alwaysTranslation = localStorage.getItem('alwaysTranslation') === '1';
 
-// The eye icon only appears while the translation is visible; it is highlighted
-// when "always show" is on, grayed out when off.
-function _syncTransEye() {
-  const fr  = document.getElementById('sentence-fr');
-  const de  = document.getElementById('sentence-de');
-  const eye = document.getElementById('always-trans-eye');
-  if (!eye) return;
-  const visible = (fr.textContent && fr.style.display !== 'none') ||
-                  (de.textContent && de.style.display !== 'none');
-  eye.style.display = visible ? '' : 'none';
-  eye.classList.toggle('active', _alwaysTranslation);
-}
-
-function toggleAlwaysTranslation() {
-  setAlwaysTranslation(!_alwaysTranslation);
-}
-
-function setAlwaysTranslation(on) {
+function _setAlwaysTranslation(on) {
   _alwaysTranslation = !!on;
   localStorage.setItem('alwaysTranslation', _alwaysTranslation ? '1' : '0');
-  // Turning on reveals the translation immediately so the change is visible;
-  // turning off only changes the default for future cards (leaves the current one).
-  if (_alwaysTranslation) {
-    const fr = document.getElementById('sentence-fr');
-    const de = document.getElementById('sentence-de');
-    if (fr.textContent) fr.style.display = '';
-    if (de.textContent) de.style.display = '';
-    const enFront = document.getElementById('sentence-en-front');
-    if (enFront.textContent) enFront.style.display = 'block';
-  }
-  _syncTransEye();
-  _syncFrontTransToggle();
 }
 
 // ── Creating-mode front translation toggle (replaces the old blur-on-hover, #515) ──
@@ -5118,11 +5086,7 @@ function toggleCreatingFrontTranslation() {
   if (!front || !front.textContent) return;
   const show = front.style.display === 'none';
   front.style.display = show ? 'block' : 'none';
-  // Hiding it while "always show" is on deactivates the preference (mirrors toggleTranslation).
-  if (!show && _alwaysTranslation) {
-    _alwaysTranslation = false;
-    localStorage.setItem('alwaysTranslation', '0');
-  }
+  _setAlwaysTranslation(show); // last choice sticks (mirrors toggleTranslation)
   _syncFrontTransToggle();
 }
 
@@ -5136,13 +5100,6 @@ function _syncFrontTransToggle() {
   const visible = !!(front && front.textContent && front.style.display !== 'none');
   btn.style.display = (front && front.textContent) ? '' : 'none';
   btn.classList.toggle('active', visible);
-  // Keep the persistent preference accessible before revealing the answer (#1494).
-  const alwaysBtn = document.getElementById('always-trans-btn-front');
-  if (alwaysBtn) {
-    alwaysBtn.style.display = (front && front.textContent) ? '' : 'none';
-    alwaysBtn.classList.toggle('active', _alwaysTranslation);
-    alwaysBtn.setAttribute('aria-pressed', String(_alwaysTranslation));
-  }
   _syncCardToggleBarFront();
 }
 

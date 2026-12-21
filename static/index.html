@@ -245,9 +245,6 @@
             <div class="card-toggle-bar" id="card-toggle-bar-front" style="display:none">
               <button class="card-toggle-btn" id="toggle-trans-btn-front" onclick="toggleCreatingFrontTranslation()"
                       data-shortcut-action="translation" data-shortcut-title="Toggle translation" title="Toggle translation (t)" aria-label="Toggle translation"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h8"/><path d="M8 3v2"/><path d="M5 8.5c1.2 3 3.6 5 6.5 6"/><path d="M11 5c-.6 4.4-3 7.8-7 9.5"/><path d="M12.5 21l4.25-10 4.25 10"/><path d="M14 17.5h5.5"/></svg></button>
-              <button class="card-toggle-btn" id="always-trans-btn-front" onclick="toggleAlwaysTranslation()"
-                      style="display:none" title="Always show translation" aria-label="Always show translation"
-                      aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
               <button class="card-toggle-btn card-star-btn" id="toggle-star-btn-front" onclick="toggleSentenceStar()" style="display:none" title="Star this sentence as a good example (Shift+F)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
               <button class="card-toggle-btn card-flag-btn" id="toggle-flag-btn-front" onclick="toggleSentenceFlag()" style="display:none" title="Flag this sentence as a bad example (Shift+G)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 21V4"/><path d="M5.5 4.5h11l-2 4 2 4h-11"/></svg></button>
             </div>
@@ -388,9 +385,6 @@
             <div class="sentence-trans-row" id="sentence-trans-row">
               <div class="sentence-fr" id="sentence-fr"></div>
               <div class="sentence-de" id="sentence-de"></div>
-              <span class="always-trans-eye" id="always-trans-eye" role="button" tabindex="0"
-                    style="display:none" onclick="toggleAlwaysTranslation()"
-                    title="Always show translation"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></span>
             </div>
             <!-- Kahneman chapter concept + reasoning light bulb (Kahneman-mode only) -->
             <div id="sentence-concept-row" class="sentence-concept-row" style="display:none">
