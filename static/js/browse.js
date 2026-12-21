@@ -326,6 +326,30 @@ async function openBrowseForDeck(deckId) {
 // behind it with a progress line. A word list cached from an earlier visit in
 // the same language renders at once and is refreshed in the background.
 // Resolves after the first page is rendered, not after all pages.
+// Language flags on the Words page (#1807): one language at a time, only
+// shown when more than one is enabled. Clicking calls setActiveLang(), which
+// already reloads Browse in the new language (#819).
+const _BROWSE_LANG_FLAGS = { zh: '🇨🇳', fr: '🇫🇷', es: '🇪🇸' };
+function _renderBrowseLangFlags() {
+  const box = document.getElementById('browse-lang-flags');
+  if (!box) return;
+  if (_availableLangs.length <= 1) { box.hidden = true; box.replaceChildren(); return; }
+  const cur = activeLang();
+  box.replaceChildren();
+  for (const l of _availableLangs) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'browse-lang-flag' + (l === cur ? ' is-active' : '');
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', l === cur ? 'true' : 'false');
+    b.title = (typeof _LANG_TAB_LABELS !== 'undefined' && _LANG_TAB_LABELS[l]) || l;
+    b.textContent = _BROWSE_LANG_FLAGS[l] || l.toUpperCase();
+    b.onclick = () => { if (l !== activeLang()) setActiveLang(l); };
+    box.appendChild(b);
+  }
+  box.hidden = false;
+}
+
 async function openBrowse({ status = 'saved' } = {}) {
   navPush('browse');
   viewTicket();   // invalidates pending loads of other views
@@ -345,6 +369,7 @@ async function openBrowse({ status = 'saved' } = {}) {
   _flaggedSentencesCache = null;
   _syncSortOptions();
   showView('browse');
+  _renderBrowseLangFlags();
   document.getElementById('browse-search').value = '';
   _updateBrowseActionBar();
   _browseLoading = true;

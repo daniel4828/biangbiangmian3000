@@ -2631,6 +2631,18 @@ a.nav-btn { text-decoration: none; }
   font-size: 12px;
   color: var(--muted);
 }
+/* #1807: language flags, one active at a time */
+.browse-lang-flags { margin-left: auto; display: flex; gap: 6px; flex-shrink: 0; }
+.browse-lang-flags[hidden] { display: none; }
+.browse-lang-flag {
+  width: 42px; height: 42px; border-radius: 50%;
+  display: grid; place-items: center;
+  font-size: 22px; line-height: 1; padding: 0;
+  background: transparent; border: 2px solid var(--border);
+  opacity: .45; filter: grayscale(.6); cursor: pointer;
+  transition: opacity .15s, filter .15s, border-color .15s;
+}
+.browse-lang-flag.is-active { opacity: 1; filter: none; border-color: var(--accent, #e07a6a); background: var(--card); }
 
 .browse-chips {
   display: flex;
