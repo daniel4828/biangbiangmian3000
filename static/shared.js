@@ -523,7 +523,8 @@ function renderDictResult(container, record, opts) {
     hrow.append(repeat);
   }
   head.append(hrow);
-  if (r.headline_de) head.append(_dictTextEl('div', 'dr-headline-de', r.headline_de));
+  if (r.headline_de && r.kind !== 'question') head.append(_dictTextEl('div', 'dr-headline-de', r.headline_de));
+  if (r.kind === 'question' && r.answer) head.append(_dictTextEl('div', 'dr-answer', r.answer));
   if (r.notes) head.append(_dictTextEl('div', 'dr-notes', r.notes));
   container.append(head);
 

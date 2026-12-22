@@ -8,6 +8,7 @@ Daniel 长期把 DeepSeek 聊天当中文词典用，再手工把结果复制进
 
 - **结构化 JSON 而非自由 Markdown**：这是整个功能成立的前提——只有结构化才能让选项变成可点的按钮。契约见 `ai.DICTIONARY_PROMPT` 里嵌的示例（`headline`/`kind`/`sentence`/`groups[].options[]`）
 - **提示词移植自 `de-zh-bot` 技能**（`ai.DICTIONARY_PROMPT`）：中文输入**直接给全部义项、不给选择**；德/英输入一律先分析 + `a/b/c` 选项（**不用数字**）+ 明确推荐、**倾向口语**（Daniel 反复强调的偏好）；整句先整句翻译再逐词拆解，每个成分单独可加词；解释语言德语，单词可附法语
+- **语言问题（kind `question`，#1896）**：输入是在问语言本身（「ocultar 和 esconder 有什么区别」「wann benutzt man …?」）时，不翻译问句，而是先用德语直接回答（`answer`，2–5 句纯文本）；涉及的词各成一组、可单独加词，问题本身永远不可加词、没有整句卡片。普通的问句（「Wann hast du nächste Woche Zeit?」）仍是待翻译的句子，「was heißt X」仍按查 X 处理。不多发 AI 调用（`ensure_components` 不处理它）。`answer` 紧跟在 `kind` 后面，流式输出时最先出现。多轮聊天照旧在 `reply` 里回答，不用这个 kind
 - **加词仍走 `/api/add-word-ai`**（`shared.js` 的 `addWordViaAi()`）：`★` 之后照常花 30 秒生成完整词条（例句/汉字分解/量词/同义反义词齐全）。词典**不得**成为第二条加词管线（#643），哪怕它手里已经有译文——省下的那一次调用换来的是内容简陋、与其它词条不一致的条目
 - **解析失败不写库**：`ai.dictionary_lookup()` 解析不出 JSON 或缺 `groups`/`zh` 就抛 `ValueError` → 500 带原始回复前 500 字。空壳词典条目比报错更糟
 - **流式输出（#1381）**：模型要写 300–500 token 的 JSON，原来整段写完前端才渲染，等 4–14 秒。现在 `/dict` 页和顶栏搜索弹窗走 `POST /api/dict/lookup-stream`（`ai._stream_api` 逐段 yield，记账与 `_call_api` 一致）。必须是 `text/event-stream`：GZip 中间件和 Caddy 对这个类型不缓冲，别改成别的 media type。事件 `delta` → `done`（带已存库的 record）或 `error`；**全文收齐后才 `ai.parse_dictionary_response()` 校验并存库**，校验失败只发 `error`、什么都不写（Repeat 的旧答案原样保留）。前端 `shared.js` 的 `parsePartialJson()` 容错解析半截 JSON，`dictLookupStream()` 每帧最多回调一次 `onPartial`；渲染用 `renderDictResult(..., {pending:true})`，此时**不显示 ★ 和 ↻ Repeat**——半截的 `zh` 绝不能被加进词表。`/api/dict/lookup` 非流式端点保留
