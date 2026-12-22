@@ -1,10 +1,10 @@
-"""Issue #918: the ⏸ suspension toggles must not cross language trees.
+"""Issue #918: the deck suspension toggle must not cross language trees.
 
-Both toggles descend recursively from the deck they are given. The home page's
+The toggle descends recursively from the deck it is given. The home page's
 'All' deck is a single row (parent_id IS NULL) that every language tab shows —
 routes.decks._filter_tree_by_lang deliberately keeps aggregating parents alive
 under each language — so an unscoped descent from it reaches the Français
-subtree as well: pausing Creating under 中文 suspended Daniel's French cards.
+subtree as well: suspending under 中文 also suspended Daniel's French cards.
 
 Same family as #915 (the category switches), different code path.
 
@@ -51,58 +51,40 @@ def _state(card_id):
     return row["state"]
 
 
-def test_category_toggle_under_zh_leaves_french_alone(tree):
-    r = client.post(f"/api/decks/{tree['root']}/categories/creating/toggle-suspension",
-                    params={"lang": "zh"})
+def _toggle(tree, **params):
+    r = client.post(f"/api/decks/{tree['root']}/toggle-all-suspension",
+                    params=params)
     assert r.status_code == 200
+
+
+def test_toggle_under_zh_leaves_french_alone(tree):
+    _toggle(tree, lang="zh")
     assert _state(tree["zh_card"]) == "suspended"
     assert _state(tree["fr_card"]) == "new"
 
 
-def test_category_toggle_under_fr_leaves_chinese_alone(tree):
-    r = client.post(f"/api/decks/{tree['root']}/categories/creating/toggle-suspension",
-                    params={"lang": "fr"})
-    assert r.status_code == 200
+def test_toggle_under_fr_leaves_chinese_alone(tree):
+    _toggle(tree, lang="fr")
     assert _state(tree["fr_card"]) == "suspended"
     assert _state(tree["zh_card"]) == "new"
 
 
 def test_unsuspending_is_scoped_too(tree):
-    """The un-pause half reads the same scope — otherwise pausing 中文 and then
-    un-pausing it would wake up French cards that were never suspended here."""
-    client.post(f"/api/decks/{tree['root']}/categories/creating/toggle-suspension",
-                params={"lang": "fr"})
-    client.post(f"/api/decks/{tree['root']}/categories/creating/toggle-suspension",
-                params={"lang": "zh"})
+    """The un-suspend half reads the same scope — otherwise suspending 中文 and
+    then un-suspending it would also wake up the French cards."""
+    _toggle(tree, lang="fr")
+    _toggle(tree, lang="zh")
     assert _state(tree["fr_card"]) == "suspended"
     assert _state(tree["zh_card"]) == "suspended"
 
-    client.post(f"/api/decks/{tree['root']}/categories/creating/toggle-suspension",
-                params={"lang": "zh"})
+    _toggle(tree, lang="zh")
     assert _state(tree["zh_card"]) == "new"
     assert _state(tree["fr_card"]) == "suspended"
-
-
-def test_deck_all_toggle_is_scoped(tree):
-    r = client.post(f"/api/decks/{tree['root']}/toggle-all-suspension",
-                    params={"lang": "zh"})
-    assert r.status_code == 200
-    assert _state(tree["zh_card"]) == "suspended"
-    assert _state(tree["fr_card"]) == "new"
-
-
-def test_creating_shortcut_route_is_scoped(tree):
-    r = client.post(f"/api/decks/{tree['root']}/creating/toggle-suspension",
-                    params={"lang": "fr"})
-    assert r.status_code == 200
-    assert _state(tree["fr_card"]) == "suspended"
-    assert _state(tree["zh_card"]) == "new"
 
 
 def test_without_lang_both_trees_are_toggled(tree):
     """No language tab in play (pure-Chinese install, scripts): unchanged."""
-    r = client.post(f"/api/decks/{tree['root']}/toggle-all-suspension")
-    assert r.status_code == 200
+    _toggle(tree)
     assert _state(tree["zh_card"]) == "suspended"
     assert _state(tree["fr_card"]) == "suspended"
 

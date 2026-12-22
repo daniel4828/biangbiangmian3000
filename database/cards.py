@@ -3032,57 +3032,14 @@ def apply_sibling_repulsion(card_id: int, new_interval: int,
         conn.close()
 
 
-# #1462: the ▶ (un-pause) half of the home-page toggles may only wake cards that
-# the ⏸ button itself suspended (those carry a pre_suspend_state). Leeches and
-# ★ List cards (decks named 'Saved') are suspended for other reasons and must stay so.
+# #1462: the deck menu's "Unsuspend all" may only wake cards that a bulk toggle
+# suspended (those carry a pre_suspend_state). That includes cards paused by the
+# home-page ⏸ button removed in #1888. Leeches and ★ List cards (decks named
+# 'Saved') are suspended for other reasons and must stay so.
 _RESUMABLE_BY_TOGGLE_SQL = """
                  AND pre_suspend_state IS NOT NULL
                  AND COALESCE(is_leech, 0) = 0
                  AND deck_id NOT IN (SELECT id FROM decks WHERE name = 'Saved')"""
-
-
-def toggle_deck_creating_suspension(deck_id: int) -> dict:
-    """Toggle all creating cards in a deck between suspended and new.
-
-    Sentence notes (words with note_type='sentence') are excluded.
-    Logic: if any cards are state='new', suspend all new ones;
-           otherwise unsuspend all suspended ones.
-    Returns {"all_suspended": bool, "count": int}.
-    """
-    conn = get_db()
-    rows = conn.execute(
-        """SELECT c.id, c.state FROM cards c
-           JOIN entries w ON w.id = c.word_id
-           WHERE c.deck_id = ? AND c.category = 'creating'
-             AND c.deleted_at IS NULL
-             AND w.note_type != 'sentence'""",
-        (deck_id,),
-    ).fetchall()
-
-    has_active = any(r["state"] != "suspended" for r in rows)
-    if has_active:
-        conn.execute(
-            """UPDATE cards SET pre_suspend_state=state, state='suspended'
-               WHERE deck_id = ? AND category = 'creating'
-                 AND deleted_at IS NULL AND state != 'suspended'
-                 AND word_id IN (SELECT id FROM entries WHERE note_type != 'sentence')""",
-            (deck_id,),
-        )
-        all_suspended = True
-    else:
-        conn.execute(
-            f"""UPDATE cards SET state=pre_suspend_state, pre_suspend_state=NULL
-               WHERE deck_id = ? AND category = 'creating'
-                 AND deleted_at IS NULL AND state = 'suspended'
-                 AND word_id IN (SELECT id FROM entries WHERE note_type != 'sentence')
-                 {_RESUMABLE_BY_TOGGLE_SQL}""",
-            (deck_id,),
-        )
-        all_suspended = False
-
-    conn.commit()
-    conn.close()
-    return {"all_suspended": all_suspended, "count": len(rows)}
 
 
 def _suspension_scope(conn, deck_id: int, lang: str | None) -> list:
@@ -3113,52 +3070,6 @@ def _suspension_scope(conn, deck_id: int, lang: str | None) -> list:
         (deck_id, lang, DEFAULT_LANG, lang),
     ).fetchall()
     return [r["id"] for r in rows]
-
-
-def toggle_category_suspension(deck_id: int, category: str,
-                               lang: str | None = None) -> dict:
-    """Toggle all non-sentence cards of given category in a deck and all descendants."""
-    conn = get_db()
-    deck_ids = _suspension_scope(conn, deck_id, lang)
-    if not deck_ids:
-        conn.close()
-        return {"all_suspended": False}
-    placeholders = ",".join("?" * len(deck_ids))
-    active_row = conn.execute(
-        f"""SELECT COUNT(*) as cnt FROM cards c
-            JOIN entries w ON w.id = c.word_id
-            WHERE c.deck_id IN ({placeholders})
-              AND c.category = ?
-              AND c.state != 'suspended'
-              AND c.deleted_at IS NULL
-              AND w.note_type != 'sentence'""",
-        deck_ids + [category],
-    ).fetchone()
-    has_active = active_row["cnt"] > 0
-    if has_active:
-        conn.execute(
-            f"""UPDATE cards SET pre_suspend_state=state, state='suspended'
-                WHERE deck_id IN ({placeholders})
-                  AND category = ?
-                  AND state != 'suspended'
-                  AND deleted_at IS NULL
-                  AND word_id IN (SELECT id FROM entries WHERE note_type != 'sentence')""",
-            deck_ids + [category],
-        )
-    else:
-        conn.execute(
-            f"""UPDATE cards SET state=pre_suspend_state, pre_suspend_state=NULL
-                WHERE deck_id IN ({placeholders})
-                  AND category = ?
-                  AND state = 'suspended'
-                  AND deleted_at IS NULL
-                  AND word_id IN (SELECT id FROM entries WHERE note_type != 'sentence')
-                  {_RESUMABLE_BY_TOGGLE_SQL}""",
-            deck_ids + [category],
-        )
-    conn.commit()
-    conn.close()
-    return {"all_suspended": not has_active}
 
 
 def count_due_all_decks() -> dict:

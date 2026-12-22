@@ -567,13 +567,12 @@ body.onboarding > header, body.onboarding > main { display: none !important; }
    extends where a finger can hit them. Browse chips simply grow. */
 header .hs-model-pill[hidden] { display: none !important; }
 @media (pointer: coarse) {
-  /* .cat-susp-badge is already position:absolute, which anchors ::after too */
   .deck-sort-btn, .cat-pill, .gear-btn,
   .cat-pill-gear, .cat-pill-regen, .hcal-seg-btn {
     position: relative;
   }
   .deck-sort-btn::after, .cat-pill::after,
-  .gear-btn::after, .cat-susp-badge::after { content: ""; position: absolute; inset: -6px; }
+  .gear-btn::after { content: ""; position: absolute; inset: -6px; }
   .cat-pill-gear::after, .cat-pill-regen::after, .hcal-seg-btn::after {
     content: ""; position: absolute; inset: -8px -2px;
   }
@@ -584,7 +583,7 @@ header .hs-model-pill[hidden] { display: none !important; }
 /* Deck-tree pill groups wrap onto the next line instead of being clipped by
    .tree-card (overflow-x: hidden): ⚙ ↺ stay reachable at 320 px. */
 @media (max-width: 768px) {
-  .cat-pills-row { flex-wrap: wrap; row-gap: 4px; min-width: 0; }
+  .cat-pills-row { flex-wrap: wrap; min-width: 0; }
 }
 
 /* T64 admin people page */

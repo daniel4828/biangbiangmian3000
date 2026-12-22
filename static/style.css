@@ -2392,9 +2392,8 @@ a.news-source-line:hover {
 .cat-pills-row {
   width: 100%;
   display: flex;
-  gap: 4px;
-  padding-left: 22px;
-  padding-bottom: 4px;
+  gap: 11px;
+  padding: 7px 0 4px 29px;
 }
 /* ── Category pill (two-button shared-border design) ── */
 .cat-pill-wrap { display: inline-flex; align-items: center; }
@@ -2456,61 +2455,6 @@ a.news-source-line:hover {
 /* A pill with no buttons beside it (All row since the ⚡ removal, #1756) is fully round. */
 .cat-pill-wrap > .cat-pill:only-child { border-radius: 12px; }
 
-/* ── Floating badge (suspension toggle) ─────────────── */
-/* The group wraps the badge + pill-wrap; padding makes room for the badge */
-.cat-pill-group {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  padding-top: 7px;
-  padding-left: 7px;
-}
-.cat-susp-badge {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  border: 1.5px solid white;
-  font-size: 7px;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  z-index: 3;
-  transition: opacity 0.15s, transform 0.15s, box-shadow 0.15s;
-  padding: 0;
-}
-/* Active (not suspended): always semi-visible, full on hover */
-.cat-badge-active {
-  background: var(--line-soft, #e5e7eb);
-  color: var(--ink-muted, #9ca3af);
-  opacity: 0.35;
-  box-shadow: 0 0 0 1.5px white;
-}
-.cat-pill-group:hover .cat-badge-active { opacity: 1; }
-.cat-badge-active:hover { background: #f59e0b; color: white; transform: scale(1.15); opacity: 1; }
-/* Suspended: always visible amber, pulsing */
-.cat-badge-suspended {
-  background: #f59e0b;
-  color: white;
-  opacity: 1;
-  box-shadow: 0 0 0 1.5px white, 0 1px 4px rgba(245,158,11,0.4);
-  animation: badge-pulse 2.5s ease-in-out infinite;
-}
-.cat-badge-suspended:hover {
-  background: #10b981;
-  color: white;
-  transform: scale(1.15);
-  box-shadow: 0 0 0 1.5px white, 0 1px 6px rgba(16,185,129,0.5);
-  animation: none;
-}
-@keyframes badge-pulse {
-  0%, 100% { box-shadow: 0 0 0 1.5px white, 0 1px 4px rgba(245,158,11,0.4); }
-  50%       { box-shadow: 0 0 0 1.5px white, 0 1px 8px rgba(245,158,11,0.7); }
-}
 /* Dim pill when all cards are suspended */
 .cat-pill.cat-pill-dimmed { opacity: 0.5; border-color: var(--line-soft, #ddd); }
 
@@ -8253,7 +8197,6 @@ body[data-view="ask"] main {
 .ui-icon { display: inline-block; vertical-align: middle; flex: none; }
 .gear-btn, .cat-pill-gear, .tree-toggle { display: inline-flex; align-items: center; justify-content: center; }
 .cat-pill-gear .ui-icon { margin: 0 1px; }
-.cat-susp-badge .ui-icon { width: 9px; height: 9px; stroke-width: 3; }
 .tree-toggle { cursor: pointer; }
 .deck-lock-badge { display: inline-flex; align-items: center; gap: 3px; }
 
