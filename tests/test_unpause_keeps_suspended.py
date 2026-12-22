@@ -1,7 +1,7 @@
-"""Issue #1462: the ▶ (un-pause) toggles must only wake cards the ⏸ button paused.
+"""Issue #1462: "Unsuspend all" must only wake cards a bulk toggle suspended.
 
 ★ List cards (decks named 'Saved') and leeches are suspended for other reasons.
-They used to be reactivated by un-pausing (Saved cards became 'new').
+They used to be reactivated by un-suspending (Saved cards became 'new').
 """
 import pytest
 
@@ -51,33 +51,30 @@ def _assert_only_active_restored(s):
     assert _state(s["leech"]) == "suspended"
 
 
-def test_creating_toggle_keeps_leech_suspended(setup):
-    s = setup
-    database.toggle_deck_creating_suspension(s["daily"])
-    assert _state(s["active"]) == "suspended"
-    database.toggle_deck_creating_suspension(s["daily"])
-    assert _state(s["active"]) == "review"
-    assert _state(s["leech"]) == "suspended"
-
-
-def test_creating_toggle_keeps_saved_suspended(setup):
-    s = setup
-    # Everything in the Saved deck is already suspended -> this is the 'play' half.
-    database.toggle_deck_creating_suspension(s["saved"])
-    assert _state(s["saved_card"]) == "suspended"
-
-
-def test_category_toggle_keeps_saved_and_leech_suspended(setup):
-    s = setup
-    database.toggle_category_suspension(s["root"], "creating")
-    assert _state(s["active"]) == "suspended"
-    database.toggle_category_suspension(s["root"], "creating")
-    _assert_only_active_restored(s)
-
-
 def test_all_toggle_keeps_saved_and_leech_suspended(setup):
     s = setup
     database.toggle_deck_all_suspension(s["root"])
     assert _state(s["active"]) == "suspended"
     database.toggle_deck_all_suspension(s["root"])
     _assert_only_active_restored(s)
+
+
+def test_all_toggle_wakes_cards_paused_by_the_removed_category_button(setup):
+    """#1888 removed the home-page ⏸ button. Cards it paused must still come back
+    through the deck menu, even while the deck has other active cards."""
+    s = setup
+    wid = database.insert_word({"word_zh": "资源", "lang": "zh"})
+    listening = database.insert_card(wid, "listening", s["daily"], state="review")
+    conn = database.get_db()
+    conn.execute(
+        "UPDATE cards SET state='suspended', pre_suspend_state='review' WHERE id=?",
+        (s["active"],))
+    conn.commit()
+    conn.close()
+
+    database.toggle_deck_all_suspension(s["daily"])
+    assert _state(listening) == "suspended"
+    database.toggle_deck_all_suspension(s["daily"])
+    assert _state(listening) == "review"
+    assert _state(s["active"]) == "review"
+    assert _state(s["leech"]) == "suspended"

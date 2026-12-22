@@ -77,8 +77,6 @@ POST /api/cards/{card_id}/bury | unbury | leech
 POST /api/review/due-notify-check[?force=true]       → 复习收尾提醒检查（#701）；条件不满足时不发信也不算失败，返回判定明细
 
 # 暂停
-POST /api/decks/{id}/creating/toggle-suspension
-POST /api/decks/{id}/categories/{cat}/toggle-suspension
 POST /api/decks/{id}/toggle-all-suspension
 
 # 故事 & 语音（均支持可选 ?lang=）

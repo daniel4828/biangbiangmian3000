@@ -365,24 +365,21 @@ function _catRRSpan(val) {
   return `<span class="cat-pill-rr ${cls}">${txt}</span>`;
 }
 
-// One category pill: suspend-badge + pill (review) + gear (the ⚡ speed button was removed, #1756)
+// One category pill: pill (review) + gear (the ⚡ speed button was removed, #1756)
 // (options) + regen (issue #857 — regenerate just this category's story). Shared
 // by both branches of buildCategoryButtons below — they used to carry two
 // almost-identical copies of this template (one keyed on a leaf id, one on the
 // aggregating deck's id), which meant every future addition (like this ↺
 // button) had to be pasted in twice.
 function _catPillGroup(id, cat, label, safeName, c, allSusp, noStory, rr) {
-  const badgeIcon = uiIcon(allSusp ? 'play' : 'pause', 10);
-  const badgeClass = allSusp ? 'cat-susp-badge cat-badge-suspended' : 'cat-susp-badge cat-badge-active';
   const pillClass = allSusp ? 'cat-pill cat-pill-dimmed' : 'cat-pill';
-  const title = allSusp ? `Unsuspend all ${label} cards` : `Suspend all ${label} cards`;
   // Hidden for no_story categories (nothing to regenerate) and offline (the
   // regeneration is an AI call, so it can only fail — same reasoning as the
   // deck-level ↺ and the review header's ↺, #612).
   const regenBtn = (!noStory && !_offlineMode)
     ? `<button class="cat-pill-regen" onclick="event.stopPropagation();regenerateStoryFromList(${id},'${cat}')" title="Regenerate ${label} story">↺</button>`
     : '';
-  return `<span class="cat-pill-group"><button class="${badgeClass}" onclick="event.stopPropagation();toggleCategorySuspension(${id},'${cat}')" title="${title}">${badgeIcon}</button><span class="cat-pill-wrap"><button class="${pillClass}" onclick="event.stopPropagation();startReview(${id},'${cat}','${safeName}',${!!noStory})"><span class="cat-pill-label">${label}</span><span class="cat-pill-counts">${countHtml(c)}</span>${_catRRSpan(rr)}</button><button class="cat-pill-gear" onclick="event.stopPropagation();openOptions(${id},'${cat}')" title="Options" aria-label="Options">${uiIcon('gear', 15)}</button>${regenBtn}</span></span>`;
+  return `<span class="cat-pill-wrap"><button class="${pillClass}" onclick="event.stopPropagation();startReview(${id},'${cat}','${safeName}',${!!noStory})"><span class="cat-pill-label">${label}</span><span class="cat-pill-counts">${countHtml(c)}</span>${_catRRSpan(rr)}</button><button class="cat-pill-gear" onclick="event.stopPropagation();openOptions(${id},'${cat}')" title="Options" aria-label="Options">${uiIcon('gear', 15)}</button>${regenBtn}</span>`;
 }
 
 // Build 3 inline pills (L/R/C) for any deck. Uses direct cat leaves if present, else aggregates.
@@ -786,7 +783,7 @@ function _langPillsHtml(allDeck, g, label) {
 }
 
 // L/R/C pills on the All row with several languages (#1728): one category
-// across all languages (🌐 session). No suspend/gear/regen: those would act
+// across all languages (🌐 session). No gear/regen: those would act
 // on every language at once.
 function _allMultiCatPills(allDeck, groups) {
   const LABELS = { listening: 'L', reading: 'R', creating: 'C' };
@@ -803,7 +800,7 @@ function _allMultiCatPills(allDeck, groups) {
       const src = lc ? (lc[cat] || {}) : aggregateCounts({ children: g.decks }, cat);
       for (const k of ['new', 'learning', 'review', 'learning_soon']) c[k] += src[k] || 0;
     }
-    return `<span class="cat-pill-group"><span class="cat-pill-wrap"><button class="cat-pill" onclick="event.stopPropagation();startReviewMultiCat(${allDeck.id},'${cat}')"><span class="cat-pill-label">${LABELS[cat]}</span><span class="cat-pill-counts">${countHtml(c)}</span></button></span></span>`;
+    return `<span class="cat-pill-wrap"><button class="cat-pill" onclick="event.stopPropagation();startReviewMultiCat(${allDeck.id},'${cat}')"><span class="cat-pill-label">${LABELS[cat]}</span><span class="cat-pill-counts">${countHtml(c)}</span></button></span>`;
   }).join('');
 }
 
@@ -946,24 +943,14 @@ function renderDeckRows(decks, depth, sortMode) {
   }).join('');
 }
 
-async function toggleCategorySuspension(deckId, category) {
+async function toggleDeckAllSuspension(deckId) {
   _adoptDeckLang(deckId);
   try {
     // Scope the toggle to the active tab: 'All' descends into every language
     // tree, so an unscoped pause under 中文 suspends the French cards too (#918).
-    await api('POST', `/api/decks/${deckId}/categories/${category}/toggle-suspension${_optLangQ()}`);
+    await api('POST', `/api/decks/${deckId}/toggle-all-suspension${_optLangQ()}`);
     // Scope the refresh to the active tab like loadDecks() does — an unfiltered
     // reload repaints the tree with every language's decks in it (#915).
-    await loadDecks({ keepView: true });
-  } catch (e) {
-    showError('Could not toggle suspension: ' + e.message);
-  }
-}
-
-async function toggleDeckAllSuspension(deckId) {
-  _adoptDeckLang(deckId);
-  try {
-    await api('POST', `/api/decks/${deckId}/toggle-all-suspension${_optLangQ()}`);
     await loadDecks({ keepView: true });
   } catch (e) {
     showError('Could not toggle suspension: ' + e.message);

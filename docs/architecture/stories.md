@@ -56,7 +56,7 @@
 - `get_latest_sentence_for_word()` 排除旧 Folgesätze 行（`followup_word_id`）
 - Again 单句重生成照旧（那是另一个功能）。测试 `tests/test_all_existing_sentences.py`
 - **记住当天的选择（#1728）**：选过一次后，当天再点 All 不再弹框，直接按同样方式开始。存 `localStorage.allStartChoice` = `{day, existing}`，`day` 是 now−4 小时的本地日期（`_ankiDayKey()`，对应默认 4 点日界）；次日自动失效。设置 → Appearance → Home page「Remember All choice for the day」（`allStartRemember`，默认开；关闭时清掉已存的选择）。测试 `tests/all_start_choice.test.cjs`
-- **All 行的 L/R/C 胶囊（#1728）**：只有一种语言时与该语言行的胶囊完全相同（`_langPillsHtml`）；多语言时是 `_allMultiCatPills`，点击走 `startReviewMultiCat` = 单类别的 🌐 会话（`startReview(..., multi=true)`），计数 = 各语言 `lang_cat_counts` 之和；这些胶囊没有 ⏸/⚙/↺（它们会同时作用于所有语言），只有 ⚡ 速度模式
+- **All 行的 L/R/C 胶囊（#1728）**：只有一种语言时与该语言行的胶囊完全相同（`_langPillsHtml`）；多语言时是 `_allMultiCatPills`，点击走 `startReviewMultiCat` = 单类别的 🌐 会话（`startReview(..., multi=true)`），计数 = 各语言 `lang_cat_counts` 之和；这些胶囊没有 ⚙/↺（它们会同时作用于所有语言），只有 ⚡ 速度模式
 
 ## Archive：故事与学习会话的回看（#1023）
 

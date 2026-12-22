@@ -155,8 +155,6 @@ POLICY: dict[str, str] = {
     "/api/trash": MEMBER,
     "/api/trash/{deck_id}/restore": MEMBER,
     "/api/trash/{deck_id}": MEMBER,
-    "/api/decks/{deck_id}/creating/toggle-suspension": MEMBER,
-    "/api/decks/{deck_id}/categories/{category}/toggle-suspension": MEMBER,
     "/api/decks/{deck_id}/toggle-all-suspension": MEMBER,
     "/api/trash/cards/{card_id}/restore": MEMBER,
     "/api/trash/cards/{card_id}": MEMBER,
