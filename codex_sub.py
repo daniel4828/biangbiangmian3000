@@ -7,6 +7,7 @@ das Modell ab, ist das ein Fehler — kein Wiederholen ohne `-m`.
 #1852: `fast=True` fordert die Codex-Schnellstufe an (exec: `-c service_tier="fast"`,
 app-server: `serviceTier: "priority"`); sie verbraucht mehr Abo-Kontingent.
 """
+import atexit
 import json
 import logging
 import os
@@ -189,6 +190,270 @@ def _send(proc, obj: dict) -> None:
         raise CodexError(f"codex stdin write failed: {e}")
 
 
+# --- app-server-Sitzungen (#1882) ------------------------------------------
+# thread/start löst bei Codex erst den WebSocket-Aufbau, die Anmeldung und das
+# Vorwärmen aus. Darum lässt sich eine Sitzung vorab starten und bereithalten.
+
+_monotonic = time.monotonic  # in Tests patchbar
+_sleep = time.sleep
+
+
+class _Session:
+    """Ein `codex app-server`-Prozess mit Leser-Queue und eigenem Arbeitsverzeichnis."""
+
+    def __init__(self, proc, q, tmp):
+        self.proc, self.q, self.tmp = proc, q, tmp
+
+    def alive(self) -> bool:
+        return self.proc.poll() is None
+
+
+def _spawn(bin_path: str) -> _Session:
+    args = build_app_server_args(bin_path)
+    tmp = tempfile.TemporaryDirectory(prefix="bbm-codex-")
+    try:
+        proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True, bufsize=1,
+                                cwd=tmp.name, env=_env(bin_path))
+    except OSError as e:
+        tmp.cleanup()
+        raise CodexError(f"codex could not start: {e}")
+    q: queue.Queue = queue.Queue()
+
+    def _reader(stdout=proc.stdout):
+        try:
+            for line in stdout:
+                q.put(line)
+        except (OSError, ValueError):
+            pass
+        q.put(_EOF)
+
+    threading.Thread(target=_reader, daemon=True).start()
+    return _Session(proc, q, tmp)
+
+
+def _next_msg(sess: _Session, deadline: float, timeout_label: float) -> dict:
+    """Nächste JSON-RPC-Nachricht. JSON-RPC-Fehlerantworten gehen an den Aufrufer."""
+    while True:
+        remaining = deadline - _monotonic()
+        if remaining <= 0:
+            raise CodexError(f"codex timed out after {timeout_label:.0f}s")
+        try:
+            line = sess.q.get(timeout=remaining)
+        except queue.Empty:
+            raise CodexError(f"codex timed out after {timeout_label:.0f}s")
+        if line is _EOF:
+            raise CodexError("codex exited before the turn completed")
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(msg, dict):
+            continue
+        if "id" in msg and "method" in msg:
+            raise CodexError(f"codex server request refused: {msg.get('method')}")
+        return msg
+
+
+def _error_detail(msg: dict):
+    err = msg["error"]
+    return err.get("message") if isinstance(err, dict) else err
+
+
+def _open_thread(sess: _Session, model: str, isolated: bool, deadline: float,
+                 timeout: float) -> str:
+    """initialize + thread/start; liefert die Thread-ID."""
+    proc = sess.proc
+    init_params: dict = {"clientInfo": {"name": "biangbiangmian3000", "version": "1"}}
+    if isolated:
+        init_params["capabilities"] = {"experimentalApi": True}
+    _send(proc, {"id": 1, "method": "initialize", "params": init_params})
+
+    def _start_thread_normal():
+        _send(proc, {"id": 2, "method": "thread/start", "params": {
+            "model": model, "ephemeral": True, "sandbox": "read-only",
+            "approvalPolicy": "never", "cwd": sess.tmp.name}})
+
+    while True:
+        msg = _next_msg(sess, deadline, timeout)
+        if msg.get("method") is not None:
+            continue  # notification
+        rid = msg.get("id")
+        if "error" in msg:
+            detail = _error_detail(msg)
+            if rid == 20:
+                logger.warning("codex isolated thread/start refused (%s) — retrying without isolation", detail)
+                _start_thread_normal()
+                continue
+            raise CodexError(f"codex JSON-RPC error: {detail}")
+        if rid == 1:
+            _send(proc, {"method": "initialized"})
+            if isolated:
+                _send(proc, {"id": 20, "method": "thread/start", "params": {
+                    "model": model, "ephemeral": True, "approvalPolicy": "never",
+                    "sandbox": "read-only",
+                    "baseInstructions": ISOLATED_BASE_INSTRUCTIONS,
+                    "developerInstructions": ISOLATED_DEVELOPER_INSTRUCTIONS,
+                    "isolatedDynamicTools": True, "environments": []}})
+            else:
+                _start_thread_normal()
+        elif rid in (2, 20):
+            tid = ((msg.get("result") or {}).get("thread") or {}).get("id")
+            if not tid:
+                raise CodexError("codex thread/start returned no thread id")
+            return tid
+
+
+def _close(sess: _Session) -> None:
+    proc = sess.proc
+    try:
+        proc.stdin.close()
+    except (OSError, ValueError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=5)
+    except Exception:
+        pass
+    try:
+        sess.tmp.cleanup()
+    except OSError:
+        pass
+
+
+# --- Vorgestartete Reserve fürs Wörterbuch (#1882) --------------------------
+
+SPARE_REFRESH_SECS = 240      # untätige Reserve danach ersetzen (WebSocket wird gekappt)
+KEEP_WARM_SECS = 3600         # nur so lange nach letzter Nutzung/Aufwärmen bereithalten
+WARM_TIMEOUT_SECS = 60
+KEEPER_INTERVAL_SECS = 30
+
+_lock = threading.Lock()
+_spares: dict[str, tuple[_Session, str, float]] = {}  # model -> (Sitzung, Thread-ID, erstellt)
+_warming: set[str] = set()
+_keep_until: dict[str, float] = {}
+_keeper_running = False
+
+
+def prewarm(model: str) -> None:
+    """Hält für `model` eine Reserve bereit (im Hintergrund). Wirft nie."""
+    global _keeper_running
+    try:
+        if not model or not _SAFE_RE.match(model):
+            return
+        with _lock:
+            _keep_until[model] = _monotonic() + KEEP_WARM_SECS
+            if not _keeper_running:
+                threading.Thread(target=_keeper, name="codex-warm-keeper", daemon=True).start()
+                _keeper_running = True
+        _ensure_spare(model)
+    except Exception:  # noqa: BLE001 — Vorwärmen darf keine Anfrage stören
+        logger.exception("codex prewarm could not be started")
+
+
+def _ensure_spare(model: str) -> None:
+    with _lock:
+        if model in _warming:
+            return
+        spare = _spares.get(model)
+        if spare and spare[0].alive() and _monotonic() - spare[2] < SPARE_REFRESH_SECS:
+            return
+        _warming.add(model)
+    try:
+        threading.Thread(target=_warm, args=(model,), daemon=True).start()
+    except RuntimeError:
+        with _lock:
+            _warming.discard(model)
+        raise
+
+
+def _warm(model: str) -> None:
+    sess = None
+    try:
+        bin_path = codex_bin()
+        if not bin_path:
+            return
+        sess = _spawn(bin_path)
+        tid = _open_thread(sess, model, True, _monotonic() + WARM_TIMEOUT_SECS, WARM_TIMEOUT_SECS)
+        with _lock:
+            now = _monotonic()
+            if _keep_until.get(model, 0) > now:
+                old = _spares.get(model)
+                _spares[model] = (sess, tid, now)
+                stale = old[0] if old else None
+            else:
+                stale = sess
+        if stale is not None:
+            _close(stale)
+    except Exception as e:  # noqa: BLE001 — best effort, die Anfrage startet sonst selbst
+        logger.warning("codex prewarm failed: %s", e)
+        if sess is not None:
+            _close(sess)
+    finally:
+        with _lock:
+            _warming.discard(model)
+
+
+def _take_spare(model: str) -> "tuple[_Session, str] | None":
+    with _lock:
+        spare = _spares.pop(model, None)
+    if spare is None:
+        return None
+    sess, tid, _created = spare
+    if not sess.alive():
+        _close(sess)
+        return None
+    return sess, tid
+
+
+def _keeper() -> None:
+    """Erneuert Reserven und räumt sie nach KEEP_WARM_SECS ohne Nutzung ab."""
+    global _keeper_running
+    while True:
+        _sleep(KEEPER_INTERVAL_SECS)
+        expired, refresh = [], []
+        with _lock:
+            now = _monotonic()
+            for model, until in list(_keep_until.items()):
+                if until <= now:
+                    del _keep_until[model]
+                    spare = _spares.pop(model, None)
+                    if spare:
+                        expired.append(spare[0])
+                else:
+                    refresh.append(model)
+            done = not _keep_until
+            if done:
+                _keeper_running = False
+        for sess in expired:
+            _close(sess)
+        if done:
+            return
+        for model in refresh:
+            try:
+                _ensure_spare(model)
+            except Exception:  # noqa: BLE001 — der Wächter muss weiterlaufen
+                logger.exception("codex spare refresh failed")
+
+
+def shutdown_spares() -> None:
+    with _lock:
+        sessions = [s[0] for s in _spares.values()]
+        _spares.clear()
+        _keep_until.clear()
+    for sess in sessions:
+        _close(sess)
+
+
+atexit.register(shutdown_spares)
+
+
 def stream(model: str, messages: list, thinking: bool = False, timeout: float = 300,
            usage_out: dict | None = None, on_rate_limits=None,
            fast: bool = False, effort: str | None = None, isolated: bool = False):
@@ -210,102 +475,37 @@ def stream(model: str, messages: list, thinking: bool = False, timeout: float = 
     effort = effort or ("medium" if thinking else "low")
     if not _SAFE_RE.match(effort):
         raise ValueError(f"invalid codex effort: {effort!r}")
-    bin_path = codex_bin()
-    if not bin_path:
-        raise CodexError("codex CLI not found")
     prompt = _build_prompt(messages)
-    args = build_app_server_args(bin_path)
-    deadline = time.monotonic() + timeout
-    tmp = tempfile.TemporaryDirectory(prefix="bbm-codex-")
-    proc = None
-    try:
-        try:
-            proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                    stderr=subprocess.DEVNULL, text=True, bufsize=1,
-                                    cwd=tmp.name, env=_env(bin_path))
-        except OSError as e:
-            raise CodexError(f"codex could not start: {e}")
-        q: queue.Queue = queue.Queue()
+    deadline = _monotonic() + timeout
+    # #1882: nur isolierte (Wörterbuch-)Aufrufe nutzen die Reserve.
+    spare = _take_spare(model) if isolated else None
+    sess, tid = spare if spare else (None, None)
 
-        def _reader(stdout=proc.stdout):
-            try:
-                for line in stdout:
-                    q.put(line)
-            except (OSError, ValueError):
-                pass
-            q.put(_EOF)
+    def _fresh() -> "tuple[_Session, str]":
+        nonlocal sess
+        bin_path = codex_bin()
+        if not bin_path:
+            raise CodexError("codex CLI not found")
+        sess = _spawn(bin_path)  # sofort merken, damit finally auch bei Fehlern schließt
+        return sess, _open_thread(sess, model, isolated, deadline, timeout)
 
-        threading.Thread(target=_reader, daemon=True).start()
+    def _run_turn(sess: _Session, tid: str):
+        # serviceTier immer senden: null = Standardstufe, auch wenn die config.toml
+        # des Server-Nutzers service_tier="fast" setzt (#1882).
+        _send(sess.proc, {"id": 3, "method": "turn/start", "params": {
+            "threadId": tid, "input": [{"type": "text", "text": prompt}],
+            "effort": effort, "serviceTier": "priority" if fast else None}})
 
-        init_params: dict = {"clientInfo": {"name": "biangbiangmian3000", "version": "1"}}
-        if isolated:
-            init_params["capabilities"] = {"experimentalApi": True}
-        _send(proc, {"id": 1, "method": "initialize", "params": init_params})
-
-        def _start_thread_normal():
-            _send(proc, {"id": 2, "method": "thread/start", "params": {
-                "model": model, "ephemeral": True, "sandbox": "read-only",
-                "approvalPolicy": "never", "cwd": tmp.name}})
-
-        tid = None
         deltas = 0
         last_usage: dict = {}
         while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise CodexError(f"codex timed out after {timeout:.0f}s")
-            try:
-                line = q.get(timeout=remaining)
-            except queue.Empty:
-                raise CodexError(f"codex timed out after {timeout:.0f}s")
-            if line is _EOF:
-                raise CodexError("codex exited before the turn completed")
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(msg, dict):
-                continue
-            if "id" in msg and "method" in msg:
-                raise CodexError(f"codex server request refused: {msg.get('method')}")
-            if "error" in msg and "method" not in msg:
-                err = msg["error"]
-                detail = err.get("message") if isinstance(err, dict) else err
-                if msg.get("id") == 20:
-                    logger.warning("codex isolated thread/start refused (%s) — retrying without isolation", detail)
-                    _start_thread_normal()
-                    continue
-                raise CodexError(f"codex JSON-RPC error: {detail}")
+            msg = _next_msg(sess, deadline, timeout)
             method = msg.get("method")
-            params = msg.get("params") or {}
             if method is None:
-                rid = msg.get("id")
-                result = msg.get("result") or {}
-                if rid == 1:
-                    _send(proc, {"method": "initialized"})
-                    if isolated:
-                        _send(proc, {"id": 20, "method": "thread/start", "params": {
-                            "model": model, "ephemeral": True, "approvalPolicy": "never",
-                            "sandbox": "read-only",
-                            "baseInstructions": ISOLATED_BASE_INSTRUCTIONS,
-                            "developerInstructions": ISOLATED_DEVELOPER_INSTRUCTIONS,
-                            "isolatedDynamicTools": True, "environments": []}})
-                    else:
-                        _start_thread_normal()
-                elif rid in (2, 20):
-                    tid = (result.get("thread") or {}).get("id")
-                    if not tid:
-                        raise CodexError("codex thread/start returned no thread id")
-                    turn_params = {
-                        "threadId": tid, "input": [{"type": "text", "text": prompt}],
-                        "effort": effort}
-                    if fast:
-                        turn_params["serviceTier"] = "priority"
-                    _send(proc, {"id": 3, "method": "turn/start", "params": turn_params})
+                if "error" in msg:
+                    raise CodexError(f"codex JSON-RPC error: {_error_detail(msg)}")
                 continue
+            params = msg.get("params") or {}
             if method == "item/agentMessage/delta":
                 d = params.get("delta")
                 if isinstance(d, str) and d:
@@ -340,24 +540,30 @@ def stream(model: str, messages: list, thinking: bool = False, timeout: float = 
                 "cached_input_tokens": int(last_usage.get("cachedInputTokens") or 0),
                 "output_tokens": int(last_usage.get("outputTokens") or 0),
             })
-    finally:
-        if proc is not None:
-            try:
-                proc.stdin.close()
-            except (OSError, ValueError):
-                pass
-            try:
-                proc.kill()
-            except OSError:
-                pass
-            try:
-                proc.wait(timeout=5)
-            except Exception:
-                pass
+
+    try:
+        if sess is None:
+            sess, tid = _fresh()
+        yielded = False
         try:
-            tmp.cleanup()
-        except OSError:
-            pass
+            for d in _run_turn(sess, tid):
+                yielded = True
+                yield d
+        except CodexError as e:
+            # Kaputte Reserve (toter WebSocket, abgelaufene Anmeldung): genau ein neuer
+            # Versuch. Nach dem ersten Delta nie — sonst würden zwei Antworten verklebt.
+            if not spare or yielded:
+                raise
+            logger.warning("codex spare failed before first delta (%s) — retrying with a fresh process", e)
+            _close(sess)
+            sess = None
+            sess, tid = _fresh()
+            yield from _run_turn(sess, tid)
+    finally:
+        if sess is not None:
+            _close(sess)
+        if isolated:
+            prewarm(model)  # Fenster offen halten + Reserve nachfüllen; wirft nie
 
 
 def read_rate_limits(timeout: float = 20) -> dict:

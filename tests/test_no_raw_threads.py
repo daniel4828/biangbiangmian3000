@@ -43,6 +43,11 @@ ALLOWED = {
         "database only when multi-user mode is off (single database)",
     ("codex_sub.py", "threading.Thread(target=_reader"):
         "pipe reader of a subprocess's stdout feeding a queue; touches no account data",
+    ("codex_sub.py", "threading.Thread(target=_warm"):
+        "pre-starts a spare codex app-server for the dictionary (#1882): owner's Codex "
+        "subscription, account-agnostic; quota is checked per call in ai.py",
+    ("codex_sub.py", "threading.Thread(target=_keeper"):
+        "keeps/refreshes the dictionary's spare codex process (#1882); no account data",
     ("matrix_bridge.py", "threading.Thread(target=_loop"):
         "control DB only, no learning account (Matrix poll loop for quota answers)",
     ("main.py", "threading.Thread(target=_do_restart"):
