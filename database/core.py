@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
 import account_context
-from languages import DEFAULT_LANG, deck_root, is_valid_lang
+from languages import DEFAULT_LANG, LANGUAGES, deck_root, is_valid_lang
 
 logger = logging.getLogger(__name__)
 
@@ -365,6 +365,20 @@ def _init_db_impl() -> None:
     # ── Phase 2: run schema.sql (creates any tables that don't exist yet) ───────
     conn.executescript(schema)
     conn.commit()
+
+    # Language defaults used to be found by preset name (#1900): adopt those
+    # presets once, when lang_presets is first created. Never again: afterwards
+    # names are free, and a preset renamed to 'Español' must not be taken over.
+    # Right after the schema, so no later migration can fail in between.
+    if "lang_presets" not in existing and "deck_presets" in existing:
+        for lang in LANGUAGES:
+            if lang != DEFAULT_LANG:
+                conn.execute(
+                    "INSERT INTO lang_presets (lang, preset_id) "
+                    "SELECT ?, id FROM deck_presets WHERE name = ? ORDER BY id LIMIT 1",
+                    (lang, deck_root(lang)),
+                )
+        conn.commit()
 
     # ── Phase 3: column migrations on existing databases ────────────────────────
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(entries)").fetchall()}
@@ -1153,31 +1167,40 @@ def _ensure_default_preset(conn: sqlite3.Connection) -> int:
 
 def _ensure_lang_preset(conn: sqlite3.Connection, lang: str) -> int:
     """Per-language scheduling preset (issue #806): every non-Chinese language
-    tree gets its own preset — named after its deck root ('Français',
-    'Español') — cloned from the current default preset the first time a deck
-    is created for that language, so Daniel can retune fr/es scheduling
-    without touching preset id=2 ("Anki Default"), which every Chinese deck is
-    bound to. See CLAUDE.md's #629 postmortem: editing the wrong preset once
-    already wasted three weeks of tuning, so zh's preset assignment must never
-    be reachable through this path — callers only call this for lang != 'zh'.
+    tree gets its own preset, cloned from the current default preset the first
+    time a deck is created for that language, so Daniel can retune fr/es
+    scheduling without touching preset id=2 ("Anki Default"), which every
+    Chinese deck is bound to. See CLAUDE.md's #629 postmortem: editing the
+    wrong preset once already wasted three weeks of tuning, so zh's preset
+    assignment must never be reachable through this path — callers only call
+    this for lang != 'zh'.
 
-    Looked up / created by name; reused on every later deck under that tree.
+    Looked up through lang_presets (#1900), never by name, so presets can be
+    renamed. A new clone is named after the deck root ('Français', 'Español'),
+    with a number appended when that name is taken.
     """
-    preset_name = deck_root(lang)
-    row = conn.execute("SELECT id FROM deck_presets WHERE name = ?", (preset_name,)).fetchone()
+    row = conn.execute("SELECT preset_id FROM lang_presets WHERE lang = ?", (lang,)).fetchone()
     if row:
-        return row["id"]
+        return row["preset_id"]
+    root = deck_root(lang)
+    taken = {r["name"].casefold()
+             for r in conn.execute("SELECT name FROM deck_presets").fetchall()}
+    preset_name, n = root, 1
+    while preset_name.casefold() in taken:
+        n += 1
+        preset_name = f"{root} {n}"
     default_id = _ensure_default_preset(conn)
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(deck_presets)").fetchall()
             if r["name"] not in ("id", "name", "is_default")]
     col_list = ", ".join(cols)
-    conn.execute(
+    preset_id = conn.execute(
         f"INSERT INTO deck_presets (name, is_default, {col_list}) "
         f"SELECT ?, 0, {col_list} FROM deck_presets WHERE id = ?",
         (preset_name, default_id),
-    )
+    ).lastrowid
+    conn.execute("INSERT INTO lang_presets (lang, preset_id) VALUES (?, ?)", (lang, preset_id))
     conn.commit()
-    return conn.execute("SELECT id FROM deck_presets WHERE name = ?", (preset_name,)).fetchone()["id"]
+    return preset_id
 
 
 def _ensure_deck(conn: sqlite3.Connection, name: str,

@@ -924,9 +924,16 @@ function _catTitle(cat) { return cat.charAt(0).toUpperCase() + cat.slice(1); }
 function _presetLangLabel(lang) { return _LANG_TAB_LABELS[lang] || lang; }
 function _bindingLabel(b) { return `${_catTitle(b.category)} ${_presetLangLabel(b.lang)}`; }
 
-// Who reads this preset: decks (decks.preset_id) and category bindings.
+// Languages whose default this preset is; is_default is the Chinese one.
+function _languagesServed(p) {
+  const langs = [...(p.lang_defaults || [])];
+  if (p.is_default && !langs.includes('zh')) langs.push('zh');
+  return langs;
+}
+
+// Who reads this preset: language defaults, decks (decks.preset_id) and category bindings.
 function _presetUsage(p) {
-  const parts = [];
+  const parts = _languagesServed(p).map(l => `Default for ${_presetLangLabel(l)}`);
   const n = Number(p.deck_count) || 0;
   if (n) parts.push(n === 1 ? '1 deck' : `${n} decks`);
   for (const b of (p.bindings || [])) parts.push(_bindingLabel(b));
@@ -940,24 +947,16 @@ function _otherBindings(p) {
 
 // What "Language default" resolves to (mirrors database.get_lang_preset).
 function _languageDefaultPreset() {
-  return allPresets.find(p => p.lang_root === optLang) || allPresets.find(p => p.is_default);
+  return allPresets.find(p => (p.lang_defaults || []).includes(optLang))
+    || allPresets.find(p => p.is_default);
 }
 
-function _renameBlockReason(p) {
-  return p.lang_root ? 'Language presets are found by name and cannot be renamed. Duplicate it instead.' : '';
+function _deleteBlockReason() {
+  return allPresets.length <= 1 ? 'The last preset cannot be deleted.' : '';
 }
 
-function _deleteBlockReason(p) {
-  if (p.is_default) return 'The default preset cannot be deleted.';
-  if (p.lang_root) return 'Language presets cannot be deleted.';
-  if (Number(p.deck_count) > 0) return `Still used by ${p.deck_count} deck(s).`;
-  const others = _otherBindings(p);
-  if (others.length) return `Still used by ${others.map(_bindingLabel).join(', ')}.`;
-  return '';
-}
-
-function _presetRowHtml(value, name, usage, selected, isDefault) {
-  return `<button type="button" role="option" class="preset-option" aria-selected="${selected}" onclick="choosePreset(${value})">
+function _presetRowHtml(value, name, usage, selected, isDefault, handler = 'choosePreset') {
+  return `<button type="button" role="option" class="preset-option" aria-selected="${selected}" onclick="${handler}(${value})">
     <span class="preset-text">
       <span class="preset-name">${_escHtml(name)}</span>
       <span class="preset-usage">${_escHtml(usage)}</span>
@@ -976,8 +975,71 @@ function togglePresetList() {
   _setPresetListOpen(document.getElementById('preset-list').hidden);
 }
 
+// ── Delete and replace (#1900) ──────────────────────────────────────────────
+// {id, replacementId} while the panel is open, else null.
+let _presetDelete = null;
+
+function _closeDeletePanel() {
+  _presetDelete = null;
+  document.getElementById('preset-delete-panel').hidden = true;
+}
+
+function _joinNames(names) {
+  if (names.length < 2) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+// The server drops category bindings instead of moving them to the replacement.
+function _bindingsAfterDelete(p) {
+  const bindings = p.bindings || [];
+  if (!bindings.length) return '';
+  return ` ${_joinNames(bindings.map(_bindingLabel))} ${bindings.length === 1 ? 'goes' : 'go'} back to the language default.`;
+}
+
+function _renderDeletePanel() {
+  const cur = allPresets.find(p => p.id === _presetDelete.id);
+  const repl = allPresets.find(p => p.id === _presetDelete.replacementId);
+  document.getElementById('preset-delete-text').textContent =
+    `Delete “${cur.name}”? In use: ${_presetUsage(cur)}.${_bindingsAfterDelete(cur)} Choose what replaces it:`;
+  const list = document.getElementById('preset-delete-list');
+  const scroll = list.scrollTop;
+  list.innerHTML = allPresets.filter(p => p.id !== cur.id)
+    .map(p => _presetRowHtml(Number(p.id), p.name, _presetUsage(p),
+      p.id === repl.id, !!p.is_default, 'chooseReplacement')).join('');
+  list.scrollTop = scroll;
+
+  const gone = _languagesServed(cur);
+  const added = _languagesServed(repl).filter(l => !gone.includes(l));
+  const warning = document.getElementById('preset-delete-warning');
+  warning.hidden = !(gone.length && added.length);
+  if (!warning.hidden) {
+    const langs = [...gone, ...added].map(_presetLangLabel);
+    warning.textContent = `${_joinNames(langs)} will then share “${repl.name}”: changes, `
+      + `including switching categories on or off, apply to ${langs.length === 2 ? 'both' : 'all of them'}.`;
+  }
+}
+
+function _openDeletePanel(cur) {
+  const others = allPresets.filter(p => p.id !== cur.id);
+  _presetDelete = { id: cur.id, replacementId: (others.find(p => p.is_default) || others[0]).id };
+  _setPresetListOpen(false);
+  _renderDeletePanel();
+  const panel = document.getElementById('preset-delete-panel');
+  panel.hidden = false;
+  panel.scrollIntoView({ block: 'nearest' });
+}
+
+function chooseReplacement(id) {
+  if (!_presetDelete) return;
+  _presetDelete.replacementId = id;
+  _renderDeletePanel();
+  // The rows were rebuilt: keep the keyboard focus on the chosen one.
+  document.querySelector('#preset-delete-list [aria-selected="true"]')?.focus({ preventScroll: true });
+}
+
 // Call after loadPresetFields (it sets currentPresetId).
 function _renderPresetSection() {
+  _closeDeletePanel();
   const cur = allPresets.find(p => p.id === currentPresetId);
   if (!cur) {
     showError('Could not show the preset: it is missing from the preset list');
@@ -997,20 +1059,19 @@ function _renderPresetSection() {
   _setPresetListOpen(false);
 
   const hint = document.getElementById('preset-hint');
-  const shared = inherited || Number(cur.deck_count) > 0 || _otherBindings(cur).length > 0;
+  const shared = inherited || Number(cur.deck_count) > 0 || _otherBindings(cur).length > 0
+    || _languagesServed(cur).some(l => l !== optLang);
   const hints = [];
   if (shared) hints.push(`Changes here affect everything that uses this preset. Duplicate it to change only ${_catTitle(optCategory)} · ${_presetLangLabel(optLang)}.`);
   // Touch users never see a button's title: say here why Delete is off.
-  if (!inherited) hints.push(_deleteBlockReason(cur));
+  const reason = _deleteBlockReason();
+  hints.push(reason);
   hint.textContent = hints.filter(Boolean).join(' ');
   hint.hidden = !hint.textContent;
 
-  for (const [id, reason] of [['btn-rename-preset', _renameBlockReason(cur)],
-                              ['btn-delete-preset', _deleteBlockReason(cur)]]) {
-    const btn = document.getElementById(id);
-    btn.disabled = !!reason;
-    btn.title = reason;
-  }
+  const btn = document.getElementById('btn-delete-preset');
+  btn.disabled = !!reason;
+  btn.title = reason;
 }
 
 // Category mode shows only the one category's override block (#1372).
@@ -1090,6 +1151,7 @@ async function openLangQueueMix(lang) {
   optCategory = null;
   optLang = null;
   _optGeneration++;
+  _closeDeletePanel();
   _optLoading = true;
   try {
     const resp = await api('GET', `/api/lang-queue-mix?lang=${encodeURIComponent(lang)}`);
@@ -1126,6 +1188,7 @@ async function openOptions(deckId, cat = null) {
   optCategory = cat;
   optLang = null;
   _optGeneration++;
+  _closeDeletePanel();
   _optLoading = true;
   try {
     if (cat) {
@@ -1189,6 +1252,7 @@ async function _showCategoryPreset(resp) {
 
 function choosePreset(id) {
   _setPresetListOpen(false);
+  _closeDeletePanel();
   if (id === _optSelectedPresetId) return;
   switchPreset(id);
 }
@@ -1250,7 +1314,7 @@ async function renamePreset() {
   const gen = _optGeneration;
   const id = currentPresetId;
   const current = allPresets.find(p => p.id === id);
-  if (!current || _renameBlockReason(current)) return;
+  if (!current) return;
   await _flushOptionsSave();
   if (gen !== _optGeneration) return;
   const name = (await showPrompt('Rename preset', current.name))?.trim();
@@ -1266,31 +1330,47 @@ async function renamePreset() {
   }
 }
 
+// A preset in use opens the replacement panel; an unused one only asks.
 async function deletePreset() {
   const gen = _optGeneration;
   const id = currentPresetId;
-  const lang = optLang, cat = optCategory;
   const current = allPresets.find(p => p.id === id);
-  if (!current || _deleteBlockReason(current)) return;
-  const bound = _optSelectedPresetId === id;
+  if (!current || _deleteBlockReason()) return;
+  if (Number(current.deck_count) > 0 || _languagesServed(current).length) {
+    _openDeletePanel(current);
+    return;
+  }
+  const ok = await showConfirm(`Delete preset “${current.name}”?${_bindingsAfterDelete(current)}`);
+  if (!ok || gen !== _optGeneration) return;
+  await _deletePresetNow(id, null);
+}
+
+async function confirmDeletePreset() {
+  if (!_presetDelete) return;
+  const { id, replacementId } = _presetDelete;
+  _closeDeletePanel();
+  await _deletePresetNow(id, replacementId);
+}
+
+// The server drops the category bindings and moves everything else to the replacement.
+async function _deletePresetNow(id, replacementId) {
+  const gen = _optGeneration;
+  const lang = optLang, cat = optCategory;
   // A pending save must not fire after the preset is gone.
   await _flushOptionsSave();
   if (gen !== _optGeneration) return;
-  const after = bound ? ` ${_catTitle(cat)} · ${_presetLangLabel(lang)} goes back to the language default.` : '';
-  const ok = await showConfirm(`Delete preset “${current.name}”?${after}`);
-  if (!ok || gen !== _optGeneration) return;
   _optLoading = true;
   try {
+    let deleted = false;
     try {
-      if (bound) {
-        await api('PUT', '/api/category-preset', { lang, category: cat, preset_id: null });
-        _optSavedSomething = true;
-      }
-      await api('DELETE', `/api/presets/${id}`);
+      const query = replacementId == null ? '' : `?replacement_id=${replacementId}`;
+      await api('DELETE', `/api/presets/${id}${query}`);
+      deleted = true;
+      _optSavedSomething = true;
     } catch (e) {
       showError('Delete failed: ' + e.message);
     }
-    // Reload either way: the unbinding may have happened although the delete failed.
+    // Reload either way: a failure may mean the list on screen is out of date.
     try {
       const presets = await api('GET', '/api/presets');
       const resp = await api('GET',
@@ -1298,6 +1378,7 @@ async function deletePreset() {
       if (gen !== _optGeneration) return;
       allPresets = presets;
       await _showCategoryPreset(resp);
+      if (deleted && gen === _optGeneration) _setOptSaveStatus('Deleted');
     } catch (e) {
       showError('Could not reload options: ' + e.message);
     }
@@ -1472,6 +1553,7 @@ function _scheduleOptionsSave(delay) {
 function closeModal() {
   const pending = _flushOptionsSave();  // snapshot before the globals are nulled
   _optGeneration++;
+  _closeDeletePanel();
   document.getElementById('modal-overlay').classList.remove('open');
   optDeckId = null;
   optCategory = null;

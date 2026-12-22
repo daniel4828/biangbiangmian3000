@@ -459,7 +459,7 @@ def list_presets():
 
 
 def _checked_preset_name(name, exclude_id: int | None = None) -> str:
-    """400 for an empty name, 409 for one that is taken, reserved or locked."""
+    """400 for an empty name, 409 for one that is taken."""
     if not isinstance(name, str) or not name.strip():
         raise HTTPException(status_code=400, detail="Preset name cannot be empty")
     try:
@@ -495,12 +495,15 @@ def update_preset(preset_id: int, fields: dict):
 
 
 @router.delete("/api/presets/{preset_id}")
-def delete_preset(preset_id: int):
+def delete_preset(preset_id: int, replacement_id: int | None = None):
+    if not database.get_preset(preset_id):
+        raise HTTPException(status_code=404, detail="Preset not found")
     try:
-        database.delete_preset(preset_id)
-        return {"ok": True}
+        database.delete_preset(preset_id, replacement_id)
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
+    queue_mgr.invalidate()
+    return {"ok": True}
 
 
 @router.get("/api/decks/{deck_id}/preset")
