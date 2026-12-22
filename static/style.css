@@ -58,6 +58,8 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
+/* 浏览器默认不让表单控件继承字体，按钮会用另一种系统字体（#1898） */
+button, input, select, textarea { font-family: inherit; }
 /* (#1260) 全局键盘焦点环、选区色、细滚动条 */
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 ::selection { background: var(--primary-ring); }
