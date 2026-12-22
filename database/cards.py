@@ -4,6 +4,7 @@ import json
 import logging
 import math
 from datetime import date, datetime, time, timedelta, timezone
+from functools import cached_property
 from languages import DEFAULT_LANG
 from .core import get_db, anki_today, get_day_cutoff_hour
 from .presets import get_preset_for_deck, effective_preset_id_sql, get_bound_new_per_day, get_lang_new_per_day
@@ -1384,15 +1385,45 @@ def _strip_mix_tags(cards: list) -> None:
         c.pop("_mix_spec", None)
 
 
+def _fetch_due_card_rows(conn, deck_ids: list, categories: list, today: str) -> list:
+    """Raw due-card rows of the given decks and categories: the one query behind
+    get_due_cards() and _DueBatch.due_cards. The ORDER BY is the order of
+    idx_cards_deck_cat_state, i.e. what a single-leaf query returns."""
+    return conn.execute(
+        f"""SELECT c.*, w.word_zh, w.pinyin, w.definition, w.pos,
+                  w.hsk_level, w.traditional, w.definition_zh,
+                  w.note_type, w.source_sentence, w.notes, w.definition_de, w.definition_fr, w.register,
+                  w.lang AS word_lang
+           FROM cards c
+           JOIN entries w ON w.id = c.word_id
+           WHERE c.deck_id IN ({",".join("?" * len(deck_ids))})
+             AND c.category IN ({",".join("?" * len(categories))})
+             AND c.state != 'suspended'
+             AND c.deleted_at IS NULL
+             AND (c.buried_until IS NULL OR c.buried_until < ?)
+             AND (
+               (c.state IN ('learning', 'relearn') AND {_learning_due_today_sql()})
+               OR (c.state = 'review' AND c.due <= ?)
+               OR (c.state = 'new' AND c.due <= ?)
+             )
+           ORDER BY c.deck_id, c.category, c.state, c.id""",
+        (*deck_ids, *categories, today, _tomorrow_cutoff(), today, today, today),
+    ).fetchall()
+
+
 def get_due_cards(deck_id: int, category: str, *, sibling_suppression: bool = False,
                    _preset: dict | None = None, _new_done_today: int | None = None,
                    _cat_override: bool = True,
-                   _new_order_overrides: dict | None = None) -> list[dict]:
+                   _new_order_overrides: dict | None = None,
+                   _rows: list | None = None,
+                   _langs: dict | None = None) -> list[dict]:
     """All due cards for a category, ordered per preset display-order settings.
 
     _preset / _new_done_today let callers that already batch-fetched these values
     for many decks at once (get_due_cards_multi, issue #513) skip the per-deck
     preset/new-count queries this function would otherwise run on every call.
+    _rows / _langs: this leaf's due rows and a {deck_id: lang} map, pre-fetched
+    by _DueBatch; with all four given no database connection is opened (#1907).
     """
     import random
     from itertools import groupby
@@ -1403,7 +1434,12 @@ def get_due_cards(deck_id: int, category: str, *, sibling_suppression: bool = Fa
 
     today = anki_today().isoformat()
     now = datetime.now().isoformat(timespec="seconds")
-    conn = get_db()
+    need_conn = (_rows is None or _preset is None or _new_done_today is None
+                 or sibling_suppression)
+    conn = get_db() if need_conn else None
+
+    def _leaf_langs() -> dict:
+        return _langs if _langs is not None else deck_langs([deck_id], conn)
 
     preset = _preset if _preset is not None else get_preset_for_deck(deck_id, category)
     new_limit = preset["new_per_day"]
@@ -1413,30 +1449,13 @@ def get_due_cards(deck_id: int, category: str, *, sibling_suppression: bool = Fa
     if _preset is None:
         # Direct call (single leaf): the language-wide cap applies too (#1599).
         # Batched callers (get_due_cards_multi) apply it across leaves instead.
-        lg = deck_langs([deck_id], conn).get(deck_id)
+        lg = _leaf_langs().get(deck_id)
         lang_rem = lang_new_remaining(category, [lg], conn) if lg else {}
         if lg in lang_rem:
             new_remaining = min(new_remaining, lang_rem[lg])
 
-    rows = conn.execute(
-        f"""SELECT c.*, w.word_zh, w.pinyin, w.definition, w.pos,
-                  w.hsk_level, w.traditional, w.definition_zh,
-                  w.note_type, w.source_sentence, w.notes, w.definition_de, w.definition_fr, w.register,
-                  w.lang AS word_lang
-           FROM cards c
-           JOIN entries w ON w.id = c.word_id
-           WHERE c.deck_id = ?
-             AND c.category = ?
-             AND c.state != 'suspended'
-             AND c.deleted_at IS NULL
-             AND (c.buried_until IS NULL OR c.buried_until < ?)
-             AND (
-               (c.state IN ('learning', 'relearn') AND {_learning_due_today_sql()})
-               OR (c.state = 'review' AND c.due <= ?)
-               OR (c.state = 'new' AND c.due <= ?)
-             )""",
-        (deck_id, category, today, _tomorrow_cutoff(), today, today, today),
-    ).fetchall()
+    rows = _rows if _rows is not None else _fetch_due_card_rows(
+        conn, [deck_id], [category], today)
 
     all_cards = [dict(r) for r in rows]
     # A 'review' card whose interval hasn't reached learned_interval is still a
@@ -1472,7 +1491,7 @@ def get_due_cards(deck_id: int, category: str, *, sibling_suppression: bool = Fa
         random.shuffle(new_cards_raw)
     # else: card_type_gathered / gathered → keep gather order
     # Per-category override (#1713) wins over the preset's gather order.
-    new_cards_raw = reorder_new_cards(new_cards_raw, deck_langs([deck_id], conn),
+    new_cards_raw = reorder_new_cards(new_cards_raw, _leaf_langs(),
                                       _new_order_overrides)
 
     new_cards = limit_new_cards(new_cards_raw, new_remaining)
@@ -1516,7 +1535,7 @@ def get_due_cards(deck_id: int, category: str, *, sibling_suppression: bool = Fa
 
     # ── 4. Assemble queue ─────────────────────────────────────────────────────
     if _cat_override:
-        mix = resolve_queue_mix(preset, deck_langs([deck_id], conn).get(deck_id), category)
+        mix = resolve_queue_mix(preset, _leaf_langs().get(deck_id), category)
     else:
         mix = parse_queue_mix(preset.get("queue_mix"))
     if mix is not None:
@@ -1546,7 +1565,8 @@ def get_due_cards(deck_id: int, category: str, *, sibling_suppression: bool = Fa
         if suppressed:
             cards = [c for c in cards if c["word_id"] not in suppressed]
 
-    conn.close()
+    if conn is not None:
+        conn.close()
     return cards
 
 
@@ -1576,9 +1596,10 @@ def get_next_card(deck_id: int, category: str) -> dict | None:
 
 def _get_presets_bulk(deck_ids: list[int], category: str | None = None) -> dict[int, dict]:
     """Batched equivalent of calling get_preset_for_deck(did, category) for each
-    deck_id — one JOIN query + one override query instead of 2 queries per deck
+    deck_id — a fixed number of queries instead of 2 queries per deck
     (issue #513: aggregate decks with 100+ leaves were paying this N+1 on every
-    /api/today request)."""
+    /api/today request). Preset rows are read once per preset, not once per
+    deck (#1907)."""
     if not deck_ids:
         return {}
     conn = get_db()
@@ -1591,42 +1612,47 @@ def _get_presets_bulk(deck_ids: list[int], category: str | None = None) -> dict[
         join_id = "d.preset_id"
         params = list(deck_ids)
     rows = conn.execute(
-        f"""SELECT d.id AS deck_id, p.*,
+        f"""SELECT d.id AS deck_id, {join_id} AS preset_id,
                    d.new_review_order_override AS deck_nro_override,
                    d.bury_quick_mode           AS deck_bury_quick_mode
-            FROM decks d JOIN deck_presets p ON p.id = {join_id}
+            FROM decks d
             WHERE d.id IN ({placeholders})""",
         params,
     ).fetchall()
 
-    result: dict[int, dict] = {}
-    for row in rows:
-        d = dict(row)
-        did = d.pop("deck_id")
-        deck_nro = d.pop("deck_nro_override", None)
-        if deck_nro is not None:
-            d["new_review_order_override"] = deck_nro
-        deck_bury = d.pop("deck_bury_quick_mode", None)
-        if deck_bury is not None:
-            d["bury_quick_mode"] = deck_bury
-        result[did] = d
-
-    if category:
-        preset_ids = list({p["id"] for p in result.values()})
-        if preset_ids:
-            ph2 = ",".join("?" * len(preset_ids))
+    presets: dict = {}
+    overrides: dict = {}  # preset_id -> non-null category override values
+    preset_ids = list({r["preset_id"] for r in rows if r["preset_id"] is not None})
+    if preset_ids:
+        ph2 = ",".join("?" * len(preset_ids))
+        presets = {r["id"]: dict(r) for r in conn.execute(
+            f"SELECT * FROM deck_presets WHERE id IN ({ph2})", preset_ids
+        ).fetchall()}
+        if category:
             override_rows = conn.execute(
                 f"SELECT * FROM preset_category_overrides WHERE category = ? AND preset_id IN ({ph2})",
                 [category] + preset_ids,
             ).fetchall()
-            overrides_by_preset = {r["preset_id"]: dict(r) for r in override_rows}
-            for preset in result.values():
-                override = overrides_by_preset.get(preset["id"])
-                if override:
-                    for key, val in override.items():
-                        if key not in ("id", "preset_id", "category") and val is not None:
-                            preset[key] = val
+            overrides = {
+                r["preset_id"]: {k: v for k, v in dict(r).items()
+                                 if k not in ("id", "preset_id", "category") and v is not None}
+                for r in override_rows
+            }
     conn.close()
+
+    result: dict[int, dict] = {}
+    for row in rows:
+        preset = presets.get(row["preset_id"])
+        if preset is None:
+            continue
+        d = dict(preset)
+        if row["deck_nro_override"] is not None:
+            d["new_review_order_override"] = row["deck_nro_override"]
+        if row["deck_bury_quick_mode"] is not None:
+            d["bury_quick_mode"] = row["deck_bury_quick_mode"]
+        # Applied last: the category override wins over the deck-level values.
+        d.update(overrides.get(row["preset_id"], {}))
+        result[row["deck_id"]] = d
     return result
 
 
@@ -2118,7 +2144,172 @@ def _leaf_decks_with_category(root_deck_id: int, lang: str | None = None) -> lis
     return [(r["id"], r["category"]) for r in rows if r["category"] and _keep(r["id"], r["category"])]
 
 
-def _drop_outranked_siblings(cards: list[dict], langs_of: dict, conn) -> list[dict]:
+class _DueBatch:
+    """Everything the all-categories counts need, loaded lazily, at most once, and
+    shared by many scopes (the home page asks for every parent deck, #1907).
+    Read-only for its users: the cached lists and card dicts are shared."""
+
+    def __init__(self, leaf_pairs: list, root_ids: list):
+        # all_pairs keeps locked leaves: their new cards introduced today still
+        # count against a root's cap. They never have due cards.
+        self.all_pairs = list(dict.fromkeys(leaf_pairs))
+        locked = get_locked_deck_ids()
+        self.leaf_pairs = [p for p in self.all_pairs if p[0] not in locked]
+        self.ids = sorted({d for d, _ in self.all_pairs})
+        self.all_ids = sorted(set(self.ids) | set(root_ids))
+        self.cats = sorted({c for _, c in self.all_pairs})
+        self.today = anki_today().isoformat()
+        self.now_dt = datetime.now()
+        self.now = self.now_dt.isoformat(timespec="seconds")
+
+    def _rows_by_pair(self, columns: str, condition: str, params: tuple) -> dict:
+        ids = sorted({d for d, _ in self.leaf_pairs})
+        if not ids:
+            return {}
+        wanted = set(self.leaf_pairs)
+        conn = get_db()
+        rows = conn.execute(
+            f"""SELECT c.deck_id, c.category, {columns} FROM cards c
+                WHERE c.deck_id IN ({",".join("?" * len(ids))})
+                  AND c.deleted_at IS NULL
+                  AND (c.buried_until IS NULL OR c.buried_until < ?)
+                  AND {condition}""",
+            (*ids, self.today, *params),
+        ).fetchall()
+        conn.close()
+        out: dict = {}
+        for r in rows:
+            key = (r["deck_id"], r["category"])
+            if key in wanted:
+                out.setdefault(key, []).append(r)
+        return out
+
+    @cached_property
+    def due_rows(self) -> dict:
+        return self._rows_by_pair(
+            "c.id, c.word_id, c.state, c.interval",
+            f"""c.state != 'suspended' AND (
+                  (c.state IN ('learning', 'relearn') AND {_learning_due_now_sql()})
+                  OR (c.state = 'review' AND c.due <= ?)
+                  OR (c.state = 'new' AND c.due <= ?))""",
+            (self.now, self.today, self.today, self.today))
+
+    @cached_property
+    def soon_rows(self) -> dict:
+        return self._rows_by_pair(
+            "c.word_id, c.due",
+            f"c.state IN ('learning', 'relearn') AND {_learning_due_soon_sql()}",
+            (self.now, _tomorrow_cutoff()))
+
+    @cached_property
+    def introduced(self) -> dict:
+        return {
+            (d, cat): n
+            for cat in self.cats
+            for d, n in _new_done_today_bulk(
+                [d for d, c in self.all_pairs if c == cat], cat).items()
+        }
+
+    @cached_property
+    def due_cards(self) -> dict:
+        """{(deck_id, category): get_due_cards() of that leaf, without mix tags}."""
+        out = {}
+        if not self.leaf_pairs:
+            return out
+        # All leaves' rows in one query instead of one per leaf.
+        conn = get_db()
+        rows_by_pair: dict = {}
+        for r in _fetch_due_card_rows(
+                conn, sorted({d for d, _ in self.leaf_pairs}), self.cats, self.today):
+            rows_by_pair.setdefault((r["deck_id"], r["category"]), []).append(r)
+        conn.close()
+        # Only visit leaves with due cards (hundreds of dated leaves are empty).
+        # Passing _preset skips the per-leaf language cap, which gives the same
+        # result because _any_cat_selection() applies it across leaves.
+        for deck_id, cat in self.leaf_pairs:
+            rows = rows_by_pair.get((deck_id, cat))
+            if not rows:
+                continue
+            # Per-category overrides are ignored in an all-categories session (#1698)
+            cards = get_due_cards(
+                deck_id, cat,
+                _preset=self.cat_presets[cat].get(deck_id),
+                _new_done_today=self.introduced.get((deck_id, cat), 0),
+                _cat_override=False,
+                _new_order_overrides=self.order_overrides,
+                _rows=rows,
+                _langs=self.langs_of,
+            )
+            # Each leaf's get_due_cards() tags its cards with its OWN preset's
+            # queue mix. The session decides the mix once, so drop those tags:
+            # leaves with different presets otherwise left a half-tagged list
+            # that crashed the unified story (KeyError '_mix_group', #1708).
+            _strip_mix_tags(cards)
+            out[(deck_id, cat)] = cards
+        return out
+
+    @cached_property
+    def langs_of(self) -> dict:
+        return deck_langs(self.all_ids)
+
+    @cached_property
+    def base_presets(self) -> dict:
+        # In bulk: two get_preset_for_deck() calls per leaf were most of the time
+        # of the counts with a few hundred daily decks (#1738).
+        return _get_presets_bulk(self.all_ids)
+
+    @cached_property
+    def cat_presets(self) -> dict:
+        return {cat: _get_presets_bulk(self.all_ids, cat) for cat in self.cats}
+
+    def base_preset(self, deck_id: int) -> dict | None:
+        return self.base_presets.get(deck_id) or get_preset_for_deck(deck_id)
+
+    def cat_preset(self, deck_id: int, category: str) -> dict | None:
+        return (self.cat_presets.get(category, {}).get(deck_id)
+                or get_preset_for_deck(deck_id, category))
+
+    @cached_property
+    def lang_rem(self) -> dict:
+        return {cat: lang_new_remaining(cat) for cat in self.cats}
+
+    def _word_ids(self) -> set:
+        """Words of the due rows, plus those of the due cards once loaded (the
+        selection loads them first; counting alone must not load them)."""
+        words = {r["word_id"] for rows in self.due_rows.values() for r in rows}
+        if "due_cards" in self.__dict__:
+            words |= {c["word_id"] for cards in self.due_cards.values() for c in cards}
+        return words
+
+    @cached_property
+    def group_of(self) -> dict:
+        conn = get_db()
+        out = sibling_group_map(self._word_ids(), conn)  # #1553
+        conn.close()
+        return out
+
+    @cached_property
+    def irregular(self) -> set:
+        conn = get_db()
+        out = _irregular_verb_word_ids(conn, self._word_ids())
+        conn.close()
+        return out
+
+    @cached_property
+    def ranks(self):
+        from .sibling_priority import CategoryRanks
+        return CategoryRanks()
+
+    @cached_property
+    def auto_ids(self) -> set:
+        return daily_target_card_ids()
+
+    @cached_property
+    def order_overrides(self) -> dict:
+        return _load_new_order_overrides()
+
+
+def _drop_outranked_siblings(cards: list[dict], batch: _DueBatch) -> list[dict]:
     """All-categories session: of several due cards of one sibling group keep
     only the one with the best sibling rank (database/sibling_priority). The
     others would be buried by bury_siblings() as soon as the first one is
@@ -2131,23 +2322,21 @@ def _drop_outranked_siblings(cards: list[dict], langs_of: dict, conn) -> list[di
     """
     if len(cards) < 2:
         return cards
-    from .sibling_priority import CategoryRanks, sibling_rank
-    group_of = sibling_group_map({c["word_id"] for c in cards}, conn)
-    ranks_by_lang = CategoryRanks()
+    from .sibling_priority import sibling_rank
+    group_of = batch.group_of
     groups: dict = {}
     for c in cards:
         groups.setdefault(group_of.get(c["word_id"], c["word_id"]), []).append(c)
     drop: set[int] = set()
-    irregular = None
     for members in groups.values():
         if len(members) < 2:
             continue
-        lg = langs_of.get(members[0]["deck_id"], "zh")
-        cr = ranks_by_lang[lg]
+        lg = batch.langs_of.get(members[0]["deck_id"], "zh")
+        cr = batch.ranks[lg]
         members.sort(key=lambda c: sibling_rank(c["state"], c["category"], c["id"], cr))
         winner = members[0]
         bury_new, bury_review, bury_learning = resolve_bury_flags(
-            get_preset_for_deck(winner["deck_id"]) or {})
+            batch.base_preset(winner["deck_id"]) or {})
         for c in members[1:]:
             st = c["state"]
             if not ((st == "new" and bury_new) or (st == "review" and bury_review)
@@ -2155,81 +2344,29 @@ def _drop_outranked_siblings(cards: list[dict], langs_of: dict, conn) -> list[di
                 continue
             if (c["category"] == "creating" and c["word_id"] == winner["word_id"]
                     and winner["category"] in ("reading", "listening")):
-                if irregular is None:
-                    irregular = _irregular_verb_word_ids(conn, {x["word_id"] for x in cards})
-                if c["word_id"] in irregular:
+                if c["word_id"] in batch.irregular:
                     continue
             drop.add(c["id"])
     return [c for c in cards if c["id"] not in drop] if drop else cards
 
 
-def _leaves_with_due_cards(leaf_pairs: list) -> list[tuple[int, str]]:
-    """The leaf_pairs that have at least one due card, in their original order.
-    One query; the WHERE clause must match get_due_cards()."""
-    if not leaf_pairs:
-        return []
-    today = anki_today().isoformat()
-    ids = list({d for d, _ in leaf_pairs})
-    ph = ",".join("?" * len(ids))
-    conn = get_db()
-    rows = conn.execute(
-        f"""SELECT DISTINCT c.deck_id, c.category FROM cards c
-            WHERE c.deck_id IN ({ph})
-              AND c.state != 'suspended'
-              AND c.deleted_at IS NULL
-              AND (c.buried_until IS NULL OR c.buried_until < ?)
-              AND (
-                (c.state IN ('learning', 'relearn') AND {_learning_due_today_sql()})
-                OR (c.state = 'review' AND c.due <= ?)
-                OR (c.state = 'new' AND c.due <= ?)
-              )""",
-        ids + [today, _tomorrow_cutoff(), today, today, today],
-    ).fetchall()
-    conn.close()
-    due = {(r["deck_id"], r["category"]) for r in rows}
-    return [p for p in leaf_pairs if p in due]
-
-
-def _any_cat_selection(root_deck_id: int, leaf_pairs: list) -> list[dict]:
+def _any_cat_selection(root_deck_id: int, leaf_pairs: list,
+                       batch: _DueBatch | None = None) -> list[dict]:
     """Which cards an all-categories session serves (unordered): every leaf's
     due cards, the new-card caps, and one card per sibling group. Shared by
-    get_due_cards_any_cat() and count_due_any_cat() so header and queue agree."""
-    # Only visit leaves with due cards (hundreds of dated leaves are empty). The
-    # caps below still use all leaf_pairs: an empty leaf may have introduced new
-    # cards today. Passing _preset skips the per-leaf language cap, which gives
-    # the same result because that cap is applied across leaves below.
-    due_pairs = _leaves_with_due_cards(leaf_pairs)
-    presets, done = {}, {}
-    for cat in {cat for _, cat in due_pairs}:
-        ids = [d for d, c in due_pairs if c == cat]
-        presets[cat] = _get_presets_bulk(ids, cat)
-        done[cat] = _new_done_today_bulk(ids, cat)
-    order_overrides = _load_new_order_overrides()
-    all_cards = []
-    for deck_id, cat in due_pairs:
-        # Per-category overrides are ignored in an all-categories session (#1698)
-        all_cards.extend(get_due_cards(
-            deck_id, cat,
-            _preset=presets[cat].get(deck_id),
-            _new_done_today=done[cat].get(deck_id, 0),
-            _cat_override=False,
-            _new_order_overrides=order_overrides,
-        ))
+    get_due_cards_any_cat() and count_due_any_cat() so header and queue agree.
+    batch: shared data of several scopes (#1907); its contents are not modified."""
+    if batch is None:
+        batch = _DueBatch(leaf_pairs, [root_deck_id])
+    all_cards = [c for pair in leaf_pairs for c in batch.due_cards.get(pair, ())]
     if not all_cards:
         return []
-    # Each leaf's get_due_cards() tags its cards with its OWN preset's queue mix.
-    # This session decides the mix once (first leaf, below), so drop those tags:
-    # leaves with different presets otherwise left a half-tagged list that
-    # crashed the unified story (KeyError '_mix_group', #1708).
-    for c in all_cards:
-        for k in ("_mix_ordered", "_mix_group", "_mix_spec"):
-            c.pop(k, None)
 
     # Language-wide total cap per category (#1599)
-    langs_of = deck_langs({did for did, _ in leaf_pairs})
-    all_cards = reorder_new_cards(all_cards, langs_of)  # #1713, before the caps
+    langs_of = batch.langs_of
+    all_cards = reorder_new_cards(all_cards, langs_of, batch.order_overrides)  # #1713, before the caps
     for cat in {cat for _, cat in leaf_pairs}:
-        lang_rem = lang_new_remaining(cat, set(langs_of.values()))
+        lang_rem = batch.lang_rem.get(cat)
         if not lang_rem:
             continue
         cat_cards = [c for c in all_cards if c["category"] == cat]
@@ -2239,19 +2376,18 @@ def _any_cat_selection(root_deck_id: int, leaf_pairs: list) -> list[dict]:
         return []
 
     # Apply root deck's per-category new cap across all leaf decks combined
-    today = anki_today().isoformat()
-    conn = get_db()
     cats_in_tree = {cat for _, cat in leaf_pairs}
     for cat in cats_in_tree:
         # #1736: the root's cap only governs leaves of the root's language
         cat_deck_ids = _root_lang_deck_ids(
-            root_deck_id, [did for did, c in leaf_pairs if c == cat], conn)
+            root_deck_id, [did for did, c in leaf_pairs if c == cat], langs_of=langs_of)
         if len(cat_deck_ids) <= 1:
             continue
-        root_preset = get_preset_for_deck(root_deck_id, cat)
+        root_preset = batch.cat_preset(root_deck_id, cat)
         if not root_preset:
             continue
-        root_new_done = _count_new_introduced_today_multi(conn, cat_deck_ids, cat, today)
+        # Each card sits in one deck, so the per-leaf numbers add up.
+        root_new_done = sum(batch.introduced.get((d, cat), 0) for d in cat_deck_ids)
         root_new_remaining = max(0, root_preset["new_per_day"] - root_new_done)
         root_ids = set(cat_deck_ids)
         cat_new = [c for c in all_cards if c["state"] == "new" and c["category"] == cat
@@ -2259,9 +2395,7 @@ def _any_cat_selection(root_deck_id: int, leaf_pairs: list) -> list[dict]:
         kept_ids = {c["id"] for c in limit_new_cards(cat_new, root_new_remaining)}
         remove_ids = {c["id"] for c in cat_new if c["id"] not in kept_ids}
         all_cards = [c for c in all_cards if c["id"] not in remove_ids]
-    all_cards = _drop_outranked_siblings(all_cards, langs_of, conn)
-    conn.close()
-    return all_cards
+    return _drop_outranked_siblings(all_cards, batch)
 
 
 def get_due_cards_any_cat(root_deck_id: int, lang: str | None = None) -> list[dict]:
@@ -2358,13 +2492,18 @@ def get_due_cards_any_cat(root_deck_id: int, lang: str | None = None) -> list[di
 
 
 def count_due_any_cat(root_deck_id: int, lang: str | None = None,
-                      new_ids: set[int] | None = None) -> dict:
+                      new_ids: set[int] | None = None, *,
+                      leaf_pairs: list | None = None,
+                      batch: _DueBatch | None = None) -> dict:
     """Deduplicated due counts across all categories under root_deck_id.
 
-    Each word is counted once (in its highest-priority category), matching
-    the deduplication logic used for parent-deck badges on the main page.
+    Each word is counted once (in its highest-priority category). The review
+    header and the home page's parent decks both use this (#1907).
     """
-    leaf_pairs = _leaf_decks_with_category(root_deck_id, lang=lang)
+    if leaf_pairs is None:
+        leaf_pairs = _leaf_decks_with_category(root_deck_id, lang=lang)
+    if batch is None:
+        batch = _DueBatch(leaf_pairs, [root_deck_id])
     # new_ids: the live review queue already knows which new cards it still
     # serves (it was built from this same selection) - the review routes pass it
     # so the 1-2 s selection below doesn't run after every rating (#1738).
@@ -2374,12 +2513,37 @@ def count_due_any_cat(root_deck_id: int, lang: str | None = None,
     # listening cap — the queue still served it and the number never moved.
     # Since the per-language sibling priority the queue also keeps only one card
     # per word, so count the new cards it really serves (same selection).
-    if new_ids is None:
-        new_ids = {c["id"] for c in _any_cat_selection(root_deck_id, leaf_pairs)
+    from_selection = new_ids is None
+    if from_selection:
+        new_ids = {c["id"] for c in _any_cat_selection(root_deck_id, leaf_pairs, batch)
                    if c["state"] == "new"}
-    counts = count_due_deduped(leaf_pairs, new_ids)
-    counts["new"] = _count_still_new(new_ids)
+    counts = count_due_deduped(leaf_pairs, new_ids, batch)
+    # A fresh selection only holds cards that are still new; the live queue's
+    # ids may be stale and are checked against the database.
+    counts["new"] = len(new_ids) if from_selection else _count_still_new(new_ids)
     return counts
+
+
+def count_due_any_cat_bulk(scopes: dict) -> dict:
+    """count_due_any_cat() for many parent decks sharing one data load (#1907).
+    scopes: {key: (root_deck_id, leaf_pairs)}; returns {key: counts}."""
+    disabled = {cat: category_disabled_deck_ids(cat) for cat in _CATEGORY_ENABLED_COLUMN}
+    # Same leaf filter and order (deck id) as _leaf_decks_with_category(): the
+    # order decides which new cards survive a cap.
+    kept = {
+        key: (root, sorted(p for p in pairs if p[0] not in disabled.get(p[1], ())))
+        for key, (root, pairs) in scopes.items()
+    }
+    batch = _DueBatch([p for _, pairs in kept.values() for p in pairs],
+                      [root for root, _ in kept.values()])
+    result = {}
+    for key, (root, pairs) in kept.items():
+        if not any(p in batch.due_rows or p in batch.soon_rows for p in pairs):
+            result[key] = {"new": 0, "learning": 0, "review": 0, "learning_soon": 0,
+                           "learning_soon_first_min": None, "learning_soon_last_min": None}
+            continue
+        result[key] = count_due_any_cat(root, leaf_pairs=pairs, batch=batch)
+    return result
 
 
 def _count_still_new(card_ids: set[int]) -> int:
@@ -2398,17 +2562,15 @@ def _count_still_new(card_ids: set[int]) -> int:
     return row["cnt"]
 
 
-def _lang_capped_pair_total(new_by_pair: dict) -> int:
+def _lang_capped_pair_total(new_by_pair: dict, batch: _DueBatch) -> int:
     """Sum of {(deck_id, category): n} with each bound (lang, category)
     clamped to its total daily budget (#1599)."""
     if not new_by_pair:
         return 0
-    langs_of = deck_langs({d for d, _ in new_by_pair})
     total = 0
     for cat in {c for _, c in new_by_pair}:
         sub = {k: n for k, n in new_by_pair.items() if k[1] == cat}
-        rem = lang_new_remaining(cat, set(langs_of.values()))
-        total += sum(clamp_new_by_lang(sub, rem, langs_of).values())
+        total += sum(clamp_new_by_lang(sub, batch.lang_rem.get(cat), batch.langs_of).values())
     return total
 
 
@@ -2600,7 +2762,8 @@ def count_due_multi(deck_ids: list[int], category: str, *, root_deck_id: int | N
 
 
 def count_due_deduped(leaf_pairs: list[tuple[int, str]],
-                      new_ids: set[int] | None = None) -> dict:
+                      new_ids: set[int] | None = None,
+                      batch: _DueBatch | None = None) -> dict:
     """Count unique due words across multiple category leaf decks for parent badge display.
 
     Each word is counted once, in the category of its highest-priority due card
@@ -2619,106 +2782,66 @@ def count_due_deduped(leaf_pairs: list[tuple[int, str]],
         return {"new": 0, "learning": 0, "review": 0, "learning_soon": 0,
                 "learning_soon_first_min": None, "learning_soon_last_min": None}
 
-    today = anki_today().isoformat()
-    now_dt = datetime.now()
-    now = now_dt.isoformat(timespec="seconds")
-    conn = get_db()
+    if batch is None:
+        batch = _DueBatch(leaf_pairs, [])
 
-    preset = get_preset_for_deck(leaf_pairs[0][0])
+    preset = batch.base_preset(leaf_pairs[0][0])
     if not preset.get("bury_siblings", 1):
-        conn.close()
         total = {"new": 0, "learning": 0, "review": 0, "learning_soon": 0}
         soon_pairs = []
         new_by_pair: dict[tuple, int] = {}
         for deck_id, cat in leaf_pairs:
+            if (deck_id, cat) not in batch.due_rows and (deck_id, cat) not in batch.soon_rows:
+                continue
             c = count_due(deck_id, cat)
             for k in total:
                 total[k] += c.get(k, 0)
             new_by_pair[(deck_id, cat)] = new_by_pair.get((deck_id, cat), 0) + c.get("new", 0)
             soon_pairs.append((c.get("learning_soon_first_min"), c.get("learning_soon_last_min")))
-        total["new"] = _lang_capped_pair_total(new_by_pair)  # #1599
+        total["new"] = _lang_capped_pair_total(new_by_pair, batch)  # #1599
         total["learning_soon_first_min"], total["learning_soon_last_min"] = _combine_soon_minutes(soon_pairs)
         return total
 
-    from .sibling_priority import CategoryRanks, sibling_rank
-    langs_of_leaf = deck_langs({d for d, _ in leaf_pairs}, conn)
-    ranks_by_lang = CategoryRanks()
+    from .sibling_priority import sibling_rank
     # group key -> (rank, state, deck_id, category, is_lrn, automatic)
     best: dict[int, tuple] = {}
     new_remaining_map: dict[tuple, int] = {}
-    auto_ids = daily_target_card_ids(conn)
-    # Presets in bulk: two get_preset_for_deck() calls per leaf were most of the
-    # time of this function with a few hundred daily decks (#1738).
-    base_presets = _get_presets_bulk(list({d for d, _ in leaf_pairs}))
-    cat_presets = {
-        cat: _get_presets_bulk(list({d for d, c in leaf_pairs if c == cat}), cat)
-        for cat in {c for _, c in leaf_pairs}
-    }
 
     for deck_id, category in leaf_pairs:
-        pr = base_presets.get(deck_id) or get_preset_for_deck(deck_id)
-        threshold = pr.get("learned_interval", 4)
+        rows = batch.due_rows.get((deck_id, category))
+        if not rows:
+            continue
+        threshold = batch.base_preset(deck_id).get("learned_interval", 4)
         # The new-card limit honours per-category preset overrides (#1492),
         # like count_due() and the queue do.
-        cat_pr = (cat_presets[category].get(deck_id)
-                  or get_preset_for_deck(deck_id, category))
-        new_done = _count_new_introduced_today(conn, deck_id, category, today)
+        cat_pr = batch.cat_preset(deck_id, category)
+        new_done = batch.introduced.get((deck_id, category), 0)
         new_remaining_map[(deck_id, category)] = max(0, cat_pr["new_per_day"] - new_done)
 
-        rows = conn.execute(
-            f"""SELECT c.id, c.word_id, c.state, c.interval FROM cards c
-               WHERE c.deck_id = ? AND c.category = ?
-                 AND c.state != 'suspended'
-                 AND c.deleted_at IS NULL
-                 AND (c.buried_until IS NULL OR c.buried_until < ?)
-                 AND (
-                   (c.state IN ('learning', 'relearn') AND {_learning_due_now_sql()})
-                   OR (c.state = 'review' AND c.due <= ?)
-                   OR (c.state = 'new' AND c.due <= ?)
-                 )""",
-            (deck_id, category, today, now, today, today, today),
-        ).fetchall()
-
-        group_of = sibling_group_map({r["word_id"] for r in rows}, conn)  # #1553
+        group_of = batch.group_of  # #1553
+        lg = batch.langs_of.get(deck_id, "zh")
         for r in rows:
             if new_ids is not None and r["state"] == "new" and r["id"] not in new_ids:
                 continue
             gkey = group_of[r["word_id"]]
-            lg = langs_of_leaf.get(deck_id, "zh")
-            rank = sibling_rank(r["state"], category, r["id"],
-                                ranks_by_lang[lg])
+            rank = sibling_rank(r["state"], category, r["id"], batch.ranks[lg])
             # A young 'review' card (interval below learned_interval) is tallied
             # as learning; dedup priority still uses the raw state so which
             # category a word is attributed to is unchanged.
             is_lrn = (r["state"] in ("learning", "relearn")
                       or (r["state"] == "review" and (r["interval"] or 0) < threshold))
             if gkey not in best or rank < best[gkey][0]:
-                best[gkey] = (rank, r["state"], deck_id, category, is_lrn, r["id"] in auto_ids)
+                best[gkey] = (rank, r["state"], deck_id, category, is_lrn,
+                              r["id"] in batch.auto_ids)
 
     # Cards coming back later today (#844). Deduped by word for the same reason
     # the counts above are: one word must not inflate a parent badge three times.
     # (min/max due aren't deduped by word — the earliest/latest timestamp among
     # matching cards doesn't care whether its word also has a sibling card.)
-    soon_count = 0
-    soon_first_min = None
-    soon_last_min = None
-    if leaf_pairs:
-        pair_clause = " OR ".join("(deck_id = ? AND category = ?)" for _ in leaf_pairs)
-        pair_params = [v for pair in leaf_pairs for v in pair]
-        soon_row = conn.execute(
-            f"""SELECT COUNT(DISTINCT word_id) AS cnt, MIN(due) AS first_due, MAX(due) AS last_due FROM cards
-               WHERE ({pair_clause})
-                 AND state IN ('learning', 'relearn')
-                 AND {_learning_due_soon_sql('')}
-                 AND deleted_at IS NULL
-                 AND (buried_until IS NULL OR buried_until < ?)""",
-            (*pair_params, now, _tomorrow_cutoff(), today),
-        ).fetchone()
-        soon_count = soon_row["cnt"]
-        soon_first_min = _minutes_until(soon_row["first_due"], now_dt)
-        soon_last_min = _minutes_until(soon_row["last_due"], now_dt)
-
-    conn.close()
+    soon = [r for pair in leaf_pairs for r in batch.soon_rows.get(pair, ())]
+    soon_count = len({r["word_id"] for r in soon})
+    soon_first_min = _minutes_until(min((r["due"] for r in soon), default=None), batch.now_dt)
+    soon_last_min = _minutes_until(max((r["due"] for r in soon), default=None), batch.now_dt)
 
     learning_count = 0
     review_count = 0
@@ -2740,7 +2863,7 @@ def count_due_deduped(leaf_pairs: list[tuple[int, str]],
     new_count = auto_new_count + _lang_capped_pair_total({
         key: min(count, new_remaining_map.get(key, 0))
         for key, count in new_by_deck.items()
-    })
+    }, batch)
     return {
         "new": new_count,
         "learning": learning_count,
@@ -3075,7 +3198,8 @@ def _suspension_scope(conn, deck_id: int, lang: str | None) -> list:
 def count_due_all_decks() -> dict:
     """Bulk count due cards for ALL decks in 4 queries instead of ~4 per deck.
 
-    Returns {(deck_id, category): {new, learning, review, learning_future}}.
+    Returns {(deck_id, category): {new, learning, review, learning_future, ...}};
+    learning_young is the part of `review` below learned_interval (#1907).
     Also returns suspension flags as a second dict:
     {(deck_id, category): all_suspended_bool}.
     """
@@ -3087,7 +3211,9 @@ def count_due_all_decks() -> dict:
 
     # 1. Due cards grouped by (deck_id, category, state)
     due_rows = conn.execute(
-        f"""SELECT c.deck_id, c.category, c.state, COUNT(*) AS cnt
+        f"""SELECT c.deck_id, c.category, c.state,
+                  CASE WHEN c.state = 'review' THEN COALESCE(c.interval, 0) ELSE 0 END AS iv,
+                  COUNT(*) AS cnt
            FROM cards c
            WHERE c.state != 'suspended'
              AND c.deleted_at IS NULL
@@ -3097,7 +3223,7 @@ def count_due_all_decks() -> dict:
                OR (c.state = 'review' AND c.due <= ?)
                OR (c.state = 'new' AND c.due <= ?)
              )
-           GROUP BY c.deck_id, c.category, c.state""",
+           GROUP BY c.deck_id, c.category, c.state, iv""",
         (today, now, today, today, today),
     ).fetchall()
 
@@ -3164,7 +3290,7 @@ def count_due_all_decks() -> dict:
     # 4. new_per_day limit per (deck_id, category) with category overrides
     eff_id = effective_preset_id_sql("d", "d.category")
     limit_rows = conn.execute(
-        f"""SELECT d.id AS deck_id, d.category,
+        f"""SELECT d.id AS deck_id, d.category, p.learned_interval,
                   COALESCE(pco.new_per_day, p.new_per_day, 20) AS new_per_day
            FROM decks d
            JOIN deck_presets p ON p.id = {eff_id}
@@ -3189,9 +3315,11 @@ def count_due_all_decks() -> dict:
 
     # Build counts dict
     def _new_count_entry() -> dict:
-        return {"new_raw": 0, "learning": 0, "review": 0,
+        return {"new_raw": 0, "learning": 0, "review": 0, "learning_young": 0,
                 "learning_future": 0, "learning_soon": 0,
                 "learning_soon_first_min": None, "learning_soon_last_min": None}
+
+    learned = {(r["deck_id"], r["category"]): r["learned_interval"] for r in limit_rows}
 
     counts: dict[tuple, dict] = {}
     for row in due_rows:
@@ -3203,6 +3331,9 @@ def count_due_all_decks() -> dict:
             counts[key]["learning"] += row["cnt"]
         elif s == "review":
             counts[key]["review"] += row["cnt"]
+            # Same "young" rule as _count_due_bulk().
+            if row["iv"] < learned.get(key, 4):
+                counts[key]["learning_young"] += row["cnt"]
         elif s == "new":
             counts[key]["new_raw"] = len(new_groups.get(key, ()))
 
@@ -3242,6 +3373,7 @@ def count_due_all_decks() -> dict:
             c["new_raw"] = 0
             c["learning"] = 0
             c["review"] = 0
+            c["learning_young"] = 0
             c["learning_future"] = 0
             c["learning_soon"] = 0
             c["learning_soon_first_min"] = None

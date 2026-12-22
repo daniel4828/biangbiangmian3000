@@ -814,7 +814,9 @@ function _homeLanguageRows(allDeck, regularDecks) {
 
   // ── All: every due card of every enabled language, one story ──
   const multi = groups.length > 1;
-  const allCounts = _sumCounts(groups.flatMap(g => g.decks));
+  // Server totals use the mixed review header's algorithm (#1907); summing the
+  // decks is only the fallback for data without them.
+  const allCounts = allDeck.counts || _sumCounts(groups.flatMap(g => g.decks));
   const allRRData = _retentionData?.all;
   const allRRVal = allRRData?.total > 0 ? allRRData.correct / allRRData.total : null;
   const allRRBadge = allRRVal !== null
@@ -841,12 +843,16 @@ function _homeLanguageRows(allDeck, regularDecks) {
 
   // ── One deck per language, expandable to that language's decks ──
   for (const g of groups) {
-    // Server numbers for this language with the new/day caps applied (#1599).
-    const langCats = (allDeck.lang_cat_counts || {})[g.lang] || null;
-    const c = _sumCounts(g.decks);
-    if (langCats) {
-      for (const k of ['new', 'learning', 'review', 'learning_future', 'learning_soon'])
-        c[k] = Object.values(langCats).reduce((s, cc) => s + (cc[k] || 0), 0);
+    // Server total for this language, same as its mixed review header (#1907).
+    // Fallback: the per-category numbers with the new/day caps applied (#1599).
+    let c = allDeck.lang_counts?.[g.lang];
+    if (!c) {
+      c = _sumCounts(g.decks);
+      const langCats = (allDeck.lang_cat_counts || {})[g.lang] || null;
+      if (langCats) {
+        for (const k of ['new', 'learning', 'review', 'learning_future', 'learning_soon'])
+          c[k] = Object.values(langCats).reduce((s, cc) => s + (cc[k] || 0), 0);
+      }
     }
     const open = expanded.has(g.lang);
     const label = _HOME_LANG_LABELS[g.lang] || _LANG_TAB_LABELS[g.lang] || g.lang;
