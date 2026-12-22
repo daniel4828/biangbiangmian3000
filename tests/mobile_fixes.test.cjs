@@ -99,3 +99,13 @@ test('phones: Undo and Play again float above the dock, dock is full width (#181
   const html = read('index.html');
   assert.ok(html.indexOf('id="undo-btn"') < html.indexOf('id="side-front"'));
 });
+
+test('phones: settings start right under the status bar (#1865)', () => {
+  const css = read('mobile.css');
+  const start = css.indexOf('@media (display-mode: standalone) and (max-width: 999.98px)');
+  assert.ok(start >= 0, 'standalone block not found');
+  const standalone = css.slice(start, css.indexOf('\n}', start));
+  assert.match(standalone, /body\[data-view="settings"\] \{ --safe-top: env\(safe-area-inset-top, 0px\); \}/);
+  assert.match(standalone, /html:has\(body\[data-view="settings"\]\)::after \{ height: env\(safe-area-inset-top, 0px\); \}/);
+  assert.match(css, /body\.has-tabbar\[data-view="settings"\] main \{ padding-top: 8px; \}/);
+});
