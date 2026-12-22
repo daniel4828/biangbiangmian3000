@@ -1378,6 +1378,7 @@ function showFront() {
 
   // Rename reveal button for creating
   document.getElementById('reveal-btn').textContent = isCreating ? 'Check Answer' : 'Show Answer';
+  _hsLayout();  // #1866: never carry a stale keyboard offset to a new card
 }
 
 // ── Answer diff (creating category) ─────────────────────────────────────────
@@ -1434,6 +1435,7 @@ function revealAnswer() {
   document.getElementById('side-back').style.display  = 'flex';
   document.getElementById('side-back').style.flexDirection = 'column';
   document.getElementById('side-back').style.gap = '16px';
+  _hsLayout();  // #1866: hiding the front removed the focused input
   const _vpBack = document.getElementById('review-vocab-panel');
   if (_vpBack) _vpBack.style.display = '';
   const _vcBack = document.getElementById('vocab-content');
@@ -2935,21 +2937,30 @@ function _hsToggleMic() {
   try { r.start(); } catch (e) { _hsRecog = null; btn.classList.remove('listening'); }
 }
 
+// #1866: height of the on-screen keyboard, 0 without one. Only a focused text
+// field can have a keyboard, and iOS sometimes reports a bogus viewport height
+// (0 in the background): such values pushed Show Answer off the screen for good.
+function _keyboardInset() {
+  const vv = window.visualViewport;
+  if (!vv || !_shellIsTextField(document.activeElement)) return 0;
+  const kb = window.innerHeight - vv.height - vv.offsetTop;
+  return kb > 60 && kb < window.innerHeight * 0.75 ? Math.round(kb) : 0;
+}
+
 // Keeps the composer directly above the on-screen keyboard (iOS leaves
 // position:fixed elements behind it) and publishes its height for the page
 // padding, mini player and dictionary sheet.
 function _hsLayout() {
   const wrap = document.getElementById('header-search-wrap');
   const root = document.documentElement.style;
-  const vv = window.visualViewport;
-  const kb = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
-  root.setProperty('--kb-offset', kb > 60 ? `${Math.round(kb)}px` : '0px');
+  const kb = _keyboardInset();
+  root.setProperty('--kb-offset', `${kb}px`);
   if (!wrap || wrap.closest('#ra-fs-search-slot')) return;
   // Mid-morph (#1869) the box is not its real size: don't publish it every frame.
   if (document.body.classList.contains('hs-morphing')) return;
   const rect = wrap.getBoundingClientRect();
   if (!rect.height) return;  // composer hidden (phones, Ask view, #1763): nothing to measure
-  const h = window.innerHeight - (kb > 60 ? kb : 0) - rect.top;
+  const h = window.innerHeight - kb - rect.top;
   if (h > 40) root.setProperty('--search-bar-h', `${Math.round(h)}px`);
 }
 
@@ -3215,6 +3226,16 @@ function initHeaderSearch() {
     visualViewport.addEventListener('scroll', _hsLayout);
   }
   window.addEventListener('resize', _hsLayout);
+  // #1866: iOS may send no resize after the keyboard goes or on return to the
+  // app. focusout is delayed so the dock doesn't move under a tapping finger.
+  document.addEventListener('focusin', _hsLayout);
+  document.addEventListener('focusout', () => setTimeout(_hsLayout, 300));
+  window.addEventListener('pageshow', _hsLayout);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    _hsLayout();
+    setTimeout(_hsLayout, 300);
+  });
   const wrapEl = document.getElementById('header-search-wrap');
   if (wrapEl && window.ResizeObserver) new ResizeObserver(_hsLayout).observe(wrapEl);
   _hsLayout();
