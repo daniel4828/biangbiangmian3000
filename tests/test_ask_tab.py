@@ -53,3 +53,13 @@ def test_open_composer_sits_in_front_of_the_tab_bar():
     mobile = (_STATIC / "mobile.css").read_text(encoding="utf-8")
     start = mobile.index("body.tabbar-on { --composer-gap:")
     assert "--nav-total" not in mobile[start:mobile.index("}", start)]
+
+
+def test_open_composer_covers_the_review_dock():
+    # #1875: in review it sits at the bottom too, and the buttons behind it are off.
+    mobile = (_STATIC / "mobile.css").read_text(encoding="utf-8")
+    start = mobile.index("body.review-open { --composer-gap:")
+    assert "--review-dock-h" not in mobile[start:mobile.index("}", start)]
+    start = mobile.index("body.review-open.hs-review-open #undo-btn,")
+    rule = mobile[start:mobile.index("}", start)]
+    assert ".r-btn" in rule and ".reveal-btn" in rule and "visibility: hidden" in rule

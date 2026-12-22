@@ -312,12 +312,20 @@ body.review-open.hs-review-open #hs-edge-tab { display: none !important; }
      review it starts folded away: only the 🔍 edge tab shows, above the
      floating Play again / Undo buttons (#1815) so it stays easy to hit (#1839).
      Tapping it opens the composer there (body.hs-review-open, review only). */
-  body.review-open { --composer-gap: calc(var(--review-dock-h) + 10px + 52px + 14px); }
+  /* #1875: the open composer floats at the very bottom, in front of the dock
+     and Undo, like it does over the tab bar (#1869). The edge tab stays above. */
+  body.review-open { --composer-gap: max(12px, calc(var(--safe-bottom) - 12px)); }
+  body.review-open.hs-review-open:not(.dict-result-open) header,
+  body.review-open.hs-morphing:not(.dict-result-open) header { z-index: calc(var(--z-bar) + 1); }
+  body.review-open.hs-review-open header #header-search-wrap:not(:focus-within) {
+    border-color: var(--border);
+    box-shadow: 0 2px 6px rgba(0,0,0,.14), 0 10px 34px rgba(0,0,0,.34);
+  }
   body.review-open:not(.hs-review-open):not(.dict-result-open) header #header-search-wrap { display: none; }
   body.review-open:not(.hs-review-open):not(.dict-result-open) #hs-edge-tab {
     display: grid; place-items: center;
     position: fixed; right: 0; z-index: 89;
-    bottom: calc(var(--kb-offset, 0px) + var(--composer-gap));
+    bottom: calc(var(--kb-offset, 0px) + var(--review-dock-h) + 10px + 52px + 14px);
     width: 34px; height: 56px; padding: 0 0 0 2px;
     border: 1px solid var(--border); border-right: none;
     border-radius: 14px 0 0 14px;
@@ -442,6 +450,15 @@ body.review-open.hs-review-open #hs-edge-tab { display: none !important; }
   body.review-open #undo-btn { right: calc(12px + var(--safe-right)); }
   body.review-open #view-review .dock-play-btn { right: calc(12px + var(--safe-right) + 52px + 10px); }
   body.review-open #undo-btn svg { width: 22px; height: 22px; }
+  /* #1875: behind the open composer the buttons fade out (no edges peeking out,
+     no stray taps on a rating); the dock's background stays. */
+  body.review-open.hs-review-open #undo-btn,
+  body.review-open.hs-review-open #view-review .dock-play-btn,
+  body.review-open.hs-review-open #view-review .r-btn,
+  body.review-open.hs-review-open #view-review .reveal-btn {
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .16s ease, visibility 0s .16s;
+  }
 
 }
 @media (max-width: 599.98px) and (hover: none) {
