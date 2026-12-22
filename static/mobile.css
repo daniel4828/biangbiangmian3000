@@ -158,6 +158,14 @@ body.tabbar-on.hs-hidden #mini-player { bottom: calc(var(--nav-total) + 8px); }
   body.has-tabbar:not(.review-open) header .header-right { pointer-events: none; }
   body.has-tabbar:not(.review-open) header .header-right > * { pointer-events: auto; }
   body.has-tabbar:not(.review-open) main { margin-top: var(--safe-top); }
+  /* #1865: settings start right at the top (8px), no stacked paddings. While a
+     floating pill (tasks / sync) is showing, leave a row for it so it never
+     covers the search field. */
+  body.has-tabbar[data-view="settings"] main { padding-top: 8px; }
+  body.has-tabbar[data-view="settings"]:has(#tasks-wrap:not([style*="none"]), #sync-btn:not([style*="none"])) main { padding-top: 56px; }
+  body.has-tabbar #view-settings-content { padding-top: 0; }
+  body.has-tabbar #view-settings-content .settings-search,
+  body.has-tabbar #view-settings-content .settings-page-head { margin-top: 0; }
 }
 @media (pointer: coarse) {
   #sync-btn, #tasks-btn { min-height: var(--tap-min); min-width: var(--tap-min); }
@@ -564,6 +572,9 @@ header .hs-model-pill[hidden] { display: none !important; }
      the extra 48px band left a big empty gap there. */
   body.review-open { --safe-top: env(safe-area-inset-top, 0px); }
   html:has(body.review-open)::after { height: env(safe-area-inset-top, 0px); }
+  /* #1865: same for settings. */
+  body[data-view="settings"] { --safe-top: env(safe-area-inset-top, 0px); }
+  html:has(body[data-view="settings"])::after { height: env(safe-area-inset-top, 0px); }
 }
 .people-link { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; min-width: 0; }
 .people-link input, .people-note { flex: 1 1 160px; min-width: 0; width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 8px 10px; }
