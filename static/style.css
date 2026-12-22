@@ -845,19 +845,6 @@ body.ra-fullscreen-open #error-banner {
   gap: 8px;
 }
 .sentence-row .sentence { flex: 1; min-height: unset; }
-.play-icon-btn {
-  background: none;
-  border: none;
-  border-radius: 8px;
-  font-size: 16px;
-  padding: 6px 10px;
-  cursor: pointer;
-  color: var(--muted);
-  flex-shrink: 0;
-  transition: color 0.15s;
-}
-.play-icon-btn:hover { color: var(--primary); }
-
 .listen-counter {
   font-size: 15px;
   color: var(--text-muted,#888);
@@ -2985,6 +2972,7 @@ a.nav-btn { text-decoration: none; }
    row and must not compete with the category buttons next to it. */
 .bw-del-btn {
   font-size: 12px;
+  color: var(--text);
   background: none;
   border: 1px solid transparent;
   border-radius: 4px;

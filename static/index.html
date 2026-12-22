@@ -334,10 +334,7 @@
                 <div id="answer-match-bar" style="display:none"></div>
               </div>
               <div class="answer-block">
-                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
-                  <div class="answer-block-label" style="margin-bottom:0">Correct</div>
-                  <button class="play-icon-btn" onclick="playSentence()" title="Play audio">▶</button>
-                </div>
+                <div class="answer-block-label">Correct</div>
                 <div class="answer-block-text answer-correct" id="correct-answer-text"></div>
               </div>
             </div>
@@ -1109,7 +1106,7 @@
     <label class="edit-label" id="setup-model-label">
       <span style="display:flex;align-items:center;gap:6px">
         Model
-        <button class="price-info-btn" onclick="togglePriceTable(event)" title="Pricing info">ℹ</button>
+        <button class="price-info-btn" onclick="togglePriceTable(event)" title="Pricing info"><svg class="ui-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.5h.01"/></svg></button>
       </span>
       <div id="price-table-popup" class="price-table-popup" style="display:none">
         <table class="price-table">
@@ -1437,7 +1434,7 @@
     <div id="import-conflicts-section" style="display:none;margin-top:8px">
       <button onclick="openConflictModal()"
         style="background:#e67e22;color:#fff;border:1px solid var(--red-ink, #c0392b);border-radius:4px;padding:6px 14px;font-size:13px;cursor:pointer;font-weight:600;width:100%">
-        ⚠ <span id="import-conflicts-count">0</span> component word conflict(s) — click to resolve →
+        <span id="import-conflicts-count">0</span> component word conflict(s) — click to resolve →
       </button>
     </div>
 
@@ -1530,7 +1527,7 @@
     <button class="edit-modal-close" onclick="closeReasoning()">✕</button>
   </div>
   <div id="reasoning-body" class="reasoning-body"></div>
-  <a id="reasoning-source-link" href="#" target="_blank" rel="noopener" style="display:none" class="edit-label">打开原文 ↗ / Open article ↗</a>
+  <a id="reasoning-source-link" href="#" target="_blank" rel="noopener" style="display:none" class="edit-label">打开原文 / Open article <svg class="ui-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"/><path d="M9 7h8v8"/></svg></a>
 </div>
 
 <!-- Hanzi regenerate confirm modal -->
@@ -1630,10 +1627,10 @@
   </div>
   <div class="story-controls">
     <button class="story-nav-btn" onclick="storySkipPrev()"
-            data-shortcut-action="story-prev" data-shortcut-title="Previous sentence" title="Previous sentence (A)">◀◀</button>
-    <button class="story-play-all-btn" id="story-play-all-btn" onclick="toggleFullStory()">▶ Play full story</button>
+            data-shortcut-action="story-prev" data-shortcut-title="Previous sentence" title="Previous sentence (A)" aria-label="Previous sentence (A)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 6v12L3 12zM21 6v12l-8.5-6z" fill="currentColor"/></svg></button>
+    <button class="story-play-all-btn" id="story-play-all-btn" onclick="toggleFullStory()"><svg class="ui-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg> Play full story</button>
     <button class="story-nav-btn" onclick="storySkipNext()"
-            data-shortcut-action="story-next" data-shortcut-title="Next sentence" title="Next sentence (D)">▶▶</button>
+            data-shortcut-action="story-next" data-shortcut-title="Next sentence" title="Next sentence (D)" aria-label="Next sentence (D)"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 6v12l8.5-6zM3 6v12l8.5-6z" fill="currentColor"/></svg></button>
   </div>
   <div id="story-modal-body"></div>
 </div>

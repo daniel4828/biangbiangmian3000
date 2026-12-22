@@ -10,7 +10,7 @@ function _openStoryErrorModal(errorData) {
   if (errorData.has_history) {
     histBtn.disabled = false;
     histBtn.style.opacity = '';
-    histNote.textContent = '⚠ Saved sentences may not include all current words';
+    histNote.textContent = 'Saved sentences may not include all current words';
     histNote.style.display = '';
   } else {
     histBtn.disabled = true;
@@ -94,7 +94,7 @@ function openStorySetup(sentenceCount, { isMixed = false, isUnfinished = false, 
   _countLabel.dataset.storyText = _countLabel.textContent;
   const warn = document.getElementById('setup-learning-warning');
   if (learningCount > 0) {
-    warn.textContent = `⚠ ${learningCount} card${learningCount !== 1 ? 's' : ''} still in the Again queue. Generating now may cause a mismatch between story order and review order.`;
+    warn.textContent = `${learningCount} card${learningCount !== 1 ? 's' : ''} still in the Again queue. Generating now may cause a mismatch between story order and review order.`;
     warn.style.display = 'block';
   } else {
     warn.style.display = 'none';
@@ -531,7 +531,7 @@ function _newsSourceHtml(s) {
     : (s.source_title || '');
   const label = [title, s.source_name || ''].filter(Boolean).join(' · ');
   if (!label) return '';
-  const inner = `${_escHtml(label)} ↗`;
+  const inner = `${_escHtml(label)} ${uiIcon('external', 12)}`;
   // Links into removed screens (old knowledge/podcast/book stories) stay plain text.
   if (s.source_url && _externalSourceUrl(s.source_url)) {
     const href = _escHtml(s.source_url).replace(/"/g, '&quot;');
@@ -970,7 +970,7 @@ function openStoryModal() {
         ${s.sentence_fr ? `<div class="story-fr">🇫🇷 ${s.sentence_fr}</div>` : ''}
         ${s.sentence_de ? `<div class="story-de">🇩🇪 ${s.sentence_de}</div>` : ''}
       </div>
-      <button class="story-play-btn" onclick="storyJumpTo(${s.position})" title="Play">▶</button>
+      <button class="story-play-btn" onclick="storyJumpTo(${s.position})" title="Play">${uiIcon('play', 14)}</button>
     </div>`);
   }
   document.getElementById('story-modal-body').innerHTML = parts.join('');
@@ -1062,7 +1062,7 @@ function updateStoryHighlight(idx) {
     const isPlaying = parseInt(el.dataset.idx) === idx;
     el.classList.toggle('story-sentence-playing', isPlaying);
     const playBtn = el.querySelector('.story-play-btn');
-    if (playBtn) playBtn.textContent = isPlaying ? '⏸' : '▶';
+    if (playBtn) playBtn.innerHTML = uiIcon(isPlaying ? 'pause' : 'play', 14);
     if (isPlaying) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 }
@@ -1079,7 +1079,7 @@ function _playStoryAtIdx(idx) {
     _currentPlayIdx = -1;
     updateStoryHighlight(-1);
     const btn = document.getElementById('story-play-all-btn');
-    if (btn) btn.textContent = '▶ Play full story';
+    if (btn) btn.innerHTML = `${uiIcon('play', 14)} Play full story`;
     return;
   }
 
@@ -1104,7 +1104,7 @@ async function _startPlayback(startIdx) {
   _storyPlaying = true;
   const btn = document.getElementById('story-play-all-btn');
 
-  btn.textContent = '⏳ Loading audio…';
+  btn.textContent = 'Loading audio…';
   const storyDeckId = rootDeckId || deckId;
   try {
     await api('POST', `/api/preload-session/${storyDeckId}/${category}${_langQP('?')}`);
@@ -1158,7 +1158,7 @@ function stopFullStory() {
   _stopSharedPlayback();
   updateStoryHighlight(-1);
   const btn = document.getElementById('story-play-all-btn');
-  if (btn) btn.textContent = '▶ Continue';
+  if (btn) btn.innerHTML = `${uiIcon('play', 14)} Continue`;
 }
 
 function closeStoryModal() {

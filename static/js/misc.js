@@ -153,7 +153,7 @@ let _conflictSelections = {};  // {word_zh: "keep"|"update"}
 const IMPORT_DEFAULT_SUSPENDED = { reading: true, listening: false, creating: false };
 
 const NOTE_TYPE_LABEL = { vocabulary: 'Word', sentence: 'Sentence', chengyu: '成语', expression: 'Expr' };
-const STATUS_ICON  = { ok: '✓', duplicate: '⚠', invalid: '✕' };
+const STATUS_ICON  = { ok: '✓', duplicate: '!', invalid: '✕' };
 const STATUS_COLOR = { ok: 'var(--clr-ok,#27ae60)', duplicate: '#e67e22', invalid: '#e74c3c' };
 
 // Escape a value for use in an HTML attribute (prevents quote-breaking)
@@ -511,7 +511,7 @@ async function previewImport(yamlContent) {
     if (data.error) {
       const resultEl = document.getElementById('import-result');
       const d = data.error_detail || {};
-      let msg = '<strong style="color:#e74c3c">⚠ YAML parse error</strong>';
+      let msg = '<strong style="color:#e74c3c">YAML parse error</strong>';
       if (d.line) msg += ` at line ${d.line}${d.column ? `, column ${d.column}` : ''}`;
       msg += '<br>';
       const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -641,7 +641,7 @@ async function doImport() {
     if (hasErrors) {
       // Show detailed errors inside the modal
       const errLines = data.errors.map(e => {
-        let msg = `⚠ ${e.file || 'unknown file'}`;
+        let msg = `${e.file || 'unknown file'}`;
         if (e.line)    msg += `, line ${e.line}`;
         if (e.column)  msg += `, col ${e.column}`;
         msg += '\n';
@@ -808,7 +808,7 @@ function _renderConflictModal() {
             <span class="cf-compare-val ${sel === 'keep' && !isEdited ? 'cf-active' : ''}"
               title="Existing: ${_ea(existingVal)}"
               onclick="conflictLoadField(${idx},'${f}','existing')">${existingVal || '—'}</span>
-            <span style="color:var(--clr-muted,#888)">↔</span>
+            <span style="color:var(--clr-muted,#888)">⇄</span>
             <span class="cf-compare-val ${sel === 'update' && !isEdited ? 'cf-active' : ''}"
               title="Incoming: ${_ea(incomingVal)}"
               onclick="conflictLoadField(${idx},'${f}','incoming')">${incomingVal || '—'}</span>
@@ -1255,7 +1255,7 @@ function renderFsrsInspector() {
   const S = f.stability, D = f.difficulty, R = f.retrievability;
   let html = '';
 
-  if (!f.enabled) html += `<div class="fsrs-note">⚠️ FSRS is not enabled for this deck (still using legacy SM-2).</div>`;
+  if (!f.enabled) html += `<div class="fsrs-note">FSRS is not enabled for this deck (still using legacy SM-2).</div>`;
 
   html += `<div class="fsrs-section-label">Current parameters ${word} · ${f.state}</div>`;
   html += '<div class="fsrs-params">';

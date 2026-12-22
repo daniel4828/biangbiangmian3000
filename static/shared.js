@@ -376,7 +376,7 @@ function _dictStarButton(zh, wordLang, day) {
       } else if (state === 'error') {
         btn.classList.remove('dr-running');
         btn.classList.add('dr-error');
-        btn.textContent = '⚠';
+        btn.textContent = '!';
         btn.disabled = false;
         errMsg.textContent = text || 'Failed to add';
         errMsg.style.display = '';

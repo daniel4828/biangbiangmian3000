@@ -126,7 +126,7 @@ function renderCostModal(data) {
   }
 
   if (data.unknown_calls > 0) {
-    html += `<div class="cost-warning">⚠ ${data.unknown_calls} call(s) could not be priced ` +
+    html += `<div class="cost-warning">${data.unknown_calls} call(s) could not be priced ` +
       `(unknown models: ${data.unknown_models.join(', ')})</div>`;
   }
 

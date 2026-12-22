@@ -155,7 +155,7 @@ function _askAddWordStatus(container, word, wlang, day = 'list') {
   addWordViaAi(word, day, (state, text) => {
     if (state === 'running') { line.className = 'run'; line.textContent = `${mark} ${word} … ${text || ''}`; }
     else if (state === 'done') { line.className = 'ok'; line.textContent = `✓ ${word} added${text ? ' — ' + text : ''}`; }
-    else if (state === 'error') { line.className = 'err'; line.textContent = `⚠ ${word}: ${text}`; }
+    else if (state === 'error') { line.className = 'err'; line.textContent = `✕ ${word}: ${text}`; }
     else if (state === 'idle') { line.className = 'run'; line.textContent = `${word}: cancelled`; }
     _askScrollToNewest();
   }, wlang);
