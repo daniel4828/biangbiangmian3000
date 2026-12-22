@@ -35,6 +35,7 @@ BBM 在 FSRS-5 之上有几条 Daniel 多年调出来的自定义规则。每条
 - 牌组 ⚙ 是**牌组模式**：只有显示顺序、埋藏、启用类别、类别顺序、音频，没有调度。
 - 启用/停用类别的开关不受绑定影响（`_CATEGORY_DISABLED_SQL` 仍读牌组自己的 preset）。被绑定的预设不能删。
 - #1736：根牌组的新卡上限只作用于与根牌组同语言的叶子（All = 中文）；非中文语言没有绑定时，语言级总上限取语言预设（⚙ 显示的那个，含类别覆盖）。中文不变。
+- #1885：复制预设一律用 `database.clone_preset`（一个事务里复制 `deck_presets` 除 id/name/is_default 外的所有列，加上全部 `preset_category_overrides`；按 `PRAGMA table_info` 通用处理，新列自动带上）。命名规则在 `check_preset_name`：不能为空、不分大小写不能重名、非默认语言的根牌组名（`Español`、`Français`）保留给语言预设；语言预设不可改名，因为 `get_lang_preset` 按名字查找。默认预设不可删。`_ensure_presets` 只在预设表为空时种 `Default`，只在既没有同名行又没有默认预设时种 `Anki Default`——改名后重启不会再重建（否则会出现两个默认行）。
 
 ### 状态机
 `new` → `learning`（学习步骤）→ `review`（毕业）；`review` 评 Again → `relearn` → 完成步骤后回 `review`。
