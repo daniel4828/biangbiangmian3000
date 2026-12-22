@@ -131,7 +131,7 @@ function _settingsSearchResults(q) {
 function settingsSearch(q) {
   _settingsQuery = q;
   const box = document.getElementById('settings-search-results');
-  const idxs = document.querySelectorAll('#view-settings-content .settings-index:not(.settings-more-list), #view-settings-content .settings-more');
+  const idxs = document.querySelectorAll('#view-settings-content .settings-index');
   if (!box) return;
   const query = q.trim();
   idxs.forEach(el => { el.style.display = query ? 'none' : ''; });
@@ -1215,8 +1215,7 @@ function renderSettings() {
         <span class="settings-index-text"><span class="settings-index-title">${p.title}</span><span class="settings-index-desc">${p.desc}</span></span>
         <span class="settings-index-chevron">›</span>
       </button>`).join('')}
-    </div>
-    ${typeof _sideMenuItems === 'function' ? `<div class="settings-more"><h3 class="settings-more-title">More</h3><div class="settings-index settings-more-list">${_sideMenuItems()}</div></div>` : ''}`;
+    </div>`;
     if (_settingsQuery.trim()) settingsSearch(_settingsQuery);
     if (hadFocus) {
       const inp = document.getElementById('settings-search');
