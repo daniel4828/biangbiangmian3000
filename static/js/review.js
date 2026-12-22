@@ -1703,7 +1703,8 @@ const SECTION_SETTING_LABELS = [
   ['examples', 'Examples'], ['notes', 'Notes'], ['analysis', 'Word analysis / Etymology'],
   ['conjugation', 'Conjugation'], ['inflection', 'Inflection'],
 ];
-const SECTION_ARROWS = { open: '▼', peek: '▷', closed: '▶' };
+// No ▶ here: iOS renders U+25B6 as a blue emoji tile.
+const SECTION_ARROWS = { open: '▾', peek: '▹', closed: '▸' };
 // User overrides merged ONTO the defaults; unknown keys / invalid values ignored.
 function _loadSectionDefaults() {
   const out = { ...SECTION_DEFAULTS };
@@ -1765,23 +1766,23 @@ function toggleSection(id) {
       body.classList.add('section-open');
       body.style.display = '';
       body.dataset.state = 'open';
-      arrow.textContent = '▼';
+      arrow.textContent = SECTION_ARROWS.open;
     } else if (state === 'open') {
       body.classList.remove('section-open');
       body.style.display = 'none';
       body.dataset.state = 'closed';
-      arrow.textContent = '▶';
+      arrow.textContent = SECTION_ARROWS.closed;
     } else {
       body.classList.add('section-peek');
       body.classList.remove('section-open');
       body.style.display = '';
       body.dataset.state = 'peek';
-      arrow.textContent = '▷';
+      arrow.textContent = SECTION_ARROWS.peek;
     }
   } else {
     const open = body.style.display !== 'none';
     body.style.display = open ? 'none' : 'block';
-    arrow.textContent = open ? '▶' : '▼';
+    arrow.textContent = open ? SECTION_ARROWS.closed : SECTION_ARROWS.open;
   }
 }
 
@@ -2215,7 +2216,7 @@ async function _applyRegenResult() {
         const arrow = document.getElementById(containerId + '-body-arrow');
         console.log('[apply] body=', body, 'arrow=', arrow);
         if (body)  body.style.display = 'block';
-        if (arrow) arrow.textContent = '▼';
+        if (arrow) arrow.textContent = SECTION_ARROWS.open;
       }
     }
   } catch (e) {
