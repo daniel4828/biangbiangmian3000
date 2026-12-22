@@ -219,7 +219,7 @@ def _changes(state: str, rating: int, today) -> dict:
             return dict(state="learning", step_index=1, stability=s, difficulty=d,
                         due=("in_min", 10))
         ivl = _days(s)
-        return dict(state="learning", probation=1, repetitions=1, interval=ivl,
+        return dict(state="review", repetitions=1, interval=ivl,
                     stability=s, difficulty=d, last_review=td, due=after(ivl))
 
     if state == "learning":  # step 1 (last step), S=2.0 D=5.0
@@ -233,11 +233,11 @@ def _changes(state: str, rating: int, today) -> dict:
                         due=tomorrow)
         if rating == 3:
             ivl = _days(s0)
-            return dict(probation=1, step_index=0, repetitions=1, interval=ivl,
+            return dict(state="review", step_index=0, repetitions=1, interval=ivl,
                         last_review=td, due=after(ivl))
         s = _short(s0, 4)
         ivl = _days(s)
-        return dict(probation=1, step_index=0, repetitions=1, interval=ivl,
+        return dict(state="review", step_index=0, repetitions=1, interval=ivl,
                     stability=s, last_review=td, due=after(ivl))
 
     if state == "review":  # interval 20, S=20 D=5, last review 20 days ago
@@ -262,11 +262,11 @@ def _changes(state: str, rating: int, today) -> dict:
                         due=tomorrow)
         if rating == 3:
             ivl = max(1, _days(s0))
-            return dict(probation=1, interval=ivl, repetitions=5, last_review=td,
+            return dict(state="review", interval=ivl, repetitions=5, last_review=td,
                         due=after(ivl))
         s = _short(s0, 4)
         ivl = max(1, _days(s))
-        return dict(probation=1, interval=ivl, repetitions=5, stability=s,
+        return dict(state="review", interval=ivl, repetitions=5, stability=s,
                     last_review=td, due=after(ivl))
     raise AssertionError(state)
 

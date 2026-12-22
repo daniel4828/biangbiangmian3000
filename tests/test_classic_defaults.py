@@ -16,7 +16,7 @@ import database.core
 from account_context import Account
 
 ROOT = os.path.dirname(os.path.dirname(__file__))
-RULE_FIELDS = ("learning_hard_1d", "learning_good_compromise", "enable_probation",
+RULE_FIELDS = ("learning_hard_1d", "learning_good_compromise",
                "leech_threshold", "learning_leech_threshold")
 
 
@@ -50,7 +50,6 @@ def _lang_preset(lang):
 def _assert_classic(preset):
     assert preset["learning_hard_1d"] == 0
     assert preset["learning_good_compromise"] == 0
-    assert preset["enable_probation"] == 0
     assert preset["leech_threshold"] == 8
     assert preset["learning_leech_threshold"] == 8
 
@@ -58,7 +57,6 @@ def _assert_classic(preset):
 def _assert_custom(preset):
     assert preset["learning_hard_1d"] == 1
     assert preset["learning_good_compromise"] == 1
-    assert preset["enable_probation"] == 1
     assert preset["learning_leech_threshold"] == 6
 
 
@@ -137,7 +135,7 @@ def test_info_texts_and_icons_exist():
         tools = f.read()
     with open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8") as f:
         html = f.read()
-    for key in ("hard_1d", "good_compromise", "enable_probation", "leech_threshold",
+    for key in ("hard_1d", "good_compromise", "leech_threshold",
                 "learning_leech_threshold", "sibling_separation"):
         assert re.search(rf"^\s*{key}: \[", tools, re.M), f"INFO_TEXT missing {key}"
         assert f'data-info="{key}"' in html, f"index.html missing icon for {key}"
