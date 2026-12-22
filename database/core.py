@@ -1117,15 +1117,17 @@ def _apply_classic_defaults(conn: sqlite3.Connection) -> None:
 
 
 def _ensure_presets(conn: sqlite3.Connection) -> None:
-    """Seed the two built-in presets if they don't exist yet."""
+    """Seed the two built-in presets into a database that lacks them. Both can be
+    renamed (#1885), so their absence by name alone must not re-create them."""
     existing = {r["name"] for r in conn.execute("SELECT name FROM deck_presets").fetchall()}
 
-    if "Default" not in existing:
+    if not existing:
         conn.execute(
             """INSERT INTO deck_presets (name, is_default) VALUES ('Default', 0)"""
         )
 
-    if "Anki Default" not in existing:
+    has_default = conn.execute("SELECT id FROM deck_presets WHERE is_default = 1").fetchone()
+    if "Anki Default" not in existing and not has_default:
         conn.execute(
             """INSERT INTO deck_presets
                (name, new_per_day, reviews_per_day,

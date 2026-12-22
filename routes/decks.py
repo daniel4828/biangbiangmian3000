@@ -391,9 +391,9 @@ def purge_deck(deck_id: int):
     return {"ok": True}
 
 
-# `lang` scopes these three to the active language tab (#918). Without it the
+# `lang` scopes this toggle to the active language tab (#918). Without it the
 # recursive descent from the shared root 'All' reaches every language tree, so
-# pausing Creating under 中文 also suspended the French cards. Omitting the
+# suspending under 中文 also suspended the French cards. Omitting the
 # parameter keeps the old, unfiltered behaviour — see database._suspension_scope.
 
 def _checked_lang(lang: str | None) -> str | None:
@@ -402,18 +402,6 @@ def _checked_lang(lang: str | None) -> str | None:
     if lang is not None and not languages.is_valid_lang(lang):
         raise HTTPException(400, f"unknown lang: {lang!r}")
     return lang
-
-
-@router.post("/api/decks/{deck_id}/creating/toggle-suspension")
-def toggle_creating_suspension(deck_id: int, lang: str | None = None):
-    return database.toggle_category_suspension(deck_id, "creating",
-                                               lang=_checked_lang(lang))
-
-
-@router.post("/api/decks/{deck_id}/categories/{category}/toggle-suspension")
-def toggle_category_suspension(deck_id: int, category: str, lang: str | None = None):
-    return database.toggle_category_suspension(deck_id, category,
-                                               lang=_checked_lang(lang))
 
 
 @router.post("/api/decks/{deck_id}/toggle-all-suspension")
@@ -470,20 +458,34 @@ def list_presets():
     return database.list_presets()
 
 
+def _checked_preset_name(name, exclude_id: int | None = None) -> str:
+    """400 for an empty name, 409 for one that is taken, reserved or locked."""
+    if not isinstance(name, str) or not name.strip():
+        raise HTTPException(status_code=400, detail="Preset name cannot be empty")
+    try:
+        return database.check_preset_name(name, exclude_id)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
 @router.post("/api/presets")
 def create_preset(name: str, clone_from_id: int | None = None):
-    src = database.get_preset(clone_from_id) if clone_from_id else database.default_preset()
-    src["name"] = name
-    src.pop("id", None)
-    src.pop("is_default", None)
-    src.pop("deck_count", None)
-    return database.get_preset(database.insert_preset(src))
+    name = _checked_preset_name(name)
+    if clone_from_id is None:
+        new_id = database.insert_preset({**database.default_preset(), "name": name})
+    else:
+        if not database.get_preset(clone_from_id):
+            raise HTTPException(status_code=404, detail="Preset not found")
+        new_id = database.clone_preset(clone_from_id, name)
+    return database.get_preset(new_id)
 
 
 @router.put("/api/presets/{preset_id}")
 def update_preset(preset_id: int, fields: dict):
     if not database.get_preset(preset_id):
         raise HTTPException(status_code=404, detail="Preset not found")
+    if "name" in fields:
+        fields = {**fields, "name": _checked_preset_name(fields["name"], preset_id)}
     try:
         database.update_preset(preset_id, fields)
     except ValueError as e:

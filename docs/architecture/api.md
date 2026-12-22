@@ -51,7 +51,8 @@ GET    /sw.js                                        → Service Worker 脚本�
 GET    /api/decks                                    → 带到期数量的牌组树（?lang= 过滤）
 POST   /api/decks ；PUT/DELETE /api/decks/{id}       → 创建 / 重命名 / 软删除（进垃圾桶）
 GET/PUT /api/decks/{id}/preset                       → 预设（yùshè - preset）设置
-GET/POST /api/presets ；DELETE /api/presets/{id}
+GET/POST /api/presets ；PUT/DELETE /api/presets/{id}
+                                                    → #1885：GET 每项带 deck_count、bindings[{lang,category}]、lang_root；POST ?name=&clone_from_id= 完整复制（含类别覆盖，来源不存在 404）；POST 与 PUT 改名：空名 400，重名/保留名/语言预设改名 409；DELETE 默认预设、仍在使用或绑定中的预设 409
 GET    /api/langs                                    → 当前使用的语言列表
 GET    /api/mode                                     → {offline, local, hard_offline}（#612/#625；offline 是实时值，本地模式下每 60 秒轮询）
 GET    /api/tasks                                    → 当前正在跑的后台任务（#821）：{tasks[{id,kind,icon,label,detail,percent,started_at}], count}
@@ -76,8 +77,6 @@ POST /api/cards/{card_id}/bury | unbury | leech
 POST /api/review/due-notify-check[?force=true]       → 复习收尾提醒检查（#701）；条件不满足时不发信也不算失败，返回判定明细
 
 # 暂停
-POST /api/decks/{id}/creating/toggle-suspension
-POST /api/decks/{id}/categories/{cat}/toggle-suspension
 POST /api/decks/{id}/toggle-all-suspension
 
 # 故事 & 语音（均支持可选 ?lang=）
