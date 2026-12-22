@@ -377,7 +377,7 @@ function _catPillGroup(id, cat, label, safeName, c, allSusp, noStory, rr) {
   // regeneration is an AI call, so it can only fail — same reasoning as the
   // deck-level ↺ and the review header's ↺, #612).
   const regenBtn = (!noStory && !_offlineMode)
-    ? `<button class="cat-pill-regen" onclick="event.stopPropagation();regenerateStoryFromList(${id},'${cat}')" title="Regenerate ${label} story">↺</button>`
+    ? `<button class="cat-pill-regen" onclick="event.stopPropagation();regenerateStoryFromList(${id},'${cat}')" title="Regenerate ${label} story" aria-label="Regenerate ${label} story">${uiIcon('rotate-ccw', 13)}</button>`
     : '';
   return `<span class="cat-pill-wrap"><button class="${pillClass}" onclick="event.stopPropagation();startReview(${id},'${cat}','${safeName}',${!!noStory})"><span class="cat-pill-label">${label}</span><span class="cat-pill-counts">${countHtml(c)}</span>${_catRRSpan(rr)}</button><button class="cat-pill-gear" onclick="event.stopPropagation();openOptions(${id},'${cat}')" title="Options" aria-label="Options">${uiIcon('gear', 15)}</button>${regenBtn}</span>`;
 }
@@ -830,7 +830,7 @@ function _homeLanguageRows(allDeck, regularDecks) {
       <div class="tree-row tree-parent">
         <span class="tree-name-wrap">
           <span class="tree-name" onclick="${allClick}" style="cursor:pointer" title="Every due card of every language, one story">All</span>
-          ${!_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();${multi ? `regenerateStoryMulti(${allDeck.id})` : `regenerateStoryLang('${groups[0]?.lang || 'zh'}')`}" title="Regenerate story">↺</button>` : ''}
+          ${!_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();${multi ? `regenerateStoryMulti(${allDeck.id})` : `regenerateStoryLang('${groups[0]?.lang || 'zh'}')`}" title="Regenerate story" aria-label="Regenerate story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
         </span>
         <span class="deck-counts"><span class="n-new">${allCounts.new}</span>${lrnHtml(allCounts)}<span class="n-rev">${allCounts.review}</span></span>
         ${allRRBadge}
@@ -855,7 +855,7 @@ function _homeLanguageRows(allDeck, regularDecks) {
         <span class="tree-toggle" onclick="toggleHomeLang('${g.lang}')">${uiIcon(open ? 'chevron-down' : 'chevron-right', 14)}</span>
         <span class="tree-name-wrap">
           <span class="tree-name" onclick="startReviewLang('${g.lang}')" style="cursor:pointer;font-weight:600">${label}</span>
-          ${!_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryLang('${g.lang}')" title="Regenerate ${label} story">↺</button>` : ''}
+          ${!_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryLang('${g.lang}')" title="Regenerate ${label} story" aria-label="Regenerate ${label} story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
         </span>
         <span class="deck-counts"><span class="n-new">${c.new}</span>${lrnHtml(c)}<span class="n-rev">${c.review}</span></span>
         ${groups.length === 1 ? allRRBadge : ''}
@@ -927,7 +927,7 @@ function renderDeckRows(decks, depth, sortMode) {
         <span class="tree-name-wrap">
           <span class="tree-name" onclick="startReviewMixedSingle(${deck.id},'${safeName}',${!!deck.no_story})" style="cursor:pointer">${deck.name}</span>
           ${deck.lang === 'fr' ? `<span class="deck-lang-chip" title="French deck">FR</span>` : ''}
-          ${!deck.no_story && !_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryFromList(${deck.id})" title="Regenerate story">↺</button>` : ''}
+          ${!deck.no_story && !_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryFromList(${deck.id})" title="Regenerate story" aria-label="Regenerate story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
         </span>
         ${deckCounts}
         ${rrBadge}
