@@ -8,7 +8,7 @@ from .core import get_db
 # Custom scheduling rules whose starting value follows the account's default
 # preset (#1750): the owner keeps today's values, a member gets classic ones.
 _RULE_DEFAULT_FIELDS = (
-    "learning_hard_1d", "learning_good_compromise", "enable_probation",
+    "learning_hard_1d", "learning_good_compromise",
     "leech_threshold", "learning_leech_threshold",
 )
 
@@ -18,7 +18,6 @@ def _rule_defaults() -> dict:
     values = {
         "learning_hard_1d": 1,
         "learning_good_compromise": 1,
-        "enable_probation": 1,
         "leech_threshold": 3,
         "learning_leech_threshold": 6,
     }
@@ -45,7 +44,6 @@ def _base_default_preset() -> dict:
         "relearning_steps": "10",
         "minimum_interval": 1,
         "learned_interval": 4,
-        "enable_probation": 1,
         "insertion_order": "sequential",
         "bury_siblings": 1,
         "randomize_story_order": 0,
@@ -419,7 +417,7 @@ def insert_preset(preset: dict) -> int:
            (name, new_per_day, reviews_per_day,
             learning_steps, graduating_interval, easy_interval,
             relearning_steps, minimum_interval, learned_interval,
-            enable_probation, insertion_order,
+            insertion_order,
             bury_siblings, randomize_story_order, leech_threshold, learning_leech_threshold, enable_learning_leech, leech_action,
             desired_retention, maximum_interval, fsrs_weights, enable_fsrs, learning_hard_1d, learning_hard_days,
             learning_good_compromise, learning_good_compromise_pct,
@@ -431,7 +429,7 @@ def insert_preset(preset: dict) -> int:
            VALUES (:name, :new_per_day, :reviews_per_day,
                    :learning_steps, :graduating_interval, :easy_interval,
                    :relearning_steps, :minimum_interval, :learned_interval,
-                   :enable_probation, :insertion_order,
+                   :insertion_order,
                    :bury_siblings, :randomize_story_order, :leech_threshold, :learning_leech_threshold, :enable_learning_leech, :leech_action,
                    :desired_retention, :maximum_interval, :fsrs_weights, :enable_fsrs, :learning_hard_1d, :learning_hard_days,
                    :learning_good_compromise, :learning_good_compromise_pct,
@@ -453,7 +451,7 @@ def update_preset(preset_id: int, fields: dict) -> None:
         "name", "new_per_day", "reviews_per_day",
         "learning_steps", "graduating_interval", "easy_interval",
         "relearning_steps", "minimum_interval", "learned_interval",
-        "enable_probation", "insertion_order",
+        "insertion_order",
         "bury_siblings", "randomize_story_order", "leech_threshold", "learning_leech_threshold", "enable_learning_leech", "leech_action",
         "desired_retention", "maximum_interval", "fsrs_weights", "enable_fsrs", "learning_hard_1d", "learning_hard_days",
         "learning_good_compromise", "learning_good_compromise_pct",

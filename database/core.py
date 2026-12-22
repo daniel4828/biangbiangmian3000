@@ -658,13 +658,11 @@ def _init_db_impl() -> None:
         conn.execute("ALTER TABLE cards ADD COLUMN last_review TEXT")
     if "next_note" not in card_cols:
         conn.execute("ALTER TABLE cards ADD COLUMN next_note TEXT")
-    # Graduation probation: learning/relearn cards that finished their steps
-    # stay in that state (probation=1) until they survive an interval of
-    # >= learned_interval days; only then do they become 'review' cards.
-    # Absence of the column signals a fresh install of this feature → run the
-    # one-time backfill below that pulls existing "young review" cards
-    # (interval below learned_interval) back into probation.
-    need_probation_backfill = "probation" not in card_cols
+    # Unused since graduation probation was removed; the column is still added
+    # so old databases and sync keep working. Leftover probation=1 cards are not
+    # rewritten (init_db must not change card rows, see owner_adoption): the
+    # scheduler ignores the flag, so they behave as ordinary learning/relearn
+    # cards and graduate to 'review' on their next Good/Easy.
     if "probation" not in card_cols:
         conn.execute("ALTER TABLE cards ADD COLUMN probation INTEGER NOT NULL DEFAULT 0")
 
@@ -744,6 +742,8 @@ def _init_db_impl() -> None:
         conn.execute("ALTER TABLE deck_presets ADD COLUMN learning_good_compromise_pct REAL NOT NULL DEFAULT 35")
     if "learned_interval" not in preset_cols:
         conn.execute("ALTER TABLE deck_presets ADD COLUMN learned_interval INTEGER NOT NULL DEFAULT 4")
+    # enable_probation is unused (graduation probation was removed); kept so
+    # old databases and sync keep working.
     if "enable_probation" not in preset_cols:
         conn.execute("ALTER TABLE deck_presets ADD COLUMN enable_probation INTEGER NOT NULL DEFAULT 1")
     if "reading_enabled" not in preset_cols:
@@ -808,26 +808,6 @@ def _init_db_impl() -> None:
                       JOIN deck_presets p ON p.id = d.preset_id
                       WHERE c.lapses >= p.leech_threshold
                          OR c.learning_again_count >= p.learning_leech_threshold
-                  )"""
-        )
-
-    # ── One-time graduation-probation backfill ────────────────────────────────
-    # Before probation existed, cards graduated to 'review' immediately, so many
-    # "young" review cards sit below their deck's learned_interval without ever
-    # having survived such an interval. Pull them back into probation (relearn +
-    # probation=1) so they follow the new rule: they only truly graduate — and
-    # only start counting Again as a lapse — after surviving a >= learned_interval
-    # gap. Interval / FSRS memory / lapses are preserved; only state changes.
-    if need_probation_backfill:
-        conn.execute(
-            """UPDATE cards
-                  SET state = 'relearn', probation = 1, step_index = 0
-                WHERE state = 'review' AND deleted_at IS NULL
-                  AND id IN (
-                      SELECT c.id FROM cards c
-                      JOIN decks d ON d.id = c.deck_id
-                      JOIN deck_presets p ON p.id = d.preset_id
-                      WHERE c.interval < p.learned_interval
                   )"""
         )
 
@@ -1125,7 +1105,7 @@ def _apply_classic_defaults(conn: sqlite3.Connection) -> None:
     Only called once, right after the first init of a non-owner account."""
     conn.execute(
         """UPDATE deck_presets SET learning_hard_1d = 0, learning_good_compromise = 0,
-               enable_probation = 0, leech_threshold = 8, learning_leech_threshold = 8"""
+               leech_threshold = 8, learning_leech_threshold = 8"""
     )
     # Chinese key (other languages already default to off)
     conn.execute(

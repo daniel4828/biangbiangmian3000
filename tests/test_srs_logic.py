@@ -101,15 +101,14 @@ class TestHandleLearning:
         assert result["state"] == "learning"
         assert result["step_index"] == 1
 
-    def test_learning_step_1_good_enters_probation(self, monkeypatch):
+    def test_learning_step_1_good_graduates_to_review(self, monkeypatch):
         # step_index=1 is the last step in "1 10", so Good finishes the steps —
-        # the Good compromise gets 2d, and the card stays 'learning' (probation)
-        # until it survives an interval of >= learned_interval days.
+        # the Good compromise gets 2d and the card becomes a review card.
         monkeypatch.setattr(srs, "_fuzz_interval", lambda days: days)
         card = make_card(state="learning", step_index=1)
         result = srs._handle_learning(card, DEFAULT_PRESET, rating=3)
-        assert result["state"] == "learning"
-        assert result["probation"] == 1
+        assert result["state"] == "review"
+        assert result["probation"] == 0
         assert result["interval"] == 2
         assert result["step_index"] == 0
         assert result["repetitions"] == 1
@@ -120,11 +119,11 @@ class TestHandleLearning:
         assert result["state"] == "learning"
         assert result["step_index"] == 0
 
-    def test_easy_finishes_steps_into_probation(self):
+    def test_easy_finishes_steps_into_review(self):
         card = make_card(state="new", step_index=0)
         result = srs._handle_learning(card, DEFAULT_PRESET, rating=4)
-        assert result["state"] == "learning"
-        assert result["probation"] == 1
+        assert result["state"] == "review"
+        assert result["probation"] == 0
         # easy_interval=4 with ±1 day of fuzz
         assert 3 <= result["interval"] <= 5
         assert result["repetitions"] == 1
@@ -222,14 +221,12 @@ class TestHandleRelearn:
 
         assert result["interval"] == 2
 
-    def test_good_at_last_step_enters_probation(self):
+    def test_good_at_last_step_returns_to_review(self):
         # "10" is a single-step relearn; step_index=0 is the last step.
-        # Finishing the steps no longer returns straight to 'review' — the card
-        # stays 'relearn' in probation until it survives >= learned_interval days.
         card = make_card(state="relearn", step_index=0, interval=5)
         result = srs._handle_relearn(card, DEFAULT_PRESET, rating=3)
-        assert result["state"] == "relearn"
-        assert result["probation"] == 1
+        assert result["state"] == "review"
+        assert result["probation"] == 0
         # interval 5 preserved, ±1 day of fuzz
         assert 4 <= result["interval"] <= 6
         assert result["repetitions"] == 1
@@ -240,61 +237,12 @@ class TestHandleRelearn:
         assert result["state"] == "relearn"
         assert result["step_index"] == 0
 
-    def test_easy_finishes_steps_into_probation(self):
+    def test_easy_finishes_steps_into_review(self):
         card = make_card(state="relearn", step_index=0, interval=5)
         result = srs._handle_relearn(card, DEFAULT_PRESET, rating=4)
-        assert result["state"] == "relearn"
-        assert result["probation"] == 1
+        assert result["state"] == "review"
+        assert result["probation"] == 0
         assert result["interval"] > 5
-
-
-# ---------------------------------------------------------------------------
-# _handle_probation — steps finished, surviving the first day-intervals
-# ---------------------------------------------------------------------------
-
-class TestHandleProbation:
-    def test_again_restarts_steps_without_lapse(self):
-        card = make_card(state="learning", probation=1, interval=3, lapses=0)
-        result = srs._handle_probation(card, DEFAULT_PRESET, rating=1)
-        assert result["lapses"] == 0            # the whole point: no lapse
-        assert result["state"] == "learning"
-        assert result["probation"] == 0
-        assert result["step_index"] == 0
-        assert result["interval"] == 1          # floor(3 * 0.5)
-
-    def test_relearn_again_restarts_steps_without_lapse(self):
-        card = make_card(state="relearn", probation=1, interval=3, lapses=2)
-        result = srs._handle_probation(card, DEFAULT_PRESET, rating=1)
-        assert result["lapses"] == 2            # unchanged
-        assert result["state"] == "relearn"
-        assert result["probation"] == 0
-        assert result["step_index"] == 0
-
-    def test_good_after_surviving_threshold_graduates(self):
-        # survived interval 3 >= learned_interval 3 → real 'review' card
-        card = make_card(state="learning", probation=1, interval=3)
-        result = srs._handle_probation(card, DEFAULT_PRESET, rating=3)
-        assert result["state"] == "review"
-        assert result["probation"] == 0
-        # floor(3 * 2.5) = 7, ±2 days of fuzz
-        assert 5 <= result["interval"] <= 9
-
-    def test_good_below_threshold_stays_in_probation(self):
-        # survived interval 1 < learned_interval 3 → interval grows, still probation
-        card = make_card(state="learning", probation=1, interval=1)
-        result = srs._handle_probation(card, DEFAULT_PRESET, rating=3)
-        assert result["state"] == "learning"
-        assert result["probation"] == 1
-        # floor(1 * 2.5) = 2, ±1 day of fuzz
-        assert 1 <= result["interval"] <= 3
-        assert result["lapses"] == 0
-
-    def test_relearn_good_after_threshold_returns_to_review(self):
-        card = make_card(state="relearn", probation=1, interval=4, lapses=1)
-        result = srs._handle_probation(card, DEFAULT_PRESET, rating=3)
-        assert result["state"] == "review"
-        assert result["probation"] == 0
-        assert result["lapses"] == 1            # unchanged by passing
 
 
 # ---------------------------------------------------------------------------
@@ -312,7 +260,6 @@ FSRS_PRESET = {
     "learning_leech_threshold": 6,
     "leech_action":             "suspend",
     "enable_fsrs":              1,
-    "enable_probation":         0,
     "desired_retention":        0.9,
     "maximum_interval":         36500,
     "fsrs_weights":             None,
