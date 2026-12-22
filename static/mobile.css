@@ -72,6 +72,7 @@ body.tabbar-on .tabbar {
   font: inherit; font-size: var(--fs-xs); font-weight: 600; line-height: 1.2;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: opacity .2s ease, visibility 0s;
 }
 .tab:focus-visible { outline: 2px solid var(--primary); outline-offset: -4px; }
 .tab[aria-current="page"] { color: var(--primary); border-top-color: var(--primary); }
@@ -93,10 +94,29 @@ body.tabbar-on .tabbar {
 }
 .tab-badge[hidden] { display: none; }
 
-/* Content and the floating composer clear the bar. The composer's measured
-   height (--search-bar-h, published by _hsLayout) already includes the gap
-   below it, which now contains the bar. */
-body.tabbar-on { --composer-gap: calc(var(--nav-total) + var(--sp-3)); }
+/* #1869: the open composer floats in front of the tab bar, close to the bottom
+   of the screen. The folded content still clears the bar. */
+body.tabbar-on { --composer-gap: max(12px, calc(var(--safe-bottom) - 12px)); }
+/* The edge tab stays above the bar. */
+body.tabbar-on.hs-hidden:not(.dict-result-open) #hs-edge-tab {
+  bottom: calc(var(--nav-total) + var(--sp-3) + 36px);
+}
+/* Lift the header (and with it the composer) over the bar; dialogs come later
+   in the DOM and still cover it. The dictionary popup keeps its own 902. */
+body.tabbar-on:not(.hs-hidden):not(.dict-result-open) header,
+body.tabbar-on.hs-morphing:not(.dict-result-open) header { z-index: calc(var(--z-bar) + 1); }
+/* Card and bar share a colour: a deeper shadow keeps the card visibly in front. */
+body.tabbar-on:not(.hs-hidden) header #header-search-wrap:not(:focus-within) {
+  border-color: var(--border);
+  box-shadow: 0 2px 6px rgba(0,0,0,.14), 0 10px 34px rgba(0,0,0,.34);
+}
+/* The bar's background stays, its tabs fade out behind the open composer.
+   The Ask view has no composer, so its tabs stay. */
+body.tabbar-on:not(.hs-hidden):not([data-view="ask"]) .tabbar .tab,
+body.tabbar-on.dict-result-open:not([data-view="ask"]) .tabbar .tab {
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .16s ease, visibility 0s .16s;
+}
 body.tabbar-on.hs-hidden main { padding-bottom: calc(var(--sp-5) + var(--nav-total)); }
 body.tabbar-on.hs-hidden main.browse-open { padding-bottom: var(--nav-total); }
 body.tabbar-on.hs-hidden #mini-player { bottom: calc(var(--nav-total) + 8px); }
@@ -263,6 +283,11 @@ body.tabbar-on.hs-hidden #mini-player { bottom: calc(var(--nav-total) + 8px); }
 }
 .review-offline-note[hidden] { display: none; }
 
+/* Opened from the edge tab during review. At every width: touch tablets fold the
+   composer in review too, and it starts hidden there since #1869. */
+body.review-open.hs-review-open:not(.hs-morphing) header #header-search-wrap { visibility: visible; pointer-events: auto; }
+body.review-open.hs-review-open #hs-edge-tab { display: none !important; }
+
 @media (max-width: 599.98px) {
   /* Rating colours: white text needs 4.5:1 (the dark theme keeps its pastels with dark text). */
   :root:not([data-theme="dark"]) .r-again { background: #b91c1c; }
@@ -289,7 +314,6 @@ body.tabbar-on.hs-hidden #mini-player { bottom: calc(var(--nav-total) + 8px); }
      Tapping it opens the composer there (body.hs-review-open, review only). */
   body.review-open { --composer-gap: calc(var(--review-dock-h) + 10px + 52px + 14px); }
   body.review-open:not(.hs-review-open):not(.dict-result-open) header #header-search-wrap { display: none; }
-  body.review-open.hs-review-open header #header-search-wrap { transform: none; opacity: 1; pointer-events: auto; }
   body.review-open:not(.hs-review-open):not(.dict-result-open) #hs-edge-tab {
     display: grid; place-items: center;
     position: fixed; right: 0; z-index: 89;
@@ -300,9 +324,9 @@ body.tabbar-on.hs-hidden #mini-player { bottom: calc(var(--nav-total) + 8px); }
     background: var(--card); color: var(--muted);
     box-shadow: 0 2px 10px rgba(15,23,42,.14);
   }
-  body.review-open.hs-review-open #hs-edge-tab { display: none; }
   /* Settings has its own search field; the composer covered the settings list (T64 walk-through). */
   body[data-view="settings"] header #header-search-wrap { display: none; }
+  body[data-view="settings"] #hs-edge-tab { display: none !important; }
   body.review-open #back-btn { min-height: var(--tap-min, 44px); min-width: var(--tap-min, 44px); font-size: 24px; }
   body.review-open #header-title { max-width: 28vw; min-width: 0; }
   body.review-open header .header-left { min-width: 0; overflow: hidden; }

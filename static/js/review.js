@@ -2958,6 +2958,8 @@ function _hsLayout() {
   const kb = _keyboardInset();
   root.setProperty('--kb-offset', `${kb}px`);
   if (!wrap || wrap.closest('#ra-fs-search-slot')) return;
+  // Mid-morph (#1869) the box is not its real size: don't publish it every frame.
+  if (document.body.classList.contains('hs-morphing')) return;
   const rect = wrap.getBoundingClientRect();
   if (!rect.height) return;  // composer hidden (phones, Ask view, #1763): nothing to measure
   const h = window.innerHeight - kb - rect.top;
@@ -3180,6 +3182,7 @@ async function headerSearchLookup(q) {
 function initHeaderSearch() {
   const input = _headerSearchInput();
   if (!input) return;
+  foldSearchComposer();  // #1869: folded before the first paint of the deck list
   input.addEventListener('input', _updateHeaderSearchClear);
   input.addEventListener('input', onHeaderSearchInput);
   input.addEventListener('keydown', onHeaderSearchKey);
