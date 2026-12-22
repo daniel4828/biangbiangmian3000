@@ -647,6 +647,16 @@ CREATE TABLE IF NOT EXISTS category_presets (
 );
 
 -- ---------------------------------------------------------------------------
+-- lang_presets (#1900)
+-- Which preset is a non-Chinese language's default (Chinese uses is_default).
+-- Two languages may share one preset.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS lang_presets (
+    lang      TEXT PRIMARY KEY,
+    preset_id INTEGER NOT NULL REFERENCES deck_presets(id)
+);
+
+-- ---------------------------------------------------------------------------
 -- Performance indexes
 -- ---------------------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS idx_cards_deck_cat_state

@@ -52,7 +52,7 @@ GET    /api/decks                                    → 带到期数量的牌�
 POST   /api/decks ；PUT/DELETE /api/decks/{id}       → 创建 / 重命名 / 软删除（进垃圾桶）
 GET/PUT /api/decks/{id}/preset                       → 预设（yùshè - preset）设置
 GET/POST /api/presets ；PUT/DELETE /api/presets/{id}
-                                                    → #1885：GET 每项带 deck_count、bindings[{lang,category}]、lang_root；POST ?name=&clone_from_id= 完整复制（含类别覆盖，来源不存在 404）；POST 与 PUT 改名：空名 400，重名/保留名/语言预设改名 409；DELETE 默认预设、仍在使用或绑定中的预设 409
+                                                    → #1885/#1900：GET 每项带 deck_count、bindings[{lang,category}]、lang_defaults[语言代码]；POST ?name=&clone_from_id= 完整复制（含类别覆盖，来源不存在 404）；POST 与 PUT 改名：空名 400，重名 409；DELETE ?replacement_id=：预设不存在 404；最后一个预设、仍在使用（牌组/默认/语言默认）却没给替代、替代不存在或等于自身 409；类别绑定直接删除
 GET    /api/langs                                    → 当前使用的语言列表
 GET    /api/mode                                     → {offline, local, hard_offline}（#612/#625；offline 是实时值，本地模式下每 60 秒轮询）
 GET    /api/tasks                                    → 当前正在跑的后台任务（#821）：{tasks[{id,kind,icon,label,detail,percent,started_at}], count}

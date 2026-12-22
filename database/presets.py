@@ -141,21 +141,19 @@ def list_presets() -> list[dict]:
     bound_rows = conn.execute(
         "SELECT preset_id, lang, category FROM category_presets ORDER BY lang, category"
     ).fetchall()
+    default_rows = conn.execute(
+        "SELECT preset_id, lang FROM lang_presets ORDER BY lang"
+    ).fetchall()
     conn.close()
     bindings: dict[int, list[dict]] = {}
     for b in bound_rows:
         bindings.setdefault(b["preset_id"], []).append(
             {"lang": b["lang"], "category": b["category"]})
-    roots = _lang_preset_names()
+    lang_defaults: dict[int, list[str]] = {}
+    for d in default_rows:
+        lang_defaults.setdefault(d["preset_id"], []).append(d["lang"])
     return [{**dict(r), "bindings": bindings.get(r["id"], []),
-             "lang_root": roots.get(r["name"])} for r in rows]
-
-
-def _lang_preset_names() -> dict:
-    """{preset name: lang} of the language presets get_lang_preset looks up by name."""
-    from languages import DEFAULT_LANG, LANGUAGES, deck_root
-
-    return {deck_root(code): code for code in LANGUAGES if code != DEFAULT_LANG}
+             "lang_defaults": lang_defaults.get(r["id"], [])} for r in rows]
 
 
 def check_preset_name(name: str, exclude_id: int | None = None) -> str:
@@ -170,16 +168,9 @@ def check_preset_name(name: str, exclude_id: int | None = None) -> str:
     current = next((r["name"] for r in rows if r["id"] == exclude_id), None)
     if clean == current:
         return clean
-    roots = _lang_preset_names()
-    # Language presets are found by name (get_lang_preset): renaming one would orphan it.
-    if current in roots:
-        raise ValueError(
-            f'"{current}" is a language preset and cannot be renamed. Duplicate it instead.')
     folded = clean.casefold()
     if any(r["id"] != exclude_id and r["name"].casefold() == folded for r in rows):
         raise ValueError(f'A preset named "{clean}" already exists')
-    if any(root.casefold() == folded for root in roots):
-        raise ValueError(f'"{clean}" is reserved for the language preset')
     return clean
 
 
@@ -214,29 +205,52 @@ def clone_preset(src_id: int, name: str) -> int:
         conn.close()
 
 
-def delete_preset(preset_id: int) -> None:
+def delete_preset(preset_id: int, replacement_id: int | None = None) -> None:
+    """Delete a preset in one transaction (#1900). A preset that is in use (any
+    deck, trashed ones included, the default flag or a language default) needs a
+    replacement that takes all of that over. Category bindings to the deleted
+    preset are always dropped: those categories fall back to the language
+    default. Unknown preset_id: nothing happens. ValueError: nothing written."""
     conn = get_db()
-    is_default = conn.execute(
-        "SELECT 1 FROM deck_presets WHERE id = ? AND is_default = 1", (preset_id,)
-    ).fetchone()
-    if is_default:
+    try:
+        row = conn.execute(
+            "SELECT is_default FROM deck_presets WHERE id = ?", (preset_id,)
+        ).fetchone()
+        if row is None:
+            return
+        if conn.execute("SELECT COUNT(*) FROM deck_presets").fetchone()[0] <= 1:
+            raise ValueError("The last preset cannot be deleted")
+        in_use = row["is_default"] or conn.execute(
+            "SELECT 1 FROM decks WHERE preset_id = ? "
+            "UNION ALL SELECT 1 FROM lang_presets WHERE preset_id = ? LIMIT 1",
+            (preset_id, preset_id),
+        ).fetchone()
+        if replacement_id is None:
+            if in_use:
+                raise ValueError("Preset is still in use: choose a replacement")
+        else:
+            if replacement_id == preset_id:
+                raise ValueError("A preset cannot replace itself")
+            if not conn.execute(
+                "SELECT 1 FROM deck_presets WHERE id = ?", (replacement_id,)
+            ).fetchone():
+                raise ValueError(f"Preset {replacement_id} does not exist")
+            conn.execute("UPDATE decks SET preset_id = ? WHERE preset_id = ?",
+                         (replacement_id, preset_id))
+            conn.execute("UPDATE lang_presets SET preset_id = ? WHERE preset_id = ?",
+                         (replacement_id, preset_id))
+            if row["is_default"]:
+                conn.execute("UPDATE deck_presets SET is_default = 1 WHERE id = ?",
+                             (replacement_id,))
+        conn.execute("DELETE FROM category_presets WHERE preset_id = ?", (preset_id,))
+        conn.execute("DELETE FROM preset_category_overrides WHERE preset_id = ?", (preset_id,))
+        conn.execute("DELETE FROM deck_presets WHERE id = ?", (preset_id,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
         conn.close()
-        raise ValueError("The default preset cannot be deleted")
-    in_use = conn.execute(
-        "SELECT COUNT(*) FROM decks WHERE preset_id = ?", (preset_id,)
-    ).fetchone()[0]
-    if in_use:
-        conn.close()
-        raise ValueError("Preset is still assigned to one or more decks")
-    bound = conn.execute(
-        "SELECT COUNT(*) FROM category_presets WHERE preset_id = ?", (preset_id,)
-    ).fetchone()[0]
-    if bound:
-        conn.close()
-        raise ValueError("Preset is still bound to one or more language categories")
-    conn.execute("DELETE FROM deck_presets WHERE id = ?", (preset_id,))
-    conn.commit()
-    conn.close()
 
 
 def assign_preset_to_deck(deck_id: int, preset_id: int) -> None:
@@ -637,14 +651,14 @@ def get_lang_preset(lang: str | None, create: bool = False) -> dict | None:
     """The preset a language tree's decks are bound to (issue #806).
 
     Chinese decks hang off the default preset (id=2 in production); every other
-    language tree got its own clone, named after its deck root ('Français',
-    'Español'). Looked up by name, read-only by default.
+    language has its own default in lang_presets (#1900), whatever that preset
+    is called. Read-only by default.
 
     Pass create=True on write paths (#898): silently falling back to the
     default preset there would write one language's settings onto Chinese —
     an unused extra preset row is the cheaper mistake by far.
     """
-    from languages import DEFAULT_LANG, deck_root
+    from languages import DEFAULT_LANG
     from .core import _ensure_lang_preset
 
     conn = get_db()
@@ -653,10 +667,11 @@ def get_lang_preset(lang: str | None, create: bool = False) -> dict | None:
         conn.close()
         return dict(row) if row else None
 
-    name = deck_root(lang)
-    row = conn.execute("SELECT * FROM deck_presets WHERE name = ?", (name,)).fetchone()
+    query = ("SELECT p.* FROM lang_presets lp JOIN deck_presets p ON p.id = lp.preset_id "
+             "WHERE lp.lang = ?")
+    row = conn.execute(query, (lang,)).fetchone()
     if row is None and create:
         _ensure_lang_preset(conn, lang)
-        row = conn.execute("SELECT * FROM deck_presets WHERE name = ?", (name,)).fetchone()
+        row = conn.execute(query, (lang,)).fetchone()
     conn.close()
     return dict(row) if row else None

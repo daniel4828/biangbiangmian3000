@@ -98,13 +98,11 @@ def test_set_category_preset_validates(env):
         database.set_category_preset("es", "listening", 99999)
 
 
-def test_cannot_delete_a_bound_preset(env):
+def test_deleting_a_bound_preset_drops_the_binding(env):
     database.set_category_preset("es", "listening", env["preset_x"])
-    with pytest.raises(ValueError):
-        database.delete_preset(env["preset_x"])
-    database.set_category_preset("es", "listening", None)
     database.delete_preset(env["preset_x"])
     assert database.get_preset(env["preset_x"]) is None
+    assert database.get_category_binding("es", "listening") is None
 
 
 def test_get_category_preset_shows_bound_or_language_default(env):

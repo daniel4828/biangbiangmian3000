@@ -431,7 +431,7 @@ conjugation 挂载点后面。
 ### 每种语言一套调度预设
 
 `database.core._ensure_lang_preset()`：某语言第一次建牌组时，复制当前默认预设建一个以牌组树根
-命名的预设（`Français` / `Español`），该语言树下所有牌组都绑它。
+命名的预设（`Français` / `Español`），该语言树下所有牌组都绑它。对应关系存在 `lang_presets` 表，不看名字，预设可以随意改名（#1900）。
 
 **中文的绑定一个字节都不许动**——生产库里全部中文牌组绑在 preset id=2（"Anki Default"）上，
 改错过一次浪费了三周（见 CLAUDE.md 的 #629）。所以 `get_or_create_deck` 里 `lang == 'zh'` 仍然

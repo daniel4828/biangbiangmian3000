@@ -696,6 +696,17 @@
         <button type="button" class="btn-secondary" id="btn-rename-preset" onclick="renamePreset()">Rename</button>
         <button type="button" class="btn-secondary" id="btn-delete-preset" onclick="deletePreset()">Delete</button>
       </div>
+      <!-- #1900: shown when the preset to delete is in use. No opt- ids here:
+           those would trigger the autosave. -->
+      <div class="preset-delete-panel" id="preset-delete-panel" hidden>
+        <div class="preset-delete-text" id="preset-delete-text"></div>
+        <div class="preset-list" id="preset-delete-list" role="listbox" aria-label="Replacement preset"></div>
+        <div class="preset-delete-warning" id="preset-delete-warning" hidden></div>
+        <div class="preset-delete-buttons">
+          <button type="button" class="btn-secondary" onclick="_closeDeletePanel()">Cancel</button>
+          <button type="button" class="btn-secondary preset-delete-confirm" onclick="confirmDeletePreset()">Delete and replace</button>
+        </div>
+      </div>
     </div>
 
     <div class="opt-group opt-sched">

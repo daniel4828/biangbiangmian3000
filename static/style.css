@@ -4317,10 +4317,25 @@ select.opt-input {
 #modal-overlay .preset-actions .btn-secondary:disabled {
   opacity: .4; cursor: default; background: var(--card); border-color: var(--border);
 }
-#modal-overlay #btn-rename-preset:disabled, #modal-overlay #btn-duplicate-preset:disabled { color: var(--muted); }
 @media (pointer: coarse) {
   #modal-overlay .preset-actions .btn-secondary { min-height: var(--tap-min); }
 }
+/* #1900: choosing the replacement of a preset that is in use. The bottom scroll
+   margin keeps the buttons clear of the sticky modal footer. */
+.preset-delete-panel {
+  margin-top: var(--sp-3); padding: var(--sp-3); scroll-margin-bottom: 96px;
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg);
+}
+.preset-delete-panel[hidden], .preset-delete-warning[hidden] { display: none; }
+.preset-delete-text { font-size: var(--fs-sm); overflow-wrap: anywhere; margin-bottom: var(--sp-2); }
+.preset-delete-warning {
+  font-size: var(--fs-xs); color: var(--muted); margin-top: var(--sp-2); overflow-wrap: anywhere;
+}
+.preset-delete-buttons {
+  display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-top: var(--sp-3);
+}
+#modal-overlay .preset-delete-buttons .btn-secondary { min-height: var(--tap-min); padding: var(--sp-2); }
+#modal-overlay .preset-delete-buttons .preset-delete-confirm { color: var(--again); border-color: var(--again); }
 /* Narrow phones: a select gets its own line instead of squeezing its label. */
 @media (max-width: 420px) {
   #modal-overlay { padding: var(--sp-3); }
