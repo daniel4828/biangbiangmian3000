@@ -2283,29 +2283,44 @@ def get_due_cards_any_cat(root_deck_id: int, lang: str | None = None) -> list[di
 
 
 def count_due_any_cat(root_deck_id: int, lang: str | None = None,
-                      new_count: int | None = None) -> dict:
+                      new_ids: set[int] | None = None) -> dict:
     """Deduplicated due counts across all categories under root_deck_id.
 
     Each word is counted once (in its highest-priority category), matching
     the deduplication logic used for parent-deck badges on the main page.
     """
     leaf_pairs = _leaf_decks_with_category(root_deck_id, lang=lang)
-    counts = count_due_deduped(leaf_pairs)
-    # new_count: the live review queue already knows how many new cards it still
+    # new_ids: the live review queue already knows which new cards it still
     # serves (it was built from this same selection) - the review routes pass it
     # so the 1-2 s selection below doesn't run after every rating (#1738).
-    if new_count is not None:
-        counts["new"] = new_count
-        return counts
     # New cards: the queue (get_due_cards_any_cat) caps each category on its
     # own, so the header must too (#1608). Word-dedup first and caps second
     # dropped a creating card whenever its word's listening card was over the
     # listening cap — the queue still served it and the number never moved.
     # Since the per-language sibling priority the queue also keeps only one card
     # per word, so count the new cards it really serves (same selection).
-    counts["new"] = sum(1 for c in _any_cat_selection(root_deck_id, leaf_pairs)
-                        if c["state"] == "new")
+    if new_ids is None:
+        new_ids = {c["id"] for c in _any_cat_selection(root_deck_id, leaf_pairs)
+                   if c["state"] == "new"}
+    counts = count_due_deduped(leaf_pairs, new_ids)
+    counts["new"] = _count_still_new(new_ids)
     return counts
+
+
+def _count_still_new(card_ids: set[int]) -> int:
+    """How many of these cards are still new, not deleted and not buried."""
+    if not card_ids:
+        return 0
+    conn = get_db()
+    ph = ",".join("?" * len(card_ids))
+    row = conn.execute(
+        f"""SELECT COUNT(*) AS cnt FROM cards
+            WHERE id IN ({ph}) AND state = 'new' AND deleted_at IS NULL
+              AND (buried_until IS NULL OR buried_until < ?)""",
+        (*card_ids, anki_today().isoformat()),
+    ).fetchone()
+    conn.close()
+    return row["cnt"]
 
 
 def _lang_capped_pair_total(new_by_pair: dict) -> int:
@@ -2528,7 +2543,8 @@ def count_due_multi(deck_ids: list[int], category: str, *, root_deck_id: int | N
     return total
 
 
-def count_due_deduped(leaf_pairs: list[tuple[int, str]]) -> dict:
+def count_due_deduped(leaf_pairs: list[tuple[int, str]],
+                      new_ids: set[int] | None = None) -> dict:
     """Count unique due words across multiple category leaf decks for parent badge display.
 
     Each word is counted once, in the category of its highest-priority due card
@@ -2536,6 +2552,9 @@ def count_due_deduped(leaf_pairs: list[tuple[int, str]]) -> dict:
     sibling priority, then review before new).
 
     Respects the bury_siblings setting. Falls back to a simple sum if disabled.
+
+    new_ids: if given, new cards outside this set (over the caps, so not shown
+    today) are ignored before ranking, so they cannot hide a due sibling (#1867).
     """
     # Drop locked (future-dated daily) leaves so they don't inflate parent badges.
     locked = get_locked_deck_ids()
@@ -2606,6 +2625,8 @@ def count_due_deduped(leaf_pairs: list[tuple[int, str]]) -> dict:
 
         group_of = sibling_group_map({r["word_id"] for r in rows}, conn)  # #1553
         for r in rows:
+            if new_ids is not None and r["state"] == "new" and r["id"] not in new_ids:
+                continue
             gkey = group_of[r["word_id"]]
             lg = langs_of_leaf.get(deck_id, "zh")
             rank = sibling_rank(r["state"], category, r["id"],
