@@ -94,6 +94,7 @@ const SETTINGS_SEARCH_KEYWORDS = {
   'Limits for everyone': 'limits grenzen kontingent tageslimit verbrauch token prozent kosten budget limite cuota 限额 额度 用量 预算',
   'By action': 'verbrauch pro aktion token kosten prozent consumo por accion coste 用量 操作 花费',
   'By model': 'verbrauch pro modell token kosten prozent consumo por modelo coste 用量 模型 花费',
+  'Claude & ChatGPT': 'mcp connector konnektor verbinden verbindung chat sprachchat conectar conexion conector 连接 连接器 聊天 语音',
   'Latest actions': 'letzte aktionen verlauf einzeln aufruf verbrauch token kosten ultimas acciones historial consumo 最近 记录 调用 用量',
 };
 function _settingsNorm(t) {
@@ -1241,6 +1242,8 @@ function renderSettings() {
 let _acctSessions = null;   // GET /api/account/sessions → list; null = not loaded
 let _acctLimits = null;     // GET /api/account/limits
 let _acctLoadError = { sessions: '', limits: '' };
+let _acctConnections = null;       // GET /api/account/connections → {mcp_url, connections}; null = not loaded (#1864)
+let _acctConnectionsError = '';
 
 const _escAttr = s => _escHtml(s).replace(/"/g, '&quot;');
 
@@ -1290,6 +1293,58 @@ function _acctSessionsHtml() {
   return rows + (others
     ? '<button type="button" class="acct-btn" onclick="revokeOtherAccountSessions()">Sign out other devices</button>'
     : '');
+}
+
+// #1864: chat apps connected through the MCP server.
+function _acctConnectionName(c) {
+  const host = String(c.redirect_host || '');
+  if (host === 'claude.ai' || host === 'claude.com') return 'Claude';
+  if (host === 'chatgpt.com') return 'ChatGPT';
+  // Registration is open, so the client name is only a claim: show the host too.
+  return `${c.client_name || 'Unknown app'} (${host})`;
+}
+
+function _acctConnectionsHtml() {
+  if (_acctConnectionsError) return `<div class="keymap-label">${_escHtml(_acctConnectionsError)}</div>`;
+  if (!_acctConnections) return '<div class="keymap-label">Loading…</div>';
+  const { mcp_url, connections } = _acctConnections;
+  const rows = connections.length ? connections.map(c => `
+    <div class="acct-session">
+      <div class="acct-session-text">
+        <div>${_escHtml(_acctConnectionName(c))}</div>
+        <div class="keymap-hint" style="margin:0">Connected ${_escHtml(_acctTime(c.created_at))} · Last used ${_escHtml(_acctTime(c.last_used_at))}</div>
+      </div>
+      <button type="button" class="acct-btn" data-id="${_escAttr(c.id)}"
+        onclick="revokeAccountConnection(this.dataset.id)">Disconnect</button>
+    </div>`).join('') : '<div class="keymap-label">Nothing connected yet.</div>';
+  // A textarea, not an input: the address has to wrap on a narrow phone.
+  return `<div class="keymap-hint">Study your cards in a chat. Add this address as a custom connector:</div>
+    <div class="people-link">
+      <textarea id="acct-mcp-url" class="people-note" rows="2" readonly aria-label="Connector address"
+        onfocus="this.select()">${_escHtml(mcp_url)}</textarea>
+      <button type="button" class="acct-btn" data-input="acct-mcp-url" onclick="copyPeopleLink(this.dataset.input)">Copy</button>
+    </div>${rows}`;
+}
+
+async function _loadAcctConnections() {
+  try {
+    _acctConnections = await api('GET', '/api/account/connections');
+    _acctConnectionsError = '';
+  } catch (e) {
+    _acctConnections = null;
+    _acctConnectionsError = 'Could not load: ' + e.message;
+  }
+  const el = document.getElementById('acct-connections-body');
+  if (el) el.innerHTML = _acctConnectionsHtml();
+}
+
+async function revokeAccountConnection(id) {
+  try {
+    await api('DELETE', `/api/account/connections/${encodeURIComponent(id)}`);
+  } catch (e) {
+    showError('Could not disconnect: ' + e.message);
+  }
+  _loadAccountPage();
 }
 
 function _acctLimitsHtml() {
@@ -1360,6 +1415,10 @@ function _accountPage() {
       <div id="acct-sessions-body">${_acctSessionsHtml()}</div>
     </div>
     <div class="keymap-panel">
+      <h2 class="keymap-heading">Claude &amp; ChatGPT ${_scopeTag('account')}</h2>
+      <div id="acct-connections-body">${_acctConnectionsHtml()}</div>
+    </div>
+    <div class="keymap-panel">
       <h2 class="keymap-heading">Today's limits ${_scopeTag('account')}</h2>
       <div id="acct-limits-body">${_acctLimitsHtml()}</div>
     </div>
@@ -1372,6 +1431,7 @@ function _renderAcctSessions() {
 }
 
 async function _loadAccountPage() {
+  const connections = _loadAcctConnections();  // own error state; runs beside the rest
   try {
     _acctSessions = (await api('GET', '/api/account/sessions')).sessions;
     _acctLoadError.sessions = '';
@@ -1391,6 +1451,7 @@ async function _loadAccountPage() {
   if (el) el.innerHTML = _acctLimitsHtml();
   const rq = _acctLimits && _acctLimits.codex && _acctLimits.codex.request;
   if (rq && rq.status === 'pending' && typeof startQuotaPolling === 'function') startQuotaPolling();
+  await connections;
 }
 
 async function changeAccountPassword(ev) {

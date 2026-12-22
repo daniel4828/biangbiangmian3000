@@ -77,6 +77,19 @@ POLICY: dict[str, str] = {
     "/api/admin/quota-requests/{request_id}/deny": OWNER,
     "/api/admin/settings/members-use-subscription": OWNER,          # the owner's subscription
 
+    # --- routes/oauth.py (#1864) --------------------------------------------------
+    "/.well-known/oauth-protected-resource": PUBLIC,
+    "/.well-known/oauth-protected-resource/mcp": PUBLIC,
+    "/.well-known/oauth-authorization-server": PUBLIC,
+    "/oauth/register": PUBLIC,
+    "/oauth/authorize": PUBLIC,     # consent page; checks the session itself
+    "/oauth/token": PUBLIC,
+    "/api/account/connections": MEMBER,
+    "/api/account/connections/{grant_id}": MEMBER,
+
+    # --- routes/mcp.py (#1864) ------------------------------------------------------
+    "/mcp": MEMBER,                 # bearer token only (web_auth), never cookie/Basic
+
     # --- routes/usage.py (#1859) ------------------------------------------------
     "/api/admin/usage": ADMIN,
     "/api/admin/usage-limits/default": OWNER,

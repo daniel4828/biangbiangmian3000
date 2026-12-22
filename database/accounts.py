@@ -1,5 +1,5 @@
 """Control database (data/accounts.db): accounts, invitations, sessions,
-recovery links, audit trail and login-attempt counters.
+recovery links, audit trail, login-attempt counters and OAuth data (#1864).
 
 All SQL for the control database lives here. Business rules (hashing, token
 generation, password policy, workflows) live in auth.py.
@@ -12,6 +12,8 @@ Conventions:
 - This module is NOT star-imported by database/__init__.py. Use
   `from database import accounts`.
 """
+import hmac
+import json
 import os
 import sqlite3
 import threading
@@ -20,10 +22,11 @@ from contextlib import contextmanager
 
 ACCOUNTS_DB_PATH = os.environ.get("ACCOUNTS_DB", "data/accounts.db")
 
-# 2 (T66): control_settings, codex_usage, quota_requests. The schema script is
-# idempotent (CREATE ... IF NOT EXISTS), so an existing version-1 file is simply
-# run through it again and bumped.
-SCHEMA_VERSION = 2
+# 2 (T66): control_settings, codex_usage, quota_requests.
+# 3 (#1864): oauth_clients, oauth_codes, oauth_grants, oauth_tokens.
+# The schema script is idempotent (CREATE ... IF NOT EXISTS), so an existing
+# older file is simply run through it again and bumped.
+SCHEMA_VERSION = 3
 
 _MESSAGES = {
     "invalid_credentials": "Wrong username or password.",
@@ -38,9 +41,14 @@ _MESSAGES = {
     "invalid_username": "This username is not acceptable.",
     "last_admin": "The last active administrator cannot be disabled or demoted.",
     "owner_protected": "The owner account is protected.",
+    "invalid_grant": "This authorization is not valid any more.",
 }
 
 PURGE_AFTER = 30 * 86400
+# OAuth (#1864): registration is open, so never-used clients are limited.
+MAX_UNUSED_OAUTH_CLIENTS = 500
+# A used refresh token may be sent again this long (the response was lost).
+REFRESH_GRACE = 60
 
 
 class AuthError(Exception):
@@ -145,6 +153,48 @@ CREATE TABLE IF NOT EXISTS quota_requests (
     matrix_event_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_quota_requests_day ON quota_requests(day, status);
+
+CREATE TABLE IF NOT EXISTS oauth_clients (
+    client_id TEXT PRIMARY KEY,
+    client_name TEXT NOT NULL,
+    redirect_uris TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    authorized_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS oauth_codes (
+    code_hash TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    redirect_uri TEXT NOT NULL,
+    code_challenge TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER,
+    grant_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS oauth_grants (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    client_id TEXT NOT NULL,
+    client_name TEXT NOT NULL,
+    redirect_host TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER,
+    revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_grants_account ON oauth_grants(account_id);
+
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+    token_hash TEXT PRIMARY KEY,
+    grant_id TEXT NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('access', 'refresh')),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_grant ON oauth_tokens(grant_id);
 """
 
 _PUBLIC_COLS = (
@@ -384,6 +434,7 @@ def change_password(*, account_id, new_hash, keep_token_hash=None, now=None) -> 
             (new_hash, now, account_id),
         )
         _revoke_all(conn, account_id, keep_token_hash, now)
+        _revoke_all_oauth(conn, account_id, now)
         _invalidate_recovery(conn, account_id, now)
         _audit(conn, now, account_id, "password_changed", account_id)
 
@@ -462,6 +513,7 @@ def set_disabled(*, account_id, disabled: bool, actor_id, now=None) -> dict:
                     "UPDATE accounts SET disabled_at=? WHERE id=?", (now, account_id)
                 )
             _revoke_all(conn, account_id, None, now)
+            _revoke_all_oauth(conn, account_id, now)
         else:
             conn.execute(
                 "UPDATE accounts SET disabled_at=NULL WHERE id=?", (account_id,)
@@ -774,6 +826,7 @@ def consume_recovery(*, token_hash, new_hash, now=None) -> dict:
             (new_hash, now, account_id),
         )
         _revoke_all(conn, account_id, None, now)
+        _revoke_all_oauth(conn, account_id, now)
         _invalidate_recovery(conn, account_id, now)
         _audit(conn, now, account_id, "password_reset", account_id)
         out = conn.execute(
@@ -1005,3 +1058,252 @@ def set_quota_request_event(request_id: str, event_id: str) -> None:
             "UPDATE quota_requests SET matrix_event_id=? WHERE id=?",
             (event_id, request_id),
         )
+
+
+# ---------------------------------------------------------------------------
+# OAuth (#1864). Rules live in oauth.py.
+# ---------------------------------------------------------------------------
+
+def _oauth_client(row) -> dict | None:
+    if row is None:
+        return None
+    d = dict(row)
+    d["redirect_uris"] = json.loads(d["redirect_uris"])
+    return d
+
+
+def insert_oauth_client(*, client_id, client_name, redirect_uris: list,
+                        now=None) -> dict:
+    """Register a client. Never-authorized clients are purged when they are old
+    or more than MAX_UNUSED_OAUTH_CLIENTS."""
+    now = _now(now)
+    with transaction() as conn:
+        conn.execute(
+            "DELETE FROM oauth_clients WHERE authorized_at IS NULL AND created_at<?",
+            (now - PURGE_AFTER,),
+        )
+        # Drop the oldest unused ones instead of refusing: otherwise anybody could
+        # block new connections by registering many clients.
+        conn.execute(
+            "DELETE FROM oauth_clients WHERE client_id IN ("
+            "SELECT client_id FROM oauth_clients WHERE authorized_at IS NULL "
+            "ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?)",
+            (MAX_UNUSED_OAUTH_CLIENTS - 1,),
+        )
+        conn.execute(
+            "INSERT INTO oauth_clients (client_id, client_name, redirect_uris, "
+            "created_at) VALUES (?,?,?,?)",
+            (client_id, client_name, json.dumps(redirect_uris), now),
+        )
+        row = conn.execute(
+            "SELECT * FROM oauth_clients WHERE client_id=?", (client_id,)
+        ).fetchone()
+    return _oauth_client(row)
+
+
+def get_oauth_client(client_id: str) -> dict | None:
+    with reader() as conn:
+        row = conn.execute(
+            "SELECT * FROM oauth_clients WHERE client_id=?", (client_id,)
+        ).fetchone()
+    return _oauth_client(row)
+
+
+def insert_oauth_code(*, code_hash, client_id, account_id, redirect_uri,
+                      code_challenge, expires_at, now=None) -> None:
+    now = _now(now)
+    with transaction() as conn:
+        conn.execute("DELETE FROM oauth_codes WHERE expires_at<?", (now - 86400,))
+        conn.execute(
+            "INSERT INTO oauth_codes (code_hash, client_id, account_id, "
+            "redirect_uri, code_challenge, created_at, expires_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (code_hash, client_id, account_id, redirect_uri, code_challenge,
+             now, expires_at),
+        )
+        conn.execute(
+            "UPDATE oauth_clients SET authorized_at=? WHERE client_id=?",
+            (now, client_id),
+        )
+
+
+def _insert_oauth_tokens(conn, *, grant_id, access_hash, access_expires_at,
+                         refresh_hash, refresh_expires_at, now) -> None:
+    conn.executemany(
+        "INSERT INTO oauth_tokens (token_hash, grant_id, kind, created_at, "
+        "expires_at) VALUES (?,?,?,?,?)",
+        [(access_hash, grant_id, "access", now, access_expires_at),
+         (refresh_hash, grant_id, "refresh", now, refresh_expires_at)],
+    )
+
+
+def _revoke_grant(conn, grant_id, now) -> bool:
+    row = conn.execute(
+        "SELECT account_id, redirect_host FROM oauth_grants "
+        "WHERE id=? AND revoked_at IS NULL",
+        (grant_id,),
+    ).fetchone()
+    if row is None:
+        return False
+    conn.execute("UPDATE oauth_grants SET revoked_at=? WHERE id=?", (now, grant_id))
+    _audit(conn, now, row["account_id"], "oauth_revoked", row["account_id"],
+           row["redirect_host"])
+    return True
+
+
+def redeem_oauth_code(*, code_hash, client_id, redirect_uri, code_challenge,
+                      redirect_host, grant_id, access_hash, access_expires_at,
+                      refresh_hash, refresh_expires_at, now=None) -> None:
+    """Exchange a code for a new grant with its first token pair, atomically.
+    `code_challenge` is the one computed from the caller's verifier. Raises
+    invalid_grant; a failed check does not consume the code."""
+    now = _now(now)
+    reused = False
+    with transaction() as conn:
+        row = conn.execute(
+            "SELECT c.client_id, c.account_id, c.redirect_uri, c.code_challenge, "
+            "c.expires_at, c.used_at, c.grant_id, a.disabled_at, "
+            "cl.client_name FROM oauth_codes c "
+            "JOIN accounts a ON a.id = c.account_id "
+            "JOIN oauth_clients cl ON cl.client_id = c.client_id "
+            "WHERE c.code_hash=?",
+            (code_hash,),
+        ).fetchone()
+        if row is None or row["client_id"] != client_id:
+            raise AuthError("invalid_grant")
+        if row["used_at"] is not None:
+            # A code used twice may have been stolen. The revocation has to be
+            # committed, so the error is raised after the transaction.
+            _revoke_grant(conn, row["grant_id"], now)
+            reused = True
+        else:
+            if (row["redirect_uri"] != redirect_uri or row["expires_at"] <= now
+                    or row["disabled_at"] is not None
+                    or not hmac.compare_digest(row["code_challenge"], code_challenge)):
+                raise AuthError("invalid_grant")
+            conn.execute(
+                "UPDATE oauth_codes SET used_at=?, grant_id=? WHERE code_hash=?",
+                (now, grant_id, code_hash),
+            )
+            conn.execute(
+                "INSERT INTO oauth_grants (id, account_id, client_id, client_name, "
+                "redirect_host, created_at) VALUES (?,?,?,?,?,?)",
+                (grant_id, row["account_id"], client_id, row["client_name"],
+                 redirect_host, now),
+            )
+            _insert_oauth_tokens(
+                conn, grant_id=grant_id, access_hash=access_hash,
+                access_expires_at=access_expires_at, refresh_hash=refresh_hash,
+                refresh_expires_at=refresh_expires_at, now=now)
+            _audit(conn, now, row["account_id"], "oauth_granted",
+                   row["account_id"], redirect_host)
+    if reused:
+        raise AuthError("invalid_grant")
+
+
+def rotate_refresh_token(*, token_hash, client_id, access_hash, access_expires_at,
+                         refresh_hash, refresh_expires_at, now=None) -> None:
+    """Replace a refresh token by a new pair. A second use within REFRESH_GRACE
+    is a retry; a later one revokes the grant. Raises invalid_grant."""
+    now = _now(now)
+    reused = False
+    with transaction() as conn:
+        row = conn.execute(
+            "SELECT t.grant_id, t.kind, t.expires_at, t.used_at, g.client_id, "
+            "g.revoked_at, a.disabled_at FROM oauth_tokens t "
+            "JOIN oauth_grants g ON g.id = t.grant_id "
+            "JOIN accounts a ON a.id = g.account_id WHERE t.token_hash=?",
+            (token_hash,),
+        ).fetchone()
+        if (row is None or row["kind"] != "refresh" or row["client_id"] != client_id
+                or row["revoked_at"] is not None or row["disabled_at"] is not None
+                or row["expires_at"] <= now):
+            raise AuthError("invalid_grant")
+        if row["used_at"] is not None and now - row["used_at"] > REFRESH_GRACE:
+            _revoke_grant(conn, row["grant_id"], now)  # commit, then raise
+            reused = True
+        else:
+            # keeps the first used_at, so retries do not extend the window
+            conn.execute(
+                "UPDATE oauth_tokens SET used_at=COALESCE(used_at, ?) "
+                "WHERE token_hash=?",
+                (now, token_hash),
+            )
+            _insert_oauth_tokens(
+                conn, grant_id=row["grant_id"], access_hash=access_hash,
+                access_expires_at=access_expires_at, refresh_hash=refresh_hash,
+                refresh_expires_at=refresh_expires_at, now=now)
+            conn.execute(
+                "DELETE FROM oauth_tokens WHERE grant_id=? AND expires_at<=?",
+                (row["grant_id"], now),
+            )
+    if reused:
+        raise AuthError("invalid_grant")
+
+
+def get_access_token_account(token_hash: str) -> tuple[dict, dict] | None:
+    """Return (token info, public account) or None. No token hash in either."""
+    with reader() as conn:
+        row = conn.execute(
+            "SELECT t.grant_id AS t_grant, t.expires_at AS t_expires, "
+            "g.revoked_at AS g_revoked, g.last_used_at AS g_used, "
+            + ", ".join(f"a.{c.strip()}" for c in _PUBLIC_COLS.split(","))
+            + " FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id "
+            "JOIN accounts a ON a.id = g.account_id "
+            "WHERE t.token_hash=? AND t.kind='access'",
+            (token_hash,),
+        ).fetchone()
+    if row is None:
+        return None
+    token = {
+        "grant_id": row["t_grant"], "expires_at": row["t_expires"],
+        "revoked_at": row["g_revoked"], "last_used_at": row["g_used"],
+    }
+    return token, _account({c.strip(): row[c.strip()]
+                            for c in _PUBLIC_COLS.split(",")})
+
+
+def touch_oauth_grant(*, grant_id: str, now=None) -> None:
+    with transaction() as conn:
+        conn.execute(
+            "UPDATE oauth_grants SET last_used_at=? WHERE id=?",
+            (_now(now), grant_id),
+        )
+
+
+def list_oauth_grants(*, account_id: str, now=None) -> list[dict]:
+    """Connections that can still be used (an unused, unexpired refresh token)."""
+    with reader() as conn:
+        rows = conn.execute(
+            "SELECT g.id, g.client_name, g.redirect_host, g.created_at, "
+            "g.last_used_at FROM oauth_grants g "
+            "WHERE g.account_id=? AND g.revoked_at IS NULL AND EXISTS ("
+            "SELECT 1 FROM oauth_tokens t WHERE t.grant_id=g.id "
+            "AND t.kind='refresh' AND t.used_at IS NULL AND t.expires_at>?) "
+            "ORDER BY g.created_at DESC, g.id",
+            (account_id, _now(now)),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def revoke_oauth_grant(*, account_id: str, grant_id: str, now=None) -> bool:
+    """Revoke one grant, only if it belongs to `account_id`."""
+    with transaction() as conn:
+        if conn.execute(
+            "SELECT 1 FROM oauth_grants WHERE id=? AND account_id=?",
+            (grant_id, account_id),
+        ).fetchone() is None:
+            return False
+        return _revoke_grant(conn, grant_id, _now(now))
+
+
+def _revoke_all_oauth(conn, account_id, now) -> None:
+    """Revoke every grant of the account and drop its not yet redeemed codes."""
+    conn.execute(
+        "DELETE FROM oauth_codes WHERE account_id=? AND used_at IS NULL", (account_id,)
+    )
+    for row in conn.execute(
+        "SELECT id FROM oauth_grants WHERE account_id=? AND revoked_at IS NULL",
+        (account_id,),
+    ).fetchall():
+        _revoke_grant(conn, row["id"], now)

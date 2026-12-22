@@ -530,6 +530,48 @@ def _review_writes(card_id: int, rating: int, card_before: dict, *,
     }
 
 
+def _commit_review(card_id: int, rating: int, *, user_response: str | None,
+                   duration_ms: int | None, next_note: str | None,
+                   conj_ok: int | None, sentence_id: int | None, op_id: str | None,
+                   card_version: str | None, client_session: str | None,
+                   queue: dict) -> tuple[dict | None, dict | None, dict | None]:
+    """The transaction of one rating, shared by /api/review and the MCP server.
+
+    Returns (replay, stale_card, done); exactly one of them is set: the stored
+    operation of this op_id, the card when card_version is outdated, or the
+    result of _review_writes() plus "card_before". `queue` is the queue context
+    kept for Undo (deck_id and category are filled in here). Raises 404 for an
+    unknown card."""
+    replay = None
+    stale_card = None
+    done = None
+    with database.transaction():
+        if op_id:
+            replay = database.get_review_operation(op_id)
+        if replay is None:
+            card_before = database.get_card(card_id)
+            if card_before is None:
+                raise HTTPException(status_code=404, detail="Card not found")
+            if card_version and card_version != database.card_version(card_before):
+                stale_card = card_before
+            else:
+                done = _review_writes(
+                    card_id, rating, card_before,
+                    user_response=user_response, duration_ms=duration_ms,
+                    next_note=next_note, conj_ok=conj_ok, sentence_id=sentence_id)
+                done["card_before"] = card_before
+                if not op_id:
+                    # No op_id (scripts, offline sync): the review is still
+                    # undoable, under a server-made id nobody can replay.
+                    op_id = "srv_" + datetime.now().strftime("%Y%m%d%H%M%S%f")
+                undo = {**done["undo"], "rating": rating, "queue": {
+                    **queue, "deck_id": done["deck_id"], "category": done["cat"]}}
+                database.insert_review_operation(
+                    op_id, card_id, done["log_id"], client_session,
+                    done["result"], undo)
+    return replay, stale_card, done
+
+
 @router.post("/api/review")
 def submit_review(card_id: int, rating: int, user_response: str | None = None,
                   root_deck_id: int | None = None, unfinished_mode: bool = False,
@@ -549,35 +591,13 @@ def submit_review(card_id: int, rating: int, user_response: str | None = None,
     _t0 = time.perf_counter()
     _check_client_ids(op_id, client_session)
 
-    replay = None
-    stale_card = None
-    done = None
-    with database.transaction():
-        if op_id:
-            replay = database.get_review_operation(op_id)
-        if replay is None:
-            card_before = database.get_card(card_id)
-            if card_before is None:
-                raise HTTPException(status_code=404, detail="Card not found")
-            if card_version and card_version != database.card_version(card_before):
-                stale_card = card_before
-            else:
-                done = _review_writes(
-                    card_id, rating, card_before,
-                    user_response=user_response, duration_ms=duration_ms,
-                    next_note=next_note, conj_ok=conj_ok, sentence_id=sentence_id)
-                if not op_id:
-                    # No op_id (scripts, offline sync): the review is still
-                    # undoable, under a server-made id nobody can replay.
-                    op_id = "srv_" + datetime.now().strftime("%Y%m%d%H%M%S%f")
-                undo = {**done["undo"], "rating": rating, "queue": {
-                    "root_deck_id": root_deck_id, "parent_deck_id": parent_deck_id,
-                    "unfinished_mode": unfinished_mode,
-                    "unfinished_scope": unfinished_scope,
-                    "deck_id": done["deck_id"], "category": done["cat"], "lang": lang}}
-                database.insert_review_operation(
-                    op_id, card_id, done["log_id"], client_session,
-                    done["result"], undo)
+    replay, stale_card, done = _commit_review(
+        card_id, rating, user_response=user_response, duration_ms=duration_ms,
+        next_note=next_note, conj_ok=conj_ok, sentence_id=sentence_id, op_id=op_id,
+        card_version=card_version, client_session=client_session,
+        queue={"root_deck_id": root_deck_id, "parent_deck_id": parent_deck_id,
+               "unfinished_mode": unfinished_mode,
+               "unfinished_scope": unfinished_scope, "lang": lang})
 
     # ---- after the transaction -------------------------------------------------
     if replay is not None:
@@ -608,6 +628,7 @@ def submit_review(card_id: int, rating: int, user_response: str | None = None,
     updated = done["updated"]
     deck_id = done["deck_id"]
     cat = done["cat"]
+    card_before = done["card_before"]
 
     # Rated Again → regenerate a fresh sentence for this word in the background,
     # so it shows something new when the card reappears in a few minutes.
