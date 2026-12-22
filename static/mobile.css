@@ -105,6 +105,11 @@ body.tabbar-on.hs-hidden:not(.dict-result-open) #hs-edge-tab {
    in the DOM and still cover it. The dictionary popup keeps its own 902. */
 body.tabbar-on:not(.hs-hidden):not(.dict-result-open) header,
 body.tabbar-on.hs-morphing:not(.dict-result-open) header { z-index: calc(var(--z-bar) + 1); }
+/* Card and bar share a colour: a deeper shadow keeps the card visibly in front. */
+body.tabbar-on:not(.hs-hidden) header #header-search-wrap:not(:focus-within) {
+  border-color: var(--border);
+  box-shadow: 0 2px 6px rgba(0,0,0,.14), 0 10px 34px rgba(0,0,0,.34);
+}
 /* The bar's background stays, its tabs fade out behind the open composer.
    The Ask view has no composer, so its tabs stay. */
 body.tabbar-on:not(.hs-hidden):not([data-view="ask"]) .tabbar .tab,
