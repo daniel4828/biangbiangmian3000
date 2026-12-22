@@ -306,7 +306,7 @@ async def preload_all_async(texts: list[str], progress_key: str | None = None,
             except asyncio.TimeoutError:
                 logger.warning("tts  timeout after %.0fs (%d chars)", _TTS_TIMEOUT, len(text))
                 if progress_key is not None:
-                    _preload_progress[progress_key]["error"] = "⚠ Audio timeout — skipped some sentences"
+                    _preload_progress[progress_key]["error"] = "Audio timeout — skipped some sentences"
                 done_count += 1
                 if progress_key is not None:
                     _preload_progress[progress_key]["done"] = done_count
@@ -314,7 +314,7 @@ async def preload_all_async(texts: list[str], progress_key: str | None = None,
             except Exception as e:
                 logger.warning("tts  failed for sentence: %s", type(e).__name__)
                 if progress_key is not None:
-                    _preload_progress[progress_key]["error"] = f"⚠ Audio failed: {str(e)[:60]}"
+                    _preload_progress[progress_key]["error"] = f"Audio failed: {str(e)[:60]}"
                 done_count += 1
                 if progress_key is not None:
                     _preload_progress[progress_key]["done"] = done_count

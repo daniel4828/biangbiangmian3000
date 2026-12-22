@@ -341,7 +341,7 @@
     addWordViaAi(word, day, (state, text) => {
       if (state === 'running') { line.className = 'run'; line.textContent = `${mark} ${word} … ${text || ''}`; }
       else if (state === 'done') { line.className = 'ok'; line.textContent = `✓ ${word} hinzugefügt${text ? ' — ' + text : ''}`; }
-      else if (state === 'error') { line.className = 'err'; line.textContent = `⚠ ${word}: ${text}`; }
+      else if (state === 'error') { line.className = 'err'; line.textContent = `✕ ${word}: ${text}`; }
       else if (state === 'idle') { line.className = 'run'; line.textContent = `${word}: abgebrochen`; }
       scrollToNewest();
     }, wlang);

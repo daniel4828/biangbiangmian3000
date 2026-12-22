@@ -636,7 +636,7 @@ function _wordRow(w) {
   // Per-row delete (#815) — always present, whatever the status filter shows,
   // so getting rid of one bad entry doesn't require the select-then-bulk-bar detour.
   const delBtn = `<button class="bw-del-btn" title="Delete this word and all its cards"
-          onclick="browseDeleteWord(event,${w.id})">🗑</button>`;
+          onclick="browseDeleteWord(event,${w.id})">${uiIcon('trash', 16)}</button>`;
   return `
     <div class="bw-row bw-st-${status}${sel}" data-word-id="${w.id}" onclick="onBrowseRowClick(event,${w.id})">
       <div class="bw-left">

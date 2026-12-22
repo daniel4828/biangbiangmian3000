@@ -1395,7 +1395,7 @@ Return ONLY a numbered list of {lang_name} sentences, no explanation:
                 else card_by_id[wid]["word_zh"]
                 for wid in missing_ids if wid in card_by_id]
             _set_progress(progress_key, phase="warning", attempt=attempt + 1,
-                          msg=f"⚠ Attempt {attempt + 1}: missing {missing_words} — retrying",
+                          msg=f"Attempt{attempt + 1}: missing {missing_words} — retrying",
                           percent=0)
             missing_ratio = len(missing_ids) / len(cards)
             if best_partial is None or len(missing_ids) < len(best_partial[1]):
@@ -3737,7 +3737,7 @@ def _fill_translations(sentences: list[dict], progress_key: str | None = None,
         vpn_hint = " (VPN issue?)" if any(k in err.lower() for k in ("eof", "connect", "timeout", "proxy", "ssl")) else ""
         logger.warning("_fill_translations: fallback to empty — %s%s", e, vpn_hint)
         if progress_key and progress_key in _story_progress:
-            _story_progress[progress_key]["translate_warn"] = f"⚠ Translation failed{vpn_hint}"
+            _story_progress[progress_key]["translate_warn"] = f"Translation failed{vpn_hint}"
         for s in sentences:
             s.setdefault("sentence_en", "")
             s.setdefault("sentence_de", "")
