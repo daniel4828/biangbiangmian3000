@@ -178,11 +178,11 @@ body.tabbar-on.hs-hidden #mini-player { bottom: calc(var(--nav-total) + 8px); }
   body.has-tabbar:not(.review-open) header .header-right { pointer-events: none; }
   body.has-tabbar:not(.review-open) header .header-right > * { pointer-events: auto; }
   body.has-tabbar:not(.review-open) main { margin-top: var(--safe-top); }
-  /* #1865: settings start right at the top (8px), no stacked paddings. While a
-     floating pill (tasks / sync) is showing, leave a row for it so it never
-     covers the search field. */
+  /* #1865: settings start right at the top (8px), no stacked paddings. */
   body.has-tabbar[data-view="settings"] main { padding-top: 8px; }
-  body.has-tabbar[data-view="settings"]:has(#tasks-wrap:not([style*="none"]), #sync-btn:not([style*="none"])) main { padding-top: 56px; }
+  /* While a floating pill (tasks / sync) is showing, leave a row for it so it
+     never covers a title, flag buttons or the search field (#1894). */
+  body.has-tabbar:not(.review-open):not([data-view="loading"]):has(#tasks-wrap:not([style*="none"]), #sync-btn:not([style*="none"])) main { margin-top: calc(var(--safe-top) + 48px); }
   body.has-tabbar #view-settings-content { padding-top: 0; }
   body.has-tabbar #view-settings-content .settings-search,
   body.has-tabbar #view-settings-content .settings-page-head { margin-top: 0; }
@@ -597,38 +597,30 @@ header .hs-model-pill[hidden] { display: none !important; }
 .people-actions { display: flex; flex-wrap: wrap; gap: 8px; max-width: 100%; }
 .people-badge { display: inline-block; margin-left: 4px; padding: 1px 6px; border: 1px solid var(--border, #ccc); border-radius: 10px; font-size: 12px; }
 
-/* #1807: iOS home-screen apps draw a system blur over the top of the page
-   (WebKit bug 301994); CSS cannot turn it off. Push everything below it and
-   cover the band with an opaque strip in the page colour, so the blur only
-   ever sees a flat colour. --safe-top already drives every top offset here. */
+/* #1894 (was #1807): iOS 26+ home-screen apps blur the top of the page unless
+   WebKit finds a full-width, opaque fixed ELEMENT 4px below the top edge; then
+   it fills the status bar with that element's colour and drops the blur. A
+   pseudo-element does not count (the hit test returns its host), and it must be
+   over 10px tall so the colour is read from CSS. background-clip: text declares
+   the colour but paints nothing, so there is no visible bar.
+   Rules: https://github.com/rexdotsh/ios-pwa-top-blur
+   ::before only has a height where the page runs under the status bar. */
+#top-edge { display: none; }
+@media (display-mode: standalone) {
+  #top-edge {
+    display: block; position: fixed; top: 0; left: 0; right: 0;
+    height: calc(env(safe-area-inset-top, 0px) + 11px);
+    z-index: 2147483647; pointer-events: none;
+    background-color: var(--bg);
+    -webkit-background-clip: text; background-clip: text;
+  }
+  #top-edge::before {
+    content: ''; display: block;
+    height: env(safe-area-inset-top, 0px); background: var(--bg);
+  }
+}
 @media (display-mode: standalone) and (max-width: 999.98px) {
-  :root { --safe-top: calc(env(safe-area-inset-top, 0px) + 48px); }
-  html::after {
-    content: ''; position: fixed; top: 0; left: 0; right: 0;
-    height: var(--safe-top); background: var(--bg);
-    z-index: 97; pointer-events: none;
-  }
   body.review-open header { margin-top: var(--safe-top); top: var(--safe-top); }
-  /* #1827: the floating tasks pill sits right under the status bar, inside the
-     48px band, not halfway down below it. */
-  body.has-tabbar:not(.review-open) header {
-    padding-top: calc(6px + env(safe-area-inset-top, 0px)); z-index: 98;
-  }
-  /* The rule above outranks style.css's `body.dict-result-open header` (#1321),
-     so in the home-screen app the composer fell under the popup's dim overlay
-     (z 900): dimmed and untappable. Lift it again while the popup is open. */
-  body.has-tabbar.dict-result-open:not(.review-open) header { z-index: 902; }
-  /* #1821: on the review screen the header goes right under the status bar —
-     the extra 48px band left a big empty gap there. */
-  body.review-open { --safe-top: env(safe-area-inset-top, 0px); }
-  html:has(body.review-open)::after { height: env(safe-area-inset-top, 0px); }
-  /* #1865/#1884: settings need less than the 48px band. On a real iPhone the
-     system blur ends ~35px below the safe area, so the strip stops at 36px and
-     the search field follows 4px later (pill row: header offset 6 + 44 + 6). */
-  body[data-view="settings"] { --safe-top: calc(env(safe-area-inset-top, 0px) + 36px); }
-  html:has(body[data-view="settings"])::after { height: calc(env(safe-area-inset-top, 0px) + 36px); }
-  body.has-tabbar[data-view="settings"] main { padding-top: 4px; }
-  body.has-tabbar[data-view="settings"]:has(#tasks-wrap:not([style*="none"]), #sync-btn:not([style*="none"])) main { padding-top: 20px; }
 }
 .people-link { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; min-width: 0; }
 .people-link input, .people-note { flex: 1 1 160px; min-width: 0; width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 8px 10px; }

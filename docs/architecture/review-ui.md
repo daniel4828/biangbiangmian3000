@@ -90,6 +90,7 @@ removed in #1758（按钮 `#gloss-toggle-btn`、Option 键、左滑、`/api/tran
 - 从别的页搬走的：Review 页不再有每日目标/同词卡优先级（只留一行指向 Languages 的提示）；Cards 页不再有 Hint stages；Stories 页不再有 Kontextsummary。Hint stages 的函数（`review.js`）带可选 `lang` 参数，默认 `activeLang()`。
 - **全部自动保存，没有 Save 按钮**：设置页的输入在 `onchange` 时保存（日界线、动词槽位权重、Ask AI 提示词（失焦保存）、早晨预生成）。牌组选项弹窗（`tools.js`）：弹窗内 `opt-*` 控件的 `change`（立即）/`input`（600ms 防抖）触发 `_scheduleOptionsSave`；`_collectOptionsJob()` 同步快照所有字段（`closeModal()` 会清空 `opt*` 全局，而保存可能还在跑），`_sendOptionsJob(job)` 只读快照、按顺序发送；`closeModal()`、`switchPreset()`、`setDefaultPreset()` 先 `_flushOptionsSave()`，没有改动就不写。预设下拉（`#opt-preset-select`）不触发保存，它自己走 `switchPreset`。关闭弹窗后若保存过才刷新牌组树。
 - **窄屏（<1000px）没有顶栏**（`mobile.css`，`body.has-tabbar:not(.review-open) header`）：header 只剩浮动控件（搜索、任务指示、同步）。原来 ☰ 打开的 More 菜单项现在列在设置首页底部（`.settings-more`，只在窄屏显示）。复习中的紧凑顶栏不变。头部语言标签（`#header-lang-tabs`）已删除，`_renderHeaderLangTabs()` 只剩 `_applyLangTheme()`。
+- **主屏幕 App 顶部模糊由 `#top-edge` 关闭**（#1894，`index.html` + `mobile.css`）：它是一个真实的全宽 fixed 元素，让 iOS 把状态栏填成纯色并停用模糊。不要改成伪元素、高度不要低于 11px（指状态栏以下部分）、不要设 `black-translucent`、顶部中央不要放窄的 fixed 元素盖在它上面，也不要再用不透明条遮挡。
 
 ## AI 用量页（#1859）
 

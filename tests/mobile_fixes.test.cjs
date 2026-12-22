@@ -100,13 +100,19 @@ test('phones: Undo and Play again float above the dock, dock is full width (#181
   assert.ok(html.indexOf('id="undo-btn"') < html.indexOf('id="side-front"'));
 });
 
-test('phones: settings start right under the status bar (#1865, #1884)', () => {
+test('home-screen app: no opaque bar, a real top-edge element switches off the iOS blur (#1894)', () => {
+  const html = read('index.html');
+  const edge = html.indexOf('<div id="top-edge"');
+  assert.ok(edge >= 0, 'top-edge element not found');
+  assert.ok(edge < html.indexOf('<header>'));
   const css = read('mobile.css');
-  const start = css.indexOf('@media (display-mode: standalone) and (max-width: 999.98px)');
-  assert.ok(start >= 0, 'standalone block not found');
-  const standalone = css.slice(start, css.indexOf('\n}', start));
-  assert.match(standalone, /body\[data-view="settings"\] \{ --safe-top: calc\(env\(safe-area-inset-top, 0px\) \+ 36px\); \}/);
-  assert.match(standalone, /html:has\(body\[data-view="settings"\]\)::after \{ height: calc\(env\(safe-area-inset-top, 0px\) \+ 36px\); \}/);
-  assert.match(standalone, /body\.has-tabbar\[data-view="settings"\] main \{ padding-top: 4px; \}/);
+  assert.doesNotMatch(css, /html::after/);
+  assert.ok(!css.includes('+ 48px); }\n  html'));
+  assert.doesNotMatch(css, /:root \{ --safe-top: calc/);
+  const rule = ruleFor(css, '#top-edge {\n    display: block;');
+  assert.match(rule, /position: fixed/);
+  assert.match(rule, /\+ 11px/);
+  assert.match(rule, /background-clip: text/);
+  assert.match(rule, /background-color: var\(--bg\)/);
   assert.match(css, /body\.has-tabbar\[data-view="settings"\] main \{ padding-top: 8px; \}/);
 });
