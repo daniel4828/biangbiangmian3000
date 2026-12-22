@@ -16,6 +16,15 @@ POST   /api/account/quota-request                    → {request:{id,account_id
 GET    /api/onboarding                               → {needed, has_cards, has_reviews[, langs, new_per_day:{lang:n}]}（T62）；needed 仅在多用户模式、非所有者、库里没有词条和复习记录且 app 设置 onboarding_done≠"1" 时为 true；所有者/单用户模式永远 needed:false
 POST   /api/onboarding {langs:[...], new_per_day:5|10|20} → 启用所选语言（zh 不能关）、写默认预设和各语言预设的 new_per_day、建各语言牌组树、设 onboarding_done=1，同一个 transaction；幂等；所有者 403、单用户 404、已有词条/复习记录 409、参数错 400
 GET    /api/account/sessions ；DELETE /api/account/sessions/{id} ；POST /api/account/sessions/revoke-others
+# MCP 与 OAuth（#1864，仅 MULTI_USER=1，否则 404；详见 mcp.md）
+GET    /.well-known/oauth-protected-resource[/mcp]   → 受保护资源元数据（resource = <base>/mcp）
+GET    /.well-known/oauth-authorization-server       → 授权服务器元数据
+POST   /oauth/register                               → 动态客户端注册（只接受公开客户端；重定向地址白名单）
+GET/POST /oauth/authorize                            → 授权确认页 / 提交同意（PKCE S256）
+POST   /oauth/token                                  → 授权码或 refresh token 换令牌（access 1 小时，refresh 180 天滑动轮换）
+POST   /mcp                                          → MCP JSON-RPC；只认 OAuth access token（Cookie/Basic 无效）
+GET    /api/account/connections                      → {mcp_url, connections:[{id,client_name,redirect_host,created_at,last_used_at}]}
+DELETE /api/account/connections/{id}                 → 断开一个连接
 # 管理员（require_admin；从不读学习内容）
 GET    /api/admin/accounts ；GET /api/admin/audit[?limit=]
 GET    /api/admin/quota                              → {members_use_subscription, daily_pct, grant_pct, tokens_per_percent, members:[{id,username,display_name,share_pct,allowed_pct,request}], requests:[今天的 pending 请求]}（T66）

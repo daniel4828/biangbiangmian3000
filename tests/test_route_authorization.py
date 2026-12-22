@@ -109,7 +109,7 @@ def test_every_non_public_route_requires_login(world):
         if route_policy.classify(method, path) == route_policy.PUBLIC:
             continue
         r = c.request(method or "GET", url_for(path))
-        if path.startswith("/api/"):
+        if path.startswith("/api/") or path == "/mcp":  # /mcp: bearer 401 (#1864)
             assert r.status_code == 401, f"{method} {path} -> {r.status_code}"
         else:
             assert r.status_code == 303 and r.headers["location"] == "/login", \

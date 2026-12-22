@@ -4,7 +4,8 @@ A pure ASGI middleware (not BaseHTTPMiddleware, so the ContextVar set here is
 visible to endpoints) that
 
   - resolves the opaque session cookie `bbm_session` (or, as a script fallback,
-    HTTP Basic credentials) to an account,
+    HTTP Basic credentials) to an account; /mcp accepts only an OAuth bearer
+    token (#1864, oauth.py),
   - refuses unauthenticated requests (401 JSON for /api/*, 303 /login for pages),
   - applies a same-origin check to state-changing requests that rely on the
     cookie (CSRF),
@@ -30,6 +31,7 @@ from starlette.responses import JSONResponse, RedirectResponse
 
 import account_context
 import auth
+import oauth
 from auth import AuthError
 
 logger = logging.getLogger("web_auth")
@@ -47,7 +49,17 @@ PUBLIC_PATHS = frozenset({
     # Assets of the login / invitation / recovery pages.
     "/static/logo.svg",
     "/static/nozoom.js",
+    # OAuth for the MCP server (#1864). /mcp itself is NOT public.
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/mcp",
+    "/.well-known/oauth-authorization-server",
+    "/oauth/register",
+    "/oauth/authorize",
+    "/oauth/token",
 })
+# No cookie is read here (the caller proves itself with a code / token), so a
+# foreign Origin header of an MCP client is harmless (#1864).
+NO_ORIGIN_CHECK = frozenset({"/oauth/register", "/oauth/token"})
 PUBLIC_PREFIXES = ("/invite/", "/recover/")
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -142,6 +154,25 @@ def _basic_credentials(headers: dict) -> tuple[str, str] | None:
         return None
     username, _, password = decoded.partition(":")
     return username, password
+
+
+def _bearer_token(headers: dict) -> str | None:
+    scheme, _, token = headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer":
+        return None
+    return token.strip() or None
+
+
+def _bearer_challenge(scope, token_sent: bool) -> JSONResponse:
+    """401 of /mcp: tells the MCP client where the OAuth metadata is."""
+    base = public_base_url(Request(scope))
+    value = (f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource'
+             f'{oauth.MCP_PATH}", scope="{oauth.SCOPE}"')
+    if token_sent:
+        value += ', error="invalid_token"'
+    response = _json(401, "unauthorized", "Unauthorized")
+    response.headers["WWW-Authenticate"] = value
+    return response
 
 
 def to_context_account(account: dict) -> account_context.Account:
@@ -245,10 +276,23 @@ class WebAuthMiddleware:
             return
 
         if is_public(path):
-            if unsafe and origin_state(headers) is False:
+            if (unsafe and path not in NO_ORIGIN_CHECK
+                    and origin_state(headers) is False):
                 await _json(403, "csrf", "Cross-origin request refused.")(scope, receive, send)
                 return
             await self.app(scope, receive, send)
+            return
+
+        # MCP: bearer token only, never cookie or Basic (so no CSRF question).
+        if path == oauth.MCP_PATH:
+            bearer = _bearer_token(headers)
+            account = None
+            if bearer:
+                account = await run_in_threadpool(oauth.resolve_access_token, bearer)
+            if account is None:
+                await _bearer_challenge(scope, bearer is not None)(scope, receive, send)
+                return
+            await self._serve(scope, receive, send, account, None)
             return
 
         request = Request(scope)
@@ -287,6 +331,12 @@ class WebAuthMiddleware:
             await _json(403, "csrf", "Cross-origin request refused.")(scope, receive, send)
             return
 
+        await self._serve(scope, receive, send, account,
+                          token if via_cookie else None)
+
+    async def _serve(self, scope, receive, send, account: dict,
+                     session_token: str | None) -> None:
+        """Run the app as the authenticated `account`."""
         ctx = to_context_account(account)
         if not os.path.exists(ctx.db_path):
             if ctx.is_owner:
@@ -299,7 +349,7 @@ class WebAuthMiddleware:
                 await run_in_threadpool(ensure_account_database, ctx)
 
         scope["bbm_account"] = account
-        scope["bbm_session_token"] = token if via_cookie else None
+        scope["bbm_session_token"] = session_token
         import database  # late: keeps this module importable without the schema
         # request_action: the AI calls of one request count as one action (#1859)
         with account_context.use(ctx), database.request_action():

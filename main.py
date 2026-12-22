@@ -219,6 +219,7 @@ try:
     from offline import LOCAL_MODE, OFFLINE_MODE
     from routes import decks, review, story, browse, imports, dictionary as dictionary_routes, tasks as tasks_routes, ai_settings as ai_settings_routes, words as words_routes
     from routes import account as account_routes
+    from routes import oauth as oauth_routes, mcp as mcp_routes
     from routes import usage as usage_routes
     from routes import onboarding as onboarding_routes
     import web_auth
@@ -588,6 +589,8 @@ try:
     app.include_router(account_routes.router)
     app.include_router(account_routes.info_router)
     app.include_router(account_routes.admin_router)
+    app.include_router(oauth_routes.router)  # OAuth for the MCP server (#1864)
+    app.include_router(mcp_routes.router)
     app.include_router(usage_routes.router)  # admin usage overview and limits (#1859)
     app.include_router(onboarding_routes.router)
     app.include_router(decks.router)

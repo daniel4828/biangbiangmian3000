@@ -34,6 +34,7 @@ Plan: `~/Documents/app-standards/android.md`.
 | `docs/architecture/browser-cache.md` | Service Worker（静态文件、TTS 音频）、IndexedDB 词表、localStorage 缓存、什么故意不缓存 | 动 Service Worker、本地缓存 |
 | `docs/architecture/dictionary.md` | AI 词典 `/dict`（流式、Repeat）、Mac 快捷窗口 `/quick` | 动词典/快捷窗口 |
 | `docs/architecture/api.md` | 全部 API 接口清单 | 加/改接口（改完同步更新它） |
+| `docs/architecture/mcp.md` | MCP 服务器 `/mcp` 与 OAuth：在 Claude / ChatGPT 聊天里学卡片（#1864） | 动 `routes/mcp.py`、`oauth.py`、`routes/oauth.py` |
 
 其他已有设计文档：`docs/multilang.md`、`docs/yaml-format.md`。
 
