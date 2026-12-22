@@ -671,19 +671,30 @@
 <!-- Options modal -->
 <div class="modal-overlay" id="modal-overlay" onclick="if(event.target===this)closeModal()">
   <div class="modal-box">
-    <div class="modal-title" id="modal-title">Deck Options</div>
+    <div class="modal-head">
+      <div class="modal-title" id="modal-title">Deck options</div>
+      <div class="modal-subtitle" id="modal-subtitle"></div>
+    </div>
 
     <div class="opt-group opt-deck opt-hint">
-      <div class="cat-tiles-hint">Scheduling (steps, intervals, daily limits) is set per category — use ⚙ on the Listening / Creating pill.</div>
+      <div class="cat-tiles-hint">Scheduling (steps, intervals, daily limits) is set per category — use the gear on the Listening / Creating pill.</div>
     </div>
 
     <div class="opt-group opt-sched">
-      <div class="opt-group-label">Preset <span class="scope-tag scope-deck">Per deck</span> <span class="scope-tag scope-shared" id="opt-preset-shared" style="display:none"></span></div>
-      <div class="opt-row" style="gap:6px">
-        <select class="opt-input" id="opt-preset-select" style="flex:1" onchange="switchPreset(this.value)"></select>
-        <button class="btn-secondary" style="padding:6px 10px" onclick="addPreset()" title="New preset">+</button>
-        <button class="btn-secondary" style="padding:6px 10px" onclick="renamePreset()" title="Rename">✏</button>
-        <button class="btn-secondary" style="padding:6px 10px;color:#e74c3c" onclick="deletePreset()" title="Delete" id="btn-delete-preset">✕</button>
+      <div class="opt-group-label">Settings preset</div>
+      <button type="button" class="preset-current" id="preset-current" aria-haspopup="listbox" aria-expanded="false" aria-controls="preset-list" onclick="togglePresetList()">
+        <span class="preset-text">
+          <span class="preset-name" id="preset-current-name"></span>
+          <span class="preset-usage" id="preset-current-usage"></span>
+        </span>
+        <span class="preset-chevron" id="preset-current-chevron"></span>
+      </button>
+      <div class="preset-list" id="preset-list" role="listbox" aria-label="Settings preset" hidden></div>
+      <div class="preset-hint" id="preset-hint" hidden></div>
+      <div class="preset-actions">
+        <button type="button" class="btn-secondary" id="btn-duplicate-preset" onclick="duplicatePreset()">Duplicate</button>
+        <button type="button" class="btn-secondary" id="btn-rename-preset" onclick="renamePreset()">Rename</button>
+        <button type="button" class="btn-secondary" id="btn-delete-preset" onclick="deletePreset()">Delete</button>
       </div>
     </div>
 
@@ -777,10 +788,6 @@
         Switching one off keeps its cards — they are just left out of queues,
         due counts and the generated story.
       </div>
-    </div>
-
-    <div class="opt-group opt-deck">
-      <div class="opt-group-label">Audio</div>
     </div>
 
     <div class="opt-group opt-sched">
