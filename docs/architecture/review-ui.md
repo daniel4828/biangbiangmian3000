@@ -97,3 +97,10 @@ removed in #1758（按钮 `#gloss-toggle-btn`、Option 键、左滑、`/api/tran
 - 页面状态全在 `_usage` 里，每个面板有自己的容器，加载时不重画整个设置页；只认最新一次请求的回答；`refreshing` 时 5 秒后自动再读一次（限额编辑器打开时不读）。
 - 堆叠条各段之和**永远不超过** `used_pct`（按人份额是估计值，超出时按比例缩小）。超过 6 个账号时小的并入 Others。百分比一律指「一个 5 小时窗口的份额」，长时间范围可以超过 100 %。
 - 样式在 `static/mobile.css` 的「#1859 AI usage」块（前缀 `.usage-`）。
+
+## 键盘高度 `--kb-offset`（#1866）
+
+- 复习底栏（Show Answer / 评分）、Undo、重播和搜索边缘标签在手机上是 `position: fixed`，`bottom` 取决于 `--kb-offset`。
+- 它只由 `_keyboardInset()`（`static/js/review.js`）计算：没有聚焦的文本框就是 0；超过屏幕高度 75% 的值直接忽略。
+- 焦点变化、回到前台、换新卡和翻面时都会重新计算。
+- 原因：iOS 有时报告错误的 viewport 高度（后台时是 0），之后又不再发 `resize` 事件，所有按钮会被推出屏幕并一直停在那里。
