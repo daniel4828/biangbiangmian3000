@@ -460,6 +460,10 @@ body.review-open.hs-review-open #hs-edge-tab { display: none !important; }
     opacity: 0; visibility: hidden; pointer-events: none;
     transition: opacity .16s ease, visibility 0s .16s;
   }
+  /* The empty dock must not ride up with the keyboard: it showed as half a bar
+     behind the composer (#1887). It stays at the screen edge, under the keyboard. */
+  body.review-open.hs-review-open #view-review .rating-row,
+  body.review-open.hs-review-open #view-review .front-actions-row { bottom: 0; }
 
 }
 @media (max-width: 599.98px) and (hover: none) {
