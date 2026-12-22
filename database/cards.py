@@ -672,6 +672,32 @@ def _count_new_introduced_today_multi(conn, deck_ids: list[int], category: str, 
     return row[0]
 
 
+def _new_done_today_bulk(deck_ids: list[int], category: str) -> dict[int, int]:
+    """{deck_id: new cards introduced today}; decks with none are absent."""
+    if not deck_ids:
+        return {}
+    today = anki_today().isoformat()
+    conn = get_db()
+    ph = ",".join("?" * len(deck_ids))
+    rows = conn.execute(
+        f"""SELECT c.deck_id, COUNT(DISTINCT c.id) AS cnt FROM cards c
+            WHERE c.deck_id IN ({ph}) AND c.category = ?
+              {ordinary_new_sql(conn)}
+              AND EXISTS (
+                SELECT 1 FROM review_log rl
+                WHERE rl.card_id = c.id AND rl.reviewed_at >= ? AND rl.reviewed_at < ?
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM review_log rl
+                WHERE rl.card_id = c.id AND rl.reviewed_at < ?
+              )
+            GROUP BY c.deck_id""",
+        list(deck_ids) + [category, *_intro_window(today)],
+    ).fetchall()
+    conn.close()
+    return {r["deck_id"]: r["cnt"] for r in rows}
+
+
 def parent_new_remaining(parent_id: int, deck_ids: list[int], category: str,
                          langs_of: dict | None = None) -> int | None:
     """New cards a parent deck still allows today for one category (#1595).
@@ -1268,12 +1294,15 @@ def _new_order_key(order: str, today: str):
     return lambda c: hashlib.sha1(f"{today}:{c['id']}".encode()).hexdigest()
 
 
-def reorder_new_cards(cards: list, langs_of: dict) -> list:
+def reorder_new_cards(cards: list, langs_of: dict,
+                      overrides: dict | None = None) -> list:
     """Reorder the new cards of every (lang, category) that has an override,
     each group within the slots its own cards already hold. Other cards and
-    groups keep their place. Never raises (falls back to the input order)."""
+    groups keep their place. Never raises (falls back to the input order).
+    overrides: pre-loaded _load_new_order_overrides() for batched callers."""
     try:
-        overrides = _load_new_order_overrides()
+        if overrides is None:
+            overrides = _load_new_order_overrides()
         if not overrides:
             return cards
         today = anki_today().isoformat()
@@ -1357,7 +1386,8 @@ def _strip_mix_tags(cards: list) -> None:
 
 def get_due_cards(deck_id: int, category: str, *, sibling_suppression: bool = False,
                    _preset: dict | None = None, _new_done_today: int | None = None,
-                   _cat_override: bool = True) -> list[dict]:
+                   _cat_override: bool = True,
+                   _new_order_overrides: dict | None = None) -> list[dict]:
     """All due cards for a category, ordered per preset display-order settings.
 
     _preset / _new_done_today let callers that already batch-fetched these values
@@ -1442,7 +1472,8 @@ def get_due_cards(deck_id: int, category: str, *, sibling_suppression: bool = Fa
         random.shuffle(new_cards_raw)
     # else: card_type_gathered / gathered → keep gather order
     # Per-category override (#1713) wins over the preset's gather order.
-    new_cards_raw = reorder_new_cards(new_cards_raw, deck_langs([deck_id], conn))
+    new_cards_raw = reorder_new_cards(new_cards_raw, deck_langs([deck_id], conn),
+                                      _new_order_overrides)
 
     new_cards = limit_new_cards(new_cards_raw, new_remaining)
 
@@ -2132,14 +2163,58 @@ def _drop_outranked_siblings(cards: list[dict], langs_of: dict, conn) -> list[di
     return [c for c in cards if c["id"] not in drop] if drop else cards
 
 
+def _leaves_with_due_cards(leaf_pairs: list) -> list[tuple[int, str]]:
+    """The leaf_pairs that have at least one due card, in their original order.
+    One query; the WHERE clause must match get_due_cards()."""
+    if not leaf_pairs:
+        return []
+    today = anki_today().isoformat()
+    ids = list({d for d, _ in leaf_pairs})
+    ph = ",".join("?" * len(ids))
+    conn = get_db()
+    rows = conn.execute(
+        f"""SELECT DISTINCT c.deck_id, c.category FROM cards c
+            WHERE c.deck_id IN ({ph})
+              AND c.state != 'suspended'
+              AND c.deleted_at IS NULL
+              AND (c.buried_until IS NULL OR c.buried_until < ?)
+              AND (
+                (c.state IN ('learning', 'relearn') AND {_learning_due_today_sql()})
+                OR (c.state = 'review' AND c.due <= ?)
+                OR (c.state = 'new' AND c.due <= ?)
+              )""",
+        ids + [today, _tomorrow_cutoff(), today, today, today],
+    ).fetchall()
+    conn.close()
+    due = {(r["deck_id"], r["category"]) for r in rows}
+    return [p for p in leaf_pairs if p in due]
+
+
 def _any_cat_selection(root_deck_id: int, leaf_pairs: list) -> list[dict]:
     """Which cards an all-categories session serves (unordered): every leaf's
     due cards, the new-card caps, and one card per sibling group. Shared by
     get_due_cards_any_cat() and count_due_any_cat() so header and queue agree."""
+    # Only visit leaves with due cards (hundreds of dated leaves are empty). The
+    # caps below still use all leaf_pairs: an empty leaf may have introduced new
+    # cards today. Passing _preset skips the per-leaf language cap, which gives
+    # the same result because that cap is applied across leaves below.
+    due_pairs = _leaves_with_due_cards(leaf_pairs)
+    presets, done = {}, {}
+    for cat in {cat for _, cat in due_pairs}:
+        ids = [d for d, c in due_pairs if c == cat]
+        presets[cat] = _get_presets_bulk(ids, cat)
+        done[cat] = _new_done_today_bulk(ids, cat)
+    order_overrides = _load_new_order_overrides()
     all_cards = []
-    for deck_id, cat in leaf_pairs:
+    for deck_id, cat in due_pairs:
         # Per-category overrides are ignored in an all-categories session (#1698)
-        all_cards.extend(get_due_cards(deck_id, cat, _cat_override=False))
+        all_cards.extend(get_due_cards(
+            deck_id, cat,
+            _preset=presets[cat].get(deck_id),
+            _new_done_today=done[cat].get(deck_id, 0),
+            _cat_override=False,
+            _new_order_overrides=order_overrides,
+        ))
     if not all_cards:
         return []
     # Each leaf's get_due_cards() tags its cards with its OWN preset's queue mix.
@@ -2423,28 +2498,8 @@ def get_due_cards_multi(deck_ids: list[int], category: str, *, root_deck_id: int
     # 111-leaf aggregate deck that's 300+ queries just for these inputs).
     presets_by_cat = _get_presets_bulk(deck_ids, category)
     presets_base = _get_presets_bulk(deck_ids, None)
-    new_today_map: dict[int, int] = {}
-    if deck_ids:
-        today = anki_today().isoformat()
-        conn = get_db()
-        ph = ",".join("?" * len(deck_ids))
-        rows = conn.execute(
-            f"""SELECT c.deck_id, COUNT(DISTINCT c.id) AS cnt FROM cards c
-                WHERE c.deck_id IN ({ph}) AND c.category = ?
-                  {ordinary_new_sql(conn)}
-                  AND EXISTS (
-                    SELECT 1 FROM review_log rl
-                    WHERE rl.card_id = c.id AND rl.reviewed_at >= ? AND rl.reviewed_at < ?
-                  )
-                  AND NOT EXISTS (
-                    SELECT 1 FROM review_log rl
-                    WHERE rl.card_id = c.id AND rl.reviewed_at < ?
-                  )
-                GROUP BY c.deck_id""",
-            deck_ids + [category, *_intro_window(today)],
-        ).fetchall()
-        new_today_map = {r["deck_id"]: r["cnt"] for r in rows}
-        conn.close()
+    new_today_map = _new_done_today_bulk(deck_ids, category)
+    order_overrides = _load_new_order_overrides()
 
     all_cards = []
     for deck_id in deck_ids:
@@ -2453,6 +2508,7 @@ def get_due_cards_multi(deck_ids: list[int], category: str, *, root_deck_id: int
             _preset=presets_by_cat.get(deck_id),
             _new_done_today=new_today_map.get(deck_id, 0),
             _cat_override=False,  # resolved once below for the whole group
+            _new_order_overrides=order_overrides,
         ))
 
     # Each deck may have its own learned_interval; a review card below its deck's

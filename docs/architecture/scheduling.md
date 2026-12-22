@@ -109,7 +109,7 @@ FSRS 用毕业评分播种初始 stability/difficulty：默认权重下 **Good �
 - 排序键 `sibling_rank()`：① learning/relearn 永远优先（学习步骤里的卡不被挤走）② 语言的类别顺序 ③ review 先于 new ④ 卡片 id。**类别顺序压过 review/new**：新的 creating 卡也会挤走到期的 listening 复习卡
 - 用到的地方：`_get_virtually_buried_word_ids`（故事词表）、`count_due_deduped`（父牌组角标）、`get_due_cards_any_cat` 里的 `_drop_outranked_siblings`（All/语言行混合会话只给赢的那张；只丢赢家预设真会埋的状态，保留 #1395 不规则动词例外）、`daily_target` 的可用估计
 - 单类别会话（点 L/R/C 胶囊）不变：先复习哪张就埋其它的。别把它和牌组的 `category_order`（会话内显示顺序）混为一谈
-- 复习顶栏左边三个数永远是整个牌组去重后的剩余数（#1867）：单类别会话的接口在 `counts.total` 里返回（类别叶子牌组按父牌组算；顶层 `new/learning/review` 仍是当前会话的数）。`count_due_deduped(leaf_pairs, new_ids)` 先限额后去重——超出新卡上限、今天不出现的新卡不能挤掉同词的到期卡。新卡 ID 来自只计数、从不发卡的队列 `("any_cat_total", 牌组, lang)`
+- 复习顶栏：混合会话显示总数 + 各类别；单类别会话（C/L 胶囊）只显示该类别的符号和它的三个数，不显示整个牌组总数和另一类别（#1874）。`count_due_deduped(leaf_pairs, new_ids)` 先限额后去重——超出新卡上限、今天不出现的新卡不能挤掉同词的到期卡（#1867）。选卡只访问有到期卡的叶子，预设/新卡数批量取
 - 测试 `tests/test_sibling_priority.py`
 
 ## 每日 50 张卡自动补充（#1281）

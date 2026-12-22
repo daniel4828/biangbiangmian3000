@@ -65,7 +65,7 @@ GET  /api/trash ；POST /api/trash/{deck_id}/restore
 DELETE /api/trash/{deck_id} ；DELETE /api/trash      → 永久删除 / 清空
 
 # 复习（均支持可选 ?lang= 过滤/隔离队列）
-GET  /api/today/{deck_id}/{category}                 → {card, counts}；counts.total = 整个牌组去重后的剩余数（顶栏左侧，#1867）
+GET  /api/today/{deck_id}/{category}                 → {card, counts}
 GET  /api/today-mixed/{deck_id}                      → 混合复习模式
 GET  /api/today-unfinished ；/api/today-unfinished-decks
 POST /api/review                                     → {card_id, rating, user_response?, op_id?, card_version?, client_session?} → {next_card, counts, transition, conj, conj_error?, replayed?}

@@ -285,7 +285,7 @@ def get_today(deck_id: int, category: str, lang: str | None = None):
     else:
         counts = database.count_due_multi(ids, category, root_deck_id=deck_id)
 
-    _attach_deck_counts(counts, deck_id, lang)
+    _attach_by_cat(counts, deck_id, lang)
     return {"card": card, "counts": counts}
 
 
@@ -311,25 +311,15 @@ def _any_cat_counts(root_deck_id: int, lang: str | None, key: tuple | None) -> d
 
 
 def _counts_scope(deck_id: int) -> int:
-    """Deck whose totals the header shows: a category leaf counts as its parent."""
+    """Deck whose per-category counts are sent: a category leaf counts as its parent."""
     if database.get_deck(deck_id)["category"] is None:
         return deck_id
     return database.get_parent_deck_id(deck_id) or deck_id
 
 
-def _attach_deck_counts(counts: dict, deck_id: int, lang: str | None) -> None:
-    """Add the whole-deck numbers to a single-category session's counts (#1867)."""
-    scope = _counts_scope(deck_id)
-    counts["by_cat"] = database.count_due_by_category(scope, lang=lang)
-    # Own key: this queue is only used for counting and never serves cards. The
-    # first build takes 1-2 s, then it is cached (#1738); new cards rated since
-    # are dropped by count_due_any_cat(), which checks their state in the DB.
-    today = database.anki_today().isoformat()
-    now = datetime.now().isoformat(timespec="seconds")
-    new_ids = _queue_mgr.ensure_new_ids(
-        ("any_cat_total", scope, lang),
-        lambda: database.get_due_cards_any_cat(scope, lang=lang), today, now)
-    counts["total"] = database.count_due_any_cat(scope, lang=lang, new_ids=new_ids)
+def _attach_by_cat(counts: dict, deck_id: int, lang: str | None) -> None:
+    """Add the per-category numbers to a single-category session's counts."""
+    counts["by_cat"] = database.count_due_by_category(_counts_scope(deck_id), lang=lang)
 
 
 @router.get("/api/today-mixed/{deck_id}")
@@ -372,10 +362,10 @@ def _advance(card_id: int, deck_id: int, cat: str, *, root_deck_id: int | None,
         counts["by_cat"] = database.count_due_by_category(root_deck_id, lang=lang)
     elif parent_deck_id:
         counts = database.count_due_multi(ids, cat, root_deck_id=parent_deck_id)
-        _attach_deck_counts(counts, parent_deck_id, lang)
+        _attach_by_cat(counts, parent_deck_id, lang)
     else:
         counts = database.count_due(deck_id, cat)
-        _attach_deck_counts(counts, deck_id, lang)
+        _attach_by_cat(counts, deck_id, lang)
     return next_card, counts
 
 
@@ -779,13 +769,13 @@ def requeue_card(card_id: int, root_deck_id: int | None = None,
         _queue_mgr.soft_requeue(key, card_id, due)
         next_card = _next_card_from_queue(key, build_fn)
         counts = database.count_due_multi(ids, cat, root_deck_id=parent_deck_id)
-        _attach_deck_counts(counts, parent_deck_id, lang)
+        _attach_by_cat(counts, parent_deck_id, lang)
     else:
         key, build_fn = _key_and_build(deck_id=deck_id, category=cat, lang=lang)
         _queue_mgr.soft_requeue(key, card_id, due)
         next_card = _next_card_from_queue(key, build_fn)
         counts = database.count_due(deck_id, cat)
-        _attach_deck_counts(counts, deck_id, lang)
+        _attach_by_cat(counts, deck_id, lang)
 
     logger.info("requeue  card=#%d cat=%s → re-show at %s (no scheduling change)",
                 card_id, cat, due)
@@ -874,10 +864,10 @@ def undo_review(client_session: str | None = None):
     elif parent_deck_id:
         ids    = leaf_ids(parent_deck_id, cat, lang=lang)
         counts = database.count_due_multi(ids, cat, root_deck_id=parent_deck_id)
-        _attach_deck_counts(counts, parent_deck_id, lang)
+        _attach_by_cat(counts, parent_deck_id, lang)
     else:
         counts = database.count_due(deck_id, cat)
-        _attach_deck_counts(counts, deck_id, lang)
+        _attach_by_cat(counts, deck_id, lang)
 
     logger.info("undo review for card #%s, restored state=%s (stack_size=%d)",
                 restored.get("id"), restored["state"], remaining)

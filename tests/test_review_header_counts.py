@@ -1,7 +1,7 @@
-"""#1867: the three big header numbers are the whole deck's deduplicated
-remaining cards, also in a single-category session.
+"""#1874: a single-category session's header numbers cover only that category
+(the API sends no whole-deck total); the per-category numbers stay in by_cat.
 
-And count_due_deduped() applies the new caps before the word dedup, so a
+#1867: count_due_deduped() applies the new caps before the word dedup, so a
 creating card over the cap (not shown today) no longer hides the same word's
 due listening card.
 """
@@ -62,15 +62,14 @@ def _listening_reviews_and_creating_new():
     return root, leaves
 
 
-def test_single_category_session_reports_whole_deck_totals():
+def test_single_category_session_reports_only_its_category():
     root, _ = _listening_reviews_and_creating_new()
     client = TestClient(main.app)
 
     data = client.get(f"/api/today/{root}/creating").json()
     counts = data["counts"]
     assert (counts["new"], counts["review"]) == (2, 0)   # this session only
-    assert counts["total"]["review"] == 3
-    assert counts["total"]["new"] == 2
+    assert "total" not in counts
     assert counts["by_cat"]["listening"]["review"] == 3
     assert counts["by_cat"]["creating"]["new"] == 2
 
@@ -78,14 +77,14 @@ def test_single_category_session_reports_whole_deck_totals():
         "card_id": data["card"]["id"], "rating": 3, "parent_deck_id": root})
     assert r.status_code == 200, r.text
     counts = r.json()["counts"]
-    assert counts["total"]["review"] == 3
-    assert counts["total"]["new"] == 1
+    assert (counts["new"], counts["review"]) == (1, 0)
+    assert "total" not in counts
 
     r = client.post("/api/review/undo")
     assert r.status_code == 200, r.text
     counts = r.json()["counts"]
-    assert counts["total"]["review"] == 3
-    assert counts["total"]["new"] == 2
+    assert (counts["new"], counts["review"]) == (2, 0)
+    assert "total" not in counts
     assert counts["by_cat"]["listening"]["review"] == 3
     assert counts["by_cat"]["creating"]["new"] == 2
 
@@ -105,6 +104,52 @@ def test_capped_new_card_does_not_hide_due_sibling():
     assert (counts["new"], counts["review"]) == (1, 2)
 
 
+def _dated_leaves(root, name):
+    deck = database.get_or_create_deck(name, parent_id=root)
+    return database.get_or_create_category_decks(deck, name)
+
+
+def test_selection_only_visits_leaves_with_due_cards(monkeypatch):
+    root = database.get_or_create_deck("All")
+    decks = [_dated_leaves(root, f"Daily {i:02d} · test") for i in range(30)]
+    expected_ids, expected_leaves = set(), set()
+    for i, word, category, state in (
+            (3, "一", "listening", "review"), (3, "二", "creating", "new"),
+            (17, "三", "creating", "new"), (17, "四", "listening", "review")):
+        expected_ids.add(_card(_word(word), category, decks[i], state))
+        expected_leaves.add((decks[i][category], category))
+
+    calls = []
+    real = database.cards.get_due_cards
+
+    def counting(deck_id, category, **kwargs):
+        calls.append((deck_id, category))
+        return real(deck_id, category, **kwargs)
+
+    monkeypatch.setattr(database.cards, "get_due_cards", counting)
+    cards = database.get_due_cards_any_cat(root, lang="zh")
+
+    assert sorted(calls) == sorted(expected_leaves)
+    assert {c["id"] for c in cards} == expected_ids
+
+
+def test_root_cap_counts_new_cards_of_emptied_leaf():
+    _sql("UPDATE deck_presets SET new_per_day=2")
+    root = database.get_or_create_deck("All")
+    first = _dated_leaves(root, "Daily A · test")
+    second = _dated_leaves(root, "Daily B · test")
+    done = _card(_word("一"), "creating", first, "new")
+    client = TestClient(main.app)
+    r = client.post("/api/review", params={"card_id": done, "rating": 4})
+    assert r.status_code == 200, r.text
+    for word in ("二", "三", "四"):
+        _card(_word(word), "creating", second, "new")
+
+    cards = database.get_due_cards_any_cat(root, lang="zh")
+
+    assert [c["state"] for c in cards] == ["new"]
+
+
 def test_category_leaf_deck_shows_both_categories():
     _, leaves = _listening_reviews_and_creating_new()
     leaf = leaves["creating"]
@@ -117,5 +162,5 @@ def test_category_leaf_deck_shows_both_categories():
     for counts, new_left in ((data["counts"], 2), (r.json()["counts"], 1)):
         assert counts["by_cat"]["listening"]["review"] == 3
         assert counts["by_cat"]["creating"]["new"] == new_left
-        assert counts["total"]["review"] == 3
-        assert counts["total"]["new"] == new_left
+        assert (counts["new"], counts["review"]) == (new_left, 0)
+        assert "total" not in counts
