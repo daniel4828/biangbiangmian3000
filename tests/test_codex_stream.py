@@ -13,6 +13,15 @@ import database
 MSGS = [{"role": "user", "content": "Hallo Welt"}]
 
 
+@pytest.fixture(autouse=True)
+def no_warming(monkeypatch):
+    """#1882: keine echten Vorwärm-Threads, keine Reste einer Reserve."""
+    monkeypatch.setattr(codex_sub, "prewarm", lambda model: None)
+    codex_sub._spares.clear()
+    yield
+    codex_sub._spares.clear()
+
+
 class _FakeStdin:
     def __init__(self):
         self.lines = []
@@ -113,7 +122,7 @@ def test_stream_ok(popen):
     assert turn["threadId"] == "T1"
     assert "Hallo Welt" in turn["input"][0]["text"]
     assert turn["effort"] == "low"
-    assert "serviceTier" not in turn
+    assert turn["serviceTier"] is None
     assert "capabilities" not in sent[0]["params"]
     assert proc.killed and proc.stdin.closed
 

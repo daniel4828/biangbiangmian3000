@@ -181,6 +181,7 @@ POLICY: dict[str, str] = {
     "/api/dict/chat": MEMBER,
     "/api/dict/chat-stream": MEMBER,
     "/api/dict/lookup-stream": MEMBER,
+    "/api/dict/warm": MEMBER,
     "/api/quick-chats": MEMBER,
     "/api/quick-chats/{chat_id}": MEMBER,
     "/api/dict/history": MEMBER,

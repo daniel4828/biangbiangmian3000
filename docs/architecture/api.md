@@ -132,6 +132,7 @@ POST   /api/dict/lookup                              → body {query, lang?='zh'
                                                        replace_id（#777，Repeat 按钮）→ 覆盖该行而非新增；行不存在 → 404；失败时旧答案不动
 POST   /api/dict/lookup-stream                       → 同上 body，流式（#1381）：text/event-stream，事件 {type:"delta",text} … 最后 {type:"done",record}（record 同 /lookup 返回）或 {type:"error",detail}
                                                        开流前的校验失败（空 query / 非法 lang / AI 关闭 / replace_id 不存在）仍是普通 HTTP 400/404；流内失败只发 error 事件且**不写库**
+POST   /api/dict/warm                                → #1882：词典输入框获得焦点时预热 Codex，返回 {warming: bool}，不花 AI 调用
 GET    /api/dict/history[?q=&limit=]                 → 历史列表（不含 result_json；q 对 query/headline 做 LIKE）
 GET    /api/dict/history/{id} ；DELETE /api/dict/history/{id}  → 单条 / 删除；不存在均 404（不假装成功）
 POST   /api/dict/chat                                → 无状态词典聊天（#1510）：body {messages:[{role,content}], lang, model?}（只保留最后 20 条，最后一条必须是非空 user，否则 400）

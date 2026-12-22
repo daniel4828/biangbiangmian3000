@@ -635,6 +635,7 @@
   function focusInput() {
     inputEl.focus();
     inputEl.select();
+    dictWarm();  // #1882: intern auf einmal pro Minute gedrosselt
   }
   window.quickFocus = focusInput;
   // #1744: Mac app sets the background opacity (menu „Transparenz…“), 0–1.

@@ -36,6 +36,20 @@ async function api(method, path, body) {
   return r.json();
 }
 
+// #1882: Codex fürs Wörterbuch vorwärmen, sobald ein Eingabefeld den Fokus bekommt (höchstens einmal pro Minute).
+let _dictWarmAt = 0;
+function dictWarm() {
+  const now = Date.now();
+  if (now - _dictWarmAt < 60000) return;
+  _dictWarmAt = now;
+  fetch('/api/dict/warm', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+}
+// ?.: die Node-Tests laden shared.js mit einem leeren document-Stub.
+document.addEventListener?.('focusin', e => {
+  const t = e.target;
+  if (t && t.matches && t.matches('#header-search-input, #ask-input, textarea#query, textarea#input')) dictWarm();
+});
+
 // The one way to add a word anywhere in the app (#643): the full DeepSeek
 // pipeline behind /api/add-word-ai, which writes a complete de-zh-bot entry
 // (examples, character breakdown, measure words, synonyms, etymology) through

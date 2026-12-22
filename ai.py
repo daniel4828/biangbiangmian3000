@@ -271,6 +271,20 @@ def _codex_fast_kwargs(model: str, purpose: str, thinking: bool) -> dict:
     return {"fast": True, "effort": _gpt_reasoning_effort(model, False), "isolated": True}
 
 
+def prewarm_dictionary(model: str | None = None) -> bool:
+    """#1882: hält einen vorgestarteten Codex-Thread fürs Wörterbuch bereit. Nie Ausnahme."""
+    try:
+        use_model = limits.effective_model(dictionary_model(model))
+        if not (use_model.startswith("gpt-") and gpt_backend() == "subscription"
+                and codex_sub.codex_bin()):
+            return False
+        codex_sub.prewarm(use_model)
+        return True
+    except Exception:  # noqa: BLE001 — warming is best effort
+        logger.exception("prewarm_dictionary failed")
+        return False
+
+
 def _call_codex(model: str, messages: list, max_tokens: int, purpose: str,
                 thinking: bool = False) -> "str | None":
     """GPT über das Codex-Abo (#1582). None = nicht zuständig oder fehlgeschlagen

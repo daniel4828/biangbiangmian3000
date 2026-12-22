@@ -51,6 +51,14 @@ def _row_to_result(row: dict) -> dict:
     }
 
 
+@router.post("/api/dict/warm")
+def warm():
+    """#1882: Eingabefeld des Wörterbuchs hat den Fokus -> Codex vorwärmen. Kostet keinen AI-Aufruf."""
+    if ai_disabled():
+        return {"warming": False}
+    return {"warming": ai.prewarm_dictionary()}
+
+
 @router.post("/api/dict/lookup")
 def lookup(body: DictLookupRequest):
     query = _validate_request(body)
