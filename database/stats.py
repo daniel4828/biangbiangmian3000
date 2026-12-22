@@ -206,6 +206,17 @@ def action_context(label: str):
         _ACTION_CTX.reset(token)
 
 
+@contextmanager
+def request_action():
+    """Group all AI calls of one HTTP request into one action (#1859). It has no
+    label; a nested action_context() overrides it."""
+    token = _ACTION_CTX.set((uuid.uuid4().hex, None))
+    try:
+        yield
+    finally:
+        _ACTION_CTX.reset(token)
+
+
 # Prompts/responses are stored for the cost-modal Prompt/Response buttons but
 # must not bloat api_call_log indefinitely — truncate here, in the single place
 # every log_api_call() caller funnels through, rather than trusting each call
@@ -278,6 +289,24 @@ def get_api_cost_since(since_utc: str) -> float:
         cost = _row_cost(r)
         total += _UNKNOWN_MODEL_CALL_COST_USD if cost is None else cost
     return total
+
+
+def get_api_usage_rows(since_utc: str) -> list[dict]:
+    """This account's api_call_log rows with called_at >= since_utc, newest
+    first, each with its "cost" (None if the model is unpriced). Used by the
+    admin usage overview, so it NEVER selects prompt or response: those hold
+    learning content."""
+    conn = get_db()
+    rows = [dict(r) for r in conn.execute(
+        """SELECT id, called_at, model, input_tokens, output_tokens,
+                  COALESCE(cached_input_tokens, 0) AS cached_input_tokens,
+                  purpose, action_id, action_label
+           FROM api_call_log WHERE called_at >= ?
+           ORDER BY called_at DESC, id DESC""", (since_utc,)).fetchall()]
+    conn.close()
+    for r in rows:
+        r["cost"] = _row_cost(r)
+    return rows
 
 
 _TTS_USAGE_PREFIX = "tts_new_chars_"
@@ -383,7 +412,7 @@ def get_api_costs(limit: int = 100) -> dict:
 
         if r["action_id"] is not None:
             key = r["action_id"]
-            label = r["action_label"] or r["purpose"]
+            label = r["action_label"]  # None (request_action): filled after the loop
             approx = False
             legacy_key = legacy_last = None  # a real action breaks any open cluster
         else:
@@ -426,15 +455,16 @@ def get_api_costs(limit: int = 100) -> dict:
     for a in actions.values():
         if a["total_cost"] is not None:
             a["total_cost"] = round(a["total_cost"], 6)
-        # Legacy clusters have no stored label — name them by dominant purpose so
-        # the row reads e.g. "briefing · legacy" instead of a bare synthetic key.
+        # Legacy clusters and unlabeled request actions have no stored label —
+        # name them by dominant purpose; only the former get " · legacy", e.g.
+        # "briefing · legacy" instead of a bare synthetic key.
         # Ignore auxiliary steps (comma-fix, fact-check, repair) when picking the
         # label so it reflects the primary action, not a cleanup pass tied 1:1 with it.
         if a["label"] is None:
             purposes = [c["purpose"] for c in a["calls"]]
             primary = [p for p in purposes if p not in _AUX_PURPOSES] or purposes
             dominant = max(set(primary), key=primary.count)
-            a["label"] = f"{dominant} · legacy"
+            a["label"] = f"{dominant} · legacy" if a["approx"] else dominant
 
     # rows (and thus order) are already called_at DESC, and an action's
     # started_at is its earliest call — sort actions by that so the most

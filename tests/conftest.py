@@ -21,6 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 # Must be set before database.core is imported: it reads DB_PATH at import time.
 _FALLBACK_DB = os.path.join(tempfile.mkdtemp(prefix="biangbiangmian3000-tests-"), "fallback.db")
 os.environ["DB_PATH"] = _FALLBACK_DB
+# Same net for the control database (#1859): multi-user limit checks read it.
+os.environ["ACCOUNTS_DB"] = os.path.join(os.path.dirname(_FALLBACK_DB), "accounts.db")
 
 # DISABLE_AI is deliberately NOT set here: routes.utils reads it at import time,
 # and tests like test_api's story suite mock the AI layer and assert it was

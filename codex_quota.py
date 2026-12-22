@@ -3,7 +3,8 @@ share on request (#1748, T66, D14).
 
 Everything runs over the owner's ChatGPT/Codex subscription. A NON-OWNER account
 of a multi-user installation may use at most a share of the subscription's
-5-hour window per day (MEMBER_CODEX_DAILY_PCT, default 10 %). When it is used up
+5-hour window per day (usage_limits.py: the value set in the UI, else
+MEMBER_CODEX_DAILY_PCT, default 10 %). When it is used up
 the member can ask the owner for more (a request, answered in the app or through
 the Matrix bridge, matrix_bridge.py); an approval adds MEMBER_CODEX_GRANT_PCT
 (default 10 %) for that day. The owner and single-user mode are unlimited.
@@ -41,6 +42,7 @@ import uuid
 import account_context
 import codex_sub
 import limits
+import usage_limits
 from database import accounts as accounts_db
 
 logger = logging.getLogger(__name__)
@@ -60,8 +62,10 @@ SETTING_MEMBERS_USE_SUBSCRIPTION = "members_use_subscription"
 KEY_TOKENS_PER_PERCENT = "codex_tokens_per_percent"
 KEY_COUNTER = "codex_tokens_since_snapshot"
 KEY_SNAPSHOT = "codex_snapshot"
+KEY_RATE_LIMITS = "codex_rate_limits"  # latest state for the usage overview (#1859)
 
 _cal_lock = threading.Lock()
+_state_lock = threading.Lock()
 _read_lock = threading.Lock()
 _last_read = float("-inf")  # time.monotonic() of the last scheduled read
 
@@ -70,8 +74,14 @@ _last_read = float("-inf")  # time.monotonic() of the last scheduled read
 # Policy
 # ---------------------------------------------------------------------------
 
-def daily_pct() -> float:
+def env_daily_pct() -> float:
+    """Fallback from the environment / code, without the UI limits."""
     return limits._env_number("MEMBER_CODEX_DAILY_PCT", DEFAULT_DAILY_PCT, float)
+
+
+def daily_pct(account_id: str | None = None) -> float:
+    """Daily share of the account; None: the default for all members."""
+    return usage_limits.resolve("codex_pct", account_id, env_daily_pct())
 
 
 def grant_pct() -> float:
@@ -112,6 +122,12 @@ def weighted_tokens(usage: dict) -> float:
     return max(0, inp - cached) + CACHED_WEIGHT * cached + max(0, out)
 
 
+def call_pct(usage: dict, factor: float | None = None) -> float:
+    """Percent of the 5-hour window one call used; pass `factor`
+    (tokens_per_percent()) when calling this in a loop."""
+    return weighted_tokens(usage) / (factor or tokens_per_percent())
+
+
 # ---------------------------------------------------------------------------
 # Owner switch
 # ---------------------------------------------------------------------------
@@ -149,7 +165,7 @@ def share_pct(account_id: str, day: str | None = None) -> float:
 
 def allowed_pct(account_id: str, day: str | None = None) -> float:
     day = day or limits.today_key()
-    return daily_pct() + accounts_db.sum_quota_grants(account_id, day)
+    return daily_pct(account_id) + accounts_db.sum_quota_grants(account_id, day)
 
 
 def check_quota() -> None:
@@ -240,6 +256,10 @@ def note_rate_limits(params) -> float | None:
     tokens_per_percent if it changed, else None. Never raises: this runs inside
     a Codex stream and must not break it (failures are logged)."""
     try:
+        _store_rate_limits(params)
+    except Exception:  # noqa: BLE001 - must not break the calibration below
+        logger.exception("could not store the Codex rate-limit state")
+    try:
         rl = params.get("rateLimits") if isinstance(params, dict) else None
         primary = rl.get("primary") if isinstance(rl, dict) else None
         if not isinstance(primary, dict):
@@ -253,6 +273,68 @@ def note_rate_limits(params) -> float | None:
     except Exception:  # noqa: BLE001
         logger.exception("could not process a Codex rate-limit snapshot")
         return None
+
+
+def _load_rate_limits() -> dict | None:
+    raw = accounts_db.get_control_setting(KEY_RATE_LIMITS)
+    if not raw:
+        return None
+    try:
+        state = json.loads(raw)
+    except ValueError:
+        logger.warning("control setting %s is not valid JSON - ignored", KEY_RATE_LIMITS)
+        return None
+    return state if isinstance(state, dict) else None
+
+
+def _merge_window(new, old) -> dict | None:
+    """One window of the stored state: a sparse update keeps the previous value
+    of every field it does not carry."""
+    old = old if isinstance(old, dict) else None
+    if not isinstance(new, dict):
+        return old
+    merged = dict(old or {"used": None, "resets_at": None, "window_mins": None})
+    if merged.get("resets_at") is not None and merged["resets_at"] <= time.time():
+        merged["resets_at"] = None  # that window has ended: the new value belongs to the next one
+    for source, target in (("usedPercent", "used"), ("resetsAt", "resets_at"),
+                           ("windowDurationMins", "window_mins")):
+        value = new.get(source)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            merged[target] = value
+    return merged if merged["used"] is not None else old
+
+
+def _store_rate_limits(params) -> None:
+    rl = params.get("rateLimits") if isinstance(params, dict) else None
+    if not isinstance(rl, dict):
+        return
+    with _state_lock:
+        old = _load_rate_limits() or {}
+        primary = _merge_window(rl.get("primary"), old.get("primary"))
+        secondary = _merge_window(rl.get("secondary"), old.get("secondary"))
+        if primary is None and secondary is None:
+            return
+        accounts_db.set_control_setting(KEY_RATE_LIMITS, json.dumps(
+            {"at": int(time.time()), "primary": primary, "secondary": secondary}))
+
+
+def rate_limit_state(now: float | None = None) -> dict | None:
+    """The last reported state of the subscription's windows, or None. A window
+    whose reset time has passed is returned as used 0 with "expired": true."""
+    state = _load_rate_limits()
+    if state is None:
+        return None
+    now = time.time() if now is None else now
+    result = {"at": state.get("at"), "primary": None, "secondary": None}
+    for name in ("primary", "secondary"):
+        window = state.get(name)
+        if not isinstance(window, dict):
+            continue
+        expired = window.get("resets_at") is not None and window["resets_at"] <= now
+        result[name] = {**window, "expired": expired}
+        if expired:
+            result[name].update(used=0.0, resets_at=None)
+    return result
 
 
 def _calibrate(used: float, resets) -> float | None:

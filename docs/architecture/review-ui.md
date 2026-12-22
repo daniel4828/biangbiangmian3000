@@ -90,3 +90,10 @@ removed in #1758（按钮 `#gloss-toggle-btn`、Option 键、左滑、`/api/tran
 - 从别的页搬走的：Review 页不再有每日目标/同词卡优先级（只留一行指向 Languages 的提示）；Cards 页不再有 Hint stages；Stories 页不再有 Kontextsummary。Hint stages 的函数（`review.js`）带可选 `lang` 参数，默认 `activeLang()`。
 - **全部自动保存，没有 Save 按钮**：设置页的输入在 `onchange` 时保存（日界线、动词槽位权重、Ask AI 提示词（失焦保存）、早晨预生成）。牌组选项弹窗（`tools.js`）：弹窗内 `opt-*` 控件的 `change`（立即）/`input`（600ms 防抖）触发 `_scheduleOptionsSave`；`_collectOptionsJob()` 同步快照所有字段（`closeModal()` 会清空 `opt*` 全局，而保存可能还在跑），`_sendOptionsJob(job)` 只读快照、按顺序发送；`closeModal()`、`switchPreset()`、`setDefaultPreset()` 先 `_flushOptionsSave()`，没有改动就不写。预设下拉（`#opt-preset-select`）不触发保存，它自己走 `switchPreset`。关闭弹窗后若保存过才刷新牌组树。
 - **窄屏（<1000px）没有顶栏**（`mobile.css`，`body.has-tabbar:not(.review-open) header`）：header 只剩浮动控件（搜索、任务指示、同步）。原来 ☰ 打开的 More 菜单项现在列在设置首页底部（`.settings-more`，只在窄屏显示）。复习中的紧凑顶栏不变。头部语言标签（`#header-lang-tabs`）已删除，`_renderHeaderLangTabs()` 只剩 `_applyLangTheme()`。
+
+## AI 用量页（#1859）
+
+- 设置里的 **AI usage** 页（`static/js/usage.js`，仅管理员；侧边菜单也有入口，People 页的「AI share today」面板下有链接）。数据来自 `GET /api/admin/usage?range=window|today|7d|30d[&account=]`；限额用 `PUT /api/admin/usage-limits/default|<id>`（只有所有者，空 = 默认）。
+- 页面状态全在 `_usage` 里，每个面板有自己的容器，加载时不重画整个设置页；只认最新一次请求的回答；`refreshing` 时 5 秒后自动再读一次（限额编辑器打开时不读）。
+- 堆叠条各段之和**永远不超过** `used_pct`（按人份额是估计值，超出时按比例缩小）。超过 6 个账号时小的并入 Others。百分比一律指「一个 5 小时窗口的份额」，长时间范围可以超过 100 %。
+- 样式在 `static/mobile.css` 的「#1859 AI usage」块（前缀 `.usage-`）。

@@ -16,6 +16,8 @@
 ├── account_state.py       # 按账号隔离的进程内注册表（T40）：ScopedDict / ScopedSet
 ├── route_policy.py        # 每条 HTTP 路由的访问类别（T41）：public / member / owner / admin，唯一事实来源，`tests/test_route_authorization.py` 校验
 ├── limits.py              # 每账号费用上限（T43）：每日 AI 预算与每日新合成 TTS 字符数，owner 与单用户不限
+├── usage_limits.py        # owner 在界面里设的每账号限额（#1859）：Codex %、API 美元、TTS 字符；控制库设置，账号值 → 默认值 → 环境变量
+├── usage_overview.py      # 管理员用量总览（#1859）：按账号/动作/模型汇总，只含数字和去掉内容的名称；路由在 routes/usage.py
 ├── log_privacy.py         # 日志隐私规则（T71）：绝不记录学习内容、令牌、Cookie
 ├── owner_adoption.py      # 把现有单用户库原地收编为 owner 账号（T50）：预检 → 备份 → 指纹 → 账号 → 加法迁移 → 校验，可重复执行
 ├── mailer.py              # 纯 SMTP 发信（复习收尾提醒 #701 用，原在 podcast.py，#1748 搬出）
@@ -38,7 +40,8 @@
 │   └── utils.py           # 共用工具（DISABLE_AI, leaf_ids, queue_manager 单例）
 ├── static/                # 前端（#1668 起 app.js 拆成多个普通 <script>：static/app.js = 核心/状态，static/js/{account,onboarding,home,browse,settings,tools,review,story-setup,misc,stats,archive,shell,boot}.js（另有 key-capture.js、word-tools.js；loader.js 紧跟 app.js——视图内联加载遮罩 `viewLoaderShow()` 与导航票据 `viewTicket()`，#1775），按 index.html 的顺序加载，boot.js 必须最后；加载时只能用本文件或更早文件里定义的名字。knowledge.js / player.js / knowledge-detail.js / save.html 已于 #1748 删除。测试读前端源码一律走 tests/frontend_source.py / .cjs，别再直接读 static/app.js；index.html + style.css；shared.js = 两页共用的 api()/addWordViaAi()，add.html = 独立加词页 #668，dict.html = 独立 AI 词典页 #746，login.html = 登录页 #666，invite.html / recover.html = 邀请与找回页（#1748）；这些独立页都故意不加载 app.js）
 │   ├── js/account.js      # 每个账号的浏览器状态（T42）：设备级键保留，其余 localStorage/sessionStorage/Cache Storage 在换账号或登出时清空；`initAccountState()` 在 boot.js 之前执行
-│   └── js/onboarding.js   # 三步首次使用引导与空状态（T62）
+│   ├── js/onboarding.js   # 三步首次使用引导与空状态（T62）
+│   └── js/usage.js        # 设置里的「AI usage」页（#1859，仅管理员）：订阅额度、按人/操作/模型的用量、每人限额
 │
 │   # ── 调度与导入 ──
 ├── srs.py                 # 调度编排：学习步骤、状态转换，调用 fsrs.py

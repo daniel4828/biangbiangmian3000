@@ -300,7 +300,9 @@ class WebAuthMiddleware:
 
         scope["bbm_account"] = account
         scope["bbm_session_token"] = token if via_cookie else None
-        with account_context.use(ctx):
+        import database  # late: keeps this module importable without the schema
+        # request_action: the AI calls of one request count as one action (#1859)
+        with account_context.use(ctx), database.request_action():
             await self.app(scope, receive, send)
 
 

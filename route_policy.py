@@ -77,6 +77,11 @@ POLICY: dict[str, str] = {
     "/api/admin/quota-requests/{request_id}/deny": OWNER,
     "/api/admin/settings/members-use-subscription": OWNER,          # the owner's subscription
 
+    # --- routes/usage.py (#1859) ------------------------------------------------
+    "/api/admin/usage": ADMIN,
+    "/api/admin/usage-limits/default": OWNER,
+    "/api/admin/usage-limits/{account_id}": OWNER,
+
     # --- routes/onboarding.py (T62): non-owner accounts only get "needed": true ------
     "/api/onboarding": MEMBER,
 

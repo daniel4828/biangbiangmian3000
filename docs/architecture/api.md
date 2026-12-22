@@ -21,6 +21,8 @@ GET    /api/admin/accounts ；GET /api/admin/audit[?limit=]
 GET    /api/admin/quota                              → {members_use_subscription, daily_pct, grant_pct, tokens_per_percent, members:[{id,username,display_name,share_pct,allowed_pct,request}], requests:[今天的 pending 请求]}（T66）
 POST   /api/admin/quota-requests/{id}/approve ；…/deny → {request}（仅 owner，非 owner 管理员 403，免得管理员给自己加份额；批准 = 当天 +MEMBER_CODEX_GRANT_PCT；幂等，已决定的原样返回；未知/过期 404；写审计 quota_approved/quota_denied）
 PUT    /api/admin/settings/members-use-subscription {enabled} → {members_use_subscription}（仅 owner；控制库设置，默认开；写审计）
+GET    /api/admin/usage?range=window|today|7d|30d&account=<id> → {range, since(UTC), now, plan{available,known,used_pct,resets_at,window_mins,as_of,app_pct,outside_pct,weekly}, refreshing, tokens_per_percent, members_use_subscription, defaults, builtin_defaults, accounts[{…,backend,totals,window_pct,today{…},limits}], totals, by_action, by_model, actions(最多 100), actions_total}（#1859，管理员可读；account 只过滤 totals/by_*/actions；只含数字、模型名和去掉 ":" 后内容的 purpose/动作名，从不含 prompt/response；同一 HTTP 请求里的 AI 调用算一个动作；range 错 400、账号不存在 404）
+PUT    /api/admin/usage-limits/default ；PUT /api/admin/usage-limits/{account_id} {codex_pct,api_usd,tts_chars}（数字或 null；缺省 = null，整体替换）→ {limits}（#1859，仅 owner；超范围/非数字 400、账号不存在 404、对 owner 400 "The owner has no limits."；写审计 usage_limits_changed）。优先级：账号值 → 默认值 → 环境变量
 POST   /api/admin/invitations {note} → {invitation, link}（链接只返回一次）；GET /api/admin/invitations ；DELETE /api/admin/invitations/{id}
 POST   /api/admin/accounts/{id}/disable|enable ；POST /api/admin/accounts/{id}/admin {is_admin}
 POST   /api/admin/accounts/{id}/recovery → {link, expires_in}（对 owner 只有 owner 自己能做）
