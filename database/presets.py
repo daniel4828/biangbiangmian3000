@@ -138,12 +138,90 @@ def list_presets() -> list[dict]:
            GROUP BY p.id
            ORDER BY p.is_default DESC, p.name"""
     ).fetchall()
+    bound_rows = conn.execute(
+        "SELECT preset_id, lang, category FROM category_presets ORDER BY lang, category"
+    ).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    bindings: dict[int, list[dict]] = {}
+    for b in bound_rows:
+        bindings.setdefault(b["preset_id"], []).append(
+            {"lang": b["lang"], "category": b["category"]})
+    roots = _lang_preset_names()
+    return [{**dict(r), "bindings": bindings.get(r["id"], []),
+             "lang_root": roots.get(r["name"])} for r in rows]
+
+
+def _lang_preset_names() -> dict:
+    """{preset name: lang} of the language presets get_lang_preset looks up by name."""
+    from languages import DEFAULT_LANG, LANGUAGES, deck_root
+
+    return {deck_root(code): code for code in LANGUAGES if code != DEFAULT_LANG}
+
+
+def check_preset_name(name: str, exclude_id: int | None = None) -> str:
+    """Return the stripped preset name, or raise ValueError when it cannot be used.
+    exclude_id is the preset being renamed (None when creating one)."""
+    clean = (name or "").strip()
+    if not clean:
+        raise ValueError("Preset name cannot be empty")
+    conn = get_db()
+    rows = conn.execute("SELECT id, name FROM deck_presets").fetchall()
+    conn.close()
+    current = next((r["name"] for r in rows if r["id"] == exclude_id), None)
+    if clean == current:
+        return clean
+    roots = _lang_preset_names()
+    # Language presets are found by name (get_lang_preset): renaming one would orphan it.
+    if current in roots:
+        raise ValueError(
+            f'"{current}" is a language preset and cannot be renamed. Duplicate it instead.')
+    folded = clean.casefold()
+    if any(r["id"] != exclude_id and r["name"].casefold() == folded for r in rows):
+        raise ValueError(f'A preset named "{clean}" already exists')
+    if any(root.casefold() == folded for root in roots):
+        raise ValueError(f'"{clean}" is reserved for the language preset')
+    return clean
+
+
+def clone_preset(src_id: int, name: str) -> int:
+    """Complete copy of a preset: every column except id/name/is_default, plus
+    its category overrides, in one transaction (#1885)."""
+    conn = get_db()
+    try:
+        cols = ", ".join(
+            r["name"] for r in conn.execute("PRAGMA table_info(deck_presets)").fetchall()
+            if r["name"] not in ("id", "name", "is_default"))
+        cur = conn.execute(
+            f"INSERT INTO deck_presets (name, is_default, {cols}) "
+            f"SELECT ?, 0, {cols} FROM deck_presets WHERE id = ?",
+            (name, src_id),
+        )
+        if cur.rowcount != 1:
+            raise ValueError(f"Preset {src_id} does not exist")
+        new_id = cur.lastrowid
+        override_cols = ", ".join(
+            r["name"] for r in
+            conn.execute("PRAGMA table_info(preset_category_overrides)").fetchall()
+            if r["name"] not in ("id", "preset_id"))
+        conn.execute(
+            f"INSERT INTO preset_category_overrides (preset_id, {override_cols}) "
+            f"SELECT ?, {override_cols} FROM preset_category_overrides WHERE preset_id = ?",
+            (new_id, src_id),
+        )
+        conn.commit()
+        return new_id
+    finally:
+        conn.close()
 
 
 def delete_preset(preset_id: int) -> None:
     conn = get_db()
+    is_default = conn.execute(
+        "SELECT 1 FROM deck_presets WHERE id = ? AND is_default = 1", (preset_id,)
+    ).fetchone()
+    if is_default:
+        conn.close()
+        raise ValueError("The default preset cannot be deleted")
     in_use = conn.execute(
         "SELECT COUNT(*) FROM decks WHERE preset_id = ?", (preset_id,)
     ).fetchone()[0]

@@ -63,3 +63,5 @@ def test_open_composer_covers_the_review_dock():
     start = mobile.index("body.review-open.hs-review-open #undo-btn,")
     rule = mobile[start:mobile.index("}", start)]
     assert ".r-btn" in rule and ".reveal-btn" in rule and "visibility: hidden" in rule
+    # The emptied dock stays under the keyboard instead of riding up with it.
+    assert "body.review-open.hs-review-open #view-review .front-actions-row { bottom: 0; }" in mobile

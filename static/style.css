@@ -4176,10 +4176,10 @@ a.nav-btn { text-decoration: none; }
 /* Per-category queue mix override (#1698): category mode shows only the mix section too */
 .modal-box[data-opt-mode="category"] .opt-group.opt-display-order { display: block; }
 .modal-box[data-opt-mode="category"] .opt-display-order > :not(.opt-queue-mix-section) { display: none; }
-.opt-queue-mix-cat-row, .opt-queue-mix-cat-hint { display: none; }
+.modal-box .opt-queue-mix-cat-row, .opt-queue-mix-cat-hint { display: none; }
 .modal-box[data-opt-mode="category"] .opt-queue-mix-cat-row { display: flex; }
 /* #1713: new card order lives in the category gear only */
-.opt-new-order-cat-row { display: none; }
+.modal-box .opt-new-order-cat-row { display: none; }
 .modal-box[data-opt-mode="category"] .opt-new-order-cat-row { display: flex; }
 .modal-box[data-opt-mode="category"] .opt-queue-mix-enabled-row { display: none; }
 .opt-group-label {
@@ -4262,6 +4262,79 @@ select.opt-input {
 .modal-footer .btn-primary { flex: 1; padding: 11px; font-size: 14px; }
 /* #1761: deck options save themselves; this shows the state. */
 .opt-save-status { margin-right: auto; align-self: center; font-size: 13px; color: var(--muted); }
+#modal-overlay .opt-save-status:empty { display: none; }
+
+/* #1885: options dialog layout and the settings preset section. Scoped to
+   #modal-overlay because .modal-box and friends are shared class names. */
+#modal-overlay .modal-head { margin-bottom: var(--sp-4); }
+#modal-overlay .modal-title { font-size: var(--fs-xl); margin: 0; overflow-wrap: anywhere; }
+#modal-overlay .modal-subtitle {
+  font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-1); overflow-wrap: anywhere;
+}
+#modal-overlay .opt-group {
+  border-top: 1px solid var(--border);
+  padding-top: var(--sp-4);
+  margin-bottom: var(--sp-3);
+}
+#modal-overlay .opt-group-label { font-size: var(--fs-xs); margin-bottom: var(--sp-3); }
+/* The footer covers the box's bottom padding, so nothing shows through below it. */
+#modal-overlay .modal-footer {
+  position: sticky;
+  bottom: calc(-1 * var(--sp-5));
+  z-index: 1;
+  margin: var(--sp-5) calc(-1 * var(--sp-5)) calc(-1 * var(--sp-5));
+  padding: var(--sp-3) var(--sp-5) var(--sp-5);
+  background: var(--card);
+  border-top: 1px solid var(--border);
+}
+
+.preset-current, .preset-option {
+  display: flex; align-items: center; gap: var(--sp-2);
+  width: 100%; min-height: 44px; box-sizing: border-box;
+  padding: var(--sp-2) var(--sp-3);
+  font: inherit; text-align: left; color: var(--text); cursor: pointer;
+}
+.preset-current { background: var(--bg); border: 1.5px solid var(--border); border-radius: var(--r-md); }
+.preset-current:hover { border-color: var(--primary); }
+.preset-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.preset-name { font-size: var(--fs-base); font-weight: 600; overflow-wrap: anywhere; }
+.preset-usage { font-size: var(--fs-xs); color: var(--muted); overflow-wrap: anywhere; }
+.preset-chevron { display: inline-flex; color: var(--muted); }
+.preset-list {
+  max-height: 280px; overflow-y: auto; margin-top: var(--sp-1);
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--card);
+}
+.preset-list[hidden], .preset-hint[hidden] { display: none; }
+.preset-option { background: none; border: none; border-bottom: 1px solid var(--border); }
+.preset-option:last-child { border-bottom: none; }
+.preset-option:hover { background: var(--hover-bg); }
+.preset-option[aria-selected="true"] { background: var(--primary-soft); }
+.preset-tag {
+  font-size: var(--fs-xs); color: var(--muted);
+  border: 1px solid var(--border); border-radius: var(--r-pill); padding: 0 var(--sp-2);
+}
+.preset-check { display: inline-flex; width: 18px; flex: none; color: var(--primary); }
+.preset-hint { font-size: var(--fs-xs); color: var(--muted); margin-top: var(--sp-2); }
+.preset-actions {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+  gap: var(--sp-2); margin-top: var(--sp-3);
+}
+#modal-overlay .preset-actions .btn-secondary { min-height: 40px; padding: var(--sp-2); }
+#modal-overlay #btn-delete-preset { color: var(--again); }
+#modal-overlay .preset-actions .btn-secondary:disabled {
+  opacity: .4; cursor: default; background: var(--card); border-color: var(--border);
+}
+#modal-overlay #btn-rename-preset:disabled, #modal-overlay #btn-duplicate-preset:disabled { color: var(--muted); }
+@media (pointer: coarse) {
+  #modal-overlay .preset-actions .btn-secondary { min-height: var(--tap-min); }
+}
+/* Narrow phones: a select gets its own line instead of squeezing its label. */
+@media (max-width: 420px) {
+  #modal-overlay { padding: var(--sp-3); }
+  #modal-overlay .opt-row:has(> select.opt-input) { flex-wrap: wrap; }
+  #modal-overlay .opt-row:has(> select.opt-input) > .opt-label { flex: 1 1 100%; }
+  #modal-overlay .opt-row > select.opt-input { flex: 1 1 100%; width: 100%; min-width: 0; }
+}
 
 /* ── Done ────────────────────────────────────────────── */
 #view-done {
@@ -5251,9 +5324,10 @@ body.wd-popup #view-word-detail {
 .cat-order-label { flex: 1; }
 .cat-order-btns { display: flex; gap: 4px; }
 .cat-order-btns button {
-  background: none; border: 1px solid var(--border); border-radius: 3px;
-  padding: 1px 5px; cursor: pointer; font-size: 10px; color: var(--muted);
-  line-height: 1.4;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0;
+  background: none; border: 1px solid var(--border); border-radius: var(--r-sm);
+  cursor: pointer; color: var(--muted);
 }
 .cat-order-btns button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .cat-order-btns button:disabled { opacity: 0.3; cursor: default; }
@@ -5276,15 +5350,18 @@ body.wd-popup #view-word-detail {
   list-style: none;
 }
 .cat-override-summary::-webkit-details-marker { display: none; }
-.cat-override-summary::before { content: '▸ '; font-size: 9px; }
-details[open] .cat-override-summary::before { content: '▾ '; }
+.cat-override-summary::before {
+  content: ''; display: inline-block; width: 5px; height: 5px; margin-right: 8px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+details[open] .cat-override-summary::before { transform: rotate(45deg); }
 .cat-override-details[data-has-overrides] .cat-override-summary {
   color: var(--text);
 }
 .cat-override-details[data-has-overrides] .cat-override-summary::after {
-  content: ' ●';
-  color: #4a9eff;
-  font-size: 9px;
+  content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px;
+  border-radius: 50%; background: #4a9eff; vertical-align: middle;
 }
 .cat-override-fields {
   padding: 4px 8px 8px;

@@ -554,8 +554,8 @@ function _setCategoryOrderUI(order) {
     li.dataset.cat = cat;
     li.innerHTML = `<span class="cat-order-label">${CAT_LABELS[cat] || cat}</span>
       <span class="cat-order-btns">
-        <button type="button" onclick="_moveCatOrder(this,-1)" ${i === 0 ? 'disabled' : ''}>▲</button>
-        <button type="button" onclick="_moveCatOrder(this,1)"  ${i === order.length - 1 ? 'disabled' : ''}>▼</button>
+        <button type="button" aria-label="Move up" onclick="_moveCatOrder(this,-1)" ${i === 0 ? 'disabled' : ''}>${uiIcon('chevron-up', 18)}</button>
+        <button type="button" aria-label="Move down" onclick="_moveCatOrder(this,1)"  ${i === order.length - 1 ? 'disabled' : ''}>${uiIcon('chevron-down', 18)}</button>
       </span>`;
     list.appendChild(li);
   });
@@ -872,10 +872,8 @@ function loadPresetFields(preset) {
   const order = (preset.category_order || 'listening,reading,creating').split(',').map(s => s.trim());
   _setCategoryOrderUI(order);
   const btnDef = document.getElementById('btn-set-default');
-  btnDef.textContent = preset.is_default ? '✓ Already default' : 'Set as default';
+  btnDef.textContent = preset.is_default ? 'Default preset' : 'Set as default';
   btnDef.disabled = !!preset.is_default;
-  const btnDel = document.getElementById('btn-delete-preset');
-  btnDel.disabled = allPresets.length <= 1;
 
   // Category overrides
   _loadCategoryOverrides(preset.category_overrides || {});
@@ -914,22 +912,104 @@ function _loadCategoryOverrides(overrides) {
 function _optLangQ() { return _langQ() ? `?${_langQ()}` : ''; }
 
 
-// selectedId: preset id to select, or null = "Language default" (category mode only, #1372)
-function renderPresetSelect(selectedId) {
-  const sel = document.getElementById('opt-preset-select');
-  const defaultOpt = optCategory
-    ? `<option value="" ${selectedId == null ? 'selected' : ''}>Language default</option>`
-    : '';
-  sel.innerHTML = defaultOpt + allPresets.map(p =>
-    `<option value="${p.id}" ${p.id === selectedId ? 'selected' : ''}>${_escHtml(p.name)}${p.is_default ? ' ★' : ''}</option>`
-  ).join('');
-  // T44: presets are shared objects; say so when several decks use this one.
-  const shared = document.getElementById('opt-preset-shared');
-  if (shared) {
-    const cur = allPresets.find(p => p.id === selectedId);
-    const n = cur && Number(cur.deck_count) > 1 ? Number(cur.deck_count) : 0;
-    shared.textContent = n ? `Shared by ${n} decks` : '';
-    shared.style.display = n ? '' : 'none';
+// ── Settings preset section (category mode, #1372/#1885) ────────────────────
+// null = "Language default" (no binding). The preset whose values are shown is
+// always currentPresetId.
+let _optSelectedPresetId = null;
+// Bumped whenever the dialog opens or closes, so an action that waited on a
+// prompt or a request can tell that its dialog is gone.
+let _optGeneration = 0;
+
+function _catTitle(cat) { return cat.charAt(0).toUpperCase() + cat.slice(1); }
+function _presetLangLabel(lang) { return _LANG_TAB_LABELS[lang] || lang; }
+function _bindingLabel(b) { return `${_catTitle(b.category)} ${_presetLangLabel(b.lang)}`; }
+
+// Who reads this preset: decks (decks.preset_id) and category bindings.
+function _presetUsage(p) {
+  const parts = [];
+  const n = Number(p.deck_count) || 0;
+  if (n) parts.push(n === 1 ? '1 deck' : `${n} decks`);
+  for (const b of (p.bindings || [])) parts.push(_bindingLabel(b));
+  return parts.length ? parts.join(' · ') : 'Not used yet';
+}
+
+// Bindings other than the one this dialog edits.
+function _otherBindings(p) {
+  return (p.bindings || []).filter(b => !(b.lang === optLang && b.category === optCategory));
+}
+
+// What "Language default" resolves to (mirrors database.get_lang_preset).
+function _languageDefaultPreset() {
+  return allPresets.find(p => p.lang_root === optLang) || allPresets.find(p => p.is_default);
+}
+
+function _renameBlockReason(p) {
+  return p.lang_root ? 'Language presets are found by name and cannot be renamed. Duplicate it instead.' : '';
+}
+
+function _deleteBlockReason(p) {
+  if (p.is_default) return 'The default preset cannot be deleted.';
+  if (p.lang_root) return 'Language presets cannot be deleted.';
+  if (Number(p.deck_count) > 0) return `Still used by ${p.deck_count} deck(s).`;
+  const others = _otherBindings(p);
+  if (others.length) return `Still used by ${others.map(_bindingLabel).join(', ')}.`;
+  return '';
+}
+
+function _presetRowHtml(value, name, usage, selected, isDefault) {
+  return `<button type="button" role="option" class="preset-option" aria-selected="${selected}" onclick="choosePreset(${value})">
+    <span class="preset-text">
+      <span class="preset-name">${_escHtml(name)}</span>
+      <span class="preset-usage">${_escHtml(usage)}</span>
+    </span>
+    ${isDefault ? '<span class="preset-tag">Default</span>' : ''}
+    <span class="preset-check">${selected ? uiIcon('check', 18) : ''}</span>
+  </button>`;
+}
+
+function _setPresetListOpen(open) {
+  document.getElementById('preset-list').hidden = !open;
+  document.getElementById('preset-current').setAttribute('aria-expanded', String(open));
+}
+
+function togglePresetList() {
+  _setPresetListOpen(document.getElementById('preset-list').hidden);
+}
+
+// Call after loadPresetFields (it sets currentPresetId).
+function _renderPresetSection() {
+  const cur = allPresets.find(p => p.id === currentPresetId);
+  if (!cur) {
+    showError('Could not show the preset: it is missing from the preset list');
+    return;
+  }
+  const inherited = _optSelectedPresetId == null;
+  document.getElementById('preset-current-name').textContent = inherited ? 'Language default' : cur.name;
+  document.getElementById('preset-current-usage').textContent =
+    inherited ? `Currently “${cur.name}” · ${_presetUsage(cur)}` : _presetUsage(cur);
+  document.getElementById('preset-current-chevron').innerHTML = uiIcon('chevron-down', 18);
+
+  const fallback = _languageDefaultPreset();
+  document.getElementById('preset-list').innerHTML =
+    _presetRowHtml('null', 'Language default', fallback ? fallback.name : '', inherited, false) +
+    allPresets.map(p => _presetRowHtml(Number(p.id), p.name, _presetUsage(p),
+      p.id === _optSelectedPresetId, !!p.is_default)).join('');
+  _setPresetListOpen(false);
+
+  const hint = document.getElementById('preset-hint');
+  const shared = inherited || Number(cur.deck_count) > 0 || _otherBindings(cur).length > 0;
+  const hints = [];
+  if (shared) hints.push(`Changes here affect everything that uses this preset. Duplicate it to change only ${_catTitle(optCategory)} · ${_presetLangLabel(optLang)}.`);
+  // Touch users never see a button's title: say here why Delete is off.
+  if (!inherited) hints.push(_deleteBlockReason(cur));
+  hint.textContent = hints.filter(Boolean).join(' ');
+  hint.hidden = !hint.textContent;
+
+  for (const [id, reason] of [['btn-rename-preset', _renameBlockReason(cur)],
+                              ['btn-delete-preset', _deleteBlockReason(cur)]]) {
+    const btn = document.getElementById(id);
+    btn.disabled = !!reason;
+    btn.title = reason;
   }
 }
 
@@ -1009,12 +1089,12 @@ async function openLangQueueMix(lang) {
   optDeckId = null;
   optCategory = null;
   optLang = null;
+  _optGeneration++;
   _optLoading = true;
   try {
     const resp = await api('GET', `/api/lang-queue-mix?lang=${encodeURIComponent(lang)}`);
     optQueueMixLang = lang;
-    const label = _HOME_LANG_LABELS[lang] || _LANG_TAB_LABELS[lang] || lang;
-    document.getElementById('modal-title').textContent = `${label} — categories & queue mix`;
+    _setOptHeader(_presetLangLabel(lang), 'Categories and queue mix');
     _applyOptionsMode();
     _orderOptionTiles(lang);
     const hint = document.getElementById('opt-queue-mix-lang-hint');
@@ -1033,12 +1113,19 @@ async function openLangQueueMix(lang) {
   }
 }
 
+// textContent only: deck and preset names are user text.
+function _setOptHeader(title, subtitle) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-subtitle').textContent = subtitle;
+}
+
 async function openOptions(deckId, cat = null) {
   optQueueMixLang = null;
   _adoptDeckLang(deckId);
   optDeckId = deckId;
   optCategory = cat;
   optLang = null;
+  _optGeneration++;
   _optLoading = true;
   try {
     if (cat) {
@@ -1048,12 +1135,13 @@ async function openOptions(deckId, cat = null) {
       ]);
       allPresets = presets;
       optLang = resp.lang;
-      const catName = cat.charAt(0).toUpperCase() + cat.slice(1);
-      document.getElementById('modal-title').textContent = `${catName} options (${resp.lang})`;
+      const langLabel = _presetLangLabel(resp.lang);
+      _setOptHeader(`${_catTitle(cat)} · ${langLabel}`, `Applies to every ${langLabel} deck`);
       _applyOptionsMode();
       _orderOptionTiles(resp.lang);
-      renderPresetSelect(resp.bound ? resp.id : null);
+      _optSelectedPresetId = resp.bound ? resp.id : null;
       loadPresetFields(resp);
+      _renderPresetSection();
       _showOnlyCategoryOverride(cat);
       await _loadCategoryQueueMix(resp.lang, cat);
       await _loadCategoryNewOrder(resp.lang, cat);
@@ -1063,10 +1151,12 @@ async function openOptions(deckId, cat = null) {
         api('GET', '/api/presets'),
       ]);
       allPresets = presets;
-      document.getElementById('modal-title').textContent = 'Deck options';
+      const shared = Number(presets.find(p => p.id === preset.id)?.deck_count) || 0;
+      _setOptHeader(
+        _findDeckInTree(_cachedDecks, deckId)?.name || 'Deck options',
+        `Saved in preset “${preset.name}”` + (shared > 1 ? `, shared by ${shared} decks` : ''));
       _applyOptionsMode();
       _orderOptionTiles(_deckLangById[optDeckId]);
-      renderPresetSelect(preset.id);
       loadPresetFields(preset);
       _showOnlyCategoryOverride(null);
     }
@@ -1080,103 +1170,139 @@ async function openOptions(deckId, cat = null) {
   }
 }
 
-async function switchPreset(value) {
+// Fill the dialog from a /api/category-preset response. The fields and the
+// section change first (edits must target the new preset), then the preset
+// list is re-read for the usage lines.
+async function _showCategoryPreset(resp) {
+  const gen = _optGeneration;
+  const lang = optLang, cat = optCategory;
+  _optSelectedPresetId = resp.bound ? resp.id : null;
+  loadPresetFields(resp);
+  _renderPresetSection();
+  _showOnlyCategoryOverride(cat);
+  await _loadCategoryQueueMix(lang, cat);  // loadPresetFields reset the mix inputs
+  const presets = await api('GET', '/api/presets');
+  if (gen !== _optGeneration) return;
+  allPresets = presets;
+  _renderPresetSection();
+}
+
+function choosePreset(id) {
+  _setPresetListOpen(false);
+  if (id === _optSelectedPresetId) return;
+  switchPreset(id);
+}
+
+// Bind this (language, category) to a preset; null = language default.
+// Returns true when the dialog now shows the new choice.
+async function switchPreset(id) {
+  const gen = _optGeneration;
   // Edits made so far belong to the preset they were typed for: let them land first.
   await _flushOptionsSave();
+  if (gen !== _optGeneration) return false;
   _optLoading = true;
   try {
-    if (optCategory) {
-      const resp = await api('PUT', '/api/category-preset', {
-        lang: optLang,
-        category: optCategory,
-        preset_id: value === '' || value == null ? null : parseInt(value),
-      });
-      renderPresetSelect(resp.bound ? resp.id : null);
-      loadPresetFields(resp);
-      _showOnlyCategoryOverride(optCategory);
-      await _loadCategoryQueueMix(optLang, optCategory);  // loadPresetFields reset the mix inputs
-      return;
-    }
-    const presetId = parseInt(value);
-    await api('PUT', `/api/decks/${optDeckId}/preset/assign?preset_id=${presetId}`);
-    const preset = await api('GET', `/api/decks/${optDeckId}/preset${_optLangQ()}`);
-    allPresets = await api('GET', '/api/presets');  // deck counts changed
-    renderPresetSelect(preset.id);
-    loadPresetFields(preset);
+    const resp = await api('PUT', '/api/category-preset',
+      { lang: optLang, category: optCategory, preset_id: id });
+    _optSavedSomething = true;  // counts on the home page may change: refresh on close
+    if (gen !== _optGeneration) return false;
+    await _showCategoryPreset(resp);
+    return true;
   } catch (e) {
     showError('Failed to switch preset: ' + e.message);
+    return false;
   } finally {
     _optLoading = false;
   }
 }
 
-async function addPreset() {
-  const name = prompt('Preset name:');
-  if (!name) return;
-  // The select may read "" (Language default); currentPresetId is always the effective preset.
-  const currentId = currentPresetId;
+function _copyName(name) {
+  const taken = new Set(allPresets.map(p => p.name.toLowerCase()));
+  let candidate = `${name} copy`;
+  for (let i = 2; taken.has(candidate.toLowerCase()); i++) candidate = `${name} copy ${i}`;
+  return candidate;
+}
+
+async function duplicatePreset() {
+  const gen = _optGeneration;
+  const srcId = currentPresetId;
+  await _flushOptionsSave();
+  if (gen !== _optGeneration) return;
+  const src = allPresets.find(p => p.id === srcId);
+  if (!src) return;
+  const name = (await showPrompt('Name for the copy', _copyName(src.name)))?.trim();
+  if (!name || gen !== _optGeneration) return;
+  let copy;
   try {
-    const preset = await api('POST', `/api/presets?name=${encodeURIComponent(name)}&clone_from_id=${currentId}`);
-    allPresets = await api('GET', '/api/presets');
-    renderPresetSelect(preset.id);
-    await switchPreset(preset.id);
+    copy = await api('POST', `/api/presets?name=${encodeURIComponent(name)}&clone_from_id=${srcId}`);
+    const presets = await api('GET', '/api/presets');
+    if (gen !== _optGeneration) return;
+    allPresets = presets;
+    _renderPresetSection();
   } catch (e) {
-    showError('Failed to create preset: ' + e.message);
+    showError((copy ? 'Copy created, but the list could not be reloaded: ' : 'Failed to create preset: ') + e.message);
+    return;
   }
+  if (await switchPreset(copy.id)) _setOptSaveStatus('Now using the copy');
 }
 
 async function renamePreset() {
-  const currentId = currentPresetId;
-  const current = allPresets.find(p => p.id === currentId);
-  const name = prompt('New name:', current?.name || '');
-  if (!name || name === current?.name) return;
+  const gen = _optGeneration;
+  const id = currentPresetId;
+  const current = allPresets.find(p => p.id === id);
+  if (!current || _renameBlockReason(current)) return;
+  await _flushOptionsSave();
+  if (gen !== _optGeneration) return;
+  const name = (await showPrompt('Rename preset', current.name))?.trim();
+  if (!name || name === current.name || gen !== _optGeneration) return;
   try {
-    await api('PUT', `/api/presets/${currentId}`, { name });
-    allPresets = await api('GET', '/api/presets');
-    renderPresetSelect(optCategory && document.getElementById('opt-preset-select').value === '' ? null : currentId);
+    await api('PUT', `/api/presets/${id}`, { name });
+    const presets = await api('GET', '/api/presets');
+    if (gen !== _optGeneration) return;
+    allPresets = presets;
+    _renderPresetSection();
   } catch (e) {
     showError('Failed to rename: ' + e.message);
   }
 }
 
 async function deletePreset() {
-  if (allPresets.length <= 1) return;
-  const currentId = currentPresetId;
-  const current = allPresets.find(p => p.id === currentId);
-  if (optCategory) {
-    if (!confirm(`Delete preset "${current?.name}"?`)) return;
-    const wasBound = document.getElementById('opt-preset-select').value !== '';
+  const gen = _optGeneration;
+  const id = currentPresetId;
+  const lang = optLang, cat = optCategory;
+  const current = allPresets.find(p => p.id === id);
+  if (!current || _deleteBlockReason(current)) return;
+  const bound = _optSelectedPresetId === id;
+  // A pending save must not fire after the preset is gone.
+  await _flushOptionsSave();
+  if (gen !== _optGeneration) return;
+  const after = bound ? ` ${_catTitle(cat)} · ${_presetLangLabel(lang)} goes back to the language default.` : '';
+  const ok = await showConfirm(`Delete preset “${current.name}”?${after}`);
+  if (!ok || gen !== _optGeneration) return;
+  _optLoading = true;
+  try {
     try {
-      if (wasBound) {
-        await api('PUT', '/api/category-preset', { lang: optLang, category: optCategory, preset_id: null });
+      if (bound) {
+        await api('PUT', '/api/category-preset', { lang, category: cat, preset_id: null });
+        _optSavedSomething = true;
       }
-      await api('DELETE', `/api/presets/${currentId}`);
+      await api('DELETE', `/api/presets/${id}`);
     } catch (e) {
       showError('Delete failed: ' + e.message);
-      return;
     }
+    // Reload either way: the unbinding may have happened although the delete failed.
     try {
-      allPresets = await api('GET', '/api/presets');
-      const resp = await api('GET', `/api/category-preset?category=${optCategory}&lang=${optLang}`);
-      renderPresetSelect(resp.bound ? resp.id : null);
-      loadPresetFields(resp);
-      _showOnlyCategoryOverride(optCategory);
+      const presets = await api('GET', '/api/presets');
+      const resp = await api('GET',
+        `/api/category-preset?category=${encodeURIComponent(cat)}&lang=${encodeURIComponent(lang)}`);
+      if (gen !== _optGeneration) return;
+      allPresets = presets;
+      await _showCategoryPreset(resp);
     } catch (e) {
       showError('Could not reload options: ' + e.message);
     }
-    return;
-  }
-  if (!confirm(`Delete preset "${current?.name}"? Decks using it will be reassigned to the default preset.`)) return;
-  // First reassign all decks using this preset to the default
-  const defaultPreset = allPresets.find(p => p.is_default && p.id !== currentId) || allPresets.find(p => p.id !== currentId);
-  try {
-    await api('PUT', `/api/decks/${optDeckId}/preset/assign?preset_id=${defaultPreset.id}`);
-    await api('DELETE', `/api/presets/${currentId}`);
-    allPresets = await api('GET', '/api/presets');
-    renderPresetSelect(defaultPreset.id);
-    loadPresetFields(defaultPreset);
-  } catch (e) {
-    showError('Delete failed: ' + e.message);
+  } finally {
+    _optLoading = false;
   }
 }
 
@@ -1305,7 +1431,7 @@ async function _sendOptionsJob(job) {
       await api('PUT', `/api/decks/${job.deckId}/preset${job.langQ}`, job.deckFields);
     }
     _optSavedSomething = true;
-    _setOptSaveStatus('Saved ✓');
+    _setOptSaveStatus('Saved');
   } catch (e) {
     showError('Save failed: ' + e.message);
     _setOptSaveStatus('Not saved');
@@ -1332,20 +1458,20 @@ function _scheduleOptionsSave(delay) {
   _optSaveTimer = setTimeout(_flushOptionsSave, delay);
 }
 
-// Any edit inside the dialog saves. The preset select switches presets on its
-// own (switchPreset): saving there would write the old fields into the new preset.
+// Any edit of an `opt-` field saves. The preset section uses buttons only (no
+// `opt-` ids): saving there would write the old fields into the new preset.
 (function _wireOptionsAutosave() {
   const overlay = document.getElementById('modal-overlay');
   const box = overlay && overlay.querySelector('.modal-box');
   if (!box) return;
-  const relevant = ev => ev.target && ev.target.id && ev.target.id.startsWith('opt-')
-    && ev.target.id !== 'opt-preset-select';
+  const relevant = ev => ev.target && ev.target.id && ev.target.id.startsWith('opt-');
   box.addEventListener('change', ev => { if (relevant(ev)) _scheduleOptionsSave(0); });
   box.addEventListener('input', ev => { if (relevant(ev)) _scheduleOptionsSave(600); });
 })();
 
 function closeModal() {
   const pending = _flushOptionsSave();  // snapshot before the globals are nulled
+  _optGeneration++;
   document.getElementById('modal-overlay').classList.remove('open');
   optDeckId = null;
   optCategory = null;
@@ -1370,10 +1496,8 @@ async function setDefaultPreset() {
   try {
     await api('POST', `/api/decks/${optDeckId}/preset/set-default`);
     allPresets = await api('GET', '/api/presets');
-    const currentId = parseInt(document.getElementById('opt-preset-select').value);
-    renderPresetSelect(currentId);
     const btn = document.getElementById('btn-set-default');
-    btn.textContent = '✓ Already default';
+    btn.textContent = 'Default preset';
     btn.disabled = true;
   } catch (e) {
     showError('Failed: ' + e.message);
