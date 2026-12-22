@@ -56,7 +56,10 @@ function shellSyncChrome() {
 
 // Called at the end of showView().
 function shellOnViewChange(name) {
+  const changed = name !== _shellView;
   _shellView = name;
+  // #1869: the open composer covers the tab bar, so it never follows to a new view.
+  if (changed && _shellNarrowMq.matches && typeof foldSearchComposer === 'function') foldSearchComposer();
   document.body.classList.toggle('review-open', name === 'review');
   if (name !== 'review') document.body.classList.remove('hs-review-open');  // #1839
   const tab = _SHELL_TAB_FOR_VIEW[name] || null;

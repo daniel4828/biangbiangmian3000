@@ -1,4 +1,5 @@
-"""Ask view (#1763) and the floating composer's hide toggle (#1834): source-level checks."""
+"""Ask view (#1763), the floating composer's hide toggle (#1834) and its morph
+in front of the tab bar (#1869): source-level checks."""
 import pathlib
 
 from frontend_source import app_js_source
@@ -35,3 +36,20 @@ def test_composer_hide_toggle_restored():
     assert "_initSearchComposerToggle();" in src
     mobile = (_STATIC / "mobile.css").read_text(encoding="utf-8")
     assert "header #header-search-wrap { display: none !important; }" not in mobile
+
+
+def test_composer_morphs_and_folds_on_view_change():
+    src = app_js_source()
+    assert "function _composerMorph(" in src
+    assert "function foldSearchComposer(" in src
+    shell = (_STATIC / "js" / "shell.js").read_text(encoding="utf-8")
+    start = shell.index("function shellOnViewChange(")
+    assert "foldSearchComposer()" in shell[start:shell.index("\n}", start)]
+    start = src.index("function _hsLayout(")
+    assert "hs-morphing" in src[start:src.index("\n}", start)]
+
+
+def test_open_composer_sits_in_front_of_the_tab_bar():
+    mobile = (_STATIC / "mobile.css").read_text(encoding="utf-8")
+    start = mobile.index("body.tabbar-on { --composer-gap:")
+    assert "--nav-total" not in mobile[start:mobile.index("}", start)]

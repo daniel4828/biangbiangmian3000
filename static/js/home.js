@@ -464,9 +464,118 @@ function _ensureSideMenu() {
 }
 
 // The floating search composer can be tucked away to the right at every width
-// via the › button; a small tab on the right edge brings it back. State per
-// browser in localStorage.searchComposerHidden. #1763 had replaced it on
-// phones with the Ask tab; #1834 brought it back (quicker than a full page).
+// via the › button; a small tab on the right edge brings it back. #1763 had
+// replaced it on phones with the Ask tab; #1834 brought it back (quicker than
+// a full page). #1869: the open composer floats at the very bottom, in front of
+// the tab bar, and morphs out of / back into the edge tab. Because it covers the
+// navigation it starts folded on phones (every load and view change); only wide
+// screens remember the state in localStorage.searchComposerHidden.
+
+let _hsMorph = null;  // { anims, icon } while the composer is morphing
+
+function _endComposerMorph() {
+  if (_hsMorph) {
+    _hsMorph.anims.forEach(a => a.cancel());
+    _hsMorph.icon?.remove();
+    _hsMorph = null;
+  }
+  document.body.classList.remove('hs-morphing');
+  document.getElementById('header-search-wrap')?.style.removeProperty('--hs-morph-w');
+  if (typeof _hsLayout === 'function') _hsLayout();
+}
+
+// Animates the composer between the edge tab and its resting box. `apply` is
+// the synchronous class switch that opens or closes it.
+function _composerMorph(open, apply) {
+  const wrap = document.getElementById('header-search-wrap');
+  const tab = document.getElementById('hs-edge-tab');
+  if (!wrap || !tab || wrap.closest('#ra-fs-search-slot') || !wrap.animate
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (_hsMorph) _endComposerMorph();
+    apply();
+    return;
+  }
+  // Start where the composer is right now if a morph is being reversed.
+  let from, fromRadius;
+  if (_hsMorph) {
+    from = wrap.getBoundingClientRect();
+    fromRadius = getComputedStyle(wrap).borderRadius;
+    _endComposerMorph();
+  } else {
+    from = (open ? tab : wrap).getBoundingClientRect();
+  }
+  apply();
+  document.body.classList.add('hs-morphing');
+  const rest = wrap.getBoundingClientRect();
+  const cs = getComputedStyle(wrap);
+  const to = open ? rest : tab.getBoundingClientRect();
+  if ([from, to, rest].some(r => !r.width || !r.height)) { _endComposerMorph(); return; }
+  const csLeft = parseFloat(cs.left), csRight = parseFloat(cs.right), csBottom = parseFloat(cs.bottom);
+  // Offsets relative to the resting box, not window.innerHeight: in an iOS
+  // home-screen app innerHeight and the fixed-position viewport can differ.
+  const box = r => ({
+    left: `${csLeft + (r.left - rest.left)}px`,
+    right: `${csRight + (rest.right - r.right)}px`,
+    bottom: `${csBottom + (rest.bottom - r.bottom)}px`,
+    height: `${r.height}px`,
+  });
+  // Inner rows keep their final width while the box grows, so nothing rewraps.
+  const inner = rest.width - ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']
+    .reduce((sum, p) => sum + parseFloat(cs[p]), 0);
+  wrap.style.setProperty('--hs-morph-w', `${inner}px`);
+
+  const a = box(from), b = box(to);
+  const tabRadius = '14px 0px 0px 14px', cardRadius = '26px 26px 26px 26px';
+  const anims = [];
+  const run = (el, frames, duration, easing = 'linear') => {
+    if (el) anims.push(el.animate(frames, { duration, easing, fill: 'both' }));
+  };
+  run(wrap, [{ left: a.left, right: a.right }, { left: b.left, right: b.right }],
+    open ? 380 : 340, open ? 'cubic-bezier(.2,.9,.25,1)' : 'cubic-bezier(.5,0,.2,1)');
+  // Opening overshoots a little as it lands at the bottom.
+  run(wrap, [{ bottom: a.bottom, height: a.height }, { bottom: b.bottom, height: b.height }],
+    open ? 460 : 300, open ? 'cubic-bezier(.3,1.3,.45,1)' : 'cubic-bezier(.4,0,.2,1)');
+  run(wrap, [{ borderRadius: fromRadius || (open ? tabRadius : cardRadius) },
+    { borderRadius: open ? cardRadius : tabRadius }], open ? 380 : 340);
+  wrap.querySelectorAll('.hs-input-row, .hs-toolbar').forEach(row => {
+    if (open) run(row, [{ opacity: 0, offset: 0 }, { opacity: 0, offset: .3 }, { opacity: 1, offset: 1 }], 380);
+    else run(row, [{ opacity: 1 }, { opacity: 0 }], 160);
+  });
+  // A copy of the tab's magnifier rides along, so the tab seems to become the box.
+  let icon = null;
+  const svg = tab.querySelector('svg');
+  if (svg) {
+    icon = document.createElement('span');
+    icon.className = 'hs-morph-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.appendChild(svg.cloneNode(true));
+    wrap.appendChild(icon);
+    if (open) run(icon, [{ opacity: 1 }, { opacity: 0 }], 160);
+    else run(icon, [{ opacity: 0, offset: 0 }, { opacity: 0, offset: .55 }, { opacity: 1, offset: 1 }], 340);
+  }
+  const morph = { anims, icon };
+  _hsMorph = morph;
+  // A rejected `finished` means the animation was cancelled because a newer
+  // morph (or a fold) replaced this one, which has already cleaned up.
+  Promise.all(anims.map(x => x.finished)).then(() => {
+    if (_hsMorph === morph) _endComposerMorph();
+  }, () => {});
+}
+
+// Back to the default folded state, without animation. An open composer covers
+// the tab bar on phones, so it must not stay open across loads or view changes:
+// there would be no navigation. Must not depend on the edge tab existing yet.
+function foldSearchComposer() {
+  if (_hsMorph) _endComposerMorph();
+  if (_isNarrow()) {
+    document.body.classList.add('hs-hidden');
+    closeHeaderSearchPanel();
+    return;
+  }
+  let hidden = false;
+  try { hidden = localStorage.getItem('searchComposerHidden') === '1'; } catch {}
+  document.body.classList.toggle('hs-hidden', hidden);
+}
 
 function _isNarrow() { return !window.matchMedia('(min-width: 1000px)').matches; }
 function _initSearchComposerToggle() {
@@ -484,23 +593,32 @@ function _initSearchComposerToggle() {
     setSearchComposerHidden(false);
   };
   document.body.appendChild(tab);
-  let hidden = false;
-  try { hidden = localStorage.getItem('searchComposerHidden') === '1'; } catch {}
-  if (hidden) document.body.classList.add('hs-hidden');
+  foldSearchComposer();
+  // Crossing the wide breakpoint switches between the two default states.
+  const wide = window.matchMedia('(min-width: 1000px)');
+  if (wide.addEventListener) wide.addEventListener('change', foldSearchComposer);
 }
 function _hsReviewFolds() {
   return document.body.classList.contains('review-open') && window.matchMedia('(pointer: coarse)').matches;
 }
 function _setReviewComposerOpen(open) {
-  document.body.classList.toggle('hs-review-open', open);
+  if (document.body.classList.contains('hs-review-open') !== open) {
+    _composerMorph(open, () => document.body.classList.toggle('hs-review-open', open));
+  }
   const inp = _headerSearchInput();
   if (!inp) return;
+  // Stays synchronous: iOS only opens the keyboard inside the tap gesture.
   if (open) inp.focus();
   else if (document.activeElement === inp) inp.blur();
 }
 function setSearchComposerHidden(hidden) {
-  document.body.classList.toggle('hs-hidden', hidden);
-  try { localStorage.setItem('searchComposerHidden', hidden ? '1' : '0'); } catch {}
+  if (hidden) closeHeaderSearchPanel();
+  if (document.body.classList.contains('hs-hidden') !== hidden) {
+    _composerMorph(!hidden, () => document.body.classList.toggle('hs-hidden', hidden));
+  }
+  if (!_isNarrow()) {
+    try { localStorage.setItem('searchComposerHidden', hidden ? '1' : '0'); } catch {}
+  }
   if (hidden) {
     const inp = _headerSearchInput();
     if (inp && document.activeElement === inp) inp.blur();

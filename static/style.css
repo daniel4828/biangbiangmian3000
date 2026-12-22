@@ -6611,7 +6611,7 @@ header #header-search-wrap {
   border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   border-radius: 26px;
   box-shadow: 0 1px 2px rgba(15,23,42,.06), 0 12px 32px -8px rgba(15,23,42,.22);
-  transition: transform .22s ease, opacity .22s ease, border-color .15s, box-shadow .15s;
+  transition: border-color .15s, box-shadow .15s;
 }
 header #header-search-wrap:focus-within {
   border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
@@ -8085,12 +8085,13 @@ body.side-menu-open #side-menu-backdrop { opacity: 1; pointer-events: auto; }
 #view-settings-content .settings-search-page { display: block; margin: 14px 0 4px; padding: 0; background: none; border: none; color: var(--primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .hcal-seg-lang .hcal-seg-btn { padding-left: 8px; padding-right: 8px; }
 
-/* AI search composer can be tucked away to the right (› button, or a swipe on
-   phones); a small tab on the right edge brings it back. All widths. */
+/* AI search composer can be tucked away to the right (› button); a small tab on
+   the right edge brings it back. All widths. #1869: it morphs out of the tab and
+   back (_composerMorph in home.js). Folded, it is only invisible, not removed,
+   so its resting box can still be measured. */
 #hs-edge-tab { display: none; }
 body.hs-hidden:not(.dict-result-open) header #header-search-wrap {
-  transform: translateX(calc(100% + var(--search-bar-side) + 8px));
-  opacity: 0; pointer-events: none;
+  visibility: hidden; pointer-events: none;
 }
 body.hs-hidden:not(.dict-result-open) #hs-edge-tab {
   display: grid; place-items: center;
@@ -8107,6 +8108,25 @@ body.hs-hidden:not(.dict-result-open) #hs-edge-tab {
 body.hs-hidden:not(.dict-result-open) #hs-edge-tab:hover { background: var(--hover-bg, rgba(0,0,0,.05)); color: var(--primary); }
 body.hs-hidden main { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 body.hs-hidden #mini-player { bottom: max(8px, env(safe-area-inset-bottom)); }
+
+/* While morphing the composer is always shown and clipped to the animated box.
+   The rows are pinned to the right at their final width, so the growing left
+   edge uncovers them. */
+body.hs-morphing header #header-search-wrap {
+  display: flex !important; visibility: visible !important; pointer-events: none;
+  overflow: hidden; align-items: flex-end; will-change: left, right, bottom, height;
+}
+body.hs-morphing header #header-search-wrap > .hs-input-row,
+body.hs-morphing header #header-search-wrap > .hs-toolbar {
+  width: var(--hs-morph-w, 100%); flex-shrink: 0;
+}
+.hs-morph-icon {
+  position: absolute; right: 0; top: 0; width: 26px; height: 52px;
+  display: grid; place-items: center; color: var(--muted); pointer-events: none;
+}
+body.hs-morphing #hs-edge-tab { visibility: hidden !important; }
+/* The Ask view hides the composer, so its tab would do nothing there. */
+body[data-view="ask"] #hs-edge-tab { display: none !important; }
 
 /* Ask tab (#1763): full-screen dictionary chat (js/ask.js). The floating
    composer is hidden here at every width (the view has its own input). On
