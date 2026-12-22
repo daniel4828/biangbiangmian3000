@@ -770,7 +770,7 @@ function startReviewLang(lang) {
 
 // L/R/C pills of one language group, acting on the All root scoped to that
 // language (what the All row under the language's tab did before #1390).
-// Shared by the language rows and the single-language All row (#1728).
+// Used by the language rows.
 function _langPillsHtml(allDeck, g, label) {
   const langCats = (allDeck.lang_cat_counts || {})[g.lang] || null;
   const enabled = {};
@@ -822,21 +822,22 @@ function _homeLanguageRows(allDeck, regularDecks) {
     : '';
   // #1723: All asks first — new story, or reuse already generated sentences.
   const allClick = `openAllStartChoice(${multi}, ${allDeck.id}, '${groups[0]?.lang || 'zh'}')`;
-  let html = `
+  let html = '';
+  // #1890: with one language, All would just duplicate that language's row.
+  if (groups.length !== 1) {
+    html += `
       <div class="home-group home-group-all">
       <div class="tree-row tree-parent">
-        <span class="tree-toggle"></span>
         <span class="tree-name-wrap">
           <span class="tree-name" onclick="${allClick}" style="cursor:pointer" title="Every due card of every language, one story">All</span>
           ${!_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();${multi ? `regenerateStoryMulti(${allDeck.id})` : `regenerateStoryLang('${groups[0]?.lang || 'zh'}')`}" title="Regenerate story">↺</button>` : ''}
         </span>
         <span class="deck-counts"><span class="n-new">${allCounts.new}</span>${lrnHtml(allCounts)}<span class="n-rev">${allCounts.review}</span></span>
         ${allRRBadge}
-        <div class="cat-pills-row">${multi
-          ? _allMultiCatPills(allDeck, groups)
-          : (groups[0] ? _langPillsHtml(allDeck, groups[0], _HOME_LANG_LABELS[groups[0].lang] || _LANG_TAB_LABELS[groups[0].lang] || groups[0].lang) : '')}</div>
+        <div class="cat-pills-row">${multi ? _allMultiCatPills(allDeck, groups) : ''}</div>
       </div>
       </div>`;
+  }
 
   // ── One deck per language, expandable to that language's decks ──
   for (const g of groups) {
@@ -857,6 +858,7 @@ function _homeLanguageRows(allDeck, regularDecks) {
           ${!_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryLang('${g.lang}')" title="Regenerate ${label} story">↺</button>` : ''}
         </span>
         <span class="deck-counts"><span class="n-new">${c.new}</span>${lrnHtml(c)}<span class="n-rev">${c.review}</span></span>
+        ${groups.length === 1 ? allRRBadge : ''}
         <button class="gear-btn" onclick="event.stopPropagation();openLangQueueMix('${g.lang}')" title="Categories & queue mix" aria-label="Categories & queue mix">${uiIcon('gear', 18)}</button>
         <div class="cat-pills-row">${_langPillsHtml(allDeck, g, label)}</div>
       </div>`;

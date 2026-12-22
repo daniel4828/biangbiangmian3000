@@ -2362,6 +2362,9 @@ a.news-source-line:hover {
 .deck-sort-icon { border: none; padding: 4px 6px; display: inline-flex; align-items: center; }
 .home-group .tree-row:last-child { border-bottom: none; }
 .home-group + .home-group { border-top: 1px solid var(--border); }
+/* #1890: All sits further left so the language decks read as indented under it. */
+.home-group-all .tree-row { padding-left: 4px; }
+.home-group-all .cat-pills-row { padding-left: 0; }
 .filtered-name {
   font-size: 15px;
   font-weight: 700;
