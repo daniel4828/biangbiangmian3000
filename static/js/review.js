@@ -953,9 +953,11 @@ function loadCard(c, counts) {
 
   // Update progress counts
   _lastCounts = counts;
-  document.getElementById('cnt-new').textContent = counts.new;
-  setLrnCounter('cnt-lrn', 'cnt-lrn-soon', counts);
-  document.getElementById('cnt-rev').textContent = counts.review;
+  // The left numbers are always the whole deck, not the current category (#1867).
+  const deckCounts = counts.total || counts;
+  document.getElementById('cnt-new').textContent = deckCounts.new;
+  setLrnCounter('cnt-lrn', 'cnt-lrn-soon', deckCounts);
+  document.getElementById('cnt-rev').textContent = deckCounts.review;
 
   // Highlight the active state item — same classification as the backend
   // counts: a review card below learned_interval is still "learning"

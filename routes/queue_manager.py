@@ -252,11 +252,24 @@ class QueueManager:
     def count_new(self, key: tuple) -> int | None:
         """New cards this queue will still serve, or None without a live queue
         for `key` (caller falls back to counting from the database)."""
+        ids = self.new_ids(key)
+        return None if ids is None else len(ids)
+
+    def new_ids(self, key: tuple) -> set[int] | None:
+        """IDs of the new cards this queue will still serve, or None without a
+        live queue for `key`."""
         q = self._queues.get(key)
         if q is None:
             return None
         live = set(q.main) | {e["id"] for e in q.intraday} | {e["id"] for e in q.requeued}
-        return len(q.new_ids & live)
+        return q.new_ids & live
+
+    def ensure_new_ids(self, key: tuple, build_fn, today: str, now: str) -> set[int]:
+        """new_ids(key), building the queue first if missing or from another day.
+        For queues that are only used for counting and never serve cards."""
+        if key not in self._queues or self._queues[key].built_date != today:
+            self._build(key, build_fn, today, now)
+        return self.new_ids(key)
 
     def invalidate(self, key: tuple | None = None) -> None:
         """Discard one queue (or all queues) so the next access rebuilds."""

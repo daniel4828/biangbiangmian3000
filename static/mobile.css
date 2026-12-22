@@ -308,7 +308,8 @@ body.tabbar-on.hs-hidden #mini-player { bottom: calc(var(--nav-total) + 8px); }
   body.review-open header .header-left { min-width: 0; overflow: hidden; }
   /* #1812: spread every counter evenly over the free width (was squeezed to the
      right). #cnt-by-cat dissolves into the row so 创/听/RR/avg get the same gaps
-     as 2/11/10; the divider moves onto the last total. All items stretch to the
+     as 2/11/10; the divider moves onto the last total, drawn as ::after so the
+     highlight keeps all four corners round (#1867). All items stretch to the
      same height, so the "current level" and "current category" highlights are
      the same size. */
   body.review-open .counts-row {
@@ -319,7 +320,11 @@ body.tabbar-on.hs-hidden #mini-player { bottom: calc(var(--nav-total) + 8px); }
   body.review-open .cnt-cat-item { flex: 1 1 auto; }
   body.review-open #cnt-by-cat:not([style*="none"]) { display: contents !important; }
   body.review-open #cnt-item-rev:has(~ #cnt-by-cat:not([style*="none"])) {
-    border-right: 1px solid var(--border); border-radius: 0; margin-right: 2px;
+    margin-right: 6px;
+  }
+  body.review-open #cnt-item-rev:has(~ #cnt-by-cat:not([style*="none"]))::after {
+    content: ""; position: absolute; right: -4px; top: 0; bottom: 0; width: 1px;
+    background: var(--border);
   }
   body.review-open .cnt-item,
   body.review-open .cnt-cat-item,
