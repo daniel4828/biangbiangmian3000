@@ -49,14 +49,14 @@
 
 ## All：新故事 / 沿用已有句子（#1723）
 
-主页点 **All**（单语言和 🌐 多语言都一样）先弹出选择框 `#all-start-modal`（`review.js` 的 `openAllStartChoice()` / `confirmAllStart()`）：
+只有多种语言时才显示 All 行（#1890；只有一种语言时直接点该语言行）。主页点 **All** 先弹出选择框 `#all-start-modal`（`review.js` 的 `openAllStartChoice()` / `confirmAllStart()`）：
 - **✨ New story**：原行为（今天已有统一故事就直接用，没有就打开故事设置）
 - **♻ Use existing sentences**：零故事生成。`GET /api/story/{deck_id}/unified/existing?lang=` 对 `_get_cards_for_story()` 的每张卡取 `get_latest_sentence_for_word()`（按 `generated_at` 倒序，所以今天生成的优先，否则用以前的），拼成虚拟故事（`id: null`，`existing: true`），**不写库**。没有句子的卡只显示单词
 - 前端标志 `_existingSentencesSession`：开着时 `loadCard` 的异步补句跳过 `/api/story/.../unified`（那个端点会生成故事），直接走 `/api/sentence-for-word`；其它入口（`startReview`、`startReviewUnfinished`、`startReviewMixed` 不带 existing）都会复位它
 - `get_latest_sentence_for_word()` 排除旧 Folgesätze 行（`followup_word_id`）
 - Again 单句重生成照旧（那是另一个功能）。测试 `tests/test_all_existing_sentences.py`
 - **记住当天的选择（#1728）**：选过一次后，当天再点 All 不再弹框，直接按同样方式开始。存 `localStorage.allStartChoice` = `{day, existing}`，`day` 是 now−4 小时的本地日期（`_ankiDayKey()`，对应默认 4 点日界）；次日自动失效。设置 → Appearance → Home page「Remember All choice for the day」（`allStartRemember`，默认开；关闭时清掉已存的选择）。测试 `tests/all_start_choice.test.cjs`
-- **All 行的 L/R/C 胶囊（#1728）**：只有一种语言时与该语言行的胶囊完全相同（`_langPillsHtml`）；多语言时是 `_allMultiCatPills`，点击走 `startReviewMultiCat` = 单类别的 🌐 会话（`startReview(..., multi=true)`），计数 = 各语言 `lang_cat_counts` 之和；这些胶囊没有 ⏸/⚙/↺（它们会同时作用于所有语言），只有 ⚡ 速度模式
+- **All 行的 L/R/C 胶囊（#1728）**：只有一种语言时不显示 All 行（#1890）；多语言时是 `_allMultiCatPills`，点击走 `startReviewMultiCat` = 单类别的 🌐 会话（`startReview(..., multi=true)`），计数 = 各语言 `lang_cat_counts` 之和；这些胶囊没有 ⏸/⚙/↺（它们会同时作用于所有语言），只有 ⚡ 速度模式
 
 ## Archive：故事与学习会话的回看（#1023）
 
