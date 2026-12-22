@@ -511,12 +511,15 @@ function _composerMorph(open, apply) {
   const to = open ? rest : tab.getBoundingClientRect();
   if ([from, to, rest].some(r => !r.width || !r.height)) { _endComposerMorph(); return; }
   const csLeft = parseFloat(cs.left), csRight = parseFloat(cs.right), csBottom = parseFloat(cs.bottom);
+  // Keyboard offset stays a live variable: in review the box opens focused, so
+  // the keyboard can come up mid-animation (#1875).
+  const kb = parseFloat(document.documentElement.style.getPropertyValue('--kb-offset')) || 0;
   // Offsets relative to the resting box, not window.innerHeight: in an iOS
   // home-screen app innerHeight and the fixed-position viewport can differ.
   const box = r => ({
     left: `${csLeft + (r.left - rest.left)}px`,
     right: `${csRight + (rest.right - r.right)}px`,
-    bottom: `${csBottom + (rest.bottom - r.bottom)}px`,
+    bottom: `calc(var(--kb-offset, 0px) + ${csBottom - kb + (rest.bottom - r.bottom)}px)`,
     height: `${r.height}px`,
   });
   // Inner rows keep their final width while the box grows, so nothing rewraps.
