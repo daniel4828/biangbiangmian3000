@@ -264,13 +264,6 @@ class QueueManager:
         live = set(q.main) | {e["id"] for e in q.intraday} | {e["id"] for e in q.requeued}
         return q.new_ids & live
 
-    def ensure_new_ids(self, key: tuple, build_fn, today: str, now: str) -> set[int]:
-        """new_ids(key), building the queue first if missing or from another day.
-        For queues that are only used for counting and never serve cards."""
-        if key not in self._queues or self._queues[key].built_date != today:
-            self._build(key, build_fn, today, now)
-        return self.new_ids(key)
-
     def invalidate(self, key: tuple | None = None) -> None:
         """Discard one queue (or all queues) so the next access rebuilds."""
         if key is not None:

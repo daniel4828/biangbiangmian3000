@@ -52,9 +52,6 @@ class _AccountQueueManager:
     def new_ids(self, key):
         return self._managers.get().new_ids(key)
 
-    def ensure_new_ids(self, key, build_fn, today, now):
-        return self._managers.get().ensure_new_ids(key, build_fn, today, now)
-
     def invalidate(self, key=None):
         return self._managers.get().invalidate(key)
 

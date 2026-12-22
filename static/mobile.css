@@ -350,6 +350,7 @@ body.review-open.hs-review-open #hs-edge-tab { display: none !important; }
   }
   body.review-open .counts-row > *,
   body.review-open .cnt-cat-item { flex: 1 1 auto; }
+  body.review-open .counts-row > .cnt-session-cat { flex: 0 0 auto; padding: 0 4px; font-size: 17px; }
   body.review-open #cnt-by-cat:not([style*="none"]) { display: contents !important; }
   body.review-open #cnt-item-rev:has(~ #cnt-by-cat:not([style*="none"])) {
     margin-right: 6px;

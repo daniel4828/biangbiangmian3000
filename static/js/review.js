@@ -934,6 +934,20 @@ async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, gram
 }
 
 // ── Load a card ─────────────────────────────────────────────────────────────
+function _renderSessionCat(cat, single) {
+  const el = document.getElementById('cnt-session-cat');
+  if (!el) return;
+  const info = {reading: ['读', 'Reading'], listening: ['听', 'Listening'], creating: ['创', 'Creating']}[cat];
+  if (!single || !info) {
+    el.style.display = 'none';
+    return;
+  }
+  el.textContent = info[0];
+  el.title = info[1];
+  el.setAttribute('aria-label', info[1]);
+  el.style.display = '';
+}
+
 function loadCard(c, counts) {
   card = c;
   _setAudioLoading(false);   // #1809：清掉上一张卡的加载条
@@ -953,11 +967,9 @@ function loadCard(c, counts) {
 
   // Update progress counts
   _lastCounts = counts;
-  // The left numbers are always the whole deck, not the current category (#1867).
-  const deckCounts = counts.total || counts;
-  document.getElementById('cnt-new').textContent = deckCounts.new;
-  setLrnCounter('cnt-lrn', 'cnt-lrn-soon', deckCounts);
-  document.getElementById('cnt-rev').textContent = deckCounts.review;
+  document.getElementById('cnt-new').textContent = counts.new;
+  setLrnCounter('cnt-lrn', 'cnt-lrn-soon', counts);
+  document.getElementById('cnt-rev').textContent = counts.review;
 
   // Highlight the active state item — same classification as the backend
   // counts: a review card below learned_interval is still "learning"
@@ -967,9 +979,13 @@ function loadCard(c, counts) {
   const activeStateId = youngReview ? 'cnt-item-lrn' : stateToItemId[c?.state];
   if (activeStateId) document.getElementById(activeStateId)?.classList.add('cnt-item-active');
 
+  // A single-category session shows only its own symbol and numbers (#1874).
+  const singleCat = !rootDeckId && !unfinishedMode;
+  _renderSessionCat(c?.category, singleCat);
+
   // Per-category breakdown (mixed/all mode only)
   const byCatEl = document.getElementById('cnt-by-cat');
-  if (counts.by_cat && byCatEl) {
+  if (!singleCat && counts.by_cat && byCatEl) {
     byCatEl.style.display = 'flex';
     orderCatElements(byCatEl, currentCardLang(), cat => document.getElementById(`cnt-cat-${cat}`));  // #1765
     const catMap = {r: 'reading', l: 'listening', c: 'creating'};
