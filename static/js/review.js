@@ -525,7 +525,7 @@ function _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chap
 // NOT reset the flag; every other entry point does (see _multiLangSession).
 function startReviewMulti(id) {
   _multiLangSession = true;
-  return startReviewMixed(id, 'Languages');
+  return startReviewMixed(id, 'All');
 }
 
 // ↺ on the home language rows / All row: regenerate the mixed story of the
@@ -543,7 +543,7 @@ function regenerateStoryMulti(id) {
 // L/R/C pills on the All row with several languages (#1728): one category,
 // all languages (🌐 session).
 function startReviewMultiCat(id, cat, quick = false) {
-  return startReview(id, cat, 'Languages', false, quick, true);
+  return startReview(id, cat, 'All', false, quick, true);
 }
 
 // Home-list entry for the normal "All"/deck rows: always a single-language session.
@@ -754,7 +754,7 @@ function confirmAllStart(existing) {
   }
   if (a.multi) {
     _multiLangSession = true;
-    return startReviewMixed(a.id, 'Languages', false, false, !!existing);
+    return startReviewMixed(a.id, 'All', false, false, !!existing);
   }
   _multiLangSession = false;
   _setLangQuiet(a.lang);

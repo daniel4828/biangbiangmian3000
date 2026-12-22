@@ -91,6 +91,11 @@ def _lang_switch_preset(deck_id: int, lang: str | None, create: bool = False) ->
 def _attach_counts(flat_decks: list) -> None:
     """Compute due counts for all decks using bulk queries (O(1) DB round-trips)."""
     all_counts, susp_flags = database.count_due_all_decks()
+    # The review header counts a young review card as learning (#1907).
+    for c in all_counts.values():
+        young = c.pop("learning_young", 0)
+        c["review"] -= young
+        c["learning"] += young
     empty = {"new": 0, "learning": 0, "review": 0, "learning_future": 0, "learning_soon": 0,
              "learning_soon_first_min": None, "learning_soon_last_min": None}
     # These two are minute-offsets, not counts — summing them across leaves is
@@ -147,6 +152,11 @@ def _attach_counts(flat_decks: list) -> None:
             else:
                 deck["counts"] = dict(empty)
 
+    # Parent totals use the same algorithm as the mixed review header (#1907),
+    # collected here and computed in one batch below.
+    scopes: dict = {}
+    disabled_langs = set(database.get_disabled_langs())
+
     for deck in reversed(flat_decks):
         if deck.get("children"):
             pairs = _leaf_pairs(deck)
@@ -171,11 +181,25 @@ def _attach_counts(flat_decks: list) -> None:
                 # Same numbers restricted to one language's leaves: the home
                 # language rows start a review scoped to that language.
                 lang_cat_counts: dict = {}
-                for lg in sorted({langs_of.get(did, "zh") for did, _ in pairs}):
+                pair_langs = sorted({langs_of.get(did, "zh") for did, _ in pairs})
+                for lg in pair_langs:
+                    if len(pair_langs) == 1:  # same pairs as above
+                        lang_cat_counts[lg] = cat_counts
+                        break
                     lg_pairs = [(d, c) for d, c in pairs if langs_of.get(d, "zh") == lg]
                     lang_cat_counts[lg] = _capped_cat_counts(deck["id"], lg_pairs)
                 deck["lang_cat_counts"] = lang_cat_counts
                 deck["counts"] = merged
+                if deck.get("parent_id") is None and deck.get("name") == "All":
+                    # The mixed session over All leaves out disabled languages.
+                    on = [(d, c) for d, c in pairs
+                          if langs_of.get(d, "zh") not in disabled_langs]
+                    scopes[("deck", deck["id"])] = (deck["id"], on)
+                    for lg in {langs_of.get(d, "zh") for d, _ in on}:
+                        scopes[("lang", deck["id"], lg)] = (
+                            deck["id"], [(d, c) for d, c in on if langs_of.get(d, "zh") == lg])
+                else:
+                    scopes[("deck", deck["id"])] = (deck["id"], pairs)
                 # all_suspended = every leaf's category is fully suspended
                 deck["deck_all_suspended"] = all(
                     susp_flags.get((did, cat), False) for did, cat in pairs
@@ -183,6 +207,15 @@ def _attach_counts(flat_decks: list) -> None:
             else:
                 deck["counts"] = dict(empty)
                 deck["deck_all_suspended"] = False
+
+    totals = database.count_due_any_cat_bulk(scopes)
+    by_id = {d["id"]: d for d in flat_decks}
+    for key, counts in totals.items():
+        deck = by_id[key[1]]
+        if key[0] == "deck":
+            deck["counts"].update(counts)  # learning_future stays the leaf sum
+        else:
+            deck.setdefault("lang_counts", {})[key[2]] = counts
 
 
 # ---------------------------------------------------------------------------
