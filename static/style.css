@@ -3482,27 +3482,6 @@ a.nav-btn { text-decoration: none; }
 #view-settings-content .hint-stage-option button { width: 36px; height: 36px; min-width: 36px; min-height: 36px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); cursor: pointer; }
 #view-settings-content .hint-stage-option button:disabled { opacity: .4; cursor: default; }
 
-/* Settings index: the "More" entries of the removed top bar (narrow screens only) */
-.settings-more { display: none; margin-top: 20px; }
-@media (max-width: 999.98px) {
-  #view-settings-content .settings-more { display: block; }
-}
-#view-settings-content .settings-more-title { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 6px 4px; }
-#view-settings-content .settings-more-list .nav-btn {
-  display: flex; width: 100%; padding: 14px 16px; box-sizing: border-box;
-  background: none; border: none; border-bottom: 1px solid var(--border); border-radius: 0;
-  box-shadow: none; transform: none; color: var(--text); font: inherit; font-size: 16px;
-  text-align: left; text-decoration: none; cursor: pointer;
-}
-#view-settings-content .settings-more-list .nav-btn:last-child { border-bottom: none; }
-#view-settings-content .settings-more-list .nav-btn:hover { background: var(--hover-bg); }
-/* #1777: entries that are already a tab at the bottom are not repeated here. */
-#view-settings-content .settings-more-list .nav-btn[onclick="openSettings()"],
-#view-settings-content .settings-more-list .nav-btn[onclick="openAddWordModal()"],
-#view-settings-content .settings-more-list .nav-btn[onclick="openAsk()"],
-#view-settings-content .settings-more-list .nav-btn[onclick="openBrowse()"],
-#view-settings-content .settings-more-list .nav-btn[onclick="openStats()"] { display: none; }
-
 /* T44: scope tag next to a panel heading (This device / Your account / Per language / Per deck).
    Muted pill, wraps below the title on narrow screens. */
 .keymap-heading .scope-tag, .scope-tag {
