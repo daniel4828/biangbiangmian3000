@@ -1439,13 +1439,21 @@ async function revokeOtherAccountSessions() {
 // /disable, /enable, /recovery. No promote/demote UI on purpose.
 const _people = {
   invitations: null, accounts: null, quota: null,   // quota = GET /api/admin/quota (T66)
-  err: { invite: '', invitations: '', accounts: '', quota: '' },
+  err: { create: '', invite: '', invitations: '', accounts: '', quota: '' },
   inviteLink: '', inviteExpires: 0,
   recovery: null,   // { id, link }
+  // #1858 create account: typed values survive re-renders; password null = suggest one
+  newName: '', newPassword: null,
+  created: null,    // { username, link }
+  creating: false,
 };
 
 function _peoplePage() {
   return { title: 'People', icon: '', desc: 'Invitations and accounts', html: `
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">Create account ${_scopeTag('account')}</h2>
+      <div id="people-create-body">${_peopleCreateHtml()}</div>
+    </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Invite someone ${_scopeTag('account')}</h2>
       <div id="people-invite-body">${_peopleInviteHtml()}</div>
@@ -1545,6 +1553,51 @@ function _peopleErr(text) {
   return text ? `<div class="people-err" role="alert">${_escHtml(text)}</div>` : '';
 }
 
+// 12 random characters without look-alikes. The alphabet has exactly 32 entries,
+// so `& 31` picks each one with the same probability.
+function _generatePassword() {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789K';
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), b => alphabet[b & 31]).join('');
+}
+
+function _peopleCreateHtml() {
+  if (_people.newPassword === null) _people.newPassword = _generatePassword();
+  const attrs = 'class="people-note" autocomplete="off" autocapitalize="none" spellcheck="false"';
+  const link = _people.created
+    ? _peopleLinkHtml('people-created-link', _people.created.link)
+      + `<div class="keymap-hint">Link for ${_escHtml(_people.created.username)}. It contains the password and is shown only now, so send it only to them.</div>`
+    : '';
+  return `<input type="text" id="people-new-name" ${attrs} maxlength="32" placeholder="Name"
+      value="${_escAttr(_people.newName)}" oninput="_people.newName = this.value">
+    <input type="text" id="people-new-password" ${attrs} maxlength="256" placeholder="Password (at least 10 characters)"
+      value="${_escAttr(_people.newPassword)}" oninput="_people.newPassword = this.value">
+    <div class="keymap-hint">They can sign in right away. Names: letters, digits, dot, dash, underscore.</div>
+    <button type="button" class="acct-btn" onclick="createPeopleAccount()">Create account and link</button>
+    ${_peopleErr(_people.err.create)}${link}`;
+}
+
+async function createPeopleAccount() {
+  if (_people.creating) return;  // double tap: the second request would answer "name taken"
+  _people.creating = true;
+  try {
+    const r = await api('POST', '/api/admin/accounts',
+      { username: _people.newName.trim(), password: _people.newPassword || '' });
+    _people.created = { username: r.account.username, link: r.link };
+    _people.newName = '';
+    _people.newPassword = null;
+    _people.err.create = '';
+  } catch (e) {
+    // The link of an earlier account stays visible: it is shown only once.
+    _people.err.create = e.message;
+    _renderPeople('create');
+    return;
+  } finally {
+    _people.creating = false;
+  }
+  _renderPeople('create');
+  _loadPeopleAccounts();
+}
+
 function _peopleInviteHtml() {
   let link = '';
   if (_people.inviteLink) {
@@ -1553,7 +1606,8 @@ function _peopleInviteHtml() {
     link = _peopleLinkHtml('people-invite-link', _people.inviteLink)
       + `<div class="keymap-hint">The link works once${days ? ` and expires in ${days} day${days === 1 ? '' : 's'}` : ' and expires'}.</div>`;
   }
-  return `<input type="text" class="people-note" id="people-invite-note" maxlength="200" placeholder="Note (optional)" autocomplete="off">
+  return `<div class="keymap-hint">They choose their own name and password.</div>
+    <input type="text" class="people-note" id="people-invite-note" maxlength="200" placeholder="Note (optional)" autocomplete="off">
     <button type="button" class="acct-btn" onclick="createPeopleInvitation()">Create invitation</button>
     ${_peopleErr(_people.err.invite)}${link}`;
 }
@@ -1602,7 +1656,8 @@ function _peopleAccountsHtml() {
 }
 
 function _renderPeople(which) {
-  const map = { invite: ['people-invite-body', _peopleInviteHtml],
+  const map = { create: ['people-create-body', _peopleCreateHtml],
+    invite: ['people-invite-body', _peopleInviteHtml],
     invitations: ['people-inv-body', _peopleInvitationsHtml],
     accounts: ['people-acct-body', _peopleAccountsHtml],
     quota: ['people-quota-body', _peopleQuotaHtml] };

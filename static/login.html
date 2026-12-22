@@ -77,6 +77,29 @@
       </label>
       <button type="submit">Sign in</button>
     </form>
+    <script>
+      // Account link from an admin (#1858): /login#u=…&p=…. The fragment never
+      // reaches the server. No auto-submit: the browser should be able to offer
+      // saving the password, and a foreign link must not sign anyone in.
+      function prefillFromLink() {
+        var params = new URLSearchParams(location.hash.slice(1));
+        var u = params.get('u'), p = params.get('p');
+        if (!u || !p) return;
+        var form = document.querySelector('form');
+        form.elements.username.value = u;
+        form.elements.password.value = p;
+        history.replaceState(null, '', location.pathname + location.search);
+        if (document.getElementById('prefill-notice')) return;
+        var notice = document.createElement('p');
+        notice.id = 'prefill-notice';
+        notice.className = 'notice';
+        notice.textContent = 'Your account is ready. Just tap Sign in.';
+        form.parentNode.insertBefore(notice, form);
+      }
+      prefillFromLink();
+      // The link can be opened in a tab that is already on /login.
+      window.addEventListener('hashchange', prefillFromLink);
+    </script>
   </main>
 </body>
 </html>

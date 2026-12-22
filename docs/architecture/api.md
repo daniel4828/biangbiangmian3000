@@ -6,7 +6,7 @@
 
 ```
 # 账号（仅 MULTI_USER=1；否则全部 404）。错误：{code, detail}，AuthError.code → 400/403/404/409/429
-GET/POST /login ；POST /logout                       → 表单登录 / 注销（撤销会话、清 Cookie）
+GET/POST /login ；POST /logout                       → 表单登录 / 注销（撤销会话、清 Cookie）；登录页从 URL fragment `#u=…&p=…` 预填用户名和密码并立即清掉 fragment，不自动提交（#1858）
 GET/POST /invite/{token}                             → 接受邀请（用户名、显示名、密码两次）→ 建账号和库 → 登录
 GET/POST /recover/{token}                            → 找回：设新密码，撤销全部会话
 GET    /api/account                                  → {multi_user:true, id, username, display_name, is_admin, is_owner}；单用户模式 200 {multi_user:false}（T42）。所有 /api/* 响应默认带 Cache-Control: no-store；POST /logout 带 Clear-Site-Data
@@ -24,6 +24,7 @@ PUT    /api/admin/settings/members-use-subscription {enabled} → {members_use_s
 GET    /api/admin/usage?range=window|today|7d|30d&account=<id> → {range, since(UTC), now, plan{available,known,used_pct,resets_at,window_mins,as_of,app_pct,outside_pct,weekly}, refreshing, tokens_per_percent, members_use_subscription, defaults, builtin_defaults, accounts[{…,backend,totals,window_pct,today{…},limits}], totals, by_action, by_model, actions(最多 100), actions_total}（#1859，管理员可读；account 只过滤 totals/by_*/actions；只含数字、模型名和去掉 ":" 后内容的 purpose/动作名，从不含 prompt/response；同一 HTTP 请求里的 AI 调用算一个动作；range 错 400、账号不存在 404）
 PUT    /api/admin/usage-limits/default ；PUT /api/admin/usage-limits/{account_id} {codex_pct,api_usd,tts_chars}（数字或 null；缺省 = null，整体替换）→ {limits}（#1859，仅 owner；超范围/非数字 400、账号不存在 404、对 owner 400 "The owner has no limits."；写审计 usage_limits_changed）。优先级：账号值 → 默认值 → 环境变量
 POST   /api/admin/invitations {note} → {invitation, link}（链接只返回一次）；GET /api/admin/invitations ；DELETE /api/admin/invitations/{id}
+POST   /api/admin/accounts {username,password} → {account, link}（#1858）：管理员直接建成员账号；link 是 `<base>/login#u=…&p=…&v=1`，账号密码放在 fragment 里（浏览器不发给服务器，不进日志；`&v=1` 防止聊天软件截掉末尾标点），只返回一次；用户名重复 409、弱密码/用户名不合法 400、非管理员 403；写审计 account_created；密码不记日志
 POST   /api/admin/accounts/{id}/disable|enable ；POST /api/admin/accounts/{id}/admin {is_admin}
 POST   /api/admin/accounts/{id}/recovery → {link, expires_in}（对 owner 只有 owner 自己能做）
 GET    /sw.js                                        → Service Worker 脚本（member；application/javascript，Cache-Control: no-cache；#1826，见 browser-cache.md）
