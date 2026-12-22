@@ -38,6 +38,7 @@
 .dr-root .dr-headline-pinyin { color: var(--dr-muted); font-size: 1rem; }
 .dr-root .dr-headline-de { color: var(--dr-fg); opacity: .8; margin-top: .15rem; }
 .dr-root .dr-notes { margin-top: .5rem; font-size: .9rem; color: var(--dr-muted); }
+.dr-root .dr-answer { margin-top: .6rem; font-size: 1rem; line-height: 1.5; color: var(--dr-fg); white-space: pre-line; }
 
 .dr-root .dr-sentence-card {
   margin-top: 1rem; padding: .8rem; border-radius: 10px;

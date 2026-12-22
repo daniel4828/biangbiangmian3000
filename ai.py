@@ -2590,9 +2590,27 @@ def generate_word_entry_yaml(word_zh: str, model: str = DEFAULT_MODEL,
 # /quick chat (#1510) can reuse them inside its own wrapper prompt.
 DICTIONARY_RULES = """You are a Chinese dictionary for a German-speaking learner (Daniel, HSK 4-5).
 He types a word, phrase, or sentence in Chinese, German, or English and wants a
-structured lookup, not a chat reply. Never use Japanese.
+structured lookup, not a chat reply. Sometimes he asks a question about the
+language instead; then he wants it answered. Never use Japanese.
 
 Behavior rules:
+- QUESTIONS ABOUT LANGUAGE (check this first): if the input ASKS something
+  about words, meaning, usage or grammar ("was ist der Unterschied zwischen
+  看 und 见", "wann benutzt man ...?", "看 vs 见",
+  "warum heißt es ...?"), ANSWER it. Never translate the question itself and
+  never make it an entry. Then: "kind" is "question"; "answer" is a direct,
+  concrete answer in GERMAN, 2-5 short sentences of plain text (no markdown),
+  starting with the core point — for a difference, say what each word is used
+  for, when they are interchangeable and when not; "headline" is only the
+  words in question ("看 / 见"), no "headline_de", no "notes", no
+  "sentence"; "groups" has one group per Chinese word the question
+  is about, each with ONE option (compact "de", "usage", one short example that shows the
+  difference), or [] if it is about no particular word. Typos and a missing
+  question mark do not matter.
+  NOT such a question: an ordinary question someone would say to another
+  person ("Wann hast du nächste Woche Zeit?") is a sentence to translate, and
+  "was heißt X?" / "wie sagt man X auf Chinese?" is simply a lookup of X:
+  handle X by the rules below.
 - ONE WORD = ONE ENTRY (hard rule): a word may never appear as two addable
   options anywhere in the result. Across the whole result every distinct word
   appears in at most one group and one option.
@@ -2656,8 +2674,8 @@ Quality rules (these decide whether the entry is useful at all):
   NOT one sense.
 - "kind" is exactly one of: "chinese" (a Chinese word / chengyu / set
   phrase), "word", "phrase", "sentence" (German/English input by length, or a
-  Chinese sentence / longer expression). Only "sentence" makes the
-  "sentence" field appear.
+  Chinese sentence / longer expression), "question" (a question about
+  language, see above). Only "sentence" makes the "sentence" field appear.
 
 Output ONLY raw JSON — no markdown code fence, no prose before or after it.
 Match this shape exactly (omit "sentence" unless kind == "sentence"; "fr" is
@@ -2771,6 +2789,50 @@ sense):
       ]
     }}
   ]
+}}
+
+For a question about language the result looks like this (input "was ist der
+Unterschied zwischen 看 und 见"; "answer" comes right after "kind"):
+
+{{
+  "input_lang": "de",
+  "kind": "question",
+  "answer": "看 ist die Tätigkeit: hinschauen, ansehen, lesen. 见 ist das Ergebnis: etwas tatsächlich wahrnehmen, oder jemanden treffen. Deshalb heißt 看见 „sehen“ (hinschauen und wahrnehmen). Austauschbar sind die beiden in der Regel nicht.",
+  "headline": "看 / 见",
+  "groups": [
+    {{
+      "label": "看 (Verb)",
+      "options": [
+        {{
+          "key": "a",
+          "zh": "看",
+          "pinyin": "kàn",
+          "de": "ansehen, schauen, lesen",
+          "usage": "im Alltag für die Handlung des Schauens.",
+          "register": "spoken_colloquial",
+          "example_zh": "我在看书。",
+          "example_pinyin": "Wǒ zài kàn shū.",
+          "example_de": "Ich lese gerade ein Buch."
+        }}
+      ]
+    }},
+    {{
+      "label": "见 (Verb)",
+      "options": [
+        {{
+          "key": "a",
+          "zh": "见",
+          "pinyin": "jiàn",
+          "de": "sehen, wahrnehmen; treffen",
+          "usage": "für das Ergebnis des Wahrnehmens oder ein Treffen.",
+          "register": "neutral",
+          "example_zh": "明天见！",
+          "example_pinyin": "Míngtiān jiàn!",
+          "example_de": "Bis morgen!"
+        }}
+      ]
+    }}
+  ]
 }}"""
 
 _DICTIONARY_INPUT_LINE = "\n\nInput to look up: {query}"
@@ -2790,9 +2852,27 @@ DICTIONARY_PROMPT = DICTIONARY_RULES + _DICTIONARY_INPUT_LINE
 
 DICTIONARY_RULES_ROMANCE = """You are a {lang_name} dictionary for a German-speaking learner (Daniel, {level}).
 He types a word, phrase, or sentence in {lang_name}, German, or English and wants
-a structured lookup, not a chat reply. Never use Japanese or Chinese.
+a structured lookup, not a chat reply. Sometimes he asks a question about the
+language instead; then he wants it answered. Never use Japanese or Chinese.
 
 Behavior rules:
+- QUESTIONS ABOUT LANGUAGE (check this first): if the input ASKS something
+  about words, meaning, usage or grammar ("was ist der Unterschied zwischen
+  ocultar und esconder", "wann benutzt man ...?", "ocultar vs esconder",
+  "warum heißt es ...?"), ANSWER it. Never translate the question itself and
+  never make it an entry. Then: "kind" is "question"; "answer" is a direct,
+  concrete answer in GERMAN, 2-5 short sentences of plain text (no markdown),
+  starting with the core point — for a difference, say what each word is used
+  for, when they are interchangeable and when not; "headline" is only the
+  words in question ("ocultar / esconder"), no "headline_de", no "notes", no
+  "sentence"; "groups" has one group per {lang_name} word the question
+  is about, each with ONE option (compact "de", "usage", one short example that shows the
+  difference), or [] if it is about no particular word. Typos and a missing
+  question mark do not matter.
+  NOT such a question: an ordinary question someone would say to another
+  person ("Wann hast du nächste Woche Zeit?") is a sentence to translate, and
+  "was heißt X?" / "wie sagt man X auf {lang_name}?" is simply a lookup of X:
+  handle X by the rules below.
 - ONE WORD = ONE ENTRY (hard rule): a word may never appear as two addable
   options anywhere in the result. Across the whole result every distinct lemma
   appears in at most one group and one option.
@@ -2890,7 +2970,8 @@ Quality rules (these decide whether the entry is useful at all):
   Its examples show the gaps filled ("Tanto ella como yo vamos.").
 - "kind" is exactly one of: "chinese" (reused here to mean "target-language
   word or fixed idiom"), "word", "phrase", "sentence" (German/English input
-  by length, or a {lang_name} sentence / longer expression). Only "sentence" makes the "sentence"
+  by length, or a {lang_name} sentence / longer expression), "question" (a
+  question about language, see above). Only "sentence" makes the "sentence"
   field appear.
 
 Output ONLY raw JSON — no markdown code fence, no prose before or after it.
@@ -2992,6 +3073,46 @@ in its sense):
               "example_de": "Er teilte das Brot in zwei Teile."
             }}
           ]
+        }}
+      ]
+    }}
+  ]
+}}
+
+For a question about language the result looks like this (input "was ist der
+Unterschied zwischen ocultar und esconder"; "answer" comes right after "kind"):
+
+{{
+  "input_lang": "de",
+  "kind": "question",
+  "answer": "Beide heißen „verstecken“ und sind oft austauschbar. „Esconder“ ist das Alltagswort für Dinge und Personen, die man physisch versteckt. „Ocultar“ klingt formeller und passt besser, wenn man Informationen, Gefühle oder Tatsachen verbirgt.",
+  "headline": "ocultar / esconder",
+  "groups": [
+    {{
+      "label": "ocultar (Verb)",
+      "options": [
+        {{
+          "key": "a",
+          "zh": "ocultar",
+          "de": "verbergen, verheimlichen",
+          "usage": "formeller, oft für Informationen und Gefühle.",
+          "register": "neutral",
+          "example_zh": "No me ocultes la verdad.",
+          "example_de": "Verheimliche mir nicht die Wahrheit."
+        }}
+      ]
+    }},
+    {{
+      "label": "esconder (Verb)",
+      "options": [
+        {{
+          "key": "a",
+          "zh": "esconder",
+          "de": "verstecken",
+          "usage": "Alltagswort für physisches Verstecken.",
+          "register": "spoken_neutral",
+          "example_zh": "Escondí el regalo debajo de la cama.",
+          "example_de": "Ich habe das Geschenk unter dem Bett versteckt."
         }}
       ]
     }}
@@ -3140,6 +3261,18 @@ def _validate_dictionary_result(result, raw: str = "") -> dict:
             f"Raw response (first 500 chars): {raw[:500]!r}"
         )
 
+    if result.get("kind") == "question":
+        answer = result.get("answer")
+        if not isinstance(answer, str) or not answer.strip():
+            raise ValueError(
+                f"dictionary_lookup: a question is missing its 'answer'. "
+                f"Raw response (first 500 chars): {raw[:500]!r}"
+            )
+        result["answer"] = answer.strip()
+        result.pop("sentence", None)
+        if result.get("groups") is None:
+            result["groups"] = []
+
     groups = result.get("groups")
     if not isinstance(groups, list):
         raise ValueError(
@@ -3270,7 +3403,7 @@ Output ONLY raw JSON, no markdown code fence, no prose around it:
 
 Rules for the three fields:
 - If his message is just a word, phrase, or sentence to look up -> fill "entry" (exactly per the dictionary contract in the DICTIONARY RULES) and keep "reply" empty or one short line. A multi-word phrase gets the whole translation AND its component words as separate groups whenever the DICTIONARY RULES ask for that (COLLOCATION COMPONENTS / sentence breakdown).
-- Questions (e.g. "3. Person Singular Präsens und Indefinido?", "wie konjugiert man das?", grammar, usage) -> answer in "reply" as compact plain text: no markdown, no tables; use line breaks and simple lists. Conjugation answers must list ALL requested forms. "entry" stays null unless a new word is introduced.
+- Questions (e.g. "3. Person Singular Präsens und Indefinido?", "wie konjugiert man das?", grammar, usage) -> answer in "reply" as compact plain text: no markdown, no tables; use line breaks and simple lists. Conjugation answers must list ALL requested forms. "entry" stays null unless a new word is introduced. The answer goes in "reply", never in an entry of kind "question"; that kind belongs to the one-shot lookup only.
 - If he asks to get a word "zum Hinzufügen" / as an entry -> fill "entry" with that word (always the lemma / the whole verb, never a conjugated form).
 - ONLY when he explicitly asks to add/save words ("füg hinzu", "speicher", "add it") -> put the lemmas in "add" (max 5). Never fill "add" otherwise.
 - The conversation refers back to earlier turns ("das", "dieses Verb") — resolve such references from the transcript.
