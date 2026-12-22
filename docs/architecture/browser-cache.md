@@ -9,7 +9,7 @@
 | `/static/...?v=<hash>`（JS/CSS/图片） | Service Worker，Cache Storage `bbm-static-v1` | cache-first。URL 里的 hash 是文件内容，所以命中即正确；写入新 hash 时删掉同一路径的旧 hash |
 | `/api/tts-file`（mp3，内容寻址） | Service Worker，Cache Storage `bbm-audio-v1` | cache-first，最多 3000 条（超出按插入顺序删最旧的，异步进行） |
 | Words 列表（`browseWords:<lang>`） | IndexedDB `bbm-cache` / `kv`（`static/js/local-cache.js`） | 先显示存下的列表，再后台全量刷新；刷新完成后覆盖存档 |
-| 首页牌组列表 | localStorage（#1821，`home.js` 的 `_saveHomeCache`） | stale-while-revalidate，`home-stale` 把数字调暗 |
+| 首页牌组列表 | localStorage（#1821，`home.js` 的 `_saveHomeCache`） | stale-while-revalidate，`home-stale` 把数字和牌组名称（#1880）调暗 |
 | Progress 统计 `statsCache` | localStorage | 同上；`#view-stats.stats-stale` 调暗，刷新成功后换新并重写 |
 
 Service Worker 脚本是 `static/sw.js`，由 `GET /sw.js`（根路径，作用域覆盖整个应用；`Cache-Control: no-cache`）提供，`boot.js` 在账号检查之后注册（fire-and-forget，失败只警告）。`navigator.storage.persist()` 请求持久存储，避免浏览器在空间紧张时清掉缓存。
