@@ -1354,7 +1354,7 @@ function renderWordDetail(word) {
     }
     relEl.innerHTML =
       `<div class="section-label section-toggle" onclick="toggleSection('wd-relations-body')">` +
-        `<span id="wd-relations-body-arrow">▶</span> Relations</div>` +
+        `<span id="wd-relations-body-arrow">${SECTION_ARROWS.closed}</span> Relations</div>` +
       `<div id="wd-relations-body" style="display:none">${inner}</div>`;
   } else {
     relEl.innerHTML = '';

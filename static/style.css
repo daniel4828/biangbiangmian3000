@@ -5329,8 +5329,8 @@ body.wd-popup #view-word-detail {
   list-style: none;
 }
 .cat-override-summary::-webkit-details-marker { display: none; }
-.cat-override-summary::before { content: '▶ '; font-size: 9px; }
-details[open] .cat-override-summary::before { content: '▼ '; }
+.cat-override-summary::before { content: '▸ '; font-size: 9px; }
+details[open] .cat-override-summary::before { content: '▾ '; }
 .cat-override-details[data-has-overrides] .cat-override-summary {
   color: var(--text);
 }
