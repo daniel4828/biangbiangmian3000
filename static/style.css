@@ -2319,12 +2319,12 @@ a.news-source-line:hover {
 .filtered-tree-card .tree-row { background: var(--primary-soft); }
 .filtered-tree-card .tree-row:hover { background: var(--blue-bg, #dbeafe); }
 /* #1773: the decks sit directly on the page, no card or tinted tile behind
-   them; the rows keep only their separators. */
+   them. #1904: a highlighted row has four round corners, so no separator lines. */
 .tree-card, .filtered-tree-card { background: none; box-shadow: none; border-radius: 0; }
-.tree-card .tree-row, .filtered-tree-card .tree-row { background: transparent; }
+.tree-card .tree-row, .filtered-tree-card .tree-row { background: transparent; border-bottom: none; border-radius: var(--r-lg); }
 .tree-card .tree-parent:hover, .filtered-tree-card .tree-row:hover { background: var(--hover-bg); }
-/* #1817: minimal home list: only a sort icon on top, groups (All, each language
-   with its expanded decks) separated by a line. */
+/* #1817: minimal home list: only a sort icon on top, then groups (All, each
+   language with its expanded decks). */
 /* #1819: logo + name above the deck list, phones only (mobile.css shows it). */
 .home-brand { display: none; flex-direction: column; align-items: center; gap: 10px; padding: 24px 0; color: var(--muted); }
 .home-brand img { width: 72px; height: 72px; }
@@ -2349,10 +2349,8 @@ a.news-source-line:hover {
 #view-stats.stats-stale > * { opacity: 0.6; }
 .home-toolbar { display: flex; justify-content: flex-end; padding: 0 4px 4px; }
 .deck-sort-icon { border: none; padding: 4px 6px; display: inline-flex; align-items: center; }
-.home-group .tree-row:last-child { border-bottom: none; }
-.home-group + .home-group { border-top: 1px solid var(--border); }
-/* #1890: All sits further left so the language decks read as indented under it. */
-.home-group-all .tree-row { padding-left: 4px; }
+/* #1890: the language names follow a chevron, so they read as indented under All;
+   All's pills start flush with its name. */
 .home-group-all .cat-pills-row { padding-left: 0; }
 .filtered-name {
   font-size: 15px;
@@ -8280,8 +8278,8 @@ body[data-view="ask"] main {
 
 /* #1777: line icons (uiIcon in app.js) instead of emoji in the deck list. */
 .ui-icon { display: inline-block; vertical-align: middle; flex: none; }
-.gear-btn, .cat-pill-gear, .tree-toggle { display: inline-flex; align-items: center; justify-content: center; }
-.cat-pill-gear .ui-icon { margin: 0 1px; }
+.gear-btn, .cat-pill-gear, .cat-pill-regen, .tree-toggle { display: inline-flex; align-items: center; justify-content: center; }
+.cat-pill-gear .ui-icon, .cat-pill-regen .ui-icon { margin: 0 1px; }
 .tree-toggle { cursor: pointer; }
 .deck-lock-badge { display: inline-flex; align-items: center; gap: 3px; }
 

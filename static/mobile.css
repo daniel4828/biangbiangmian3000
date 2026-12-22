@@ -132,10 +132,8 @@ body.tabbar-on.hs-hidden #mini-player { bottom: calc(var(--nav-total) + 8px); }
 /* ── Narrow screens (< 1000px): no drawer; ☰ opens the More sheet ── */
 @media (max-width: 999.98px) {
   #side-menu, #side-menu-backdrop { display: none !important; }
-  /* #1817: home list upside down and anchored at the bottom, within thumb reach.
-     The separator sits at the bottom of the DOM-later group (shown above). */
+  /* #1817: home list upside down and anchored at the bottom, within thumb reach. */
   .filtered-tree-card { display: flex; flex-direction: column-reverse; }
-  .filtered-tree-card .home-group + .home-group { border-top: none; border-bottom: 1px solid var(--border); }
   main.decks-open { display: flex; flex-direction: column; }
   /* #1819: the view fills main; the logo is centred in the free space above the list. */
   main.decks-open #view-decks { flex: 1 0 auto; display: flex !important; flex-direction: column; }
