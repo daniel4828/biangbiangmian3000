@@ -66,9 +66,6 @@ jobs:
           path: |
             android/start.png
             android/logcat.txt
-      - name: TEMP screenshot in log
-        if: always()
-        run: python3 -c "import base64;print('PNG:'+base64.b64encode(open('android/start.png','rb').read()).decode())"
 
   # Unsigned APK as a draft release. The signing key is not on GitHub: sign the
   # file, then publish the draft (docs/architecture/android.md).
