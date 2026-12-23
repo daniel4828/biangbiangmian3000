@@ -165,6 +165,7 @@ POLICY: dict[str, str] = {
     "/api/trash/{deck_id}/cards": MEMBER,
     "/api/trash/{deck_id}/cards/{card_id}": MEMBER,
     "/api/presets": MEMBER,
+    "/api/presets/apply": MEMBER,
     "/api/presets/{preset_id}": MEMBER,
     "/api/decks/{deck_id}/preset": MEMBER,
     "/api/decks/{deck_id}/preset/assign": MEMBER,
