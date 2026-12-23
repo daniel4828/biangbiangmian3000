@@ -538,24 +538,26 @@ def insert_preset(preset: dict) -> int:
     return preset_id
 
 
+_PRESET_FIELDS = {
+    "name", "new_per_day", "reviews_per_day",
+    "learning_steps", "graduating_interval", "easy_interval",
+    "relearning_steps", "minimum_interval", "learned_interval",
+    "insertion_order",
+    "bury_siblings", "randomize_story_order", "leech_threshold", "learning_leech_threshold", "enable_learning_leech", "leech_action",
+    "desired_retention", "maximum_interval", "fsrs_weights", "enable_fsrs", "learning_hard_1d", "learning_hard_days",
+    "learning_good_compromise", "learning_good_compromise_pct",
+    "new_gather_order", "new_sort_order", "new_review_order",
+    "interday_learning_review_order", "review_sort_order",
+    "bury_new_siblings", "bury_review_siblings", "bury_interday_siblings",
+    "bury_quick_mode", "category_order", "new_review_order_override",
+    "sibling_separation", "sibling_factor", "reading_enabled",
+    "listening_enabled", "creating_enabled",
+    "autoplay_delay_ms", "queue_mix",
+}
+
+
 def update_preset(preset_id: int, fields: dict) -> None:
-    allowed = {
-        "name", "new_per_day", "reviews_per_day",
-        "learning_steps", "graduating_interval", "easy_interval",
-        "relearning_steps", "minimum_interval", "learned_interval",
-        "insertion_order",
-        "bury_siblings", "randomize_story_order", "leech_threshold", "learning_leech_threshold", "enable_learning_leech", "leech_action",
-        "desired_retention", "maximum_interval", "fsrs_weights", "enable_fsrs", "learning_hard_1d", "learning_hard_days",
-        "learning_good_compromise", "learning_good_compromise_pct",
-        "new_gather_order", "new_sort_order", "new_review_order",
-        "interday_learning_review_order", "review_sort_order",
-        "bury_new_siblings", "bury_review_siblings", "bury_interday_siblings",
-        "bury_quick_mode", "category_order", "new_review_order_override",
-        "sibling_separation", "sibling_factor", "reading_enabled",
-        "listening_enabled", "creating_enabled",
-        "autoplay_delay_ms", "queue_mix",
-    }
-    updates = {k: v for k, v in fields.items() if k in allowed}
+    updates = {k: v for k, v in fields.items() if k in _PRESET_FIELDS}
     if not updates:
         return
     if "queue_mix" in updates:
@@ -567,6 +569,47 @@ def update_preset(preset_id: int, fields: dict) -> None:
     conn.execute(f"UPDATE deck_presets SET {set_clause} WHERE id = :_id", updates)
     conn.commit()
     conn.close()
+
+
+def apply_to_presets(preset_ids: list[int], fields: dict) -> None:
+    """Write the same field values into several presets in one transaction
+    (#1924). Category overrides of those fields are cleared, otherwise they
+    would hide the new value. ValueError (bad input) or LookupError (unknown
+    preset): nothing written."""
+    if not preset_ids:
+        raise ValueError("No presets given")
+    if not fields:
+        raise ValueError("No fields given")
+    bad = sorted(set(fields) - (_PRESET_FIELDS - {"name"}))
+    if bad:
+        raise ValueError(f"Fields cannot be applied: {', '.join(bad)}")
+    updates = dict(fields)
+    if "queue_mix" in updates:
+        from .cards import normalize_queue_mix  # cards imports presets: avoid a cycle
+        updates["queue_mix"] = normalize_queue_mix(updates["queue_mix"])  # ValueError propagates
+    set_clause = ", ".join(f"{k} = :{k}" for k in updates)
+    override_clause = ", ".join(f"{k} = NULL" for k in updates if k in _OVERRIDE_FIELDS)
+    ids = list(dict.fromkeys(preset_ids))
+    conn = get_db()
+    try:
+        for preset_id in ids:
+            if not conn.execute(
+                "SELECT 1 FROM deck_presets WHERE id = ?", (preset_id,)
+            ).fetchone():
+                raise LookupError(f"Preset {preset_id} does not exist")
+        for preset_id in ids:
+            conn.execute(f"UPDATE deck_presets SET {set_clause} WHERE id = :_id",
+                         {**updates, "_id": preset_id})
+            if override_clause:
+                conn.execute(
+                    f"UPDATE preset_category_overrides SET {override_clause} WHERE preset_id = ?",
+                    (preset_id,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def lang_preset_ids(lang: str) -> list[int]:

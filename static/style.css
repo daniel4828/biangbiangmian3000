@@ -4314,6 +4314,33 @@ select.opt-input {
 }
 #modal-overlay .preset-delete-buttons .btn-secondary { min-height: var(--tap-min); padding: var(--sp-2); }
 #modal-overlay .preset-delete-buttons .preset-delete-confirm { color: var(--again); border-color: var(--again); }
+/* #1924: copying the changed settings to other presets, inside the footer. */
+#modal-overlay .modal-footer { flex-wrap: wrap; }
+#modal-overlay .apply-others-open,
+#modal-overlay .apply-others { flex: 1 0 100%; min-width: 0; }
+#modal-overlay .apply-others-open[hidden],
+#modal-overlay .apply-others[hidden] { display: none; }
+#modal-overlay .modal-footer.applying-others > :not(.apply-others) { display: none; }
+#modal-overlay .apply-others-title { font-weight: 600; margin-bottom: var(--sp-1); }
+#modal-overlay #apply-others-summary {
+  font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere;
+  max-height: 6em; overflow-y: auto; margin-bottom: var(--sp-2);
+}
+#modal-overlay .apply-others-list {
+  max-height: min(280px, 34vh); overflow-y: auto;
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--card);
+}
+#modal-overlay .apply-others-row {
+  display: flex; align-items: center; gap: var(--sp-3);
+  min-height: 44px; box-sizing: border-box; padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--border); cursor: pointer;
+}
+#modal-overlay .apply-others-row:last-child { border-bottom: none; }
+#modal-overlay .apply-others-row input {
+  width: 20px; height: 20px; flex: none; accent-color: var(--primary);
+}
+#modal-overlay .apply-others-all { font-weight: 700; border-bottom: none; }
+#modal-overlay #btn-apply-others-confirm:disabled { opacity: .4; cursor: default; }
 /* Narrow phones: a select gets its own line instead of squeezing its label. */
 @media (max-width: 420px) {
   #modal-overlay { padding: var(--sp-3); }

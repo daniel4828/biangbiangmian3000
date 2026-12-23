@@ -513,6 +513,25 @@ def create_preset(name: str, clone_from_id: int | None = None):
     return database.get_preset(new_id)
 
 
+@router.post("/api/presets/apply")
+def apply_to_presets(body: dict):
+    """Write just the changed settings into other presets too (#1924)."""
+    preset_ids, fields = body.get("preset_ids"), body.get("fields")
+    if not isinstance(preset_ids, list) or not all(
+            isinstance(i, int) and not isinstance(i, bool) for i in preset_ids):
+        raise HTTPException(status_code=400, detail="preset_ids must be a list of integers")
+    if not isinstance(fields, dict):
+        raise HTTPException(status_code=400, detail="fields must be an object")
+    try:
+        database.apply_to_presets(preset_ids, fields)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    queue_mgr.invalidate()
+    return {"ok": True, "count": len(set(preset_ids))}
+
+
 @router.put("/api/presets/{preset_id}")
 def update_preset(preset_id: int, fields: dict):
     if not database.get_preset(preset_id):

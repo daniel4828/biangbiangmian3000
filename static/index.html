@@ -959,6 +959,21 @@
     </div>
 
     <div class="modal-footer">
+      <!-- #1924: no id here may start with "opt-" (that would trigger autosave) -->
+      <button type="button" class="btn-secondary apply-others-open" id="btn-apply-others" onclick="openApplyOthers()" hidden>Change other decks too</button>
+      <div class="apply-others" id="apply-others" hidden>
+        <div class="apply-others-title">Change other decks too</div>
+        <div id="apply-others-summary"></div>
+        <label class="apply-others-row apply-others-all">
+          <input type="checkbox" id="apply-others-all" onchange="toggleAllApplyOthers(this.checked)">
+          <span>All presets</span>
+        </label>
+        <div id="apply-others-list" class="apply-others-list"></div>
+        <div class="preset-delete-buttons">
+          <button type="button" class="btn-secondary" onclick="closeApplyOthers()">Cancel</button>
+          <button type="button" class="btn-primary" id="btn-apply-others-confirm" onclick="confirmApplyOthers()"></button>
+        </div>
+      </div>
       <button class="btn-secondary" onclick="setDefaultPreset()" id="btn-set-default" title="New decks will clone these settings">Set as default</button>
       <span id="opt-save-status" class="opt-save-status" aria-live="polite"></span>
       <button class="btn-primary" onclick="closeModal()">Done</button>

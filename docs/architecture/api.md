@@ -59,6 +59,7 @@ POST   /api/decks ；PUT/DELETE /api/decks/{id}       → 创建 / 重命名 / �
 GET/PUT /api/decks/{id}/preset                       → 预设（yùshè - preset）设置
 GET/POST /api/presets ；PUT/DELETE /api/presets/{id}
                                                     → #1885/#1900：GET 每项带 deck_count、bindings[{lang,category}]、lang_defaults[语言代码]；POST ?name=&clone_from_id= 完整复制（含类别覆盖，来源不存在 404）；POST 与 PUT 改名：空名 400，重名 409；DELETE ?replacement_id=：预设不存在 404；最后一个预设、仍在使用（牌组/默认/语言默认）却没给替代、替代不存在或等于自身 409；类别绑定直接删除
+POST   /api/presets/apply                            → #1924：body {preset_ids:[int], fields:{…}}，只把给出的字段写进这些预设（一个事务），并清掉这些字段的类别覆盖；返回 {ok, count}；空列表/未知字段/name/非法 queue_mix 400，任一预设不存在 404（什么都不写）
 GET    /api/langs                                    → 当前使用的语言列表
 GET    /api/mode                                     → {offline, local, hard_offline}（#612/#625；offline 是实时值，本地模式下每 60 秒轮询）
 GET    /api/tasks                                    → 当前正在跑的后台任务（#821）：{tasks[{id,kind,icon,label,detail,percent,started_at}], count}

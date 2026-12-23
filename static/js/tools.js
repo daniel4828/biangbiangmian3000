@@ -1076,6 +1076,9 @@ function _renderPresetSection() {
   const btn = document.getElementById('btn-delete-preset');
   btn.disabled = !!reason;
   btn.title = reason;
+
+  _applyOthersOff = null;  // names or the list may have changed (#1924)
+  _renderApplyOthers();
 }
 
 // Category mode shows only the one category's override block (#1372).
@@ -1156,6 +1159,8 @@ async function openLangQueueMix(lang) {
   optLang = null;
   _optGeneration++;
   _closeDeletePanel();
+  _optBaseline = null;
+  _renderApplyOthers();
   _optLoading = true;
   try {
     const resp = await api('GET', `/api/lang-queue-mix?lang=${encodeURIComponent(lang)}`);
@@ -1194,6 +1199,8 @@ async function openOptions(deckId, cat = null) {
   optLang = null;
   _optGeneration++;
   _closeDeletePanel();
+  _optBaseline = null;
+  _renderApplyOthers();
   _optLoading = true;
   try {
     if (cat) {
@@ -1228,6 +1235,7 @@ async function openOptions(deckId, cat = null) {
       loadPresetFields(preset);
       _showOnlyCategoryOverride(null);
     }
+    _resetApplyBaseline();
     document.getElementById('modal-overlay').classList.add('open');
   } catch (e) {
     optCategory = null;
@@ -1245,10 +1253,12 @@ async function _showCategoryPreset(resp) {
   const gen = _optGeneration;
   const lang = optLang, cat = optCategory;
   _optSelectedPresetId = resp.bound ? resp.id : null;
+  _optBaseline = null;  // the old preset's values must not count as changes (#1924)
   loadPresetFields(resp);
   _renderPresetSection();
   _showOnlyCategoryOverride(cat);
   await _loadCategoryQueueMix(lang, cat);  // loadPresetFields reset the mix inputs
+  if (gen === _optGeneration) _resetApplyBaseline();
   const presets = await api('GET', '/api/presets');
   if (gen !== _optGeneration) return;
   allPresets = presets;
@@ -1390,6 +1400,222 @@ async function _deletePresetNow(id, replacementId) {
   } finally {
     _optLoading = false;
   }
+}
+
+// ── Change other decks too (#1924) ──────────────────────────────────────────
+// Writes only the settings changed since the dialog loaded into other presets.
+let _optBaseline = null;     // values when the dialog finished loading
+let _applyOthersOff = null;  // unticked preset ids while the panel is open, else null
+
+// Per-category queue mix and new card order live outside presets: not included.
+const _APPLY_FIELD_INPUTS = {
+  new_per_day: 'opt-new-per-day',
+  reviews_per_day: 'opt-reviews-per-day',
+  learning_steps: 'opt-learn-steps',
+  graduating_interval: 'opt-grad-int',
+  easy_interval: 'opt-easy-int',
+  learned_interval: 'opt-learned-int',
+  relearning_steps: 'opt-relearn-steps',
+  leech_threshold: 'opt-leech',
+  learning_leech_threshold: 'opt-learning-leech',
+  enable_learning_leech: 'opt-enable-learning-leech',
+  enable_fsrs: 'opt-enable-fsrs',
+  learning_hard_1d: 'opt-hard-1d',
+  learning_hard_days: 'opt-hard-days',
+  learning_good_compromise: 'opt-good-compromise',
+  learning_good_compromise_pct: 'opt-good-compromise-pct',
+  desired_retention: 'opt-desired-retention',
+  maximum_interval: 'opt-max-int',
+  new_gather_order: 'opt-new-gather-order',
+  new_sort_order: 'opt-new-sort-order',
+  new_review_order: 'opt-new-review-order',
+  interday_learning_review_order: 'opt-interday-learning-order',
+  review_sort_order: 'opt-review-sort-order',
+  bury_new_siblings: 'opt-bury-new',
+  bury_review_siblings: 'opt-bury-review',
+  bury_interday_siblings: 'opt-bury-interday',
+  sibling_separation: 'opt-sibling-sep',
+  sibling_factor: 'opt-sibling-factor',
+  reading_enabled: 'opt-reading-enabled',
+  listening_enabled: 'opt-listening-enabled',
+  creating_enabled: 'opt-creating-enabled',
+};
+
+// The effective values on screen, or null when there is nothing to compare.
+function _optCurrentValues() {
+  const job = _collectOptionsJob();
+  if (!job || job.mixLang || job.invalid) return null;
+  if (!job.cat) return job.deckFields;
+  const values = { ...job.schedFields };
+  for (const [field, val] of Object.entries(job.catOverride)) {
+    if (val != null) values[field] = val;
+  }
+  return values;
+}
+
+function _optChangedFields() {
+  const current = _optBaseline && _optCurrentValues();
+  if (!current) return {};
+  return Object.fromEntries(Object.entries(current).filter(
+    ([field, val]) => JSON.stringify(val) !== JSON.stringify(_optBaseline[field])));
+}
+
+function _resetApplyBaseline() {
+  _applyOthersOff = null;
+  _optBaseline = _optCurrentValues();
+  _renderApplyOthers();
+}
+
+function _applyOthersTargets(changed) {
+  const row = (p, usage) => ({ id: p.id, name: p.name, usage, isDefault: !!p.is_default });
+  const targets = allPresets.filter(p => p.id !== currentPresetId)
+    .map(p => row(p, _presetUsage(p)));
+  const cur = allPresets.find(p => p.id === currentPresetId);
+  if (!cur) return targets;
+  const fields = Object.keys(changed);
+  if (optCategory) {
+    // Top fields were saved as this category's override only.
+    const shared = Number(cur.deck_count) > 0 || _languagesServed(cur).length > 0
+      || (cur.bindings || []).some(b => b.category !== optCategory);
+    if (shared && fields.some(f => f in _CAT_TOP_INPUTS)) {
+      targets.unshift(row(cur, 'This preset, for its other categories'));
+    }
+  } else if (fields.some(f => ['reading_enabled', 'listening_enabled', 'creating_enabled'].includes(f))) {
+    // The switches were saved to the language's own preset, not to this one.
+    const lang = new URLSearchParams(_optLangQ()).get('lang');
+    const own = lang && lang !== 'zh' && allPresets.find(p => (p.lang_defaults || []).includes(lang));
+    if (own && own.id !== currentPresetId) targets.unshift(row(cur, _presetUsage(cur)));
+  }
+  return targets;
+}
+
+function _applyFieldText(field, value) {
+  if (field === 'queue_mix') {
+    if (!value) return 'Queue mix: off';
+    return 'Queue mix: ' + _MIX_GROUPS.map(g => `${_catTitle(g)} ${value[g][0]}–${value[g][1]}`).join(', ');
+  }
+  if (field === 'category_order') {
+    return 'Category order: ' + value.split(',').map(_catTitle).join(', ');
+  }
+  const el = document.getElementById(_APPLY_FIELD_INPUTS[field]);
+  const tile = el.closest('.cat-tile');
+  const label = tile
+    ? tile.querySelector('.cat-tile-name').textContent.trim()
+    : el.closest('.opt-row').querySelector('.opt-label').firstChild.textContent.trim();
+  let text;
+  if (el.type === 'checkbox') text = el.checked ? 'On' : 'Off';
+  else if (el.tagName === 'SELECT') text = el.selectedOptions[0]?.textContent.trim() || 'empty';
+  else text = el.value.trim() || 'empty';
+  return `${label}: ${text}`;
+}
+
+function _renderApplyOthers() {
+  const button = document.getElementById('btn-apply-others');
+  const panel = document.getElementById('apply-others');
+  const footer = panel.closest('.modal-footer');
+  const changed = _optChangedFields();
+  const fields = Object.entries(changed);
+  const targets = fields.length ? _applyOthersTargets(changed) : [];
+  if (!targets.length) _applyOthersOff = null;
+  const open = _applyOthersOff !== null;
+  button.hidden = !targets.length || open;
+  panel.hidden = !open;
+  footer.classList.toggle('applying-others', open);
+  if (!open) return;
+
+  document.getElementById('apply-others-summary').textContent = 'Copies only what you just changed: '
+    + fields.map(([field, value]) => _applyFieldText(field, value)).join(' · ');
+  const list = document.getElementById('apply-others-list');
+  const scroll = list.scrollTop;
+  list.innerHTML = targets.map(t => `<label class="apply-others-row">
+    <input type="checkbox" data-id="${Number(t.id)}" ${_applyOthersOff.has(t.id) ? '' : 'checked'} onchange="toggleApplyOther(${Number(t.id)}, this.checked)">
+    <span class="preset-text">
+      <span class="preset-name">${_escHtml(t.name)}</span>
+      <span class="preset-usage">${_escHtml(t.usage)}</span>
+    </span>
+    ${t.isDefault ? '<span class="preset-tag">Default</span>' : ''}
+  </label>`).join('');
+  list.scrollTop = scroll;
+  _updateApplyOthersCount();
+}
+
+// Master checkbox and confirm button follow the ticked rows.
+function _updateApplyOthersCount() {
+  const boxes = [...document.querySelectorAll('#apply-others-list input[data-id]')];
+  const n = boxes.filter(b => b.checked).length;
+  const all = document.getElementById('apply-others-all');
+  all.checked = n === boxes.length;
+  all.indeterminate = n > 0 && n < boxes.length;
+  const confirmBtn = document.getElementById('btn-apply-others-confirm');
+  confirmBtn.textContent = n === 1 ? 'Change 1 preset' : `Change ${n} presets`;
+  confirmBtn.disabled = n === 0;
+}
+
+function openApplyOthers() {
+  _applyOthersOff = new Set();
+  _renderApplyOthers();
+}
+
+function closeApplyOthers() {
+  _applyOthersOff = null;
+  _renderApplyOthers();
+}
+
+function toggleAllApplyOthers(checked) {
+  if (!_applyOthersOff) return;
+  for (const box of document.querySelectorAll('#apply-others-list input[data-id]')) {
+    box.checked = checked;
+    if (checked) _applyOthersOff.delete(Number(box.dataset.id));
+    else _applyOthersOff.add(Number(box.dataset.id));
+  }
+  _updateApplyOthersCount();
+}
+
+function toggleApplyOther(id, checked) {
+  if (!_applyOthersOff) return;
+  if (checked) _applyOthersOff.delete(id);
+  else _applyOthersOff.add(id);
+  _updateApplyOthersCount();
+}
+
+function confirmApplyOthers() {
+  if (!_applyOthersOff) return _optSaveChain;
+  const gen = _optGeneration;
+  const fields = _optChangedFields();
+  const ids = _applyOthersTargets(fields).filter(t => !_applyOthersOff.has(t.id)).map(t => t.id);
+  if (!Object.keys(fields).length || !ids.length) return _optSaveChain;
+  const includesCurrent = ids.includes(currentPresetId);
+  closeApplyOthers();
+  _flushOptionsSave();  // snapshots pending edits with the old base values
+  // Later autosaves send the base values to this preset: they must be the new ones.
+  const base = includesCurrent ? _optCatBase : null;
+  const oldBase = {};
+  if (base) {
+    for (const [field, value] of Object.entries(fields)) {
+      if (!(field in base)) continue;
+      oldBase[field] = base[field];
+      base[field] = value;
+    }
+  }
+  _optSaveChain = _optSaveChain.then(async () => {
+    try {
+      _setOptSaveStatus('Saving…');
+      await api('POST', '/api/presets/apply', { preset_ids: ids, fields });
+      _optSavedSomething = true;
+      if (gen !== _optGeneration) return;
+      if (_optBaseline) Object.assign(_optBaseline, fields);
+      const noun = `${includesCurrent ? '' : 'other '}${ids.length === 1 ? 'preset' : 'presets'}`;
+      _setOptSaveStatus(`Changed in ${ids.length} ${noun}`);
+      _renderApplyOthers();
+    } catch (e) {
+      showError('Could not change the other presets: ' + e.message);
+      _setOptSaveStatus('Not saved');
+      if (gen !== _optGeneration) return;
+      if (base) Object.assign(base, oldBase);
+      _renderApplyOthers();
+    }
+  });
+  return _optSaveChain;
 }
 
 // ── Deck options save themselves (#1761) ────────────────────────────────────
@@ -1539,6 +1765,7 @@ function _flushOptionsSave() {
 
 function _scheduleOptionsSave(delay) {
   if (_optLoading) return;
+  _renderApplyOthers();  // #1924
   _optDirty = true;
   clearTimeout(_optSaveTimer);
   _optSaveTimer = setTimeout(_flushOptionsSave, delay);
@@ -1559,6 +1786,8 @@ function closeModal() {
   const pending = _flushOptionsSave();  // snapshot before the globals are nulled
   _optGeneration++;
   _closeDeletePanel();
+  _optBaseline = null;
+  _renderApplyOthers();
   document.getElementById('modal-overlay').classList.remove('open');
   optDeckId = null;
   optCategory = null;
