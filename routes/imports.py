@@ -253,28 +253,75 @@ async def import_from_directory(
 # ---------------------------------------------------------------------------
 
 
-def _card_deck_ids(entry_id: int) -> set[int]:
+_CATEGORIES = ("creating", "listening", "reading")
+
+
+def _requested_categories(body: dict) -> list[str] | None:
+    """Which cards a reset should touch (#1923); None = all of them."""
+    categories = body.get("categories")
+    if categories is None:
+        return None
+    if (not isinstance(categories, list) or not categories
+            or any(c not in _CATEGORIES for c in categories)):
+        raise HTTPException(
+            status_code=400,
+            detail="categories must be a non-empty list of 'listening', 'reading', 'creating'")
+    return categories
+
+
+def _category_filter(categories: list[str] | None) -> tuple[str, tuple]:
+    if categories is None:
+        return "", ()
+    return f" AND category IN ({','.join('?' * len(categories))})", tuple(categories)
+
+
+def _card_deck_ids(entry_id: int, categories: list[str] | None = None) -> set[int]:
     """Deck ids holding this entry's live cards."""
+    clause, params = _category_filter(categories)
     conn = database.get_db()
     rows = conn.execute(
-        "SELECT DISTINCT deck_id FROM cards WHERE word_id = ? AND deleted_at IS NULL",
-        (entry_id,),
+        "SELECT DISTINCT deck_id FROM cards WHERE word_id = ? AND deleted_at IS NULL" + clause,
+        (entry_id, *params),
     ).fetchall()
     conn.close()
     return {r["deck_id"] for r in rows}
 
 
-def _total_repetitions(entry_id: int) -> int:
+def _deck_names(deck_ids: set[int]) -> list[str]:
+    return sorted((database.get_deck(d) or {}).get("name") or f"deck {d}" for d in deck_ids)
+
+
+def _total_repetitions(entry_id: int, categories: list[str] | None = None) -> int:
     """How many reviews this word's cards have accumulated — reported back when
     a reset throws that progress away (#675)."""
+    clause, params = _category_filter(categories)
     conn = database.get_db()
     row = conn.execute(
         "SELECT COALESCE(SUM(repetitions), 0) AS n FROM cards "
-        "WHERE word_id = ? AND deleted_at IS NULL",
-        (entry_id,),
+        "WHERE word_id = ? AND deleted_at IS NULL" + clause,
+        (entry_id, *params),
     ).fetchone()
     conn.close()
     return row["n"]
+
+
+def _reset_choices(entry_id: int, lang: str) -> list[dict]:
+    """The cards the confirm dialog offers to reset (#1923): live cards of the
+    categories switched on for the language (all of them if none is)."""
+    conn = database.get_db()
+    rows = conn.execute(
+        "SELECT category, deck_id, repetitions FROM cards "
+        "WHERE word_id = ? AND deleted_at IS NULL",
+        (entry_id,),
+    ).fetchall()
+    conn.close()
+    switches = database.get_lang_category_switches(lang)
+    rows = [r for r in rows if switches.get(f"{r['category']}_enabled", 1)] or rows
+    return [
+        {"category": r["category"], "deck": _deck_names({r["deck_id"]})[0],
+         "repetitions": r["repetitions"]}
+        for r in sorted(rows, key=lambda r: _CATEGORIES.index(r["category"]))
+    ]
 
 
 _HAN_RE = re.compile(r"[一-鿿]")
@@ -360,7 +407,12 @@ def add_word_ai(body: dict):
     """Add one word with an AI-generated entry.
 
     Body: { word_zh, day?: "today"|"tomorrow"|"list", lang?: "zh"|"fr",
-            confirm?: bool }
+            confirm?: bool, categories?: ["listening"|"reading"|"creating"] }
+      categories (#1923) → existing word, today/tomorrow only: reset just these
+                       cards, the others keep deck and progress; omitted = all.
+                       The needs_confirmation reply lists what can be chosen in
+                       `choices`. A word without any card gets them created
+                       (status "added").
       today/tomorrow → cards go into that day's daily deck, due then.
       list (#677)    → the entry is generated in full but its cards are parked
                        suspended in the Saved deck, so the word enters no review
@@ -400,6 +452,9 @@ def add_word_ai(body: dict):
     # afterwards. Importing straight into Saved would create Saved::listening
     # etc. leaf decks, and Browse's saved filter matches on deck_name == 'Saved'.
     to_list = day == "list"
+    categories = _requested_categories(body)
+    if to_list:
+        categories = None
     # A daily deck dated in the future is locked until its date arrives
     # (database.parse_daily_deck_date), which is exactly the "stage it for
     # tomorrow" semantics — the cards just have to be due then too (#636).
@@ -445,15 +500,20 @@ def add_word_ai(body: dict):
     deck_path = "Saved" if to_list else daily_path
 
     if existing:
-        card_decks = _card_deck_ids(existing["id"])
+        card_decks = _card_deck_ids(existing["id"], categories)
+        if not to_list and not card_decks:
+            if not _card_deck_ids(existing["id"]):
+                # No card at all (e.g. only a component of another word):
+                # there is nothing to reset, so create them (#1923).
+                return word_to_day(existing["id"], {"day": day})
+            raise HTTPException(status_code=400,
+                                detail="This word has no cards in the selected categories")
         saved_deck_id = database.get_or_create_saved_deck(lang)
         was_only_saved = bool(card_decks) and card_decks <= {saved_deck_id}
         # Count the progress about to be dropped *before* anything writes —
         # needed both for the real move and for the needs_confirmation preview.
-        reps = _total_repetitions(existing["id"])
-        deck_names = sorted(
-            (database.get_deck(d) or {}).get("name") or f"deck {d}" for d in card_decks
-        )
+        reps = _total_repetitions(existing["id"], categories)
+        deck_names = _deck_names(card_decks)
         if to_list:
             status = "already_listed" if was_only_saved else "listed"
         else:
@@ -473,6 +533,7 @@ def add_word_ai(body: dict):
                 "deck_path": deck_path, "deck_id": deck_id,
                 "previous_decks": deck_names,
                 "reviews_discarded": 0 if to_list else reps,
+                "choices": [] if to_list else _reset_choices(existing["id"], lang),
             }
 
         if to_list:
@@ -482,6 +543,8 @@ def add_word_ai(body: dict):
             reps = 0
         else:
             leaf_decks = database.get_or_create_category_decks(deck_id, target_day)
+            if categories is not None:
+                leaf_decks = {c: d for c, d in leaf_decks.items() if c in categories}
             moved = database.reset_word_to_new(existing["id"], leaf_decks, target_day)
         # Same in-memory-queue staleness as promote_saved (#728): a card moved
         # into today has to reach a queue that may already have been built.
@@ -942,7 +1005,10 @@ def save_word(body: dict):
 def word_to_day(word_id: int, body: dict | None = None):
     """Alle Karten eines Wortes in den heutigen/morgigen Daily-Stapel holen.
 
-    Body: {day: "today"|"tomorrow", confirm?: bool}. Für das Wortdetail-Fenster:
+    Body: {day: "today"|"tomorrow", confirm?: bool, categories?: [...]}.
+    categories (#1923) begrenzt die Operation auf diese Kartenarten; die übrigen
+    behalten Stapel und Fortschritt. Ein Wort ganz ohne Karten bekommt sie neu
+    angelegt (status "added"). Für das Wortdetail-Fenster und das Antipp-Panel:
     liegen die Karten nur in ★ List (Saved), ist das eine Beförderung; sind sie
     schon aktiv, werden sie als neue Karten zurückgesetzt – dieselbe Operation
     wie das erneute Hinzufügen eines bekannten Wortes (#675). Der Reset löscht
@@ -953,37 +1019,64 @@ def word_to_day(word_id: int, body: dict | None = None):
     day = (body.get("day") or "today").strip()
     if day not in ("today", "tomorrow"):
         raise HTTPException(status_code=400, detail="day must be 'today' or 'tomorrow'")
+    categories = _requested_categories(body)
     entry = database.get_word(word_id)
     if not entry:
         raise HTTPException(status_code=404, detail="Word not found")
-    card_decks = _card_deck_ids(word_id)
-    if not card_decks:
-        raise HTTPException(status_code=404, detail="This word has no cards")
-
     lang = entry.get("lang") or DEFAULT_LANG
-    saved_deck_id = database.get_or_create_saved_deck(lang)
-    status = "promoted" if card_decks <= {saved_deck_id} else "reset"
-    reps = _total_repetitions(word_id)
-    if status == "reset" and not body.get("confirm"):
-        return {
-            "status": "needs_confirmation", "action": status,
-            "word_zh": entry["word_zh"], "reviews_discarded": reps,
-        }
 
     # Deck und Fälligkeit wandern immer gemeinsam, sonst liegt eine heute
     # fällige Karte in einem gesperrten Zukunftsstapel (#636).
-    target_day = (database.anki_today()
-                  + timedelta(days=1 if day == "tomorrow" else 0)).isoformat()
+    due_offset_days = 1 if day == "tomorrow" else 0
+    target_day = (database.anki_today() + timedelta(days=due_offset_days)).isoformat()
     daily_deck_id, deck_path = database.get_or_create_daily_deck(target_day, lang)
+
+    if not _card_deck_ids(word_id):
+        leaf_decks = database.get_or_create_category_decks(daily_deck_id, target_day)
+        importer._create_cards(word_id, leaf_decks, word_zh=entry["word_zh"],
+                               due_offset_days=due_offset_days)
+        conn = database.get_db()
+        created = conn.execute(
+            "SELECT COUNT(*) AS n FROM cards WHERE word_id = ? AND deleted_at IS NULL",
+            (word_id,),
+        ).fetchone()["n"]
+        conn.close()
+        if not created:
+            # UNIQUE(word_id, category) swallowed the inserts.
+            raise HTTPException(status_code=409, detail="This word's cards are in the trash")
+        queue_mgr.invalidate()
+        return {
+            "status": "added", "word_zh": entry["word_zh"], "entry_id": word_id,
+            "deck_path": deck_path, "deck_id": daily_deck_id,
+            "cards_moved": created, "previous_decks": [], "reviews_discarded": 0,
+        }
+
+    card_decks = _card_deck_ids(word_id, categories)
+    if not card_decks:
+        raise HTTPException(status_code=400,
+                            detail="This word has no cards in the selected categories")
+    saved_deck_id = database.get_or_create_saved_deck(lang)
+    status = "promoted" if card_decks <= {saved_deck_id} else "reset"
+    reps = _total_repetitions(word_id, categories)
+    previous_decks = _deck_names(card_decks)
+    if status == "reset" and not body.get("confirm"):
+        return {
+            "status": "needs_confirmation", "action": status,
+            "word_zh": entry["word_zh"], "entry_id": word_id,
+            "deck_path": deck_path, "previous_decks": previous_decks,
+            "reviews_discarded": reps, "choices": _reset_choices(word_id, lang),
+        }
+
     leaf_decks = database.get_or_create_category_decks(daily_deck_id, target_day)
-    moved = database.reset_word_to_new(word_id, leaf_decks, target_day)
-    if verb_grammar.has(lang):
+    targets = {c: d for c, d in leaf_decks.items() if categories is None or c in categories}
+    moved = database.reset_word_to_new(word_id, targets, target_day)
+    if verb_grammar.has(lang) and "creating" in targets:
         _bring_form_cards(entry, leaf_decks, saved_deck_id, target_day)
     queue_mgr.invalidate()
     return {
-        "status": status, "word_zh": entry["word_zh"],
+        "status": status, "word_zh": entry["word_zh"], "entry_id": word_id,
         "deck_path": deck_path, "deck_id": daily_deck_id,
-        "cards_moved": moved,
+        "cards_moved": moved, "previous_decks": previous_decks,
         "reviews_discarded": reps if status == "reset" else 0,
     }
 

@@ -33,6 +33,7 @@
 - **再次添加已学过的词 = 重置为新卡**（#675，Daniel 2026-08-10 明确要求，此前是拒绝并返回 `already_exists`）：`database.reset_word_to_new(word_id, leaf_decks, due, from_deck_id=None)` 把该词的三张卡搬进今天/明天的 Daily 叶子牌组并清空全部调度状态。`promote_saved_word` 现在只是它 `from_deck_id=Saved` 的一层薄封装
   - **这是不可撤销的破坏性操作**：stability/difficulty/interval/lapses 是这个词的全部 FSRS 记忆模型。所以接口返回 `status="reset"` + `previous_decks` + `reviews_discarded`，前端如实显示"↺ reset from X → Y, N reviews discarded"，**不报一句平淡的成功**。卡片原本只在 `Saved`（没有进度可丢）时返回 `status="promoted"`，措辞不同
   - `review_log` 的历史记录不删，所以统计不受影响
+- **重置哪些卡由 Daniel 选**（#1923）：确认框（`confirmExistingWord`，词典/加词框/词条详情/词点击面板共用）列出 Creating / Listening / Reading，默认全选；全选时不传 `categories`（被关闭的类别照旧一起搬），否则只重置所选，其余保留牌组和进度。词点击面板里已有词条的词也有 T / T+1，走 `moveWordToDay()` → `/api/words/{id}/to-day`（按 id，不按词头字符串，避免变位形触发付费生成）。没有任何卡的词（只作为别的词的组成部分）直接建卡（`added`）；卡全在回收站 → 409
 
 **三个去处：★ List / 今天 / 明天**
 

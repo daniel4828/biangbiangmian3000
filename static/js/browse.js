@@ -1433,8 +1433,8 @@ function renderWordDetailCards(cards, wordId) {
   el.innerHTML = `<div class="wd-section-head wd-cards-head">
     <span>Cards <span class="wd-cat-circles">${circles}</span></span>
     <span class="wd-cards-head-actions">
-      <button class="wd-move-all-btn" onclick="wordCardsToDay(${wordId}, 'today')" title="Move all cards to today (active cards are reset to new)">→ Today</button>
-      <button class="wd-move-all-btn" onclick="wordCardsToDay(${wordId}, 'tomorrow')" title="Move all cards to tomorrow (active cards are reset to new)">→ Tomorrow</button>
+      <button class="wd-move-all-btn" onclick="wordCardsToDay(${wordId}, 'today')" title="Move cards to today (active cards are reset to new)">→ Today</button>
+      <button class="wd-move-all-btn" onclick="wordCardsToDay(${wordId}, 'tomorrow')" title="Move cards to tomorrow (active cards are reset to new)">→ Tomorrow</button>
       <button class="wd-move-all-btn" onclick="openMoveAllCardsPanel(${wordId})">Move all…</button>
     </span>
   </div>
@@ -1484,22 +1484,18 @@ function openMoveAllCardsPanel(wordId) {
   inp.focus();
 }
 
-// Wortdetail: alle Karten nach heute/morgen holen. Aus ★ List = befördern;
-// schon aktive Karten werden nach Rückfrage als neue Karten zurückgesetzt.
+// Wortdetail: Karten nach heute/morgen holen. Aus ★ List = befördern; schon
+// aktive Karten werden nach Rückfrage (mit Auswahl der Kartenarten) als neue
+// Karten zurückgesetzt.
 async function wordCardsToDay(wordId, day) {
-  const dayLabel = day === 'tomorrow' ? 'tomorrow' : 'today';
+  let done = null;
+  await moveWordToDay(wordId, day, (state, text) => {
+    if (state === 'done') done = text;
+    else if (state === 'error') showError(`Move failed: ${text}`);
+  });
+  if (done === null) return;
+  showNotice(done);
   try {
-    let res = await api('POST', `/api/words/${wordId}/to-day`, { day });
-    if (res.status === 'needs_confirmation') {
-      const n = res.reviews_discarded || 0;
-      const ok = await showConfirm(
-        `Reset "${res.word_zh}" to new cards for ${dayLabel}? Its progress` +
-        (n ? ` (${n} reviews)` : '') + ' will be lost.',
-        'Reset');
-      if (!ok) return;
-      res = await api('POST', `/api/words/${wordId}/to-day`, { day, confirm: true });
-    }
-    showNotice(`${res.status === 'reset' ? '↺ Reset' : '✓ Moved'} → ${res.deck_path}`);
     const cards = await api('GET', `/api/words/${wordId}/cards`);
     renderWordDetailCards(cards || [], wordId);
   } catch (e) {

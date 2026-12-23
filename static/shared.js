@@ -70,9 +70,11 @@ document.addEventListener?.('focusin', e => {
 // variables differently (--fg vs --text, --line vs --border).
 //
 // info is the GET /api/word/{id} response (or null if that lookup failed —
-// the confirmation still shows, just without the card overview). Resolves
-// true (continue) or false (cancel).
-function confirmExistingWord(info, action, wordZh, previousDecks, deckPath, reviewsDiscarded) {
+// the confirmation still shows, just without the card overview). choices
+// (#1923) are the resettable cards [{category, deck, repetitions}]. Resolves
+// false (cancel) or {categories}: null when everything offered stays ticked (so
+// hidden/disabled categories move along), else the ticked ones.
+function confirmExistingWord(info, action, wordZh, previousDecks, deckPath, reviewsDiscarded, choices) {
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.style.cssText =
@@ -91,17 +93,46 @@ function confirmExistingWord(info, action, wordZh, previousDecks, deckPath, revi
     title.textContent = `${wordZh} — already in your collection`;
     box.appendChild(title);
 
-    const warnLines = {
-      reset: `↺ Reset to new: cards move from ${previousDecks.join(', ')} → ${deckPath}. ` +
-             `This discards all scheduling progress (${reviewsDiscarded} review${reviewsDiscarded === 1 ? '' : 's'}).`,
-      listed: `★ Move to list: cards move from ${previousDecks.join(', ')} → Saved and are suspended. ` +
+    const warnText = (decks, reviews) => ({
+      reset: `↺ Reset to new: cards move from ${decks.join(', ')} → ${deckPath}. ` +
+             `This discards all scheduling progress (${reviews} review${reviews === 1 ? '' : 's'}).`,
+      listed: `★ Move to list: cards move from ${decks.join(', ')} → Saved and are suspended. ` +
               `Scheduling progress is kept.`,
       promoted: `✓ Promote: cards move from Saved → ${deckPath}.`,
-    };
+    })[action] || `Cards move to ${deckPath}.`;
     const warn = document.createElement('div');
     warn.style.cssText = 'color:#c0392b;font-weight:500;margin-bottom:.75rem;';
-    warn.textContent = warnLines[action] || `Cards move to ${deckPath}.`;
+    warn.textContent = warnText(previousDecks, reviewsDiscarded);
     box.appendChild(warn);
+
+    const options = action !== 'listed' && choices && choices.length >= 2 ? choices : [];
+    const checks = [];
+    const ticked = () => options.filter((_, i) => checks[i].checked);
+    if (options.length) {
+      const group = document.createElement('fieldset');
+      group.style.cssText =
+        'border:1px solid var(--line, var(--border, #d7d9dd));border-radius:8px;' +
+        'padding:.25rem .75rem;margin:0 0 .75rem;';
+      const legend = document.createElement('legend');
+      legend.style.cssText = 'font-weight:600;padding:0 .25rem;';
+      legend.textContent = action === 'promoted'
+        ? 'Which cards should be moved?' : 'Which cards should be reset?';
+      group.appendChild(legend);
+      for (const choice of options) {
+        const label = document.createElement('label');
+        label.style.cssText = 'display:flex;align-items:center;gap:.6rem;min-height:40px;cursor:pointer;';
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.checked = true;
+        check.style.cssText = 'width:20px;height:20px;';
+        checks.push(check);
+        label.appendChild(check);
+        label.appendChild(document.createTextNode(
+          choice.category.charAt(0).toUpperCase() + choice.category.slice(1)));
+        group.appendChild(label);
+      }
+      box.appendChild(group);
+    }
 
     if (info) {
       const head = document.createElement('div');
@@ -124,8 +155,7 @@ function confirmExistingWord(info, action, wordZh, previousDecks, deckPath, revi
       const cards = Array.isArray(info.cards) ? info.cards : [];
       if (cards.length) {
         const table = document.createElement('table');
-        table.style.cssText =
-          'width:100%;border-collapse:collapse;font-size:.85em;margin-bottom:.75rem;';
+        table.style.cssText = 'width:100%;border-collapse:collapse;font-size:.85em;';
         const cols = [
           ['category', 'category'], ['deck_path', 'deck'], ['state', 'state'],
           ['due', 'due'], ['interval', 'interval (d)'], ['lapses', 'lapses'],
@@ -153,7 +183,11 @@ function confirmExistingWord(info, action, wordZh, previousDecks, deckPath, revi
           }
           table.appendChild(tr);
         }
-        box.appendChild(table);
+        // Seven columns: scroll on a phone instead of squashing.
+        const scroller = document.createElement('div');
+        scroller.style.cssText = 'overflow-x:auto;margin-bottom:.75rem;';
+        scroller.appendChild(table);
+        box.appendChild(scroller);
       }
     }
 
@@ -179,6 +213,18 @@ function confirmExistingWord(info, action, wordZh, previousDecks, deckPath, revi
     overlay.appendChild(box);
     document.body.appendChild(overlay);
 
+    const onTick = () => {
+      const sel = ticked();
+      const all = sel.length === options.length;
+      const decks = all ? previousDecks : [...new Set(sel.map(c => c.deck))];
+      const reviews = all ? reviewsDiscarded : sel.reduce((n, c) => n + c.repetitions, 0);
+      warn.textContent = !sel.length ? 'Select at least one card.'
+        : warnText(decks, reviews) + (all ? '' : ' The other cards stay as they are.');
+      okBtn.disabled = !sel.length;
+      okBtn.style.opacity = sel.length ? '1' : '.4';
+    };
+    checks.forEach(c => c.addEventListener('change', onTick));
+
     const cleanup = (result) => {
       document.removeEventListener('keydown', onKeydown);
       overlay.remove();
@@ -188,8 +234,54 @@ function confirmExistingWord(info, action, wordZh, previousDecks, deckPath, revi
     document.addEventListener('keydown', onKeydown);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) cleanup(false); });
     cancelBtn.addEventListener('click', () => cleanup(false));
-    okBtn.addEventListener('click', () => cleanup(true));
+    okBtn.addEventListener('click', () => {
+      const sel = ticked();
+      cleanup({ categories: sel.length === options.length ? null : sel.map(c => c.category) });
+    });
   });
+}
+
+// The confirm step shared by addWordViaAi and moveWordToDay: card overview,
+// then the dialog.
+async function _confirmWordMove(result) {
+  const info = await api('GET', `/api/word/${result.entry_id}`).catch(() => null);
+  return confirmExistingWord(
+    info, result.action, result.word_zh, result.previous_decks,
+    result.deck_path, result.reviews_discarded, result.choices,
+  );
+}
+
+// The deck list only exists in the full app; /add has nothing to refresh.
+// keepView (#695): generation finishes ~30s later, quite possibly mid-review
+// — refresh the due counts, never switch the view out from under the user.
+function _refreshDecksAfterAdd() {
+  if (typeof loadDecks === 'function') loadDecks({ keepView: true });
+}
+
+// Report a finished (no AI job) result for a known word, then refresh the decks.
+function _finishWordMove(result, onUpdate) {
+  if (result.status === 'already_listed') {
+    onUpdate('done', '★ already on your list', result.deck_path);
+  } else if (result.status === 'listed') {
+    // Parked from a real deck: suspended, so it stops coming up for review.
+    onUpdate('done', `★ moved to list from ${result.previous_decks.join(', ')}`,
+             result.deck_path);
+  } else if (result.status === 'reset') {
+    // The cards were moved here from somewhere they had real progress
+    // (#675). That progress is gone for good, so name what was thrown away
+    // instead of reporting a bland success.
+    const from = result.previous_decks.join(', ');
+    const lost = result.reviews_discarded
+      ? `, ${result.reviews_discarded} review${result.reviews_discarded === 1 ? '' : 's'} discarded`
+      : '';
+    onUpdate('done', `↺ reset from ${from} → ${result.deck_path}${lost}`, result.deck_path);
+  } else if (result.status === 'added') {
+    // The word existed without any card (#1923).
+    onUpdate('done', `✓ ${result.deck_path}`, result.deck_path);
+  } else {
+    onUpdate('done', `✓ moved from Saved → ${result.deck_path}`, result.deck_path);
+  }
+  _refreshDecksAfterAdd();
 }
 
 // onUpdate(state, text) is called with 'running' | 'done' | 'error' | 'idle'.
@@ -199,10 +291,11 @@ function confirmExistingWord(info, action, wordZh, previousDecks, deckPath, revi
 // so every pre-#726 call site keeps behaving exactly as before. A word already
 // in the database ignores it and moves inside its own language's tree.
 async function addWordViaAi(wordZh, day, onUpdate, lang) {
-  const post = (confirm) => {
+  const post = (confirm, categories) => {
     const body = { word_zh: wordZh, day };
     if (lang) body.lang = lang;
     if (confirm) body.confirm = true;
+    if (categories) body.categories = categories;
     return api('POST', '/api/add-word-ai', body);
   };
 
@@ -233,17 +326,13 @@ async function addWordViaAi(wordZh, day, onUpdate, lang) {
   }
 
   if (result.status === 'needs_confirmation') {
-    const info = await api('GET', `/api/word/${result.entry_id}`).catch(() => null);
-    const proceed = await confirmExistingWord(
-      info, result.action, result.word_zh, result.previous_decks,
-      result.deck_path, result.reviews_discarded,
-    );
-    if (!proceed) {
+    const choice = await _confirmWordMove(result);
+    if (!choice) {
       onUpdate('idle', '');
       return;
     }
     try {
-      result = await post(true);
+      result = await post(true, choice.categories);
     } catch (e) {
       noteLimit(e);
       onUpdate('error', failText(e));
@@ -251,34 +340,9 @@ async function addWordViaAi(wordZh, day, onUpdate, lang) {
     }
   }
 
-  // The deck list only exists in the full app; /add has nothing to refresh.
-  // keepView (#695): generation finishes ~30s later, quite possibly mid-review
-  // — refresh the due counts, never switch the view out from under the user.
-  const refreshDecks = () => {
-    if (typeof loadDecks === 'function') loadDecks({ keepView: true });
-  };
-
   // Known words come back finished — no AI call, no job to poll.
   if (!result.job_id) {
-    if (result.status === 'already_listed') {
-      onUpdate('done', '★ already on your list', result.deck_path);
-    } else if (result.status === 'listed') {
-      // Parked from a real deck: suspended, so it stops coming up for review.
-      onUpdate('done', `★ moved to list from ${result.previous_decks.join(', ')}`,
-               result.deck_path);
-    } else if (result.status === 'reset') {
-      // The cards were moved here from somewhere they had real progress
-      // (#675). That progress is gone for good, so name what was thrown away
-      // instead of reporting a bland success.
-      const from = result.previous_decks.join(', ');
-      const lost = result.reviews_discarded
-        ? `, ${result.reviews_discarded} review${result.reviews_discarded === 1 ? '' : 's'} discarded`
-        : '';
-      onUpdate('done', `↺ reset from ${from} → ${result.deck_path}${lost}`, result.deck_path);
-    } else {
-      onUpdate('done', `✓ moved from Saved → ${result.deck_path}`, result.deck_path);
-    }
-    refreshDecks();
+    _finishWordMove(result, onUpdate);
     return;
   }
 
@@ -302,9 +366,34 @@ async function addWordViaAi(wordZh, day, onUpdate, lang) {
     // 4th arg (#1149): the new entry's id, so a caller can open it right away.
     onUpdate('done', day === 'list' ? '★ added to your list' : `✓ ${result.deck_path}`,
              result.deck_path, job.summary.word_id);
-    refreshDecks();
+    _refreshDecksAfterAdd();
   };
   setTimeout(poll, 1500);
+}
+
+// Same move for a word we already have the id of (#1923): word detail page and
+// tap panel. By id, so an inflected form never triggers a paid generation.
+// onUpdate(state, text, deckPath) with 'done' | 'error' | 'idle'.
+async function moveWordToDay(wordId, day, onUpdate) {
+  const path = `/api/words/${wordId}/to-day`;
+  let result;
+  try {
+    result = await api('POST', path, { day });
+    if (result.status === 'needs_confirmation') {
+      const choice = await _confirmWordMove(result);
+      if (!choice) {
+        onUpdate('idle', '');
+        return;
+      }
+      const body = { day, confirm: true };
+      if (choice.categories) body.categories = choice.categories;
+      result = await api('POST', path, body);
+    }
+  } catch (e) {
+    onUpdate('error', e.message || 'Failed to move word');
+    return;
+  }
+  _finishWordMove(result, onUpdate);
 }
 
 // Mark a word as already known (#710) so zh_annotate stops flagging it in
