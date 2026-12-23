@@ -18,6 +18,7 @@ python main.py status [--deck X]     # 显示每个牌组/类别的到期数量
 | `ANTHROPIC_API_KEY` | 必填 | Claude API 密钥 |
 | `DEEPSEEK_API_KEY` / `ZHIPU_API_KEY` / `QWEN_API_KEY` | 可选 | 其他 AI 提供商密钥 |
 | `OPENAI_API_KEY` | 默认 AI 功能需要 | 全应用默认 `gpt-6-luna`；briefing 管线可用 `BRIEFING_MODEL` 覆盖，自动回退顺序为 `gpt-6-luna` → `gpt-5.6-luna` → `gpt-5-mini`。旧模型仍可手动选择，历史价格记录保留 |
+| （上面几个 AI 密钥） | — | owner 也可以在 Settings → AI access 里更换（#1911）：先测试，再原子改写仓库根目录的 `.env`（其他行一个字节不动）并更新运行中进程的环境变量，不用重启。Codex 订阅的重新登录也在同一页 |
 | `DB_PATH` | `data/srs.db` | 数据库路径（开发用 `data/dev.db`） |
 | `DISABLE_AI` | `0` | 设为 `1` 跳过 AI 故事生成 |
 | `OFFLINE_MODE` | `0` | 设为 `1` 进入硬离线模式（#612）：隐含 `DISABLE_AI`，TTS 只读缓存，零网络请求，连探测都不做 |

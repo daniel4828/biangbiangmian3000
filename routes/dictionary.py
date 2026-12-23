@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 import ai
+import ai_access
 import database
 from routes.utils import ai_disabled
 
@@ -188,7 +189,7 @@ def _validate_request(body: DictLookupRequest) -> str:
 
 def _error_event(e: Exception) -> dict:
     """SSE error event; carries `code` only for coded errors (codex_quota, ai_budget_exceeded…)."""
-    event = {"type": "error", "detail": str(e)}
+    event = {"type": "error", "detail": ai_access.friendly_error(e) or str(e)}
     code = getattr(e, "code", None)
     if code:
         event["code"] = code

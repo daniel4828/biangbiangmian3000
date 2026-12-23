@@ -32,6 +32,12 @@ POST   /api/admin/quota-requests/{id}/approve ；…/deny → {request}（仅 ow
 PUT    /api/admin/settings/members-use-subscription {enabled} → {members_use_subscription}（仅 owner；控制库设置，默认开；写审计）
 GET    /api/admin/usage?range=window|today|7d|30d&account=<id> → {range, since(UTC), now, plan{available,known,used_pct,resets_at,window_mins,as_of,app_pct,outside_pct,weekly}, refreshing, tokens_per_percent, members_use_subscription, defaults, builtin_defaults, accounts[{…,backend,totals,window_pct,today{…},limits}], totals, by_action, by_model, actions(最多 100), actions_total}（#1859，管理员可读；account 只过滤 totals/by_*/actions；只含数字、模型名和去掉 ":" 后内容的 purpose/动作名，从不含 prompt/response；同一 HTTP 请求里的 AI 调用算一个动作；range 错 400、账号不存在 404）
 PUT    /api/admin/usage-limits/default ；PUT /api/admin/usage-limits/{account_id} {codex_pct,api_usd,tts_chars}（数字或 null；缺省 = null，整体替换）→ {limits}（#1859，仅 owner；超范围/非数字 400、账号不存在 404、对 owner 400 "The owner has no limits."；写审计 usage_limits_changed）。优先级：账号值 → 默认值 → 环境变量
+# AI 接入（#1911，全部仅 owner；单用户模式同样可用；响应和日志里从不出现密钥，只有后四位）
+GET    /api/admin/ai-access                          → {keys:[{id,label,console_url,configured,last4}], codex:{installed, login:{state,url,code,expires_at,detail}}}（不联网）
+POST   /api/admin/ai-access/check {target:"codex"|openai|deepseek|zhipu|qwen|anthropic} → {state:"ok"|"rejected"|"missing"|"unclear", detail}（免费检查：密钥查模型列表、Codex 读限额；未知 target 400）
+PUT    /api/admin/ai-access/keys/{provider} {key}    → {keys, check}（先测试再写入 .env 并立即生效；提供商 401 → 400 且什么都不改、格式不对 400、未知提供商 404、写不进去 500；写审计 ai_key_changed，detail = 提供商 id）
+POST   /api/admin/ai-access/codex-login {start:true} → 登录状态（运行 `codex login --device-auth`，已在进行就返回现有的；没装 codex 400；写审计 codex_login_started）
+GET    /api/admin/ai-access/codex-login ；DELETE 同路径（取消）→ 登录状态（idle|starting|waiting|success|failed|cancelled）
 POST   /api/admin/invitations {note} → {invitation, link}（链接只返回一次）；GET /api/admin/invitations ；DELETE /api/admin/invitations/{id}
 POST   /api/admin/accounts {username,password} → {account, link}（#1858）：管理员直接建成员账号；link 是 `<base>/login#u=…&p=…&v=1`，账号密码放在 fragment 里（浏览器不发给服务器，不进日志；`&v=1` 防止聊天软件截掉末尾标点），只返回一次；用户名重复 409、弱密码/用户名不合法 400、非管理员 403；写审计 account_created；密码不记日志
 POST   /api/admin/accounts/{id}/disable|enable ；POST /api/admin/accounts/{id}/admin {is_admin}

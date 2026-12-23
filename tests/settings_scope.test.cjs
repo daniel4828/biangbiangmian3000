@@ -27,8 +27,11 @@ function load(account) {
     _LANG_TAB_LABELS: {},
     _escHtml: t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
   });
-  const file = path.join(__dirname, '../static/js/settings.js');
-  vm.runInContext(fs.readFileSync(file, 'utf8'), ctx);
+  // ai_access.js holds the "AI access" page with the GPT models panel (#1911).
+  for (const name of ['settings.js', 'ai_access.js']) {
+    const file = path.join(__dirname, '../static/js', name);
+    vm.runInContext(fs.readFileSync(file, 'utf8'), ctx);
+  }
   return ctx;
 }
 

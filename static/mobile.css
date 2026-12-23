@@ -628,6 +628,14 @@ header .hs-model-pill[hidden] { display: none !important; }
   .people-row .acct-btn, .people-link .acct-btn { min-height: 44px; min-width: 44px; }
 }
 
+/* #1911 AI access page */
+.aia-code { margin: 10px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 30px; font-weight: 700; letter-spacing: 2px; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.aia-open { display: inline-flex; align-items: center; max-width: 100%; box-sizing: border-box; text-decoration: none; }
+.aia-status, #view-settings-content .aia-status { margin: 0; }
+.aia-form { display: flex; flex-direction: column; gap: 8px; flex: 1 1 100%; min-width: 0; }
+.aia-form .people-note { flex: none; }
+#aia-codex-body > * + * { margin-top: 10px; }
+.aia-link { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
 
 /* T66 codex share */
 .quota-bar { height: 8px; margin: 6px 0; border-radius: 4px; background: var(--border, #ccc); overflow: hidden; }
