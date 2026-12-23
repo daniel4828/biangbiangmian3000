@@ -1,0 +1,445 @@
+package eu.danielschreiber.biang
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Message
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.webkit.CookieManager
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import java.lang.ref.WeakReference
+
+class MainActivity : Activity() {
+    private lateinit var root: FrameLayout
+    private lateinit var refresh: SwipeRefreshLayout
+    private lateinit var webView: WebView
+    private lateinit var errorPanel: LinearLayout
+    private lateinit var errorMessage: TextView
+
+    /** Set by the page script on every touch; true for pages without the script. */
+    var pullAllowed = true
+
+    private var failed = false
+    private var webViewGone = false
+    private var popup: WebView? = null
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // The page is simply loaded again; saved state is ignored.
+        super.onCreate(null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+        }
+        buildViews()
+        setContentView(root)
+        applyBarColor(getColor(R.color.app_background))
+        live = WeakReference(this)
+        Notifications.createChannels(this)
+        ReminderJob.schedule(this)
+        webView.loadUrl(AppConfig.HOME)
+    }
+
+    private fun buildViews() {
+        val background = getColor(R.color.app_background)
+        root = FrameLayout(this)
+        root.setBackgroundColor(background)
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or
+                        WindowInsets.Type.ime(),
+                )
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsets.CONSUMED
+            } else {
+                @Suppress("DEPRECATION")
+                view.setPadding(
+                    insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom,
+                )
+                @Suppress("DEPRECATION")
+                insets.consumeSystemWindowInsets()
+            }
+        }
+
+        webView = WebView(this)
+        setUpWebView()
+
+        refresh = SwipeRefreshLayout(this)
+        refresh.addView(webView, ViewGroup.LayoutParams(MATCH, MATCH))
+        refresh.setOnChildScrollUpCallback { _, _ -> !pullAllowed || webView.scrollY > 0 }
+        refresh.setOnRefreshListener { reload() }
+        root.addView(refresh, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        val padding = (32 * resources.displayMetrics.density).toInt()
+        val title = TextView(this)
+        title.setText(R.string.error_title)
+        title.textSize = 20f
+        title.gravity = Gravity.CENTER
+        errorMessage = TextView(this)
+        errorMessage.gravity = Gravity.CENTER
+        errorMessage.setPadding(0, padding / 2, 0, padding / 2)
+        val retry = Button(this)
+        retry.setText(R.string.error_retry)
+        retry.setOnClickListener { reload() }
+
+        errorPanel = LinearLayout(this)
+        errorPanel.orientation = LinearLayout.VERTICAL
+        errorPanel.gravity = Gravity.CENTER
+        errorPanel.setPadding(padding, padding, padding, padding)
+        errorPanel.setBackgroundColor(background)
+        errorPanel.isClickable = true // swallow touches meant for the page below
+        errorPanel.visibility = View.GONE
+        errorPanel.addView(title, LinearLayout.LayoutParams(WRAP, WRAP))
+        errorPanel.addView(errorMessage, LinearLayout.LayoutParams(WRAP, WRAP))
+        errorPanel.addView(retry, LinearLayout.LayoutParams(WRAP, WRAP))
+        root.addView(errorPanel, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setUpWebView() {
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            setSupportMultipleWindows(true)
+            allowFileAccess = false
+            allowContentAccess = false
+            textZoom = 100
+            builtInZoomControls = false
+            userAgentString = "$userAgentString BiangApp-Android/${BuildConfig.VERSION_NAME}"
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
+        webView.setBackgroundColor(getColor(R.color.app_background))
+        webView.addJavascriptInterface(NativeBridge(this), "BiangNative")
+        webView.webViewClient = client
+        webView.webChromeClient = chrome
+    }
+
+    // ---- navigation ------------------------------------------------------------
+
+    private val client = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (!request.isForMainFrame) return false
+            val url = request.url.toString()
+            return when (classify(url)) {
+                LinkAction.IN_APP -> false
+                LinkAction.EXTERNAL -> {
+                    openExternal(url)
+                    true
+                }
+                LinkAction.BLOCK -> true
+            }
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            pullAllowed = true
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            refresh.isRefreshing = false
+            if (!failed) errorPanel.visibility = View.GONE
+            view.evaluateJavascript(PAGE_SCRIPT, null)
+            if (!failed) askForNotifications(url)
+            // Reset here, not in onPageStarted: HTTP errors can arrive before that call.
+            failed = false
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) showError(error.description.toString())
+        }
+
+        override fun onReceivedHttpError(
+            view: WebView,
+            request: WebResourceRequest,
+            errorResponse: WebResourceResponse,
+        ) {
+            // Deploys restart the server, so 502/503 happen.
+            if (request.isForMainFrame && errorResponse.statusCode >= 500) {
+                showError(getString(R.string.error_server, errorResponse.statusCode))
+            }
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            webViewGone = true
+            PlaybackService.setPlaying(false)
+            refresh.removeView(view)
+            view.destroy()
+            recreate()
+            return true
+        }
+    }
+
+    private fun showError(message: String) {
+        failed = true
+        refresh.isRefreshing = false
+        errorMessage.text = message
+        errorPanel.visibility = View.VISIBLE
+    }
+
+    private fun reload() {
+        if (webViewGone) return
+        if (isOwnPage(webView.url)) webView.reload() else webView.loadUrl(AppConfig.HOME)
+    }
+
+    private fun openExternal(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        try {
+            startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.error_no_app, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ---- dialogs, new windows, file chooser ------------------------------------
+
+    private val chrome = object : WebChromeClient() {
+        override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
+            showJsDialog(message, result, withCancel = false)
+            return true
+        }
+
+        override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
+            showJsDialog(message, result, withCancel = true)
+            return true
+        }
+
+        override fun onJsPrompt(
+            view: WebView,
+            url: String,
+            message: String,
+            defaultValue: String?,
+            result: JsPromptResult,
+        ): Boolean {
+            val input = EditText(this@MainActivity)
+            input.setText(defaultValue.orEmpty())
+            showJsDialog(message, result, withCancel = true, input = input)
+            return true
+        }
+
+        override fun onCreateWindow(
+            view: WebView,
+            isDialog: Boolean,
+            isUserGesture: Boolean,
+            resultMsg: Message,
+        ): Boolean {
+            // A throwaway WebView only to learn the URL of the new window.
+            closePopup()
+            val temp = WebView(this@MainActivity)
+            temp.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val url = request.url.toString()
+                    when (classify(url)) {
+                        LinkAction.IN_APP -> if (!url.startsWith("about:")) webView.loadUrl(url)
+                        LinkAction.EXTERNAL -> openExternal(url)
+                        LinkAction.BLOCK -> Unit
+                    }
+                    view.post { if (popup === view) closePopup() }
+                    return true
+                }
+
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail) = true
+            }
+            popup = temp
+            (resultMsg.obj as WebView.WebViewTransport).webView = temp
+            resultMsg.sendToTarget()
+            return true
+        }
+
+        override fun onShowFileChooser(
+            webView: WebView,
+            filePathCallback: ValueCallback<Array<Uri>>,
+            fileChooserParams: FileChooserParams,
+        ): Boolean {
+            fileCallback?.onReceiveValue(null)
+            fileCallback = filePathCallback
+            // YAML files often have no known MIME type, so allow every type.
+            val intent = fileChooserParams.createIntent().setType("*/*")
+            intent.removeExtra(Intent.EXTRA_MIME_TYPES)
+            try {
+                startActivityForResult(intent, REQUEST_FILE)
+            } catch (e: ActivityNotFoundException) {
+                fileCallback = null
+                filePathCallback.onReceiveValue(null)
+                Toast.makeText(this@MainActivity, R.string.error_no_picker, Toast.LENGTH_SHORT).show()
+            }
+            return true
+        }
+    }
+
+    // Answers the JsResult exactly once on every path.
+    private fun showJsDialog(message: String, result: JsResult, withCancel: Boolean, input: EditText? = null) {
+        if (isFinishing) {
+            result.cancel()
+            return
+        }
+        var answered = false
+        val builder = AlertDialog.Builder(this)
+            .setMessage(message)
+            .setPositiveButton(R.string.dialog_ok) { _, _ ->
+                answered = true
+                if (result is JsPromptResult && input != null) {
+                    result.confirm(input.text.toString())
+                } else {
+                    result.confirm()
+                }
+            }
+            .setOnDismissListener { if (!answered) result.cancel() }
+        if (withCancel) builder.setNegativeButton(R.string.dialog_cancel, null)
+        if (input != null) builder.setView(input)
+        builder.show()
+    }
+
+    private fun closePopup() {
+        popup?.destroy()
+        popup = null
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != REQUEST_FILE) return
+        fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+        fileCallback = null
+    }
+
+    // ---- system bars, notifications, audio ---------------------------------------
+
+    fun setBarColor(color: String) {
+        if (!HEX_COLOR.matches(color)) return
+        applyBarColor(Color.parseColor(color))
+    }
+
+    private fun applyBarColor(color: Int) {
+        root.setBackgroundColor(color)
+        val light = Color.luminance(color) > 0.5f
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (light) mask else 0, mask)
+        } else {
+            val mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            @Suppress("DEPRECATION")
+            val flags = window.decorView.systemUiVisibility
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (light) flags or mask else flags and mask.inv()
+        }
+    }
+
+    // Once, after the first page behind the login.
+    private fun askForNotifications(url: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (!isOwnPage(url) || Uri.parse(url).path.orEmpty().startsWith("/login")) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences("app", MODE_PRIVATE)
+        if (prefs.getBoolean("asked_notifications", false)) return
+        prefs.edit().putBoolean("asked_notifications", true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+    }
+
+    // ---- lifecycle ---------------------------------------------------------------
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        Notifications.cancel(this)
+        // Retry by itself when the network comes back.
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                runOnUiThread { if (errorPanel.visibility == View.VISIBLE) reload() }
+            }
+        }
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
+        networkCallback = callback
+    }
+
+    override fun onResume() {
+        super.onResume()
+        PlaybackService.stop()
+    }
+
+    override fun onPause() {
+        CookieManager.getInstance().flush()
+        // Never webView.onPause()/pauseTimers(): audio must go on with the screen locked.
+        if (PlaybackService.playingOrInGap) PlaybackService.start(this)
+        super.onPause()
+    }
+
+    override fun onStop() {
+        visible = false
+        networkCallback?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
+        networkCallback = null
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        PlaybackService.stop()
+        closePopup()
+        if (!webViewGone) {
+            webViewGone = true
+            PlaybackService.setPlaying(false)
+            refresh.removeView(webView)
+            webView.destroy()
+        }
+        super.onDestroy()
+    }
+
+    @SuppressLint("MissingSuperCall")
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun onBackPressed() {
+        if (!webViewGone && webView.canGoBack()) webView.goBack() else moveTaskToBack(true)
+    }
+
+    companion object {
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        private const val REQUEST_FILE = 1
+        private const val REQUEST_NOTIFICATIONS = 2
+        private val HEX_COLOR = Regex("#[0-9a-fA-F]{6}")
+
+        /** True between onStart and onStop; read by the reminder job. */
+        @Volatile
+        var visible = false
+
+        private var live: WeakReference<MainActivity>? = null
+
+        fun pauseAudio() {
+            val activity = live?.get() ?: return
+            if (activity.webViewGone) return
+            activity.webView.evaluateJavascript("window.__biangAudio && window.__biangAudio.pause()", null)
+        }
+    }
+}

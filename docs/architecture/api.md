@@ -81,6 +81,7 @@ POST /api/review/undo[?client_session=]              → {card, counts, stack_si
 POST /api/review/requeue
 POST /api/cards/{card_id}/bury | unbury | leech
 POST /api/review/due-notify-check[?force=true]       → 复习收尾提醒检查（#701）；条件不满足时不发信也不算失败，返回判定明细
+GET  /api/review/due-status                          → {due_now, later_today, other_due, ready, day}；只读，不发信、不改任何数据，Android 应用约每 15 分钟轮询（#1917），任何成员可用
 
 # 暂停
 POST /api/decks/{id}/toggle-all-suspension

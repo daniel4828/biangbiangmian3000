@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Biang</string>
+
+    <string name="error_title">No connection</string>
+    <string name="error_retry">Try again</string>
+    <string name="error_server">Server error %1$d</string>
+    <string name="error_no_app">No app can open this link</string>
+    <string name="error_no_picker">No app can pick a file</string>
+    <string name="dialog_ok">OK</string>
+    <string name="dialog_cancel">Cancel</string>
+
+    <string name="channel_leftover">Last cards of the day</string>
+    <string name="channel_daily">Daily review reminder</string>
+    <string name="channel_playback">Audio playback</string>
+
+    <string name="playback_title">Playing audio</string>
+    <string name="playback_stop">Stop</string>
+
+    <string name="leftover_title">Finish today\'s reviews</string>
+    <plurals name="leftover_text">
+        <item quantity="one">%1$d card is due again. You can finish it now.</item>
+        <item quantity="other">%1$d cards are due again. You can finish them all now.</item>
+    </plurals>
+    <string name="daily_title">Reviews waiting</string>
+    <plurals name="daily_text">
+        <item quantity="one">%1$d card is due today.</item>
+        <item quantity="other">%1$d cards are due today.</item>
+    </plurals>
+</resources>

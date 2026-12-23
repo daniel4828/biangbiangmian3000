@@ -221,6 +221,7 @@ POLICY: dict[str, str] = {
     "/api/cards/{card_id}/calendar": MEMBER,
     "/api/cards/{card_id}/timeline": MEMBER,
     "/api/review/due-notify-check": OWNER,
+    "/api/review/due-status": MEMBER,   # Android app polls it (#1917)
     "/api/sessions": MEMBER,
     "/api/sentence-question": MEMBER,
     "/api/sentence-question/prompt": MEMBER,

@@ -908,6 +908,13 @@ def due_notify_check(force: bool = False):
     return review_notify.check_and_notify(force=force)
 
 
+@router.get("/api/review/due-status")
+def due_status():
+    """Read-only reminder status, polled by the Android app (#1917). Sends no
+    mail and changes nothing; `day` is the Anki day, for the app's dedup."""
+    return {**database.due_notification_status(), "day": database.anki_today().isoformat()}
+
+
 @router.get("/api/sessions")
 def list_sessions(lang: str | None = None, limit: int = 60):
     """Recent study sessions, newest first (#1023).
