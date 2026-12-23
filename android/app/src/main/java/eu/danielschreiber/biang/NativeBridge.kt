@@ -16,6 +16,6 @@ class NativeBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun setPlaying(playing: Boolean) {
-        activity.runOnUiThread { PlaybackService.setPlaying(playing) }
+        activity.runOnUiThread { PlaybackService.reportPlaying(playing) }
     }
 }

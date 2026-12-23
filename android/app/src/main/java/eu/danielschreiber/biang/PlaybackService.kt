@@ -87,6 +87,7 @@ class PlaybackService : Service() {
 
         @Volatile
         var playing = false
+            private set
 
         private var wanted = false
         private var instance: PlaybackService? = null
@@ -97,7 +98,7 @@ class PlaybackService : Service() {
 
         private var stoppedAt = -GAP_MS
 
-        fun setPlaying(now: Boolean) {
+        fun reportPlaying(now: Boolean) {
             if (playing && !now) stoppedAt = SystemClock.elapsedRealtime()
             playing = now
             instance?.onPlayingChanged(now)

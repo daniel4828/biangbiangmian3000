@@ -196,7 +196,7 @@ class MainActivity : Activity() {
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             webViewGone = true
-            PlaybackService.setPlaying(false)
+            PlaybackService.reportPlaying(false)
             refresh.removeView(view)
             view.destroy()
             recreate()
@@ -410,7 +410,7 @@ class MainActivity : Activity() {
         closePopup()
         if (!webViewGone) {
             webViewGone = true
-            PlaybackService.setPlaying(false)
+            PlaybackService.reportPlaying(false)
             refresh.removeView(webView)
             webView.destroy()
         }
