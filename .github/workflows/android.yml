@@ -1,6 +1,7 @@
 name: Android
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
@@ -67,10 +68,10 @@ jobs:
             android/start.png
             android/logcat.txt
 
-  # Unsigned APK as a draft release. The signing key is not on GitHub: sign the
-  # file, then publish the draft (docs/architecture/android.md).
-  draft-release:
-    if: github.event_name == 'push'
+  # Signed with the key from the Actions secrets, published as biang.apk.
+  # Without the secrets: only a draft with the unsigned APK.
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: smoke
     runs-on: ubuntu-latest
     permissions:
@@ -82,14 +83,30 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build
-        working-directory: android
-        run: bash ./gradlew assembleRelease -PversionCode=${{ github.run_number }}
-      - name: Create draft
+      - name: Build and release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "android-v${{ github.run_number }}" --draft
-          --target "$GITHUB_SHA" --title "Biang for Android 1.${{ github.run_number }}"
-          --notes "Android app. Install biang.apk or add this repository to Obtainium."
-          android/app/build/outputs/apk/release/app-release-unsigned.apk
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          BIANG_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BIANG_KEY_ALIAS: biang
+          VERSION: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          draft=--draft
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export BIANG_KEYSTORE="$RUNNER_TEMP/biang.jks"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$BIANG_KEYSTORE"
+            draft=
+          fi
+          (cd android && bash ./gradlew assembleRelease -PversionCode="$VERSION")
+          out=android/app/build/outputs/apk/release
+          if [ -z "$draft" ]; then
+            "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" verify --print-certs "$out/app-release.apk"
+            mv "$out/app-release.apk" biang.apk
+            file=biang.apk
+          else
+            file="$out/app-release-unsigned.apk"
+          fi
+          gh release create "android-v$VERSION" $draft --target "$GITHUB_SHA" \
+            --title "Biang for Android 1.$VERSION" \
+            --notes "Android app. Install biang.apk or add this repository to Obtainium." "$file"
