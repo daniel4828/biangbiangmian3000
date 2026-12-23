@@ -6,3 +6,5 @@ local.properties
 *.apk
 .idea
 .kotlin
+start.png
+logcat.txt
