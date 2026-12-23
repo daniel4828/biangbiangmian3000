@@ -1,5 +1,5 @@
-// #1912: ⋯ → Deck options on a review card opens the options of the deck the
-// card is in (parent of a category leaf), not of the session's deck.
+// #1912: ⋯ → Deck options on a review card opens the scheduling options of the
+// leaf deck the card is in, not of its parent or of the session's deck.
 const test = require('node:test');
 const assert = require('node:assert');
 const vm = require('vm');
@@ -13,75 +13,41 @@ function slice(signature) {
   return src.slice(start, end);
 }
 
-const TREE = [{
-  id: 1, parent_id: null, lang: 'zh', children: [{
-    id: 2, parent_id: 1, lang: 'fr', category: null, children: [
-      { id: 3, parent_id: 2, lang: 'fr', category: 'listening', children: [] },
-    ],
-  }],
-}];
-
 function setup(overrides = {}) {
-  const calls = { opened: [], fetched: [], errors: [] };
+  const opened = [];
   const ctx = {
-    card: { deck_id: 3 },
+    card: { deck_id: 3, category: 'listening' },
     deckId: 1,
-    _cachedDecks: TREE,
-    _deckLangById: { 1: 'zh', 2: 'fr', 3: 'fr' },
-    api: async (method, url) => { calls.fetched.push(`${method} ${url}`); return TREE; },
-    openOptions: async (...args) => { calls.opened.push(args); },
-    showError: msg => calls.errors.push(msg),
+    openOptions: async (...args) => { opened.push(args); },
     ...overrides,
   };
   vm.createContext(ctx);
-  vm.runInContext(
-    slice('function flatten(') + slice('function _findDeckInTree(') +
-    slice('async function openCardDeckOptions()'), ctx);
-  return { ctx, calls };
+  vm.runInContext(slice('async function openCardDeckOptions()'), ctx);
+  return { ctx, opened };
 }
 
-test('category leaf opens the parent deck', async () => {
-  const { ctx, calls } = setup();
+test('creating card opens its leaf with the creating category', async () => {
+  const { ctx, opened } = setup({ card: { deck_id: 4, category: 'creating' } });
   await ctx.openCardDeckOptions();
-  assert.deepStrictEqual(calls.opened, [[2]]);
-  assert.deepStrictEqual(calls.fetched, []);
+  assert.deepStrictEqual(opened, [[4, 'creating']]);
 });
 
-test('deck without category opens itself', async () => {
-  const { ctx, calls } = setup({ card: { deck_id: 2 } });
+test('listening card opens its leaf with the listening category', async () => {
+  const { ctx, opened } = setup();
   await ctx.openCardDeckOptions();
-  assert.deepStrictEqual(calls.opened, [[2]]);
+  assert.deepStrictEqual(opened, [[3, 'listening']]);
 });
 
 test("the card's deck wins over the session deck", async () => {
-  const { ctx, calls } = setup({ deckId: 99 });
+  const { ctx, opened } = setup({ deckId: 99 });
   await ctx.openCardDeckOptions();
-  assert.deepStrictEqual(calls.opened, [[2]]);
-});
-
-test('empty tables fetch /api/decks once, then open', async () => {
-  const { ctx, calls } = setup({ _cachedDecks: null, _deckLangById: {} });
-  await ctx.openCardDeckOptions();
-  assert.deepStrictEqual(calls.fetched, ['GET /api/decks']);
-  assert.deepStrictEqual(calls.opened, [[2]]);
-  assert.strictEqual(ctx._deckLangById[2], 'fr');
-});
-
-test('fetch failure shows an error and does not open', async () => {
-  const { ctx, calls } = setup({
-    _cachedDecks: null,
-    api: async () => { throw new Error('offline'); },
-  });
-  await ctx.openCardDeckOptions();
-  assert.deepStrictEqual(calls.errors, ['Could not load options: offline']);
-  assert.deepStrictEqual(calls.opened, []);
+  assert.deepStrictEqual(opened, [[3, 'listening']]);
 });
 
 test('no card does nothing', async () => {
-  const { ctx, calls } = setup({ card: null });
+  const { ctx, opened } = setup({ card: null });
   await ctx.openCardDeckOptions();
-  assert.deepStrictEqual(calls.opened, []);
-  assert.deepStrictEqual(calls.fetched, []);
+  assert.deepStrictEqual(opened, []);
 });
 
 function optLangQ(globals) {

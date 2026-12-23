@@ -1255,26 +1255,12 @@ function toggleReviewCardMenu(e) {
   menu.style.display = opening ? 'block' : 'none';
 }
 
-// ⋯ → Deck options (#1912): the deck the card is in, not the session's deck
-// (they differ in an All session). Cards live in per-category leaves
-// ("Kouyu · Listening"); the deck the user knows is the leaf's parent.
+// ⋯ → Deck options (#1912): the scheduling options of the leaf deck the card
+// is in ("Kouyu · Listening"), not of its parent, which has no scheduling
+// fields, and not of the session's deck (they differ in an All session).
 async function openCardDeckOptions() {
   if (!card) return;
-  const cardDeckId = card.deck_id;
-  try {
-    // A restored session or a cached home page has not filled both tables yet.
-    if (!_findDeckInTree(_cachedDecks, cardDeckId) || !_deckLangById[cardDeckId]) {
-      const decks = await api('GET', '/api/decks');
-      _cachedDecks = decks;
-      _deckLangById = {};
-      for (const d of flatten(decks)) if (d.id != null) _deckLangById[d.id] = d.lang || 'zh';
-    }
-  } catch (e) {
-    showError('Could not load options: ' + e.message);
-    return;
-  }
-  const deck = _findDeckInTree(_cachedDecks, cardDeckId);
-  await openOptions(deck?.category && deck.parent_id ? deck.parent_id : cardDeckId);
+  await openOptions(card.deck_id, card.category);
 }
 
 async function reviewCardAction(action) {
