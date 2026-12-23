@@ -1160,6 +1160,7 @@ async function openLangQueueMix(lang) {
   _optGeneration++;
   _closeDeletePanel();
   _optBaseline = null;
+  _optBaselineText = null;
   _renderApplyOthers();
   _optLoading = true;
   try {
@@ -1200,6 +1201,7 @@ async function openOptions(deckId, cat = null) {
   _optGeneration++;
   _closeDeletePanel();
   _optBaseline = null;
+  _optBaselineText = null;
   _renderApplyOthers();
   _optLoading = true;
   try {
@@ -1254,6 +1256,7 @@ async function _showCategoryPreset(resp) {
   const lang = optLang, cat = optCategory;
   _optSelectedPresetId = resp.bound ? resp.id : null;
   _optBaseline = null;  // the old preset's values must not count as changes (#1924)
+  _optBaselineText = null;
   loadPresetFields(resp);
   _renderPresetSection();
   _showOnlyCategoryOverride(cat);
@@ -1406,6 +1409,8 @@ async function _deletePresetNow(id, replacementId) {
 // Writes only the settings changed since the dialog loaded into other presets.
 let _optBaseline = null;     // values when the dialog finished loading
 let _applyOthersOff = null;  // unticked preset ids while the panel is open, else null
+let _optBaselineText = null; // the baseline values as shown, for "old → new" (#1931)
+let _applyOthersScroll = 0;  // the dialog's scroll position behind the panel
 
 // Per-category queue mix and new card order live outside presets: not included.
 const _APPLY_FIELD_INPUTS = {
@@ -1463,7 +1468,13 @@ function _optChangedFields() {
 function _resetApplyBaseline() {
   _applyOthersOff = null;
   _optBaseline = _optCurrentValues();
+  _optBaselineText = _optBaseline && _applyFieldTexts(_optBaseline);
   _renderApplyOthers();
+}
+
+function _applyFieldTexts(fields) {
+  return Object.fromEntries(Object.entries(fields).map(
+    ([field, value]) => [field, _applyFieldValue(field, value)]));
 }
 
 function _applyOthersTargets(changed) {
@@ -1489,71 +1500,90 @@ function _applyOthersTargets(changed) {
   return targets;
 }
 
-function _applyFieldText(field, value) {
-  if (field === 'queue_mix') {
-    if (!value) return 'Queue mix: off';
-    return 'Queue mix: ' + _MIX_GROUPS.map(g => `${_catTitle(g)} ${value[g][0]}–${value[g][1]}`).join(', ');
-  }
-  if (field === 'category_order') {
-    return 'Category order: ' + value.split(',').map(_catTitle).join(', ');
-  }
+function _applyFieldLabel(field) {
+  if (field === 'queue_mix') return 'Queue mix';
+  if (field === 'category_order') return 'Category order';
   const el = document.getElementById(_APPLY_FIELD_INPUTS[field]);
   const tile = el.closest('.cat-tile');
   const label = tile
     ? tile.querySelector('.cat-tile-name').textContent.trim()
     : el.closest('.opt-row').querySelector('.opt-label').firstChild.textContent.trim();
-  let text;
-  if (el.type === 'checkbox') text = el.checked ? 'On' : 'Off';
-  else if (el.tagName === 'SELECT') text = el.selectedOptions[0]?.textContent.trim() || 'empty';
-  else text = el.value.trim() || 'empty';
-  return `${label}: ${text}`;
+  // Input-format notes belong to the field, not to a summary.
+  return label.replace(/\s*\((minutes, space-separated|minutes)\)$/, '');
+}
+
+function _applyFieldValue(field, value) {
+  if (field === 'queue_mix') {
+    if (!value) return 'off';
+    return _MIX_GROUPS.map(g => `${_catTitle(g)} ${value[g][0]}–${value[g][1]}`).join(', ');
+  }
+  if (field === 'category_order') return value.split(',').map(_catTitle).join(', ');
+  const el = document.getElementById(_APPLY_FIELD_INPUTS[field]);
+  if (el.type === 'checkbox') return el.checked ? 'On' : 'Off';
+  if (el.tagName === 'SELECT') return el.selectedOptions[0]?.textContent.trim() || 'empty';
+  return el.value.trim() || 'empty';
 }
 
 function _renderApplyOthers() {
   const button = document.getElementById('btn-apply-others');
   const panel = document.getElementById('apply-others');
-  const footer = panel.closest('.modal-footer');
+  const box = panel.closest('.modal-box');
   const changed = _optChangedFields();
   const fields = Object.entries(changed);
   const targets = fields.length ? _applyOthersTargets(changed) : [];
   if (!targets.length) _applyOthersOff = null;
   const open = _applyOthersOff !== null;
+  const wasOpen = box.classList.contains('applying-others');
   button.hidden = !targets.length || open;
   panel.hidden = !open;
-  footer.classList.toggle('applying-others', open);
+  box.classList.toggle('applying-others', open);
+  if (wasOpen && !open) box.scrollTop = _applyOthersScroll;
+
+  document.getElementById('apply-others-open-icon').innerHTML = uiIcon('copy', 18);
+  document.getElementById('apply-others-open-chevron').innerHTML = uiIcon('chevron-right', 18);
+  document.getElementById('apply-others-open-count').textContent =
+    fields.length === 1 ? '1 change' : `${fields.length} changes`;
   if (!open) return;
 
-  document.getElementById('apply-others-summary').textContent = 'Copies only what you just changed: '
-    + fields.map(([field, value]) => _applyFieldText(field, value)).join(' · ');
-  const list = document.getElementById('apply-others-list');
-  const scroll = list.scrollTop;
-  list.innerHTML = targets.map(t => `<label class="apply-others-row">
+  document.getElementById('apply-others-changes').innerHTML = fields.map(([field, value]) =>
+    `<div class="apply-others-change">
+      <span class="apply-others-change-label">${_escHtml(_applyFieldLabel(field))}</span>
+      <span class="apply-others-change-values">
+        <span class="apply-others-old">${_escHtml(_optBaselineText[field])}</span>
+        <span class="apply-others-arrow">${uiIcon('chevron-right', 14)}</span>
+        <span class="apply-others-new">${_escHtml(_applyFieldValue(field, value))}</span>
+      </span>
+    </div>`).join('');
+  document.getElementById('apply-others-list').innerHTML = targets.map(t => `<label class="apply-others-row">
     <input type="checkbox" data-id="${Number(t.id)}" ${_applyOthersOff.has(t.id) ? '' : 'checked'} onchange="toggleApplyOther(${Number(t.id)}, this.checked)">
     <span class="preset-text">
       <span class="preset-name">${_escHtml(t.name)}</span>
       <span class="preset-usage">${_escHtml(t.usage)}</span>
     </span>
     ${t.isDefault ? '<span class="preset-tag">Default</span>' : ''}
+    <span class="apply-others-check">${uiIcon('check', 14)}</span>
   </label>`).join('');
-  list.scrollTop = scroll;
   _updateApplyOthersCount();
 }
 
-// Master checkbox and confirm button follow the ticked rows.
+// Count line, select-all button and confirm button follow the ticked rows.
 function _updateApplyOthersCount() {
   const boxes = [...document.querySelectorAll('#apply-others-list input[data-id]')];
   const n = boxes.filter(b => b.checked).length;
-  const all = document.getElementById('apply-others-all');
-  all.checked = n === boxes.length;
-  all.indeterminate = n > 0 && n < boxes.length;
+  document.getElementById('apply-others-count').textContent = `Presets · ${n} of ${boxes.length}`;
+  document.getElementById('apply-others-all').textContent =
+    n === boxes.length ? 'Deselect all' : 'Select all';
   const confirmBtn = document.getElementById('btn-apply-others-confirm');
   confirmBtn.textContent = n === 1 ? 'Change 1 preset' : `Change ${n} presets`;
   confirmBtn.disabled = n === 0;
 }
 
 function openApplyOthers() {
+  const box = document.getElementById('apply-others').closest('.modal-box');
+  _applyOthersScroll = box.scrollTop;
   _applyOthersOff = new Set();
   _renderApplyOthers();
+  box.scrollTop = 0;
 }
 
 function closeApplyOthers() {
@@ -1561,9 +1591,11 @@ function closeApplyOthers() {
   _renderApplyOthers();
 }
 
-function toggleAllApplyOthers(checked) {
+function toggleAllApplyOthers() {
   if (!_applyOthersOff) return;
-  for (const box of document.querySelectorAll('#apply-others-list input[data-id]')) {
+  const boxes = [...document.querySelectorAll('#apply-others-list input[data-id]')];
+  const checked = !boxes.every(b => b.checked);
+  for (const box of boxes) {
     box.checked = checked;
     if (checked) _applyOthersOff.delete(Number(box.dataset.id));
     else _applyOthersOff.add(Number(box.dataset.id));
@@ -1585,6 +1617,7 @@ function confirmApplyOthers() {
   const ids = _applyOthersTargets(fields).filter(t => !_applyOthersOff.has(t.id)).map(t => t.id);
   if (!Object.keys(fields).length || !ids.length) return _optSaveChain;
   const includesCurrent = ids.includes(currentPresetId);
+  const texts = _applyFieldTexts(fields);  // the fields may be edited again while saving
   closeApplyOthers();
   _flushOptionsSave();  // snapshots pending edits with the old base values
   // Later autosaves send the base values to this preset: they must be the new ones.
@@ -1604,6 +1637,7 @@ function confirmApplyOthers() {
       _optSavedSomething = true;
       if (gen !== _optGeneration) return;
       if (_optBaseline) Object.assign(_optBaseline, fields);
+      if (_optBaselineText) Object.assign(_optBaselineText, texts);
       const noun = `${includesCurrent ? '' : 'other '}${ids.length === 1 ? 'preset' : 'presets'}`;
       _setOptSaveStatus(`Changed in ${ids.length} ${noun}`);
       _renderApplyOthers();
@@ -1787,6 +1821,7 @@ function closeModal() {
   _optGeneration++;
   _closeDeletePanel();
   _optBaseline = null;
+  _optBaselineText = null;
   _renderApplyOthers();
   document.getElementById('modal-overlay').classList.remove('open');
   optDeckId = null;

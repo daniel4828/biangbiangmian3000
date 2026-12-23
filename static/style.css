@@ -4314,32 +4314,73 @@ select.opt-input {
 }
 #modal-overlay .preset-delete-buttons .btn-secondary { min-height: var(--tap-min); padding: var(--sp-2); }
 #modal-overlay .preset-delete-buttons .preset-delete-confirm { color: var(--again); border-color: var(--again); }
-/* #1924: copying the changed settings to other presets, inside the footer. */
+/* #1924/#1931: copying the changed settings to other presets. A tinted bar in
+   the footer opens a page that replaces the dialog's content. */
 #modal-overlay .modal-footer { flex-wrap: wrap; }
-#modal-overlay .apply-others-open,
-#modal-overlay .apply-others { flex: 1 0 100%; min-width: 0; }
 #modal-overlay .apply-others-open[hidden],
 #modal-overlay .apply-others[hidden] { display: none; }
-#modal-overlay .modal-footer.applying-others > :not(.apply-others) { display: none; }
-#modal-overlay .apply-others-title { font-weight: 600; margin-bottom: var(--sp-1); }
-#modal-overlay #apply-others-summary {
-  font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere;
-  max-height: 6em; overflow-y: auto; margin-bottom: var(--sp-2);
-}
-#modal-overlay .apply-others-list {
-  max-height: min(280px, 34vh); overflow-y: auto;
-  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--card);
-}
-#modal-overlay .apply-others-row {
-  display: flex; align-items: center; gap: var(--sp-3);
+#modal-overlay .modal-box.applying-others > :not(.apply-others) { display: none !important; }
+#modal-overlay .apply-others-open {
+  flex: 1 0 100%; min-width: 0; display: flex; align-items: center; gap: var(--sp-2);
   min-height: 44px; box-sizing: border-box; padding: var(--sp-2) var(--sp-3);
-  border-bottom: 1px solid var(--border); cursor: pointer;
+  border: none; border-radius: var(--r-md); background: var(--primary-soft); color: var(--primary);
+  font: inherit; font-size: var(--fs-md); font-weight: 600; cursor: pointer;
 }
-#modal-overlay .apply-others-row:last-child { border-bottom: none; }
+#modal-overlay .apply-others-open:focus-visible { outline: 2px solid var(--primary); }
+.apply-others-open-icon, .apply-others-open-chevron { display: inline-flex; flex: none; }
+.apply-others-open-label { flex: 1; min-width: 0; text-align: left; }
+.apply-others-open-count { font-size: var(--fs-sm); font-weight: 400; }
+.apply-others-changes {
+  background: var(--bg); border-radius: var(--r-md);
+  padding: var(--sp-1) var(--sp-3); margin-bottom: var(--sp-2);
+}
+.apply-others-change {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: var(--sp-3); padding: var(--sp-2) 0; font-size: var(--fs-md);
+}
+.apply-others-change-label { min-width: 0; overflow-wrap: anywhere; }
+.apply-others-change-values {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-1);
+  min-width: 0; margin-left: auto; text-align: right; overflow-wrap: anywhere;
+}
+.apply-others-old { color: var(--muted); }
+.apply-others-arrow { display: inline-flex; color: var(--muted); }
+.apply-others-new { font-weight: 600; color: var(--primary); }
+.apply-others-head {
+  display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3);
+}
+#modal-overlay .apply-others-head .opt-group-label { margin: 0; }
+#modal-overlay .apply-others-all {
+  border: none; background: none; color: var(--primary); cursor: pointer;
+  font: inherit; font-size: var(--fs-sm); font-weight: 600;
+  min-height: 44px; padding: 0 var(--sp-1);
+}
+.apply-others-list { display: flex; flex-direction: column; gap: var(--sp-2); }
+#modal-overlay .apply-others-row {
+  position: relative; display: flex; align-items: center; gap: var(--sp-3);
+  min-height: 56px; box-sizing: border-box; padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md); background: var(--bg); border: 1.5px solid transparent;
+  cursor: pointer; transition: background .15s, opacity .15s;
+}
+#modal-overlay .apply-others-row:has(input:not(:checked)) {
+  background: transparent; border-color: var(--border);
+}
+#modal-overlay .apply-others-row:has(input:not(:checked)) .preset-text { opacity: .6; }
+#modal-overlay .apply-others-row:has(input:focus-visible) { outline: 2px solid var(--primary); }
+.apply-others-check {
+  width: 24px; height: 24px; box-sizing: border-box; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1.5px solid var(--muted); border-radius: 50%; color: transparent;
+}
+.apply-others-row input:checked ~ .apply-others-check {
+  background: var(--primary); border-color: var(--primary); color: var(--card);
+}
 #modal-overlay .apply-others-row input {
-  width: 20px; height: 20px; flex: none; accent-color: var(--primary);
+  position: absolute; opacity: 0; width: 1px; height: 1px;
+  min-width: 0; min-height: 0; pointer-events: none;
 }
-#modal-overlay .apply-others-all { font-weight: 700; border-bottom: none; }
+#modal-overlay .apply-others .modal-footer .btn-secondary { flex: 1; }
+#modal-overlay #btn-apply-others-confirm { flex: 2; }
 #modal-overlay #btn-apply-others-confirm:disabled { opacity: .4; cursor: default; }
 /* Narrow phones: a select gets its own line instead of squeezing its label. */
 @media (max-width: 420px) {
