@@ -3,7 +3,7 @@
 let _capturingAction = null;
 let _settingsMsg = '';
 let _dayCutoffHour = 5;
-let _settingsPage = null; // null = index; else 'review'|'cards'|'languages'|'lang-zh'|'lang-es'|'lang-fr'|'stories'|'appearance'|'shortcuts'|'advanced'|'account'|'people'|'usage'
+let _settingsPage = null; // null = index; else 'review'|'cards'|'languages'|'lang-zh'|'lang-es'|'lang-fr'|'stories'|'appearance'|'shortcuts'|'advanced'|'account'|'people'|'usage'|'aiaccess'
 let _settingsQuery = '';  // settings search box on the index page
 let _settingsPages = {};  // last pages object built by renderSettings(), searched by settingsSearch()
 
@@ -21,7 +21,8 @@ let _settingsPages = {};  // last pages object built by renderSettings(), search
 //               per word = language; Hint stages = device (listenHintStages);
 //               Spanish/French: Tense of the day, Conjugation pattern cards,
 //               Irregular verb cards, Verb slot weights = language
-//   Stories     Morning pre-generation, Ask AI prompt, GPT models = account
+//   Stories     Morning pre-generation, Ask AI prompt = account
+//   AI access   GPT models, Codex subscription, API keys = account (owner only)
 //   Appearance  Theme = device; Home page = device
 //   Shortcuts   Keyboard shortcuts = device
 //   Account     all sections = account
@@ -82,6 +83,8 @@ const SETTINGS_SEARCH_KEYWORDS = {
   'Conjugation pattern cards': 'konjugation muster musterkarten conjugacion patrones 变位 模式',
   'Verb slot weights': 'gewichte pesos 权重 personen tiempos',
   'GPT models': 'gpt codex abo api openai suscripcion 订阅 模型',
+  'Codex subscription': 'codex chatgpt abo abonnement anmelden anmeldung einloggen code zugang suscripcion iniciar sesion acceso 订阅 登录 验证码 授权',
+  'API keys': 'api key schlussel zugang openai deepseek zhipu qwen anthropic claude ersetzen claves clave acceso reemplazar 密钥 接口 更换',
   'Hint stages': 'hinweis tipp hilfe stufen hsk cefr niveau horen listening schieberegler pista ayuda etapas niveles escuchar 提示 阶段 听力 滑块 slider a1 a2 b1 b2',
   'Section defaults': 'abschnitte aufklappen zuklappen offen geschlossen beispiele notizen konjugation etymologie secciones abrir cerrar ejemplos notas conjugacion 区块 展开 折叠 例句 变位 词源',
   'Again → new sentence': 'wiederholen nochmal falsch neuer satz neu generieren erneuern otra vez nueva frase regenerar 重新生成 新句子 再来 again ki kosten',
@@ -143,6 +146,7 @@ function settingsSearch(q) {
   if (box.querySelector('#pregen-config-body')) _loadPregenSettings();
   if (box.querySelector('#ai-backend-body')) _loadAiBackend();
   if (box.querySelector('[id^="usage-"]')) _showUsageInSearch();  // usage.js (#1859)
+  if (box.querySelector('[id^="aia-"]')) _showAiAccessInSearch();  // ai_access.js (#1911)
 }
 function openSettingsPage(key) {
   // Record the screen being left (list or another page) so Back walks to it.
@@ -152,6 +156,7 @@ function openSettingsPage(key) {
   if (key === 'account') _loadAccountPage();  // fills its own containers, no re-render
   if (key === 'people') _loadPeoplePage();
   if (key === 'usage') _loadUsagePage();
+  if (key === 'aiaccess') _loadAiAccessPage();
   window.scrollTo(0, 0);
   const m = document.querySelector('main');
   if (m) m.scrollTop = 0;
@@ -1065,6 +1070,7 @@ function renderSettings() {
   // Invitations and accounts: admins only (the server enforces it too).
   if (window.BBM_ACCOUNT && window.BBM_ACCOUNT.is_admin) pages.people = _peoplePage();
   if (window.BBM_ACCOUNT && window.BBM_ACCOUNT.is_admin && typeof _usagePage === 'function') pages.usage = _usagePage();
+  if (_isOwnerAccount() && typeof _aiAccessPage === 'function') pages.aiaccess = _aiAccessPage();
   // Shortcuts get their own top-level page (#1395): no detour via Review,
   // no collapsed <details> — every shortcut is visible and editable at once.
   const shortcutsPage = { title: 'Shortcuts', icon: '', desc: 'All keyboard shortcuts', html: `
@@ -1141,7 +1147,7 @@ function renderSettings() {
   for (const [lang, l] of Object.entries(SETTINGS_LANGS)) {
     pages[`lang-${lang}`] = { title: l.name, icon: l.icon, desc: langDescs[lang], parent: 'languages', html: _langPageHtml(lang) };
   }
-  pages.stories = { title: 'Stories & AI', icon: '', desc: 'Morning stories, Ask AI, GPT', html: `
+  pages.stories = { title: 'Stories & AI', icon: '', desc: 'Morning stories, Ask AI', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Morning pre-generation ${_scopeTag('account')}</h2>
       <p class="keymap-hint">Story type generated automatically each morning, per category. Off = repeat whatever you last generated manually. Saved automatically.</p>
@@ -1150,12 +1156,7 @@ function renderSettings() {
     <div class="keymap-panel">
       <h2 class="keymap-heading">Ask AI prompt ${_scopeTag('account')}</h2>
       ${_sentencePromptHtml()}
-    </div>
-    ${_canSeeGptModels() ? `<div class="keymap-panel">
-      <h2 class="keymap-heading">GPT models ${_scopeTag('account')}</h2>
-      <p class="keymap-hint">Where GPT models run. <b>API</b> = OpenAI API, paid per token (default). <b>Codex subscription</b> = your ChatGPT/Codex plan, no API cost; falls back to the API if it fails. Other providers are not affected.</p>
-      <div id="ai-backend-body">Loading…</div>
-    </div>` : ''}` };
+    </div>` };
   pages.appearance = { title: 'Appearance', icon: '', desc: 'Theme, style, home page', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Theme ${_scopeTag('device')}</h2>
@@ -1231,9 +1232,10 @@ function renderSettings() {
       <h2 class="settings-page-title">${page.title}</h2>
     </div>
     ${page.html}`;
-  if (_settingsPage === 'stories') {
-    _loadPregenSettings();
+  if (_settingsPage === 'stories') _loadPregenSettings();
+  if (_settingsPage === 'aiaccess') {
     if (_canSeeGptModels()) _loadAiBackend();
+    _aiaAfterRender();
   }
 }
 
@@ -1859,20 +1861,14 @@ function _renderAiBackend(data, errMsg) {
   _applyGptBackendLabels();
   const el = document.getElementById('ai-backend-body');
   if (!el) return;
-  const codex = data.codex || {};
-  let status;
-  if (!codex.installed) status = 'Codex CLI not installed on the server';
-  else if (codex.logged_in) status = '✓ Codex logged in';
-  else status = '✗ Codex not logged in — subscription calls will fall back to the API'
-    + (codex.detail ? ' (' + _escHtml(codex.detail) + ')' : '');
   const opts = [['api', 'API (pay per token)'], ['subscription', 'Codex subscription']]
     .map(([v, l]) => `<option value="${v}" ${data.gpt_backend === v ? 'selected' : ''}>${l}</option>`).join('');
   el.innerHTML = `
     <div class="keymap-row"><span>GPT via</span>
       <select class="opt-input" id="ai-backend-select" onchange="saveAiBackend(this.value)">${opts}</select></div>
-    <div class="keymap-row"><span id="ai-backend-status">${status}</span></div>
-    <div class="keymap-row"><span id="ai-backend-error"></span></div>`;
+    <div class="people-err" id="ai-backend-error" role="alert"></div>`;
   if (errMsg) document.getElementById('ai-backend-error').textContent = errMsg;
+  if (typeof _aiaRenderCodex === 'function') _aiaRenderCodex();  // its "paid API" hint
 }
 
 async function _loadAiBackend() {

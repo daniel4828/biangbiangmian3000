@@ -104,6 +104,10 @@ POLICY: dict[str, str] = {
 
     # --- routes/ai_settings.py -------------------------------------------------
     "/api/ai-backend": MEMBER,     # partial: Codex part owner-only (see docstring)
+    "/api/admin/ai-access": OWNER,                          # #1911: server's API keys
+    "/api/admin/ai-access/check": OWNER,                    # and Codex sign-in
+    "/api/admin/ai-access/keys/{provider}": OWNER,
+    "/api/admin/ai-access/codex-login": OWNER,
 
     # --- routes/browse.py --------------------------------------------------------
     "/api/import": OWNER,          # reads the server's imports/ directory
