@@ -52,7 +52,7 @@ debug 版包名带 `.debug` 后缀，可与正式版并存。CI：`.github/workf
 - 发布密钥**不在仓库里**（仓库公开）。通过环境变量签名：`BIANG_KEYSTORE`（密钥库路径）、`BIANG_KEYSTORE_PASSWORD`（同时用作密钥密码）、`BIANG_KEY_ALIAS`。不设 `BIANG_KEYSTORE` 时 release APK 不签名、无法安装。
 - **密钥丢失 = 必须卸载应用重装**（需要重新登录）。
 - 发布标签：`android-v<versionCode>`。
-- 发布流程：改动合并到 `main` 后，CI 建一个**草稿** Release（标签 `android-v<运行编号>`，内含未签名的 `app-release-unsigned.apk`）。然后在有密钥的地方：`zipalign -p 4` → `apksigner sign` → 以 `biang.apk` 上传、删掉未签名文件、把草稿发布为正式 Release。CI 里没有密钥，因此不会自动发布。
+- 发布流程：改动合并到 `main`（或手动触发 workflow `Android`）后，CI 用 Actions secrets `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` 签名，发布正式 Release（标签 `android-v<运行编号>`，文件 `biang.apk`）。没有 secrets 时只建一个未签名的**草稿**。secrets 只能由 Daniel 设置；云端代理既不能写 secrets，也不能上传 Release 文件。
 - 密钥保存在 Daniel 的私有 Claude 项目文件 `biangbiangmian3000/android-signing/`。
 - 安装：直接装 APK，或用 Obtainium 填仓库 URL，从 GitHub Releases 取 APK。
 
