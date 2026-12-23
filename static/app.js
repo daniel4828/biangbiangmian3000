@@ -698,7 +698,9 @@ const _STATE_ANIM = {
   learning:  { color: _STATE_COLOR.learning },
   review:    { color: _STATE_COLOR.review },
   relearn:   { color: _STATE_COLOR.relearn },
-  suspended: { color: 'var(--amber-ink, #b45309)' },
+  // A plain, fixed red in both themes: --amber-ink turned pale yellow in the dark
+  // theme, and the dark --again is a washed-out pink.
+  suspended: { color: '#ff3b30' },
 };
 const _STATE_ANIM_TEXT = {
   zh: { new: '新词',   learning: '学习中',     review: '学会了',       relearn: '重新学习',   suspended: '难词！' },
