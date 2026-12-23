@@ -209,6 +209,8 @@
                       <!-- #1783：Scheduler 从卡片背面搬进菜单（不常用的东西都在 ⋯ 里）。 -->
                       <button class="wd-menu-item" onclick="toggleReviewCardMenu(event); toggleFsrsInspector()"
                               data-shortcut-action="fsrs-inspector" data-shortcut-title="FSRS scheduler details">Scheduler details (⇧S)</button>
+                      <!-- #1912：当前卡片所在牌组的选项（不是本次复习的牌组）。 -->
+                      <button class="wd-menu-item" onclick="toggleReviewCardMenu(event); openCardDeckOptions()">Deck options</button>
                       <!-- #1804：New sentence 从左下角搬进菜单（很少用）；只在卡片正面可用。 -->
                       <button class="wd-menu-item" id="new-sentence-btn" onclick="toggleReviewCardMenu(event); requeueNewSentence()"
                               title="Show this card again in ~1 min with a freshly generated sentence (not a rating, no scheduling change)">New sentence (5)</button>

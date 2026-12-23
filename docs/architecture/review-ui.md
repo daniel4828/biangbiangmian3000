@@ -80,6 +80,7 @@
 - 学习步骤里还没到期的卡（`learning_soon`）显示为红色 learning 数字右下角的小下标（`.n-soon`，#1789；以前是时钟图标 + 数字）。没有等待的卡时也显示 `0`（`.n-soon-zero`，更淡），这样布局不跳。顶栏总数用 `.cnt-lrn-row` 把数字和下标放在同一行。
 - 目标词（`.sentence .hl`、`.answer-correct .hl`、`.answer-user .hl`）用蓝色 `--blue-ink`（正面的目标空位 `.hint-blank-target`、`.cloze-blank` 也是，#1789），和红色强调色、绿色正确答案区分（#1783）。
 - 语速在 ⋯ 菜单里（见上一节），是否出现由 `localStorage.reviewSpeedControl`（本设备）控制：所有者/单用户模式默认开，其他成员默认关；在 Settings → Review 的 “Playback speed on cards” 切换；卡片不能听时这一项也隐藏。快捷键调速不受影响。
+- ⋯ 菜单里的「Deck options」（#1912，`openCardDeckOptions()`，`story-setup.js`）打开当前卡片自己所在牌组的选项（类别叶子牌组则取其父牌组），不是本次复习的牌组；🌐 多语言会话里发送该牌组自己的语言。快捷键 `o` 不变，仍打开复习牌组的类别弹窗。
 
 ## 「译」浮动按钮 / gloss-on 整块德语翻译模式
 
