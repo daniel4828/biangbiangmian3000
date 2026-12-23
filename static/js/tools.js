@@ -908,8 +908,12 @@ function _loadCategoryOverrides(overrides) {
 // language tabs (the root 'All') belong to the *active language's* preset, not
 // to the deck's own — otherwise turning Creating on under Français turns it on
 // under 中文 too (#898). The backend does the routing; it just needs to know
-// which tab we are on.
-function _optLangQ() { return _langQ() ? `?${_langQ()}` : ''; }
+// which tab we are on. In a 🌐 session _langQ() is 'lang=multi', which names no
+// language (wrong preset), so send the opened deck's own language instead.
+function _optLangQ() {
+  if (_multiLangSession) return _deckLangById[optDeckId] ? `?lang=${_deckLangById[optDeckId]}` : '';
+  return _langQ() ? `?${_langQ()}` : '';
+}
 
 
 // ── Settings preset section (category mode, #1372/#1885) ────────────────────
@@ -1183,7 +1187,8 @@ function _setOptHeader(title, subtitle) {
 
 async function openOptions(deckId, cat = null) {
   optQueueMixLang = null;
-  _adoptDeckLang(deckId);
+  // Opening options must not switch the active language of a 🌐 session.
+  if (!_multiLangSession) _adoptDeckLang(deckId);
   optDeckId = deckId;
   optCategory = cat;
   optLang = null;
@@ -1193,7 +1198,7 @@ async function openOptions(deckId, cat = null) {
   try {
     if (cat) {
       const [resp, presets] = await Promise.all([
-        api('GET', `/api/category-preset?category=${cat}&deck_id=${deckId}${_langQP('&')}`),
+        api('GET', `/api/category-preset?category=${cat}&deck_id=${deckId}${_optLangQ().replace('?', '&')}`),
         api('GET', '/api/presets'),
       ]);
       allPresets = presets;

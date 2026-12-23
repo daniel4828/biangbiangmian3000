@@ -2044,6 +2044,7 @@ const _UI_ACTION_MAP = {
   deleteDeck:               '删除牌组',
   clearDeckCards:           '清空牌组卡片',
   openOptions:              '打开牌组选项',
+  openCardDeckOptions:      '打开当前卡片所在牌组的选项',
   toggleDeck:               '折叠/展开牌组',
   openWordDetail:           '查看词语详情',
   openHanziDetail:          '查看汉字详情',
