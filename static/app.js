@@ -70,6 +70,7 @@ const _UI_ICON_PATHS = {
   'chevron-down': '<path d="M6 9l6 6 6-6"/>',
   'chevron-up': '<path d="M6 15l6-6 6 6"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  copy: '<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/>',
   play: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
   pause: '<path d="M7 5h3v14H7zM14 5h3v14h-3z" fill="currentColor"/>',
   'skip-back': '<path d="M11.5 6v12L3 12zM21 6v12l-8.5-6z" fill="currentColor"/>',
