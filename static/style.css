@@ -2386,7 +2386,8 @@ a.news-source-line:hover {
   padding: 7px 0 4px 29px;
 }
 /* ── Category pill (two-button shared-border design) ── */
-.cat-pill-wrap { display: inline-flex; align-items: center; }
+/* stretch: count, gear and regenerate segments share one height (#1913) */
+.cat-pill-wrap { display: inline-flex; align-items: stretch; }
 .cat-pill {
   display: flex;
   align-items: center;
