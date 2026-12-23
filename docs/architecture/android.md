@@ -1,0 +1,61 @@
+# Android 外壳应用（#1917）
+
+与 `ios/Biang/` 对应：整个应用就是网页版，原生部分只做浏览器做不到的事。保持精简：不用 Compose、不用架构框架，功能尽量做在网页和服务端。
+
+## 结构（`android/app/src/main/java/eu/danielschreiber/biang/`）
+
+| 文件 | 职责 |
+|------|------|
+| `MainActivity.kt` | WebView、下拉刷新、错误面板、链接分流、JS 对话框、文件选择、返回键、系统栏颜色 |
+| `PageScript.kt` | 页面加载完成后注入的脚本（下拉守卫、主题色、播放状态） |
+| `NativeBridge.kt` | `window.BiangNative`：`setPull` / `setBar` / `setPlaying` |
+| `PlaybackService.kt` | 后台播放的前台服务 |
+| `ReminderJob.kt` | 定时轮询服务器 |
+| `Reminder.kt` | 提醒判定（纯 Kotlin，有单元测试） |
+| `Notifications.kt` | 通知渠道与发送 |
+| `Links.kt` | 链接分类（纯 Kotlin，有单元测试） |
+| `AppConfig.kt` | 服务器地址 |
+
+## 行为与原因
+
+- **下拉刷新有守卫**：页面里有自己的滚动容器、固定浮层和输入框，在那上面向下滑是在滚动内容，不能变成整页刷新（复习中途刷新很恼人）。只有单指、触点不在这些元素上、页面在顶部时才允许。
+- **播放前台服务**：锁屏或切到别的应用后，系统可能冻结进程，故事朗读会中断。所以离开应用时若正在播放就起 `mediaPlayback` 服务；故事是逐句播放、句间有加载空隙，停止播放 20 秒后服务才退出。代码里绝不调用 `webView.onPause()` / `pauseTimers()`。
+- **用 JobScheduler 轮询，而不是推送**：不依赖 Google 服务，以后换到 GrapheneOS 也能用，所以不用 Firebase。
+- **约 15 分钟轮询一次**（系统允许的最短周期，省电模式下可能更晚）。应用在前台时不查。两条提醒规则，每条每个 Anki 日最多一次：
+  1. 收尾卡全部到期（`ready`）：8–22 点（含 22 点整个小时）提醒。
+  2. 否则还有未做的 new/review 卡（`other_due > 0`）：17–22 点提醒。
+  没有任何到期卡时撤掉已显示的提醒。
+- **通知渠道就是开关**：应用内没有设置项；在系统设置里关掉 “Last cards of the day” 或 “Daily review reminder” 即可。
+- **点通知打开应用**；打开应用时提醒自动消失。
+- 通知权限（Android 13+）只在登录后的第一个页面问一次。
+- 禁止备份（`allowBackup=false`）：登录 Cookie 不能进云备份。
+- 5xx 时显示错误面板（部署时服务器会重启）；网络恢复后自动重试。
+
+## 服务端接口
+
+`GET /api/review/due-status` → `{due_now, later_today, other_due, ready, day}`，任何登录成员可用，只读、不发邮件。应用带 WebView 的登录 Cookie 调用；401 表示已登出，跳过本次。邮件提醒（`/api/review/due-notify-check`）与它无关，照常工作。
+
+## 构建
+
+需要 JDK 17 和 Android SDK（API 36）。
+
+```bash
+cd android
+./gradlew testDebugUnitTest lintDebug assembleDebug
+./gradlew assembleRelease -PversionCode=2
+```
+
+debug 版包名带 `.debug` 后缀，可与正式版并存。CI：`.github/workflows/android.yml`（单元测试、lint、编译，再用模拟器启动一次应用：`android/smoke-test.sh`）。
+
+## 签名与发布
+
+- 发布密钥**不在仓库里**（仓库公开）。通过环境变量签名：`BIANG_KEYSTORE`（密钥库路径）、`BIANG_KEYSTORE_PASSWORD`（同时用作密钥密码）、`BIANG_KEY_ALIAS`。不设 `BIANG_KEYSTORE` 时 release APK 不签名、无法安装。
+- **密钥丢失 = 必须卸载应用重装**（需要重新登录）。
+- 发布标签：`android-v<versionCode>`。
+- 发布流程：改动合并到 `main` 后，CI 建一个**草稿** Release（标签 `android-v<运行编号>`，内含未签名的 `app-release-unsigned.apk`）。然后在有密钥的地方：`zipalign -p 4` → `apksigner sign` → 以 `biang.apk` 上传、删掉未签名文件、把草稿发布为正式 Release。CI 里没有密钥，因此不会自动发布。
+- 密钥保存在 Daniel 的私有 Claude 项目文件 `biangbiangmian3000/android-signing/`。
+- 安装：直接装 APK，或用 Obtainium 填仓库 URL，从 GitHub Releases 取 APK。
+
+## 已知缺口
+
+Android WebView 不支持语音识别，搜索的麦克风按钮只会聚焦输入框（用键盘听写代替）。

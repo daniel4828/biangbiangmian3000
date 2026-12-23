@@ -186,3 +186,29 @@ def test_no_mark_written_when_smtp_is_unconfigured(tmp_db, monkeypatch):
     result = review_notify.check_and_notify()
     assert result["sent"] is False
     assert database.get_app_setting(review_notify.LAST_SENT_KEY) is None
+
+
+# ---------------------------------------------------------------------------
+# GET /api/review/due-status（#1917，Android 应用轮询）
+# ---------------------------------------------------------------------------
+
+def test_due_status_reports_without_sending(tmp_db, mail):
+    from routes.review import due_status
+
+    deck = _deck()
+    _card(deck, "词一", "learning", _now_minus(5))
+
+    status = due_status()
+    assert status["ready"] is True
+    assert status["due_now"] == 1
+    assert status["day"] == database.anki_today().isoformat()
+    assert mail == []
+    assert database.get_app_setting(review_notify.LAST_SENT_KEY) is None
+
+
+def test_due_status_with_empty_db(tmp_db, mail):
+    from routes.review import due_status
+
+    status = due_status()
+    assert status["ready"] is False
+    assert status["due_now"] == 0
