@@ -147,8 +147,8 @@ GET    /api/quick-chats[?limit=] ；GET /api/quick-chats/{id}  → 快捷窗口�
 PUT    /api/quick-chats                              → body {id?, lang, title?, turns[]}：整段对话 upsert，返回 {id, updated_at}；turns 空 / lang 非 zh|fr|es → 400；id 不存在 → 404；title 留空取首轮 user 前 80 字；只留最后 200 轮
 DELETE /api/quick-chats/{id}                         → {ok:true}；不存在 404
 GET    /quick                                        → Mac 快捷窗口页（#1510，不加载 app.js）
-POST /api/words/{id}/to-day                          → 词条详情页 → Today / → Tomorrow：body {day, confirm?}；只在 ★ List → 直接提升；已在学 → 先返回 needs_confirmation，confirm=true 才重置为新卡（同 #675/#888）
-POST /api/add-word-ai                                → 界面内添加生词（#627）；body {word_zh, day?:today|tomorrow|list, lang?:zh|fr}（#636、#677；#715 起界面一律传 list，接口三值仍有效；lang 见 #726，已存在的词按 entries.lang 落点、不听该参数）；新词返回 {job_id}，已有词直接返回 {status}。**全应用唯一的加词入口**（#643）：顶栏 ＋、播客生词表格、复习界面长按菜单都走它
+POST /api/words/{id}/to-day                          → 词条详情页 → Today / → Tomorrow：body {day, confirm?, categories?}；只在 ★ List → 直接提升；已在学 → 先返回 needs_confirmation（含 entry_id、deck_path、previous_decks、`choices`:[{category, deck, repetitions}]，只列该语言开启的类别），confirm=true 才重置为新卡（同 #675/#888）。`categories`（#1923，listening/reading/creating 的非空列表，省略=全部）只重置所选卡片，其余保留牌组和进度；词没有任何卡 → 直接建卡，status `added`；卡全在回收站 → 409；词点击面板的 T / T+1 也走它
+POST /api/add-word-ai                                → 界面内添加生词（#627）；body {word_zh, day?:today|tomorrow|list, lang?:zh|fr}（#636、#677；#715 起界面一律传 list，接口三值仍有效；lang 见 #726，已存在的词按 entries.lang 落点、不听该参数）；新词返回 {job_id}，已有词直接返回 {status}。已有词 + today/tomorrow 时可带 `categories?`（#1923，含义同上一组 `/to-day`；list 时忽略），needs_confirmation 返回里带 `choices`；已有词没有任何卡 → status `added`。**全应用唯一的加词入口**（#643）：顶栏 ＋、播客生词表格、复习界面长按菜单都走它
 GET  /api/add-word-ai/progress/{job_id}              → 轮询后台生成+导入的结果
 POST /api/{es|fr}/irregular-form-cards                 → 给收藏里的西语不规则动词补缺的形态卡（#1296；#1539 起只建不规则时态）：{created[], skipped[], errors[], activated[]}；零 AI、幂等；无 es 词汇表 → 400
                                                        可选 body {"activate": true}（#1438）→ 同时把 Saved 里的形态卡搬进今天的 creating 牌组并同步暂停；activate 非布尔 → 400；无 body 照旧

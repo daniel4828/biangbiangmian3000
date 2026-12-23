@@ -1201,6 +1201,130 @@ def test_word_to_day_rejects_bad_day_and_unknown_word(tmp_db):
                        json={"day": "list"}).status_code == 400
 
 
+# ── #1923: choose which cards get reset ────────────────────────────────────
+
+def _studied_word():
+    """生态 in a normal deck with progress on every card."""
+    import importer
+    importer.import_yaml_content(ENTRY_YAML, database.get_or_create_deck_path("Kouyu::Test"))
+    entry_id = database.get_word_by_zh("生态")["id"]
+    conn = database.get_db()
+    conn.execute("UPDATE cards SET state='review', repetitions=3, stability=9.0 WHERE word_id=?",
+                 (entry_id,))
+    conn.commit()
+    conn.close()
+    return entry_id
+
+
+def _cards_by_category(entry_id):
+    conn = database.get_db()
+    rows = conn.execute("SELECT * FROM cards WHERE word_id=? AND deleted_at IS NULL",
+                        (entry_id,)).fetchall()
+    conn.close()
+    return {r["category"]: dict(r) for r in rows}
+
+
+def _post_existing(endpoint, entry_id, **extra):
+    """Either endpoint for the known word 生态; the AI must never be called."""
+    body = {"day": "today", **extra}
+    if endpoint == "to-day":
+        path = f"/api/words/{entry_id}/to-day"
+    else:
+        path, body = "/api/add-word-ai", {"word_zh": "生态", **body}
+    with patch.object(ai, "_call_api", side_effect=AssertionError("AI was called")):
+        return client.post(path, json=body)
+
+
+ENDPOINTS = ["to-day", "add-word-ai"]
+
+
+@pytest.mark.parametrize("endpoint", ENDPOINTS)
+def test_reset_only_the_selected_categories(tmp_db, endpoint):
+    entry_id = _studied_word()
+    before = _cards_by_category(entry_id)
+
+    r = _post_existing(endpoint, entry_id, confirm=True, categories=["listening"])
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "reset"
+    assert r.json()["cards_moved"] == 1
+    assert r.json()["reviews_discarded"] == 3
+
+    after = _cards_by_category(entry_id)
+    listening = after["listening"]
+    assert listening["deck_id"] == _today_leaf_decks()["listening"]
+    assert listening["state"] == "new" and listening["stability"] is None
+    assert listening["due"] == database.anki_today().isoformat()
+    assert after["creating"] == before["creating"]
+    assert after["reading"] == before["reading"]
+
+
+@pytest.mark.parametrize("endpoint", ENDPOINTS)
+def test_preview_offers_only_enabled_categories(tmp_db, endpoint):
+    entry_id = _studied_word()
+
+    database.set_lang_category_switches("zh", {"reading_enabled": 1})
+    preview = _post_existing(endpoint, entry_id).json()
+    assert preview["status"] == "needs_confirmation"
+    assert [c["category"] for c in preview["choices"]] == ["creating", "listening", "reading"]
+    assert all(c["repetitions"] == 3 and c["deck"] for c in preview["choices"])
+
+    database.set_lang_category_switches("zh", {"reading_enabled": 0})
+    preview = _post_existing(endpoint, entry_id).json()
+    assert [c["category"] for c in preview["choices"]] == ["creating", "listening"]
+
+
+@pytest.mark.parametrize("endpoint", ENDPOINTS)
+def test_invalid_categories_are_rejected(tmp_db, endpoint):
+    entry_id = _studied_word()
+    before = _cards_by_category(entry_id)
+    for bad in ([], ["writing"], "listening"):
+        r = _post_existing(endpoint, entry_id, confirm=True, categories=bad)
+        assert r.status_code == 400, bad
+    assert _cards_by_category(entry_id) == before
+
+    # A category the word has no live card for.
+    conn = database.get_db()
+    conn.execute("UPDATE cards SET deleted_at=datetime('now') "
+                 "WHERE word_id=? AND category='reading'", (entry_id,))
+    conn.commit()
+    conn.close()
+    r = _post_existing(endpoint, entry_id, confirm=True, categories=["reading"])
+    assert r.status_code == 400
+
+
+@pytest.mark.parametrize("endpoint", ENDPOINTS)
+def test_word_without_cards_gets_them_created(tmp_db, endpoint):
+    entry_id = database.insert_word({
+        "word_zh": "生态", "pinyin": "shēngtài", "definition": "ecology",
+        "note_type": "vocabulary", "lang": "zh",
+    })
+
+    r = _post_existing(endpoint, entry_id)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "added"
+    assert body["previous_decks"] == [] and body["reviews_discarded"] == 0
+
+    cards = _cards_by_category(entry_id)
+    assert body["cards_moved"] == len(cards) == 3
+    assert {c["deck_id"] for c in cards.values()} == set(_today_leaf_decks().values())
+    today = database.anki_today().isoformat()
+    assert all(c["due"] == today for c in cards.values() if c["state"] != "suspended")
+
+
+@pytest.mark.parametrize("endpoint", ENDPOINTS)
+def test_word_with_only_trashed_cards_is_refused(tmp_db, endpoint):
+    entry_id = _studied_word()
+    conn = database.get_db()
+    conn.execute("UPDATE cards SET deleted_at=datetime('now') WHERE word_id=?", (entry_id,))
+    conn.commit()
+    conn.close()
+
+    r = _post_existing(endpoint, entry_id, confirm=True)
+    assert r.status_code == 409, r.text
+    assert _cards_by_category(entry_id) == {}
+
+
 def test_form_that_is_its_own_headword_is_not_redirected(tmp_db):
     """`traje` is traer's Indefinido yo-form AND the noun "Anzug". Typing it
     must not resolve to traer — that reset the verb and made the noun

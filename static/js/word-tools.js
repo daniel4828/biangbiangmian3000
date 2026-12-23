@@ -488,7 +488,9 @@ function _openWordActions(idx, anchor) {
 // or simply one the annotator did not flag. Same shape as _openWordActions
 // above — word, pinyin, gloss. When there IS an entry it offers the entry
 // itself: examples, hanzi breakdown, measure words, synonyms, card state,
-// rendered by the one existing detail page. When there is NO entry it offers
+// rendered by the one existing detail page — plus T / T+1 (#1923), which move
+// that entry's cards by id into today's/tomorrow's deck (the confirm dialog
+// lets Daniel choose which cards are reset). When there is NO entry it offers
 // ✨ Generate entry (#1149, Daniel 2026-09-15): the annotator skipping a word
 // (baseline list, HSK 1-4) is a heuristic, not his verdict — a machine gloss
 // is often not enough and he wants the proper entry. That is the ★ List add
@@ -523,7 +525,8 @@ function _openKnownWordActions(key, anchor) {
     ${_wordGrammarHtml(w, w.word || '')}
     ${glossHtml}
     <div class="word-actions-buttons">${w.word_id
-      ? `<button class="word-table-btn" id="word-actions-detail">📖 Details</button>`
+      ? `<button class="word-table-btn" id="word-actions-detail">📖 Details</button>
+         ${_tapDayButtonsHtml()}`
       : `<button class="word-table-btn" id="word-actions-add">★ List</button>
          ${_tapDayButtonsHtml()}
          <button class="word-table-btn" id="word-actions-generate">✨ Generate entry</button>`}
@@ -541,8 +544,8 @@ function _openKnownWordActions(key, anchor) {
     // word, so that is exactly what happens.
     addBtn.onclick = () => _addWordFromDict(w, [addBtn]);
     genBtn.onclick = () => _generateEntryFromDict(w, genBtn);
-    _bindTapDayButtons(box, w);
   }
+  _bindTapDayButtons(box, w);
   if (w.word_id) box.querySelector('#word-actions-detail').onclick = () => {
     const id = w.word_id;
     closeWordActions();
@@ -568,7 +571,24 @@ function _tapDayButtonsHtml() {
 function _bindTapDayButtons(box, w) {
   for (const day of ['today', 'tomorrow']) {
     const b = box.querySelector(`#word-actions-${day}`);
-    if (b) b.onclick = () => _addWordFromDict(w, [b], day);
+    if (!b) continue;
+    b.onclick = () => {
+      if (!w.word_id) return _addWordFromDict(w, [b], day);
+      // #1923: an existing entry is moved by id, never via the headword string.
+      _setWordBtns([b], '…', { disabled: true });
+      moveWordToDay(w.word_id, day, (state, text) => {
+        if (state === 'idle') {
+          _setWordBtns([b], _TAP_ADD_LABELS[day], { disabled: false, error: false, done: false });
+          return;
+        }
+        const failed = state === 'error';
+        // The panel is narrow: the full success text goes into the tooltip.
+        _setWordBtns([b], failed ? text : '✓', { disabled: !failed, error: failed, done: !failed });
+        if (!failed) b.title = text;
+        // A click in the confirm dialog closes the panel: still say what happened.
+        if (!b.isConnected) (failed ? showError : showNotice)(text);
+      });
+    };
   }
 }
 
