@@ -1249,6 +1249,20 @@ function loadCard(c, counts) {
   }
 }
 
+// #1927: on stacked layouts the word box opens the card panel (word + sections
+// are one card, the sentence is separate). In the three-column desktop layout
+// it stays in the centre tile, above the ratings (#1256).
+const _wideReviewMq = window.matchMedia ? window.matchMedia('(min-width: 1100px)') : null;
+function placeWordBox() {
+  const box = document.getElementById('vocab-detail');
+  const panel = document.getElementById('review-vocab-panel');
+  const ratings = document.getElementById('rating-row');
+  if (!box || !panel || !ratings) return;
+  if (_wideReviewMq?.matches) ratings.before(box);
+  else panel.prepend(box);
+}
+_wideReviewMq?.addEventListener?.('change', placeWordBox);
+
 // ── Front of card ───────────────────────────────────────────────────────────
 function showFront() {
   const isListening  = category === 'listening';
@@ -1454,6 +1468,7 @@ function revealAnswer() {
   document.getElementById('side-back').style.flexDirection = 'column';
   document.getElementById('side-back').style.gap = '16px';
   _hsLayout();  // #1866: hiding the front removed the focused input
+  placeWordBox();
   const _vpBack = document.getElementById('review-vocab-panel');
   if (_vpBack) _vpBack.style.display = '';
   const _vcBack = document.getElementById('vocab-content');
@@ -1954,8 +1969,14 @@ async function regenFields(wordId, fields, containerId) {
   // eigene Zuordnung bekamen sie keinerlei Rückmeldung, während die KI läuft.
   const allBtnId = { 'wd-all': 'wd-regen-all-btn', 'review-regen-all': 'review-regen-all-btn' }[containerId];
   const btn = el?.querySelector('.field-regen-btn') || (allBtnId && document.getElementById(allBtnId));
+  // #1927: icon buttons keep their SVG — only disable and pulse them.
+  const isIcon = !!btn?.classList.contains('card-act-btn');
   const oldLabel = btn?.textContent;
-  if (btn) { btn.disabled = true; btn.textContent = allBtnId ? '⏳ Generating…' : '…'; btn.classList.add('regen-busy'); }
+  if (btn) {
+    btn.disabled = true;
+    if (!isIcon) btn.textContent = allBtnId ? '⏳ Generating…' : '…';
+    btn.classList.add('regen-busy');
+  }
   try {
     const preview = await api('POST', `/api/word/${wordId}/regenerate-fields`, { fields, preview: true });
     _regenState = { wordId, fields, containerId };
@@ -1963,7 +1984,11 @@ async function regenFields(wordId, fields, containerId) {
   } catch (e) {
     showError('Regeneration failed: ' + e.message);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = oldLabel || '↺'; btn.classList.remove('regen-busy'); }
+    if (btn) {
+      btn.disabled = false;
+      if (!isIcon) btn.textContent = oldLabel || '↺';
+      btn.classList.remove('regen-busy');
+    }
   }
 }
 
