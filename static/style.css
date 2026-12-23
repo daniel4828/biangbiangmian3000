@@ -8294,3 +8294,64 @@ body[data-view="ask"] main {
 .wa-chars-missing { padding: 8px 12px; border-top: 1px solid var(--border); }
 .wa-gen-btn { font: inherit; font-size: .85em; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: inherit; cursor: pointer; opacity: .8; }
 .wa-gen-btn:hover { opacity: 1; }
+
+/* #1927: each info section (Notes, Etymology, …) is its own box; the heading is
+   the box's top bar, so it is clear which text belongs to which heading. */
+.info-box {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+.info-box:empty { display: none; }
+.info-box > .section-label {
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--hover-bg);
+}
+.info-box > .section-toggle:hover { color: var(--primary); }
+.info-box > .section-label + div { padding: 12px 16px 14px; border-top: 1px solid var(--border); }
+.info-box .notes-body { padding: 0; }
+.info-box .notes-body > :last-child { margin-bottom: 0; }
+.info-box .section-empty { padding: 0; }
+.info-box .example-item:first-child { padding-top: 0; }
+.info-box .example-item:last-child { padding-bottom: 0; }
+.info-box .conj-grid { padding: 0; }
+/* toggleSection() sets display:block, which drops the flex gap: use margins. */
+.info-box .wa-list { gap: 0; }
+.info-box .wa-word-card + .wa-word-card { margin-top: 14px; }
+/* The tense list fills the box edge to edge: no box inside a box. */
+.info-box > .section-label + div:has(> .conj-list) { padding: 0; }
+.info-box .conj-list { max-width: none; margin: 0; border: 0; border-radius: 0; background: none; }
+.info-box .conj-tense-head, .info-box .conj-tense-body { padding-left: 16px; padding-right: 16px; }
+/* Word box + sections are one card: the word sits directly on the card, no box of its own. */
+#review-vocab-panel { padding: 14px; }
+#review-vocab-panel > .vocab-detail { background: none; border-radius: 0; padding: 0 2px 16px; }
+#review-vocab-panel > .vocab-detail .word-pos { background: var(--bg); }
+.vocab-detail .word-pin:empty { display: none; }
+#vocab-content > .info-box:last-child { margin-bottom: 0; }
+/* Badges and buttons get their own line, so a long word never runs into them. */
+.vocab-corner { position: static; order: -1; flex-basis: 100%; justify-content: flex-end; }
+.card-act-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px;
+  background: none; color: var(--muted); cursor: pointer; position: relative;
+}
+.card-act-btn:hover { color: var(--primary); background: var(--hover-bg); }
+.vocab-corner .card-act-btn + .card-act-btn { margin-right: -6px; }
+@media (pointer: coarse) {
+  .card-act-btn { width: 36px; height: 36px; }
+  .card-act-btn::after { content: ""; position: absolute; inset: -4px; }
+}
+@media (max-width: 600px) {
+  #review-vocab-panel { padding: 10px; }
+  .info-box > .section-label { padding-left: 12px; padding-right: 12px; }
+  .info-box > .section-label + div { padding-left: 12px; padding-right: 12px; }
+}
+@media (pointer: coarse) {
+  .info-box > .section-label { min-height: var(--tap-min); box-sizing: border-box; display: flex; align-items: center; }
+  .info-box > .section-label:not(.section-label-row) { gap: .4em; }
+}
