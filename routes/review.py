@@ -222,8 +222,9 @@ def _key_and_build(
         def build_fn():
             cards = database.get_due_cards_any_cat(root_deck_id, lang=lang)
             return _order_by_story(cards, root_deck_id, "unified", lang)
-    elif ids and len(ids) > 1:
-        key = ("multi", tuple(sorted(ids)), category, lang)
+    elif ids and (len(ids) > 1 or database.has_new_gates(parent_for_multi, ids, category)):
+        # The root belongs to the key: it decides which parent limits apply (#1942).
+        key = ("multi", tuple(sorted(ids)), category, lang, parent_for_multi)
         _root = parent_for_multi
 
         def build_fn():
@@ -284,7 +285,7 @@ def get_today(deck_id: int, category: str, lang: str | None = None):
 
     card = _next_card_from_queue(key, build_fn)
 
-    if len(ids) == 1:
+    if len(ids) == 1 and not database.has_new_gates(deck_id, ids, category):
         counts = database.count_due(ids[0], category)
     else:
         counts = database.count_due_multi(ids, category, root_deck_id=deck_id)

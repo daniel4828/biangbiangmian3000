@@ -107,6 +107,7 @@ def _attach_counts(flat_decks: list) -> None:
     # deck and category (#1771, 370 ms of the home page with 120 dated decks).
     langs_of = database.deck_langs({k[0] for k in all_counts} | {d["id"] for d in flat_decks})
     lang_rem_cache: dict = {}
+    gates = database.NewCardGates()  # shared by all parent decks (#1942)
 
     def _lang_rem(cat: str) -> dict:
         if cat not in lang_rem_cache:
@@ -124,15 +125,19 @@ def _attach_counts(flat_decks: list) -> None:
             c = all_counts.get((did, cat), empty)
             for k in sum_keys:
                 cc[k] += c.get(k, 0)
-            cat_ids.setdefault(cat, []).append(did)
-            lg = langs_of.get(did, "zh")
+            cat_ids.setdefault(cat, {})[did] = c.get("new", 0)
+        for cat, per_deck in cat_ids.items():
+            per_deck = database.clamp_new_by_gates(
+                per_deck, gates.gates(deck_id, list(per_deck), cat))
             d = new_by_lang.setdefault(cat, {})
-            d[lg] = d.get(lg, 0) + c.get("new", 0)
+            for did, n in per_deck.items():
+                lg = langs_of.get(did, "zh")
+                d[lg] = d.get(lg, 0) + n
         for cat, cc in cat_counts.items():
             rem = _lang_rem(cat)
             per_lang = {lg: (min(n, rem[lg]) if lg in rem else n)
                         for lg, n in new_by_lang[cat].items()}
-            remaining = database.parent_new_remaining(deck_id, cat_ids[cat], cat,
+            remaining = database.parent_new_remaining(deck_id, list(cat_ids[cat]), cat,
                                                       langs_of=langs_of)
             if remaining is not None:
                 # #1736: the parent's cap only clamps its own language's part
@@ -752,6 +757,43 @@ def post_category_reset(lang: str, category: str, body: dict):
         raise HTTPException(status_code=409, detail=str(e))
     queue_mgr.invalidate()
     return result
+
+
+def _new_limits_target(deck_id, lang) -> dict:
+    if (deck_id is None) == (lang is None):
+        raise HTTPException(status_code=400, detail="Give either deck_id or lang")
+    if lang is not None and not languages.is_valid_lang(lang):
+        raise HTTPException(status_code=400, detail="Invalid language")
+    if deck_id is not None and (type(deck_id) is not int or not database.get_deck(deck_id)):
+        raise HTTPException(status_code=404, detail="Deck not found")
+    return {"deck_id": deck_id, "lang": lang}
+
+
+def _new_limits_payload(target: dict) -> dict:
+    try:
+        return database.get_new_limits(**target)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/api/new-limits")
+def get_new_limits(deck_id: int | None = None, lang: str | None = None):
+    """New cards per day of one deck or language row, in three scopes (#1942)."""
+    return _new_limits_payload(_new_limits_target(deck_id, lang))
+
+
+@router.put("/api/new-limits")
+def put_new_limits(body: dict):
+    """body: {deck_id | lang, category, scope: "preset"|"deck"|"today", value: int|null}."""
+    target = _new_limits_target(body.get("deck_id"), body.get("lang"))
+    try:
+        database.set_new_limit(body.get("category"), body.get("scope"), body.get("value"), **target)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    queue_mgr.invalidate()
+    return _new_limits_payload(target)
 
 
 @router.get("/api/category-new-order")

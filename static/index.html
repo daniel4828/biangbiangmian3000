@@ -680,8 +680,25 @@
       <div class="modal-subtitle" id="modal-subtitle"></div>
     </div>
 
+    <!-- #1942: like Anki's Daily Limits (Preset / This deck / Today only). It
+         saves itself through /api/new-limits: no id in here may start with
+         "opt-" (that would trigger the preset autosave). -->
+    <div class="opt-group new-limits" id="new-limits-group" hidden>
+      <div class="opt-group-label">New cards per day</div>
+      <table class="new-limits-table">
+        <thead><tr>
+          <td></td>
+          <th scope="col">All decks</th>
+          <th scope="col" id="new-limits-own-head">This deck</th>
+          <th scope="col">Today only</th>
+        </tr></thead>
+        <tbody id="new-limits-body"></tbody>
+      </table>
+      <div class="opt-hint" id="new-limits-hint"></div>
+    </div>
+
     <div class="opt-group opt-deck opt-hint">
-      <div class="cat-tiles-hint">Scheduling (steps, intervals, daily limits) is set per category — use the gear on the Listening / Creating pill.</div>
+      <div class="cat-tiles-hint">Scheduling (steps, intervals) is set per category. Use the gear on the Listening / Creating pill.</div>
     </div>
 
     <div class="opt-group opt-sched">
@@ -716,6 +733,7 @@
     <div class="opt-group opt-sched">
       <div class="opt-group-label">Daily Limits</div>
       <div class="opt-row"><span class="opt-label">New / day</span>    <input class="opt-input" id="opt-new-per-day"     type="number" min="0"></div>
+      <div class="opt-hint new-limit-override-hint" id="new-limit-override-hint" hidden></div>
       <div class="opt-row"><span class="opt-label">Reviews / day</span><input class="opt-input" id="opt-reviews-per-day" type="number" min="0"></div>
     </div>
 

@@ -4146,6 +4146,24 @@ a.nav-btn { text-decoration: none; }
 .modal-box[data-opt-mode="queuemix"] .opt-group.opt-cat-switches { display: block; }
 .modal-box[data-opt-mode="queuemix"] .opt-display-order > :not(.opt-queue-mix-section) { display: none; }
 .opt-queue-mix-lang-hint { margin-bottom: 8px; }
+/* #1942: new cards per day, for a deck and for a language row */
+.modal-box[data-opt-mode="queuemix"] .opt-group.new-limits { display: block; }
+.modal-box[data-opt-mode="category"] .new-limits, .modal-box .new-limits[hidden] { display: none !important; }
+.new-limits-table { width: calc(100% + 12px); table-layout: fixed; border-collapse: separate; border-spacing: 6px; margin: -6px -6px 6px; }
+.new-limits-table th { font-size: var(--fs-sm); font-weight: 500; color: var(--muted); padding: 0; }
+.new-limits-table tbody th { text-align: left; font-weight: 600; color: var(--text); }
+.new-limits-table td { padding: 0; }
+.new-limits-table input {
+  width: 100%; min-height: 44px; box-sizing: border-box; padding: 0 4px;
+  font: inherit; font-size: 16px; text-align: center; color: var(--muted);
+  background: var(--bg); border: 1.5px solid var(--border); border-radius: var(--r-md);
+  -moz-appearance: textfield; appearance: textfield;
+}
+.new-limits-table input::-webkit-inner-spin-button { -webkit-appearance: none; }
+.new-limits-table input:focus { outline: none; border-color: var(--primary); }
+.new-limits-table input.is-active { color: var(--text); font-weight: 700; border-color: var(--primary); background: var(--primary-soft); }
+#new-limits-hint { font-size: var(--fs-xs); line-height: 1.5; }
+.new-limit-override-hint { margin-bottom: 8px; }
 /* Per-category queue mix override (#1698): category mode shows only the mix section too */
 .modal-box[data-opt-mode="category"] .opt-group.opt-display-order { display: block; }
 .modal-box[data-opt-mode="category"] .opt-display-order > :not(.opt-queue-mix-section) { display: none; }

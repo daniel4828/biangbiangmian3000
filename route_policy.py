@@ -184,6 +184,7 @@ POLICY: dict[str, str] = {
     "/api/lang-queue-mix": MEMBER,
     "/api/category-reset": MEMBER,
     "/api/category-new-order": MEMBER,
+    "/api/new-limits": MEMBER,
     "/api/category-queue-mix": MEMBER,
 
     # --- routes/dictionary.py ------------------------------------------------------

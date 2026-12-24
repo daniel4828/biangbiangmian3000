@@ -9,6 +9,7 @@ from word_frequency import frequency_rank
 from .core import (anki_today, get_day_cutoff_hour, get_db, _ensure_default_preset,
                    _ensure_lang_preset)
 from .decks import parse_daily_deck_date, _invalidate_locked_deck_cache
+from .new_limits import load_new_limits
 from .stories import get_app_setting, set_app_setting
 from .siblings import sibling_group_key, sibling_group_map
 
@@ -376,6 +377,7 @@ def ensure_daily_target(lang: str = 'zh') -> int:
         # vorher lief dieselbe Abfrage einmal pro Karte (3.100 Mal bei 2.400
         # fälligen Karten, gemessen mit scripts/bench_journeys.py, #1748 T70).
         limit_cache = {}
+        own_limits = load_new_limits(conn)
 
         def _limit(pid, category):
             key = (pid, category)
@@ -394,8 +396,12 @@ def ensure_daily_target(lang: str = 'zh') -> int:
             if key not in caps_cache:
                 d = deck_map.get(deck_id) or dict(conn.execute('SELECT * FROM decks WHERE id=?', (deck_id,)).fetchone())
                 pid = bindings.get((d.get('lang') or 'zh', category), d['preset_id'])
-                leaf = _limit(pid, category)
-                caps_cache[key] = leaf, (_limit(root['preset_id'], category) if root else leaf)
+                # #1942: a deck's or language's own number wins. Decks between the
+                # two are not checked here (cards are added to dated decks only).
+                leaf = own_limits.get((f"deck:{d['parent_id']}", category), _limit(pid, category))
+                caps_cache[key] = leaf, own_limits.get(
+                    (f'lang:{lang}', category),
+                    _limit(root['preset_id'], category) if root else leaf)
             return caps_cache[key]
 
         # new_done does not change below: sum it per category once.
