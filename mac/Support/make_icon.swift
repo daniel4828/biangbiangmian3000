@@ -1,4 +1,4 @@
-// Zeichnet das App-Symbol von "Biangbiang Quick" (1024×1024 PNG).
+// Zeichnet das App-Symbol von "Biangbiang" (1024×1024 PNG).
 // Aufruf: swift make_icon.swift <ausgabe.png>
 // Motiv: breite Biangbiang-Nudel als Welle auf Chiliöl-Verlauf, dazu Essstäbchen.
 import AppKit

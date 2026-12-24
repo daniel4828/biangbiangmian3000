@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build
         run: bash mac/build.sh
+      - name: Unit tests
+        run: swift test --package-path mac
       - name: OCR test
         run: |
           set -euo pipefail
@@ -41,11 +43,60 @@ jobs:
             echo "the two lines of one paragraph were not joined"
             exit 1
           fi
-      - name: Smoke test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      # 用虚构的卡片（mac/Vorschau/demo.yaml）启动本地服务器和应用并截图
+      - name: Screenshots
         run: |
           set -euo pipefail
-          mac/.build/biangbiang-quick &
-          pid=$!
-          sleep 5
-          kill -0 "$pid"
-          kill "$pid"
+          pip install -q -r requirements.txt
+          mkdir -p shots "$RUNNER_TEMP/imports/Demo"
+          cp mac/Vorschau/demo.yaml "$RUNNER_TEMP/imports/Demo/"
+          export DB_PATH="$RUNNER_TEMP/demo.db" DISABLE_AI=1 HOST=127.0.0.1 PORT=8810
+          python -c "import sys, database, importer; database.init_db(); print(importer.import_all(sys.argv[1]))" "$RUNNER_TEMP/imports"
+          serve() {
+            python main.py > server.log 2>&1 & server=$!
+            for _ in $(seq 60); do curl -fsS http://127.0.0.1:8810/api/decks >/dev/null 2>&1 && return; sleep 1; done
+            cat server.log; exit 1
+          }
+          serve
+          app="$RUNNER_TEMP/Biangbiang.app"
+          bash mac/bundle.sh "$app"
+          codesign --force --deep -s - "$app"
+          shot() {
+            screencapture -x "shots/$1.png"
+            # 同时缩小写进日志：不下载 artifact 也能通过 GitHub API 看图
+            sips -Z 1400 -s format jpeg -s formatOptions 60 "shots/$1.png" --out "$RUNNER_TEMP/$1.jpg" >/dev/null
+            echo "::group::SHOT $1"; base64 -b 4000 -i "$RUNNER_TEMP/$1.jpg" | sed 's/^/B64 /'; echo "::endgroup::"
+          }
+          start() {
+            "$app/Contents/MacOS/biangbiang-quick" -serverURL http://127.0.0.1:8810 "$@" >> app.log 2>&1 & pid=$!
+            sleep 12
+            kill -0 "$pid"
+          }
+          stop() { kill "$pid"; wait "$pid" 2>/dev/null || true; }
+          keys() { for k in "$@"; do osascript -e "tell application \"System Events\" to $k"; sleep 1.5; done; }
+          start; shot home
+          keys 'keystroke "2" using command down'; shot browse
+          keys 'keystroke "n" using command down'; shot add
+          keys 'key code 53' 'keystroke "w" using command down'; shot closed
+          stop
+          start -startScript "startReview(5,'creating','Demo',true)"; shot review
+          stop
+          start -startScript 'openRandomWords()'; shot popup
+          stop
+          kill "$server"; wait "$server" 2>/dev/null || true
+          start; shot offline
+          serve; sleep 14; shot online
+          stop
+          kill "$server"
+          cat app.log
+          ditto -c -k --keepParent "$app" Biangbiang.zip
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Biangbiang
+          path: |
+            Biangbiang.zip
+            shots/

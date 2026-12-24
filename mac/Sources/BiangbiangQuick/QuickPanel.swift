@@ -11,8 +11,9 @@ final class KeyPanel: NSPanel {
     var onCancel: (() -> Void)?
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 
-    /// Menüleisten-App ohne Bearbeiten-Menü, und das Fenster aktiviert die App nicht: ⌘V & Co.
-    /// erreichen das WKWebView sonst nie. Daher die Kurzbefehle hier selbst in die Responder-Kette schicken.
+    /// Das Fenster aktiviert die App nicht: ⌘V & Co. erreichen das WKWebView über das Menü nicht.
+    /// Daher die Kurzbefehle hier selbst in die Responder-Kette schicken.
+    /// ⌘W und ⌘Q blenden nur das Fenster aus, sonst träfe das Hauptmenü das Hauptfenster bzw. die App.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard event.type == .keyDown, flags.contains(.command), !flags.contains(.option), !flags.contains(.control),
@@ -20,6 +21,10 @@ final class KeyPanel: NSPanel {
             return super.performKeyEquivalent(with: event)
         }
         let shift = flags.contains(.shift)
+        if !shift && (key == "w" || key == "q") {
+            onCancel?()
+            return true
+        }
         let action: String?
         switch key {
         case "x" where !shift: action = "cut:"

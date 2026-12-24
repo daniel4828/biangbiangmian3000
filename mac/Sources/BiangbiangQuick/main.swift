@@ -1,6 +1,8 @@
-// Biangbiang Quick: Menüleisten-App. ⌥⇧K öffnet in jeder App das schwebende Wörterbuch-Fenster,
-// ⌥⇧D / ⌥⇧S / ⌥⇧O übersetzen Markierungen und Bildschirmbereiche (#1933).
+// Biangbiang: Mac-App mit der Web-App im Hauptfenster (#1947) und Menüleisten-Symbol. ⌥⇧K öffnet in
+// jeder App das schwebende Wörterbuch-Fenster, ⌥⇧D / ⌥⇧S / ⌥⇧O übersetzen Markierungen und
+// Bildschirmbereiche (#1933).
 import AppKit
+import BiangKit
 import Carbon.HIToolbox
 import ServiceManagement
 
@@ -22,8 +24,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                         action: #selector(allowAccess), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Beim Login starten", action: #selector(toggleLogin), keyEquivalent: "")
     private let newChatItem = NSMenuItem(title: "Beim Öffnen neuer Chat", action: #selector(toggleNewChat), keyEquivalent: "")
+    private let countItem = NSMenuItem(title: "Fällige Karten anzeigen", action: #selector(toggleCount), keyEquivalent: "")
+    private let remindItem = NSMenuItem(title: "An fällige Karten erinnern", action: #selector(toggleRemind), keyEquivalent: "")
+    private var mainWindow: MainWindowController?
+    private var mainMenu: MainMenu?
+    private var monitor: DueMonitor?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Vor allem anderen lesen: Das Start-Ereignis ist nur jetzt aktuell.
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let asLoginItem = event?.eventID == AEEventID(kAEOpenApplication)
+            && event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
+                == OSType(keyAELaunchedAsLogInItem)
+
+        let mainWindow = MainWindowController()
+        self.mainWindow = mainWindow
+        let monitor = DueMonitor()
+        self.monitor = monitor
+        let mainMenu = MainMenu(main: mainWindow)
+        mainMenu.install()
+        self.mainMenu = mainMenu
+
         let panel = QuickPanelController()
         self.panel = panel
         let translator = TranslatePanelController()
@@ -34,6 +55,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.watcher = watcher
         registerHotKeys()
         setupStatusItem()
+
+        monitor.onChange = { [weak self] _ in self?.updateCount() }
+        monitor.onOpen = { [weak self] in self?.mainWindow?.show() }
+        mainWindow.onVisibilityChange = { [weak self] visible in
+            guard visible else { return }
+            self?.updateCount()
+            self?.monitor?.refresh()
+        }
+        monitor.start()
+        if !asLoginItem { mainWindow.show() }
+        // Für Tests und CI: -startScript "openStats()"
+        if let script = UserDefaults.standard.string(forKey: "startScript"), !script.isEmpty {
+            mainWindow.run("void (\(script))")
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard let mainWindow, !mainWindow.isVisible else { return true }
+        mainWindow.show()
+        return false
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
+
+    func applicationDidBecomeActive(_ notification: Notification) { monitor?.clearNotifications() }
+
+    func applicationDidResignActive(_ notification: Notification) { monitor?.refresh() }
+
+    // MARK: Fällige Karten
+
+    private func updateCount() {
+        var count = ""
+        if DueSettings.showCount, let total = monitor?.status?.total, total > 0 { count = String(total) }
+        if let button = statusItem?.button {
+            if button.image != nil {
+                button.imagePosition = .imageLeading
+                button.title = count.isEmpty ? "" : " \(count)"
+            } else {
+                button.title = count.isEmpty ? "辞" : "辞 \(count)"
+            }
+        }
+        NSApp.dockTile.badgeLabel = count.isEmpty ? nil : count
+    }
+
+    @objc private func toggleCount() {
+        DueSettings.showCount.toggle()
+        updateCount()
+    }
+
+    @objc private func toggleRemind() {
+        DueSettings.remind.toggle()
+        if DueSettings.remind { monitor?.refresh() } else { monitor?.clearNotifications() }
     }
 
     // MARK: Kurzbefehle
@@ -99,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return
                 case .noPermission:
                     showAlert("Bildschirmaufnahme nicht erlaubt",
-                              "Systemeinstellungen → Datenschutz & Sicherheit → Bildschirmaufnahme: „Biangbiang Quick“ erlauben. Danach die App eventuell neu starten.")
+                              "Systemeinstellungen → Datenschutz & Sicherheit → Bildschirmaufnahme: „Biangbiang“ erlauben. Danach die App eventuell neu starten.")
                 case .image(let image):
                     let text = try await Task.detached(priority: .userInitiated) { try ScreenOCR.recognize(image) }.value
                     if text.isEmpty {
@@ -133,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let image = NSImage(systemSymbolName: "character.book.closed", accessibilityDescription: "Biangbiang Quick") {
+        if let image = NSImage(systemSymbolName: "character.book.closed", accessibilityDescription: "Biangbiang") {
             item.button?.image = image
         } else {
             item.button?.title = "辞"
@@ -145,7 +220,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             warning.isEnabled = false
             menu.addItem(warning)
         }
-        menu.addItem(withTitle: "Öffnen (⌥⇧K)", action: #selector(openPanel), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Biangbiang öffnen", action: #selector(openMain), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Wörterbuch (⌥⇧K)", action: #selector(openPanel), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Markierten Text übersetzen (⌥⇧D)", action: #selector(menuSelection), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Bildschirmbereich übersetzen (⌥⇧S)", action: #selector(menuTranslateRegion), keyEquivalent: "").target = self
@@ -158,8 +234,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(loginItem)
         newChatItem.target = self
         menu.addItem(newChatItem)
+        countItem.target = self
+        menu.addItem(countItem)
+        remindItem.target = self
+        menu.addItem(remindItem)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Fenster…", action: #selector(editPanel), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Wörterbuch-Fenster…", action: #selector(editPanel), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Transparenz…", action: #selector(editOpacity), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Übersetzung…", action: #selector(editTranslation), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Server-Adresse…", action: #selector(editServer), keyEquivalent: "").target = self
@@ -173,6 +253,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         newChatItem.state = ChatSettings.newChatOnOpen ? .on : .off
+        countItem.state = DueSettings.showCount ? .on : .off
+        remindItem.state = DueSettings.remind ? .on : .off
         accessItem.isHidden = SelectionWatcher.trusted
     }
 
@@ -232,6 +314,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleNewChat() { ChatSettings.newChatOnOpen.toggle() }
 
+    @objc private func openMain() {
+        DispatchQueue.main.async { [weak self] in self?.mainWindow?.show() }
+    }
+
     @objc private func openPanel() {
         // Das Menü schließt sich erst nach der Aktion; danach Fokus an das Fenster geben.
         DispatchQueue.main.async { [weak self] in
@@ -243,6 +329,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func reloadPanel() {
         panel?.reload()
         translator?.reload()
+        mainWindow?.reload()
+        monitor?.refresh()
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
@@ -294,7 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         stack.frame = NSRect(x: 0, y: 0, width: 260, height: 4 * 50)
         let alert = NSAlert()
-        alert.messageText = "Fenster"
+        alert.messageText = "Wörterbuch-Fenster"
         alert.informativeText = "Leeres Feld = Standard. Gilt beim nächsten Öffnen (⌥⇧K). Ziehen am oberen Rand ändert Breite und Höhe ebenfalls."
         alert.accessoryView = stack
         alert.addButton(withTitle: "Speichern")
@@ -396,7 +484,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         UserDefaults.standard.set(text, forKey: ServerSettings.key)
-        reloadPanel()
+        panel?.reload()
+        translator?.reload()
+        mainWindow?.serverChanged()
+        monitor?.serverChanged()
     }
 }
 

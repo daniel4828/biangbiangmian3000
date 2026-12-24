@@ -8,6 +8,9 @@ let package = Package(
         .executable(name: "biangbiang-quick", targets: ["BiangbiangQuick"]),
     ],
     targets: [
-        .executableTarget(name: "BiangbiangQuick", path: "Sources/BiangbiangQuick"),
+        // Reine Regeln ohne Oberfläche, damit sie sich testen lassen.
+        .target(name: "BiangKit", path: "Sources/BiangKit"),
+        .executableTarget(name: "BiangbiangQuick", dependencies: ["BiangKit"], path: "Sources/BiangbiangQuick"),
+        .testTarget(name: "BiangKitTests", dependencies: ["BiangKit"], path: "Tests/BiangKitTests"),
     ]
 )

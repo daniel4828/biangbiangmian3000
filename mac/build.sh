@@ -1,5 +1,5 @@
 #!/bin/bash
-# Baut die Menüleisten-App (Swift-Package in mac/) und legt das Programm unter mac/.build/ ab.
+# Baut die Mac-App (Swift-Package in mac/) und legt das Programm unter mac/.build/ ab.
 set -euo pipefail
 
 cd "$(dirname "$0")"
