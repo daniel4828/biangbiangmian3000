@@ -66,6 +66,13 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
         if let webView { panel.makeFirstResponder(webView) }
     }
 
+    /// Aus dem Menü: zeigt den letzten Text wieder, solange die Seite noch geladen ist.
+    func open() {
+        guard ready, let webView else { return start(text: "", copy: false) }
+        show()
+        panel.makeFirstResponder(webView)
+    }
+
     private func payload(text: String, copy: Bool) -> [String: Any] {
         ["text": text, "target": TranslateSettings.target, "second": TranslateSettings.second, "copy": copy]
     }
@@ -95,6 +102,11 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
     func hide() {
         panel.orderOut(nil)
         scheduleRelease()
+    }
+
+    /// Klick in eine andere App: Fenster ausblenden wie beim Wörterbuch (#1936).
+    func windowDidResignKey(_ notification: Notification) {
+        if panel.isVisible { hide() }
     }
 
     func windowWillClose(_ notification: Notification) { scheduleRelease() }

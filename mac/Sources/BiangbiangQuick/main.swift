@@ -190,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openTranslator() {
-        DispatchQueue.main.async { [weak self] in self?.translator?.start(text: "", copy: false) }
+        DispatchQueue.main.async { [weak self] in self?.translator?.open() }
     }
 
     @objc private func allowAccess() { SelectionWatcher.requestPermission() }
