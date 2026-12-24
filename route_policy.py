@@ -42,6 +42,7 @@ POLICY: dict[str, str] = {
     "/add": MEMBER,
     "/dict": MEMBER,
     "/quick": MEMBER,
+    "/translate": MEMBER,
     "/api/version": MEMBER,
     "/api/health": PUBLIC,         # readiness check, no personal data (T71)
     "/api/log": MEMBER,
@@ -185,6 +186,7 @@ POLICY: dict[str, str] = {
     "/api/dict/chat-stream": MEMBER,
     "/api/dict/lookup-stream": MEMBER,
     "/api/dict/warm": MEMBER,
+    "/api/translate": MEMBER,
     "/api/quick-chats": MEMBER,
     "/api/quick-chats/{chat_id}": MEMBER,
     "/api/dict/history": MEMBER,

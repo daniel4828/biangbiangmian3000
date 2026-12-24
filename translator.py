@@ -133,6 +133,12 @@ def _google_json(text: str, source: str, target: str) -> str:
     """Transport 2: translate_a/single, the JSON API the old Google Translate
     widgets use. POST, not GET — a chunk is up to 4500 characters and that is
     past what a URL should carry."""
+    return _google_json_detect(text, source, target)[0]
+
+
+def _google_json_detect(text: str, source: str, target: str) -> tuple[str, str | None]:
+    """_google_json plus the source language Google reports (data[2]), or
+    None if the reply carries none (#1933)."""
     params = urllib.parse.urlencode({"client": "gtx", "sl": source, "tl": target, "dt": "t"})
     payload = urllib.parse.urlencode({"q": text}).encode("utf-8")
     body = _http(f"{_GOOGLE_JSON_URL}?{params}", data=payload,
@@ -148,13 +154,15 @@ def _google_json(text: str, source: str, target: str) -> str:
     out = "".join(seg[0] for seg in segments if isinstance(seg, list) and seg and seg[0])
     if not out.strip():
         raise RuntimeError("empty JSON reply")
-    return out
+    detected = data[2] if len(data) > 2 and isinstance(data[2], str) and data[2] else None
+    return out, detected
 
 
 # Human-readable names for the AI transport's prompt. Anything not listed
 # goes in as the raw code — the models understand "fr" perfectly well.
 _LANG_NAMES = {"zh-CN": "Chinese", "zh": "Chinese", "de": "German",
-               "en": "English", "fr": "French", "es": "Spanish"}
+               "en": "English", "fr": "French", "es": "Spanish",
+               "auto": "automatically detected source-language"}
 
 
 def _deepseek(text: str, source: str, target: str) -> str:
@@ -341,6 +349,14 @@ def _cooldown_left(name: str) -> tuple[int, str]:
     return 0, ""
 
 
+def _cool_down_if_throttled(name: str, e: Exception) -> None:
+    """Skip a door for a while if `e` says it is throttling or not answering."""
+    if _is_throttled_error(e):
+        _cooldowns[name] = (time.time() + _THROTTLE_COOLDOWN_SECONDS, str(e))
+        logger.warning("translator: %s is throttling or not answering, skipping it for %d min",
+                       name, _THROTTLE_COOLDOWN_SECONDS // 60)
+
+
 class _WebTranslator:
     """Minimal stand-in for deep-translator's GoogleTranslator: one
     `.translate(text)` method, so the timeout wrapper and the batching helpers
@@ -382,10 +398,7 @@ class _WebTranslator:
                 out = fn(text, self.source, self.target)
             except Exception as e:
                 errors.append(f"{name}: {e}")
-                if _is_throttled_error(e):
-                    _cooldowns[name] = (time.time() + _THROTTLE_COOLDOWN_SECONDS, str(e))
-                    logger.warning("translator: %s is throttling or not answering, skipping it for %d min",
-                                   name, _THROTTLE_COOLDOWN_SECONDS // 60)
+                _cool_down_if_throttled(name, e)
                 if self.preferred == name:
                     self.preferred = None
                 continue
@@ -489,6 +502,37 @@ def translate_zh(text: str, target: str = "en", source: str = "zh-CN") -> str:
     except Exception as e:
         logger.warning("translator: error (source=%s, target=%s) — %s", source, target, e)
         return text
+
+
+_CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0002fa1f]")
+
+
+def translate_detect(text: str, target: str, source: str = "auto") -> tuple[str, str | None]:
+    """Interactive translation (#1933): (translation, source language or None).
+
+    google-json goes first because it is the only door that reports the
+    detected language; otherwise the normal walk runs exactly once — a person
+    is waiting, so no retries. Raises on failure, never returns the input as a
+    stand-in."""
+    out: str | None = None
+    detected: str | None = None
+    if not _cooldown_left("google-json")[0]:
+        try:
+            out, detected = _google_json_detect(text, source, target)
+        except Exception as e:
+            logger.warning("translator: google-json failed (source=%s, target=%s) — %s",
+                           source, target, e)
+            _cool_down_if_throttled("google-json", e)
+    if out is None:
+        t = _load(source, target)
+        if t is None:
+            raise RuntimeError(f"translator unavailable (source={source}, target={target})")
+        out = _translate_with_timeout(t, text)
+        if source == "auto" and _CJK_RE.search(text):
+            detected = "zh-CN"
+    if not out or not out.strip():
+        raise RuntimeError("translator returned empty text")
+    return out, source if source != "auto" else detected
 
 
 # The free Google endpoint rejects requests beyond ~5000 characters, so a batch

@@ -1,0 +1,261 @@
+// Übersetzungsfenster mit WKWebView, das <Server>/translate lädt (#1933). Die Seite übersetzt über den
+// Message-Handler "translate" direkt vom Mac aus.
+import AppKit
+import WebKit
+
+/// Einstellungen der Übersetzung; im Menü „Übersetzung…“ änderbar.
+enum TranslateSettings {
+    static let targetKey = "translateTarget"
+    static let secondKey = "translateSecond"
+    static let iconKey = "selectionIcon"
+    static let languages: [(code: String, name: String)] = [
+        ("de", "Deutsch"), ("en", "Englisch"), ("zh", "Chinesisch"), ("es", "Spanisch"),
+        ("fr", "Französisch"), ("it", "Italienisch"), ("pt", "Portugiesisch"), ("nl", "Niederländisch"),
+        ("pl", "Polnisch"), ("ru", "Russisch"), ("tr", "Türkisch"), ("ar", "Arabisch"),
+    ]
+
+    static var target: String { UserDefaults.standard.string(forKey: targetKey) ?? "de" }
+    static var second: String { UserDefaults.standard.string(forKey: secondKey) ?? "zh" }
+    static var selectionIcon: Bool { UserDefaults.standard.object(forKey: iconKey) as? Bool ?? true }
+}
+
+@MainActor
+final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessageHandlerWithReply,
+    WKNavigationDelegate, WKUIDelegate {
+    private static let frameKey = "translateFrame"
+    private static let defaultSize = NSSize(width: 420, height: 460)
+
+    private let panel: KeyPanel
+    /// Erst beim ersten Öffnen erzeugt und nach 5 Minuten geschlossenem Fenster wieder freigegeben.
+    private var webView: WKWebView?
+    private var ready = false
+    private var loadFailed = false
+    /// Argumente für translateStart, solange die Seite noch nicht bereit ist.
+    private var pending: [String: Any]?
+    private var release: Task<Void, Never>?
+    /// Eigenes setFrame zählt nicht als Verschieben durch den Nutzer.
+    private var placing = false
+
+    override init() {
+        panel = KeyPanel(contentRect: NSRect(origin: .zero, size: Self.defaultSize),
+                         styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
+                         backing: .buffered, defer: true)
+        super.init()
+        panel.title = "Übersetzen"
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.minSize = NSSize(width: 320, height: 300)
+        panel.delegate = self
+        panel.onCancel = { [weak self] in self?.hide() }
+    }
+
+    // MARK: Anzeigen
+
+    /// Zeigt das Fenster und übersetzt den Text; leerer Text = leeres Fenster.
+    func start(text: String, copy: Bool) {
+        pending = payload(text: text, copy: copy)
+        show()
+        if webView == nil || loadFailed {
+            load()
+        } else if ready {
+            send()
+        }
+        if let webView { panel.makeFirstResponder(webView) }
+    }
+
+    private func payload(text: String, copy: Bool) -> [String: Any] {
+        ["text": text, "target": TranslateSettings.target, "second": TranslateSettings.second, "copy": copy]
+    }
+
+    private func show() {
+        release?.cancel()
+        if !panel.isVisible { place() }
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    /// Zuletzt benutzte Position, sonst oben rechts auf dem Bildschirm mit dem Mauszeiger.
+    private func place() {
+        var frame = NSRectFromString(UserDefaults.standard.string(forKey: Self.frameKey) ?? "")
+        if frame.isEmpty || !NSScreen.screens.contains(where: { $0.visibleFrame.contains(frame) }) {
+            let mouse = NSEvent.mouseLocation
+            let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+            guard let visible = screen?.visibleFrame else { return }
+            let size = Self.defaultSize
+            frame = NSRect(x: visible.maxX - size.width - 16, y: visible.maxY - size.height - 16,
+                           width: size.width, height: size.height)
+        }
+        placing = true
+        panel.setFrame(frame, display: true)
+        placing = false
+    }
+
+    func hide() {
+        panel.orderOut(nil)
+        scheduleRelease()
+    }
+
+    func windowWillClose(_ notification: Notification) { scheduleRelease() }
+
+    func windowDidMove(_ notification: Notification) { saveFrame() }
+
+    func windowDidEndLiveResize(_ notification: Notification) { saveFrame() }
+
+    private func saveFrame() {
+        guard !placing, panel.isVisible else { return }
+        UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: Self.frameKey)
+    }
+
+    // MARK: Laden
+
+    private func scheduleRelease() {
+        release?.cancel()
+        release = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000_000)
+            if !Task.isCancelled { self?.dropWebView() }
+        }
+    }
+
+    private func dropWebView() {
+        guard let webView else { return }
+        webView.configuration.userContentController.removeAllScriptMessageHandlers()
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        webView.stopLoading()
+        panel.contentView = NSView()
+        self.webView = nil
+        ready = false
+        loadFailed = false
+    }
+
+    /// Nach „Neu laden“ oder neuer Server-Adresse.
+    func reload() {
+        dropWebView()
+        guard panel.isVisible else { return }
+        if pending == nil { pending = payload(text: "", copy: false) }  // Zielsprachen wieder setzen
+        load()
+    }
+
+    private func makeWebView() -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = WKWebsiteDataStore.default()  // Login-Cookie wie beim Wörterbuch
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "translate")
+        let view = WKWebView(frame: panel.contentView?.bounds ?? .zero, configuration: config)
+        view.autoresizingMask = [.width, .height]
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        panel.contentView = view
+        webView = view
+        return view
+    }
+
+    private func load() {
+        let view = webView ?? makeWebView()
+        ready = false
+        loadFailed = false
+        guard let url = URL(string: ServerSettings.base + "/translate") else {
+            loadFailed = true
+            view.loadHTMLString("<body style='font:14px -apple-system;padding:20px'>Ungültige Server-Adresse.</body>", baseURL: nil)
+            return
+        }
+        view.load(URLRequest(url: url))
+    }
+
+    private func send() {
+        guard let webView, let arguments = pending else { return }
+        pending = nil
+        webView.callAsyncJavaScript("window.translateStart(p); return true", arguments: ["p": arguments],
+                                    in: nil, in: .page, completionHandler: { [weak self] result in
+            if case .failure(let error) = result { self?.showError(error.localizedDescription) }
+        })
+    }
+
+    private func showError(_ text: String) {
+        ready = false
+        loadFailed = true
+        let message = text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+        webView?.loadHTMLString("<body style='font:14px -apple-system;padding:20px;color:gray'>Laden fehlgeschlagen: \(message)<br><br>Menü → „Neu laden“ oder „Server-Adresse…“.</body>", baseURL: nil)
+    }
+
+    // MARK: Navigation
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        ready = false
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        // Auf /login meldet sich der Nutzer im Fenster an; pending bleibt stehen.
+        switch webView.url?.path {
+        case "/translate":
+            ready = true
+            send()
+        case "/":
+            // Nach der Anmeldung leitet der Server auf die ganze App weiter.
+            load()
+        default:
+            break
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        showLoadError(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        showLoadError(error)
+    }
+
+    private func showLoadError(_ error: Error) {
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        showError(error.localizedDescription)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        load()
+    }
+
+    // Links mit target=_blank im Standardbrowser öffnen.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url { NSWorkspace.shared.open(url) }
+        return nil
+    }
+
+    // MARK: Nachrichten der Seite
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        guard let body = message.body as? [String: Any], let type = body["type"] as? String else {
+            return (nil, "Ungültige Nachricht")
+        }
+        switch type {
+        case "translate":
+            guard let text = body["text"] as? String, let source = body["source"] as? String,
+                  let target = body["target"] as? String else { return (nil, "Ungültige Nachricht") }
+            do {
+                let result = try await GoogleTranslate.translate(text, source: source, target: target)
+                var reply: [String: Any] = ["text": result.text, "detected": NSNull()]
+                if let detected = result.detected { reply["detected"] = detected }
+                return (reply, nil)
+            } catch {
+                return (nil, error.localizedDescription)
+            }
+        case "copy":
+            guard let text = body["text"] as? String else { return (nil, "Ungültige Nachricht") }
+            NSPasteboard.general.clearContents()
+            guard NSPasteboard.general.setString(text, forType: .string) else {
+                return (nil, "Zwischenablage nicht beschreibbar")
+            }
+            return (true, nil)
+        case "close":
+            hide()
+            return (true, nil)
+        default:
+            return (nil, "Unbekannte Nachricht: \(type)")
+        }
+    }
+}

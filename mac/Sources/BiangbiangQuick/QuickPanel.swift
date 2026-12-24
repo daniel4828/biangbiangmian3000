@@ -7,7 +7,9 @@ import WebKit
 /// Randloses Fenster, das Tastatureingaben annimmt, ohne die vordere App zu wechseln.
 final class KeyPanel: NSPanel {
     override var canBecomeKey: Bool { true }
-    override func cancelOperation(_ sender: Any?) { (delegate as? QuickPanelController)?.hide() }
+    /// Esc: was das Fenster dann tut, legt sein Controller fest.
+    var onCancel: (() -> Void)?
+    override func cancelOperation(_ sender: Any?) { onCancel?() }
 
     /// Menüleisten-App ohne Bearbeiten-Menü, und das Fenster aktiviert die App nicht: ⌘V & Co.
     /// erreichen das WKWebView sonst nie. Daher die Kurzbefehle hier selbst in die Responder-Kette schicken.
@@ -157,6 +159,7 @@ final class QuickPanelController: NSObject, NSWindowDelegate, WKScriptMessageHan
         panel.isOpaque = false
         panel.hasShadow = true
         panel.delegate = self
+        panel.onCancel = { [weak self] in self?.hide() }
 
         let container = NSView(frame: NSRect(x: 0, y: 0, width: Self.defaultWidth, height: Self.minHeight))
         container.wantsLayer = true

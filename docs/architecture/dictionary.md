@@ -58,3 +58,18 @@ Daniel 长期把 DeepSeek 聊天当中文词典用，再手工把结果复制进
 - 手机上 `#view-ask` 是 `position: fixed`，底边 = `--nav-total`（标签栏）或键盘打开时的 `--kb-offset`；手机上该视图隐藏顶栏
 - `_hsLayout()` 在悬浮框不可见（高度 0）时不再更新 `--search-bar-h`
 - 测试见 `tests/test_ask_tab.py`（只做源码文本检查，界面行为需手机上手测）
+
+---
+
+## Mac 翻译窗口与 OCR（#1933）
+
+- 快捷键：⌥⇧D 划词翻译；⌥⇧S 截图 OCR 翻译（译文自动复制）；⌥⇧O 仅 OCR（识别出的文字直接进剪贴板，不开页面）。原生部分在 `mac/`
+- 页面 `/translate`（`static/translate.html` + 纯函数 `static/translate-core.js`，不加载 `app.js`）
+- 原生 → 页面：`window.translateStart({text, target, second, copy})`。`copy` 为 true 时只有这一次的译文自动复制；`text` 为空 = 清空并聚焦原文框
+- 页面 → 原生：`window.webkit.messageHandlers.translate`，**带回复**（`postMessage` 返回 Promise）：`{type:'translate', text, source, target}` → `{text, detected}` 或 reject（中文代码传 `zh-CN`，source 可为 `auto`）；`{type:'copy', text}` → true；`{type:'close'}`
+- 页面支持的语言：de en zh es fr it pt nl pl ru tr ar；原生设置里只能提供这些
+- **为什么由 Mac 直接请求 Google**：Google 封机房 IP（#1140），服务器的 `/api/translate` 只在原生请求失败或没有原生时作后备
+- **第二语言规则**：原文已经是目标语言时改译成 `second`（默认 zh）；默认目标不变，下一段文本仍从默认目标开始
+- 长文本按换行切成 ≤4000 字符的块依次翻译，总上限 20000 字符
+- 选中文字弹出「Heute / Morgen」气泡，加词**仍只走 `addWordViaAi()`**（`/api/add-word-ai`，#643）；不是学习语言的词不能加
+- 测试：`tests/test_translate.py`、`tests/translate_core.test.cjs`

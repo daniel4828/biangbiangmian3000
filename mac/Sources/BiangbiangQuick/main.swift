@@ -1,41 +1,132 @@
-// Biangbiang Quick: Menüleisten-App. ⌥⇧K öffnet in jeder App das schwebende Wörterbuch-Fenster.
+// Biangbiang Quick: Menüleisten-App. ⌥⇧K öffnet in jeder App das schwebende Wörterbuch-Fenster,
+// ⌥⇧D / ⌥⇧S / ⌥⇧O übersetzen Markierungen und Bildschirmbereiche (#1933).
 import AppKit
 import Carbon.HIToolbox
 import ServiceManagement
 
-/// Der Carbon-Callback ist ein C-Funktionszeiger und kann nichts einfangen: Ziel liegt global.
-nonisolated(unsafe) var hotKeyAction: (@MainActor () -> Void)?
+/// Der Carbon-Callback ist ein C-Funktionszeiger und kann nichts einfangen: Ziele liegen global,
+/// Schlüssel ist EventHotKeyID.id.
+nonisolated(unsafe) var hotKeyActions: [UInt32: @MainActor () -> Void] = [:]
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var panel: QuickPanelController?
-    private var hotKeyRef: EventHotKeyRef?
-    private var hotKeyFailed = false
+    private var translator: TranslatePanelController?
+    private var watcher: SelectionWatcher?
+    private var readingSelection = false
+    private var hotKeyRefs: [EventHotKeyRef] = []
+    private var failedHotKeys: [String] = []
     private var opacityLabel: NSTextField?
+    private let accessItem = NSMenuItem(title: "Für markierten Text: Bedienungshilfen erlauben…",
+                                        action: #selector(allowAccess), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Beim Login starten", action: #selector(toggleLogin), keyEquivalent: "")
     private let newChatItem = NSMenuItem(title: "Beim Öffnen neuer Chat", action: #selector(toggleNewChat), keyEquivalent: "")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let panel = QuickPanelController()
         self.panel = panel
-        hotKeyAction = { [weak panel] in panel?.toggle() }
-        registerHotKey()
+        let translator = TranslatePanelController()
+        self.translator = translator
+        let watcher = SelectionWatcher()
+        watcher.onText = { [weak translator] text in translator?.start(text: text, copy: false) }
+        watcher.update()
+        self.watcher = watcher
+        registerHotKeys()
         setupStatusItem()
     }
 
-    // MARK: Kurzbefehl
+    // MARK: Kurzbefehle
 
-    private func registerHotKey() {
+    private func registerHotKeys() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            Task { @MainActor in hotKeyAction?() }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var hotKey = EventHotKeyID()
+            let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                                           EventParamType(typeEventHotKeyID), nil,
+                                           MemoryLayout<EventHotKeyID>.size, nil, &hotKey)
+            guard status == noErr else { return status }
+            let number = hotKey.id
+            Task { @MainActor in hotKeyActions[number]?() }
             return noErr
         }, 1, &spec, nil, nil)
-        let id = EventHotKeyID(signature: OSType(0x42514B31), id: 1)
-        let status = RegisterEventHotKey(UInt32(kVK_ANSI_K), UInt32(optionKey | shiftKey), id,
-                                         GetApplicationEventTarget(), 0, &hotKeyRef)
-        hotKeyFailed = status != noErr
+        register(1, kVK_ANSI_K, "⌥⇧K") { [weak self] in self?.panel?.toggle() }
+        register(2, kVK_ANSI_D, "⌥⇧D") { [weak self] in self?.translateSelection() }
+        register(3, kVK_ANSI_S, "⌥⇧S") { [weak self] in self?.recognizeRegion(translate: true) }
+        register(4, kVK_ANSI_O, "⌥⇧O") { [weak self] in self?.recognizeRegion(translate: false) }
+    }
+
+    private func register(_ number: UInt32, _ key: Int, _ name: String, action: @escaping @MainActor () -> Void) {
+        hotKeyActions[number] = action
+        let id = EventHotKeyID(signature: OSType(0x42514B31), id: number)
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(UInt32(key), UInt32(optionKey | shiftKey), id,
+                                         GetApplicationEventTarget(), 0, &ref)
+        if status == noErr, let ref { hotKeyRefs.append(ref) } else { failedHotKeys.append(name) }
+    }
+
+    // MARK: Übersetzen und Texterkennung
+
+    private func translateSelection() {
+        guard SelectionWatcher.trusted else {
+            SelectionWatcher.requestPermission()
+            return
+        }
+        guard !readingSelection else { return }
+        readingSelection = true
+        Task {
+            defer { readingSelection = false }
+            var text: String?
+            if case .text(let selected) = SelectionWatcher.selectedText() {
+                text = selected
+            } else {
+                text = await SelectionWatcher.copySelection()
+            }
+            guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                Toast.show("Kein Text markiert")
+                return
+            }
+            translator?.start(text: text, copy: false)
+        }
+    }
+
+    /// translate: übersetzen (und die Übersetzung kopieren), sonst nur den erkannten Text kopieren.
+    private func recognizeRegion(translate: Bool) {
+        Task {
+            do {
+                switch try await ScreenOCR.captureRegion() {
+                case .cancelled, .busy:
+                    return
+                case .noPermission:
+                    showAlert("Bildschirmaufnahme nicht erlaubt",
+                              "Systemeinstellungen → Datenschutz & Sicherheit → Bildschirmaufnahme: „Biangbiang Quick“ erlauben. Danach die App eventuell neu starten.")
+                case .image(let image):
+                    let text = try await Task.detached(priority: .userInitiated) { try ScreenOCR.recognize(image) }.value
+                    if text.isEmpty {
+                        Toast.show("Kein Text erkannt")
+                    } else if translate {
+                        translator?.start(text: text, copy: true)
+                    } else {
+                        NSPasteboard.general.clearContents()
+                        if NSPasteboard.general.setString(text, forType: .string) {
+                            Toast.show("Text kopiert", detail: text)
+                        } else {
+                            showAlert("Kopieren fehlgeschlagen", "Die Zwischenablage ließ sich nicht beschreiben.")
+                        }
+                    }
+                }
+            } catch {
+                showAlert("Texterkennung fehlgeschlagen", error.localizedDescription)
+            }
+        }
+    }
+
+    private func showAlert(_ title: String, _ text: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.runModal()
     }
 
     // MARK: Menü
@@ -49,12 +140,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let menu = NSMenu()
         menu.delegate = self
-        if hotKeyFailed {
-            let warning = NSMenuItem(title: "⚠ ⌥⇧K belegt", action: nil, keyEquivalent: "")
+        for name in failedHotKeys {
+            let warning = NSMenuItem(title: "⚠ \(name) belegt", action: nil, keyEquivalent: "")
             warning.isEnabled = false
             menu.addItem(warning)
         }
         menu.addItem(withTitle: "Öffnen (⌥⇧K)", action: #selector(openPanel), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Markierten Text übersetzen (⌥⇧D)", action: #selector(menuSelection), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Bildschirmbereich übersetzen (⌥⇧S)", action: #selector(menuTranslateRegion), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Text aus Bildschirmbereich kopieren (⌥⇧O)", action: #selector(menuCopyRegion), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Übersetzer öffnen", action: #selector(openTranslator), keyEquivalent: "").target = self
+        accessItem.target = self
+        menu.addItem(accessItem)
+        menu.addItem(.separator())
         loginItem.target = self
         menu.addItem(loginItem)
         newChatItem.target = self
@@ -62,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Fenster…", action: #selector(editPanel), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "Transparenz…", action: #selector(editOpacity), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Übersetzung…", action: #selector(editTranslation), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Server-Adresse…", action: #selector(editServer), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Neu laden", action: #selector(reloadPanel), keyEquivalent: "").target = self
         menu.addItem(.separator())
@@ -73,6 +173,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         newChatItem.state = ChatSettings.newChatOnOpen ? .on : .off
+        accessItem.isHidden = SelectionWatcher.trusted
+    }
+
+    // Erst nach dem Schließen des Menüs ausführen, damit der Fokus wieder bei der vorderen App liegt.
+    @objc private func menuSelection() {
+        DispatchQueue.main.async { [weak self] in self?.translateSelection() }
+    }
+
+    @objc private func menuTranslateRegion() {
+        DispatchQueue.main.async { [weak self] in self?.recognizeRegion(translate: true) }
+    }
+
+    @objc private func menuCopyRegion() {
+        DispatchQueue.main.async { [weak self] in self?.recognizeRegion(translate: false) }
+    }
+
+    @objc private func openTranslator() {
+        DispatchQueue.main.async { [weak self] in self?.translator?.start(text: "", copy: false) }
+    }
+
+    @objc private func allowAccess() { SelectionWatcher.requestPermission() }
+
+    @objc private func editTranslation() {
+        NSApp.activate(ignoringOtherApps: true)
+        let languages = TranslateSettings.languages
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        func popup(_ label: String, _ value: String) -> NSPopUpButton {
+            let button = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
+            button.addItems(withTitles: languages.map(\.name))
+            button.selectItem(at: languages.firstIndex { $0.code == value } ?? 0)
+            button.widthAnchor.constraint(equalToConstant: 260).isActive = true
+            stack.addArrangedSubview(NSTextField(wrappingLabelWithString: label))
+            stack.addArrangedSubview(button)
+            return button
+        }
+        let target = popup("Zielsprache", TranslateSettings.target)
+        let second = popup("Falls der Text schon in der Zielsprache ist, übersetzen nach", TranslateSettings.second)
+        let icon = NSButton(checkboxWithTitle: "Symbol neben markiertem Text zeigen", target: nil, action: nil)
+        icon.state = TranslateSettings.selectionIcon ? .on : .off
+        stack.addArrangedSubview(icon)
+        stack.frame = NSRect(x: 0, y: 0, width: 260, height: 150)
+        let alert = NSAlert()
+        alert.messageText = "Übersetzung"
+        alert.accessoryView = stack
+        alert.addButton(withTitle: "Speichern")
+        alert.addButton(withTitle: "Abbrechen")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let defaults = UserDefaults.standard
+        defaults.set(languages[target.indexOfSelectedItem].code, forKey: TranslateSettings.targetKey)
+        defaults.set(languages[second.indexOfSelectedItem].code, forKey: TranslateSettings.secondKey)
+        defaults.set(icon.state == .on, forKey: TranslateSettings.iconKey)
+        watcher?.update()
     }
 
     @objc private func toggleNewChat() { ChatSettings.newChatOnOpen.toggle() }
@@ -85,7 +240,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func reloadPanel() { panel?.reload() }
+    @objc private func reloadPanel() {
+        panel?.reload()
+        translator?.reload()
+    }
 
     @objc private func quit() { NSApp.terminate(nil) }
 
@@ -238,7 +396,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         UserDefaults.standard.set(text, forKey: ServerSettings.key)
-        panel?.reload()
+        reloadPanel()
+    }
+}
+
+// Kommandozeile für CI: `biangbiang-quick --ocr <Bilddatei>` druckt den erkannten Text.
+if let index = CommandLine.arguments.firstIndex(of: "--ocr") {
+    func fail(_ message: String) -> Never {
+        FileHandle.standardError.write(Data((message + "\n").utf8))
+        exit(1)
+    }
+    guard index + 1 < CommandLine.arguments.count else { fail("Aufruf: biangbiang-quick --ocr <Bilddatei>") }
+    do {
+        let url = URL(fileURLWithPath: CommandLine.arguments[index + 1])
+        let text = try ScreenOCR.recognize(ScreenOCR.loadImage(url))
+        guard !text.isEmpty else { fail("Kein Text erkannt") }
+        print(text)
+        exit(0)
+    } catch {
+        fail(error.localizedDescription)
     }
 }
 

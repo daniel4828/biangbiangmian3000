@@ -1,0 +1,51 @@
+name: Mac
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "mac/**"
+      - ".github/workflows/mac.yml"
+  push:
+    branches: [main]
+    paths:
+      - "mac/**"
+      - ".github/workflows/mac.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: bash mac/build.sh
+      - name: OCR test
+        run: |
+          set -euo pipefail
+          # check <name> <image text> <expected substring>
+          check() {
+            swift mac/Support/ocr_test_image.swift "$RUNNER_TEMP/$1.png" "$2"
+            text="$(mac/.build/biangbiang-quick --ocr "$RUNNER_TEMP/$1.png")"
+            printf '== %s\n%s\n' "$1" "$text"
+            grep -q "$3" <<<"$text"
+          }
+          check zh '今天天气很好，我们去公园散步吧。' '公园'
+          check de 'Die Übersetzung wird automatisch kopiert.' 'Übersetzung'
+          check es 'Mañana quiero aprender más español.' 'Mañana'
+          check absatz 'Die Übersetzung wird automatisch in die\nZwischenablage kopiert.' 'die Zwischenablage'
+          if [ "$(printf '%s\n' "$text" | wc -l)" -ne 1 ]; then
+            echo "the two lines of one paragraph were not joined"
+            exit 1
+          fi
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          mac/.build/biangbiang-quick &
+          pid=$!
+          sleep 5
+          kill -0 "$pid"
+          kill "$pid"
