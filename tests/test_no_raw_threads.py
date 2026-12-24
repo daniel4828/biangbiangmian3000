@@ -50,6 +50,9 @@ ALLOWED = {
         "keeps/refreshes the dictionary's spare codex process (#1882); no account data",
     ("matrix_bridge.py", "threading.Thread(target=_loop"):
         "control DB only, no learning account (Matrix poll loop for quota answers)",
+    ("language_errors.py", "threading.Thread(target=_loop"):
+        "daily loop (#1935): sets the owner's account itself with account_context.use() "
+        "in run_due(); a background loop has no caller account to inherit",
     ("main.py", "threading.Thread(target=_do_restart"):
         "process restart (os.execv) after 0.3 s; touches no account data",
 }

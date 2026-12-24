@@ -222,6 +222,7 @@ try:
     from routes import oauth as oauth_routes, mcp as mcp_routes
     from routes import usage as usage_routes
     from routes import onboarding as onboarding_routes
+    from routes import language_errors as language_errors_routes
     import web_auth
 
     @asynccontextmanager
@@ -234,6 +235,9 @@ try:
             import matrix_bridge
             if matrix_bridge.start_loop():
                 logger.info("matrix_bridge: poll loop started")
+            # Owner's daily language-error analysis (#1935)
+            import language_errors
+            language_errors.start_loop()
         # Slow first-use caches (jieba, verb lexicons) in the background (#1771)
         import warmup
         warmup.warm_at_startup()
@@ -599,6 +603,7 @@ try:
     app.include_router(mcp_routes.router)
     app.include_router(usage_routes.router)  # admin usage overview and limits (#1859)
     app.include_router(onboarding_routes.router)
+    app.include_router(language_errors_routes.router)  # owner's language errors (#1935)
     app.include_router(decks.router)
     app.include_router(review.router)
     app.include_router(story.router)

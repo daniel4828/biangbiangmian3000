@@ -844,3 +844,32 @@ CREATE TABLE IF NOT EXISTS conj_review_log (
 
 CREATE INDEX IF NOT EXISTS idx_conj_review_log_pattern
     ON conj_review_log(lang, mode, pattern);
+
+-- ---------------------------------------------------------------------------
+-- Language errors (#1935): corrections of the owner's foreign-language
+-- mistakes, sent by a hook on his Mac, and the daily analysis per language.
+-- received_at / analyzed_at / attempted_at are UTC; occurred_at is as sent.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS language_errors (
+    id          TEXT PRIMARY KEY,
+    lang        TEXT NOT NULL,
+    occurred_at TEXT NOT NULL,
+    wrong       TEXT NOT NULL,
+    correct     TEXT NOT NULL,
+    pinyin      TEXT NOT NULL DEFAULT '',
+    explanation TEXT NOT NULL DEFAULT '',
+    message     TEXT,
+    received_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_language_errors_lang
+    ON language_errors(lang, occurred_at);
+
+-- A failed attempt only sets attempted_at/last_error: the old report stays.
+CREATE TABLE IF NOT EXISTS language_error_reports (
+    lang            TEXT PRIMARY KEY,
+    analyzed_at     TEXT,
+    errors_analyzed INTEGER,
+    payload         TEXT,
+    attempted_at    TEXT,
+    last_error      TEXT
+);

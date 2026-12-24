@@ -3,7 +3,7 @@
 let _browseSearchTimer = null;
 let _browseMode       = 'notes';   // 'notes' | 'hanzi'
 let _browseFilter     = 'all';     // note_type or 'all'; for hanzi mode: 'all'
-let _browseCardStatus = 'all';     // one of BROWSE_STATUSES, or 'all'/'starred'/'flagged'
+let _browseCardStatus = 'all';     // one of BROWSE_STATUSES, or 'suggested' (#1935, language-errors.js)
 let _browseDeckId     = null;      // deck filter (notes mode only)
 let _allHanzi         = [];        // cache (filled lazily, see _showHanziList)
 let _browseCacheLang  = null;      // _langQ() value the browseWords cache belongs to (#1775)
@@ -187,7 +187,8 @@ function renderBrowseChips() {
   }
   counts.all = base.length;
   const inHanzi = _browseMode === 'hanzi';
-  box.innerHTML = BROWSE_STATUSES.map(st => {
+  _leSyncBox();   // the mistakes box belongs to the "Suggested" chip only (#1935)
+  box.innerHTML = _leChipHtml() + BROWSE_STATUSES.map(st => {
     const on = (!inHanzi && _browseCardStatus === st.key) ? ' bc-on' : '';
     const sep = st.sep ? ' bc-sep' : '';
     const count = st.word
@@ -258,6 +259,7 @@ function onBrowseTypeSelect(val) {
 function setBrowseStatusFilter(status) {
   // Chips are word-level; clicking one from the hanzi list means "back to words".
   _browseMode = 'notes';
+  if (status === 'suggested' && !_isOwnerAccount()) status = 'all';
   _browseCardStatus = status;
   _syncSortOptions();
   _syncBrowseSelects();
@@ -270,14 +272,15 @@ function setBrowseStatusFilter(status) {
   // branch (#692, generalized to flagged in #854).
   if (status === 'starred') { renderStarredSentences(); return; }
   if (status === 'flagged') { renderFlaggedSentences(); return; }
+  if (status === 'suggested') { clearTimeout(_browseSearchTimer); renderSuggested(); return; }
   renderBrowseWords(_filteredBrowseWords());
 }
 
 // Any word-level filter action leaves the current sentence view (starred or
-// flagged): it lists a different kind of thing, so silently keeping its tab
-// highlighted would be a lie (#692, generalized from _leaveStarredView in #854).
+// flagged) or the suggestions (#1935): it lists a different kind of thing, so
+// silently keeping its tab highlighted would be a lie (#692, #854).
 function _leaveSentenceView() {
-  if (_browseCardStatus !== 'starred' && _browseCardStatus !== 'flagged') return;
+  if (!['starred', 'flagged', 'suggested'].includes(_browseCardStatus)) return;
   _browseCardStatus = 'all';
   _starredSentencesCache = null;  // stale on next entry — re-fetch (#773)
   _flaggedSentencesCache = null;
@@ -379,6 +382,8 @@ async function openBrowse({ status = 'saved' } = {}) {
   _starredSentencesCache = null;  // fresh browse open — re-fetch, don't reuse a stale list (#773)
   _flaggedSentencesCache = null;
   _syncSortOptions();
+  _leSyncBox();
+  _leLoad();   // owner only; the "Suggested" chip needs its count (#1935)
   showView('browse');
   _renderBrowseLangFlags();
   document.getElementById('browse-search').value = '';
@@ -501,7 +506,7 @@ async function _browseLoadRest(gen, langKey, qp, first) {
 function _browseRerender() {
   renderBrowseChips();
   if (_browseMode === 'hanzi') return;
-  if (_browseCardStatus === 'starred' || _browseCardStatus === 'flagged') return;  // sentence views
+  if (['starred', 'flagged', 'suggested'].includes(_browseCardStatus)) return;  // not word lists
   const q = document.getElementById('browse-search').value.trim();
   if (q) onBrowseSearch(q, { keepScroll: true });
   else renderBrowseWords(_filteredBrowseWords(), { keepScroll: true });
@@ -589,6 +594,7 @@ function onBrowseSearch(val, { keepScroll = false } = {}) {
   _browseSearchTimer = setTimeout(async () => {
     try {
       const result = await api('GET', `/api/search-words?q=${encodeURIComponent(q)}${_langQP('&')}`);
+      if (_browseCardStatus === 'suggested') return;   // chip tapped meanwhile (#1935)
       const base = _filteredBrowseWords();
       const primarySet   = new Set(result.primary);
       const secondarySet = new Set(result.secondary);
@@ -820,6 +826,7 @@ async function _browseReload() {
   _browseSelected.clear();
   _updateBrowseActionBar();
   renderBrowseChips();   // unleeching / promoting a word moves it between buckets
+  if (_browseCardStatus === 'suggested') return;   // its list is not a word list (#1935)
   if (q) onBrowseSearch(q, { keepScroll: true });
   else renderBrowseWords(_filteredBrowseWords(), { keepScroll: true });
 }
