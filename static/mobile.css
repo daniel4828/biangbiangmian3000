@@ -682,7 +682,7 @@ header .hs-model-pill[hidden] { display: none !important; }
 .usage-thin { height: 3px; margin-top: 4px; border-radius: 2px; background: var(--border); }
 .usage-thin div { height: 100%; border-radius: 2px; background: var(--primary); }
 .usage-action-btn { display: block; width: 100%; min-height: 44px; padding: 4px 0; background: none; border: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.usage-calls { margin: 4px 0 0 4px; padding-left: 8px; border-left: 2px solid var(--border); }
+.usage-calls { margin: 4px 0 0 4px; padding-left: 8px; }
 .usage-call { padding: 4px 0; font-size: 13px; overflow-wrap: anywhere; }
 .usage-editor { margin-top: 8px; min-width: 0; }
 .usage-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 4px 0; }

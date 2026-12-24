@@ -374,7 +374,7 @@ def get_decks(unfinished_scope: str = "unfinished", lang: str | None = None):
     if sum(v for v in unfinished.values() if isinstance(v, int)) > 0:
         tree.insert(0, {
             "id": "unfinished",
-            "name": "Unfinished Cards",
+            "name": "Unfinished cards",
             "virtual": True,
             "counts": unfinished,
             "children": [],

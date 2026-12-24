@@ -13,6 +13,19 @@ function viewTicketLive(t) { return t === _viewTicket; }
 
 function _fmtNum(n) { return Number(n).toLocaleString('en-US'); }
 
+// Clickable rows are divs with data-row: Enter/Space on the row itself clicks it.
+// Capture + stopPropagation so the global shortcuts don't fire as well (#1943).
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!e.target?.hasAttribute?.('data-row')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) e.target.click();
+  }, true);
+}
+
 // Returns a token {label(text), progress(done,total,unit), error(msg,retry), done()}.
 // A newer viewLoaderShow() on the same view replaces the token: the older one's
 // done()/error() then do nothing, so an abandoned load can't tear down the

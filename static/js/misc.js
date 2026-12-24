@@ -494,6 +494,7 @@ async function previewImport(yamlContent) {
 
   const btn = document.getElementById('import-preview-btn');
   btn.disabled = true;
+  holdWidth(btn);
   btn.textContent = 'Loading…';
 
   const form = new FormData();
@@ -579,7 +580,8 @@ async function previewImport(yamlContent) {
       _conflictSelections = {};
       _conflictEdits = {};
       data.conflicts.forEach(c => { _conflictSelections[c.simplified] = 'keep'; });
-      document.getElementById('import-conflicts-count').textContent = data.conflicts.length;
+      document.getElementById('import-conflicts-count').textContent =
+        `${data.conflicts.length} word conflict${data.conflicts.length === 1 ? '' : 's'}`;
       document.getElementById('import-conflicts-section').style.display = 'block';
     } else {
       _conflictData = [];
@@ -615,6 +617,7 @@ async function doImport() {
 
   const btn = document.getElementById('import-submit-btn');
   btn.disabled = true;
+  holdWidth(btn);
   btn.textContent = 'Importing…';
   resultEl.style.display = 'none';
 
@@ -705,6 +708,7 @@ async function _doUploadImport() {
 
   const btn = document.getElementById('import-submit-btn');
   btn.disabled = true;
+  holdWidth(btn);
   btn.textContent = 'Importing…';
 
   const cardConfigsMap = {};
@@ -913,25 +917,27 @@ function _renderTrash() {
     for (const d of decks) {
       const expanded = _trashExpandedDecks.has(d.id);
       const hasCards = d.cards && d.cards.length > 0;
-      const toggleIcon = hasCards
-        ? `<button class="trash-toggle" onclick="toggleTrashDeck(${d.id})">${expanded ? '▾' : '▸'}</button>`
-        : `<span class="trash-toggle-spacer"></span>`;
-      html += `<div class="trash-row">
-        ${toggleIcon}
-        <div class="trash-row-info">
+      const info = `<span class="trash-row-info">
           <span class="trash-name">${d.name}</span>
           <span class="trash-meta">${hasCards ? d.cards.length + ' card' + (d.cards.length !== 1 ? 's' : '') : 'empty'} · ${_trashDaysLeft(d.deleted_at)}d left</span>
-        </div>
+        </span>`;
+      // The whole row toggles; the button's click only bubbles up to it.
+      const main = hasCards
+        ? `<button type="button" class="trash-row-main" data-deck="${d.id}" aria-expanded="${expanded}">
+            <span class="trash-toggle" aria-hidden="true">${expanded ? '▾' : '▸'}</span>${info}
+          </button>`
+        : `<span class="trash-toggle-spacer"></span>${info}`;
+      html += `<div class="trash-row${hasCards ? ' trash-row-toggle' : ''}"${hasCards ? ` onclick="toggleTrashDeck(${d.id})"` : ''}>
+        ${main}
         <div class="trash-row-actions">
-          <button class="trash-restore-btn" onclick="restoreDeck(${d.id})">Restore</button>
-          <button class="trash-purge-btn" onclick="purgeDeck(${d.id})">Delete</button>
+          <button class="trash-restore-btn" onclick="event.stopPropagation();restoreDeck(${d.id})">Restore</button>
+          <button class="trash-purge-btn" onclick="event.stopPropagation();purgeDeck(${d.id})">Delete</button>
         </div>
       </div>`;
       if (expanded && hasCards) {
         html += `<div class="trash-deck-cards">
           <div class="trash-deck-cards-header">
-            <span class="trash-deck-cards-count">${d.cards.length} card${d.cards.length !== 1 ? 's' : ''}</span>
-            <button class="trash-purge-btn trash-purge-all-cards-btn" onclick="purgeAllCardsFromDeck(${d.id}, ${d.cards.length})">Delete all</button>
+            <button class="trash-purge-btn trash-purge-all-cards-btn" onclick="purgeAllCardsFromDeck(${d.id}, ${d.cards.length})">Delete all cards</button>
           </div>`;
         for (const c of d.cards) {
           html += `<div class="trash-card-row">
@@ -977,7 +983,11 @@ async function _refreshTrash() {
 async function openTrash() {
   document.getElementById('trash-modal-overlay').style.display = '';
   document.getElementById('trash-modal').style.display = '';
-  document.getElementById('trash-modal-body').innerHTML = '<div class="trash-empty">Loading…</div>';
+  document.getElementById('trash-modal-body').innerHTML =
+    '<div class="sk-list" aria-busy="true" aria-label="Loading">'
+    + ('<div class="trash-row sk-row"><div class="trash-row-info">'
+      + '<span class="sk-line sk-w40"></span><span class="sk-line sk-w60"></span></div></div>').repeat(3)
+    + '</div>';
   await _refreshTrash();
 }
 
@@ -985,6 +995,8 @@ function toggleTrashDeck(id) {
   if (_trashExpandedDecks.has(id)) _trashExpandedDecks.delete(id);
   else _trashExpandedDecks.add(id);
   _renderTrash();
+  // The re-render replaced the row: keep keyboard focus on it.
+  document.querySelector(`.trash-row-main[data-deck="${id}"]`)?.focus({ preventScroll: true });
 }
 
 function closeTrash() {
@@ -1084,6 +1096,7 @@ async function checkYamlEntry() {
   const feedbackEl = document.getElementById('yaml-edit-feedback');
   const btn = document.getElementById('yaml-edit-check-btn');
   btn.disabled = true;
+  holdWidth(btn);
   btn.textContent = 'Checking…';
 
   try {
@@ -1126,6 +1139,7 @@ async function importYamlEntry() {
   }
 
   btn.disabled = true;
+  holdWidth(btn);
   btn.textContent = 'Importing…';
 
   try {
@@ -1283,15 +1297,14 @@ function renderFsrsInspector() {
     html += `<div class="fsrs-note">This card is still in the learning/relearning phase; button intervals are set by minute-level steps and it has not yet entered the FSRS memory model.</div>`;
   }
 
-  html += `<div class="fsrs-section-label">How the parameters plug into the formulas</div>`;
-  html += `<div class="fsrs-formula">
+  html += `<details class="fsrs-formulas"><summary class="fsrs-section-label">Formulas</summary><div class="fsrs-formula">
     <b>1. Retrievability</b> R = (1 + 19/81 · t/S)<sup>−0.5</sup>, t=${f.elapsed_days}, S=${S != null ? S.toFixed(1) : '—'} → R=${R != null ? (R * 100).toFixed(1) + '%' : '—'}<br>
     <b>2. Correct →</b> stability grows, <code>the longer you wait (lower R) and the lower the difficulty, the bigger the boost</code>; Hard is discounted, Easy gets a bonus.<br>
     <b>3. Wrong (Again) →</b> stability drops gently (not halved), difficulty rises.<br>
     <b>4. Next interval</b> = the number of days for R to decay to the target ${Math.round(f.desired_retention * 100)}% ≈ the new S.<br>
     <b>5. Difficulty</b> reverts toward the mean every time → never gets permanently stuck (no ease hell).
-  </div>`;
-  html += `<div class="fsrs-note">Intervals are forced monotonic: Again < Hard ≤ Good < Easy. Press Shift+S or Esc to close.</div>`;
+  </div></details>`;
+  html += `<div class="fsrs-note">Intervals are forced monotonic: Again < Hard ≤ Good < Easy.</div>`;
 
   body.innerHTML = html;
 }
@@ -1300,6 +1313,11 @@ document.addEventListener('keydown', async e => {
   const inInput = _isEditableFocusTarget(document.activeElement);
 
   if (e.key === 'Escape') {
+    // #1943: with one dialog on top of another, close only the top one.
+    if (typeof dialogCloseTopChild === 'function' && dialogCloseTopChild()) {
+      e.preventDefault();
+      return;
+    }
     if (_fsrsInspectorOpen()) {
       e.preventDefault();
       closeFsrsInspector();

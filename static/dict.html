@@ -52,7 +52,6 @@
     color: #fff; background: var(--accent); border: 0; border-radius: 10px; cursor: pointer;
   }
   button.go:disabled { opacity: .5; }
-  .hint { margin: .8rem 0 0; font-size: .8rem; color: var(--muted); }
 
   /* Result area — rendering + styling shared with the header search box
      (#1055) via shared.js's renderDictResult() and dict-result.css. */
@@ -68,7 +67,8 @@
   }
   .langs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 
-  #status { margin-top: .8rem; font-size: .9rem; color: var(--muted); }
+  /* One line is always reserved so the results below do not jump. */
+  #status { margin-top: .8rem; min-height: 1.5em; font-size: .9rem; color: var(--muted); }
   #status.error { color: var(--err); }
 
   /* History */
@@ -83,6 +83,7 @@
     background: var(--card); font-size: .88rem; cursor: pointer;
   }
   ul#hist-list li:hover { background: var(--line); }
+  ul#hist-list li:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   ul#hist-list .hist-main { flex: 1; min-width: 0; }
   ul#hist-list .hist-q { font-weight: 600; }
   ul#hist-list .hist-headline { color: var(--muted); overflow-wrap: anywhere; }
@@ -90,8 +91,10 @@
   ul#hist-list button.hist-del {
     flex-shrink: 0; background: none; border: none; color: var(--muted);
     font-size: 1.1rem; cursor: pointer; padding: .1rem .3rem; line-height: 1;
+    min-width: 4rem; height: 1.8rem; text-align: right;  /* room for "Delete" */
   }
   ul#hist-list button.hist-del:hover { color: var(--err); }
+  ul#hist-list button.hist-del.armed { color: var(--err); font-size: .85rem; font-weight: 600; }
   #hist-empty { color: var(--muted); font-size: .88rem; margin-top: .5rem; }
 </style>
 </head>
@@ -107,7 +110,6 @@
     <textarea id="query" placeholder="German / English / Chinese word, phrase or sentence…"
               autocapitalize="none" autocorrect="off" spellcheck="false" autofocus></textarea>
     <button class="go" id="go">Look up</button>
-    <p class="hint">Enter to look up, Shift+Enter for a new line. Single question — no follow-up.</p>
     <div id="status"></div>
   </div>
 
@@ -308,17 +310,36 @@
       del.type = 'button';
       del.textContent = '×';
       del.title = 'Delete';
+      del.setAttribute('aria-label', 'Delete');
+      // Two clicks instead of a dialog: the first arms the button, leaving it disarms.
       del.onclick = async (ev) => {
         ev.stopPropagation();
-        if (!confirm(`Delete "${it.query}" from history?`)) return;
+        if (!del.classList.contains('armed')) {
+          del.classList.add('armed');
+          del.textContent = 'Delete';
+          del.focus();  // Safari does not focus a clicked button, so blur would never fire
+          return;
+        }
         try {
           await api('DELETE', `/api/dict/history/${it.id}`);
           loadHistory(histSearch.value.trim());
         } catch (e) {
-          alert(e.message || 'Failed to delete');
+          setStatus(e.message || 'Failed to delete', true);
         }
       };
+      del.onblur = () => {
+        del.classList.remove('armed');
+        del.textContent = '×';
+      };
       li.append(del);
+
+      li.tabIndex = 0;
+      li.setAttribute('role', 'button');
+      li.onkeydown = (ev) => {
+        if (ev.target !== li || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+        ev.preventDefault();
+        li.click();
+      };
 
       li.onclick = async () => {
         setStatus('Loading…');

@@ -202,7 +202,7 @@ async function _cancelStoryGeneration() {
   if (!_bgActiveResume) return;
   const ctx = _bgActiveResume;
   const btn = document.getElementById('loading-cancel-btn');
-  if (btn) { btn.disabled = true; btn.textContent = 'Cancelling…'; }
+  if (btn) { btn.disabled = true; holdWidth(btn); btn.textContent = 'Cancelling…'; }
   // Stop our own polling first so the in-flight _pollBackgroundStory resolves
   // to _BG_LEFT and its caller returns instead of racing us to showView().
   _bgLeaveRequested = true;
@@ -871,7 +871,7 @@ async function startReviewUnfinished() {
   _multiLangSession = false;
   _existingSentencesSession = false;
   navPush('review');
-  deckName = 'Unfinished Cards';
+  deckName = 'Unfinished cards';
   story    = null;
   _sessionReviewedCount = 0;
   _sessionTotalMs = 0;
@@ -1992,7 +1992,7 @@ async function regenFields(wordId, fields, containerId) {
   const oldLabel = btn?.textContent;
   if (btn) {
     btn.disabled = true;
-    if (!isIcon) btn.textContent = allBtnId ? '⏳ Generating…' : '…';
+    if (!isIcon) { holdWidth(btn); btn.textContent = allBtnId ? '⏳ Generating…' : '…'; }
     btn.classList.add('regen-busy');
   }
   try {
@@ -2114,9 +2114,9 @@ function _showRegenPreviewModal(previewData) {
     <div class="regen-preview-body">${bodyHtml}</div>
     <div id="regen-modal-error" style="display:none;color:var(--red-ink, #b91c1c);background:var(--red-bg, #fef2f2);border:1px solid var(--red-line, #fecaca);border-radius:6px;padding:8px 12px;margin:8px 16px;font-size:13px"></div>
     <div class="regen-preview-footer">
-      <button class="regen-btn regen-btn-regenerate" id="regen-btn-regen" onclick="_rerunRegen()">↺ Regenerate</button>
-      <button class="regen-btn regen-btn-reject" onclick="_closeRegenPreviewModal()">✗ Reject</button>
-      <button class="regen-btn regen-btn-apply" id="regen-btn-apply" onclick="_applyRegenResult()">✓ Apply</button>
+      <button class="regen-btn regen-btn-regenerate" id="regen-btn-regen" onclick="_rerunRegen()">Regenerate</button>
+      <button class="regen-btn regen-btn-reject" onclick="_closeRegenPreviewModal()">Discard</button>
+      <button class="regen-btn regen-btn-apply" id="regen-btn-apply" onclick="_applyRegenResult()">Apply</button>
     </div>
   </div>`;
   document.body.appendChild(overlay);
@@ -2292,7 +2292,7 @@ async function _rerunRegen() {
   if (!wordId) return;
   const regenBtn = document.getElementById('regen-btn-regen');
   const applyBtn = document.getElementById('regen-btn-apply');
-  if (regenBtn) { regenBtn.disabled = true; regenBtn.textContent = '…'; }
+  if (regenBtn) { regenBtn.disabled = true; holdWidth(regenBtn); regenBtn.textContent = '…'; }
   if (applyBtn) applyBtn.disabled = true;
   try {
     const preview = await api('POST', `/api/word/${wordId}/regenerate-fields`, { fields, preview: true });
@@ -2300,7 +2300,7 @@ async function _rerunRegen() {
     _showRegenPreviewModal(preview);
   } catch (e) {
     showError('Regeneration failed: ' + e.message);
-    if (regenBtn) { regenBtn.disabled = false; regenBtn.textContent = '↺ Regenerate'; }
+    if (regenBtn) { regenBtn.disabled = false; regenBtn.textContent = 'Regenerate'; }
     if (applyBtn) applyBtn.disabled = false;
   }
 }

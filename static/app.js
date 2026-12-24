@@ -950,10 +950,12 @@ function _updateStoryInfoRow() {
 
 // ── Prompt modal ────────────────────────────────────────────────────────────
 let _promptResolve = null;
-function showPrompt(title, defaultValue = '') {
+function showPrompt(title, defaultValue = '', confirmLabel = 'OK') {
   return new Promise(resolve => {
     _promptResolve = resolve;
     document.getElementById('prompt-modal-title').textContent = title;
+    document.getElementById('prompt-modal-confirm-btn').textContent = confirmLabel;
+    document.getElementById('prompt-modal').setAttribute?.('role', 'dialog');
     const input = document.getElementById('prompt-modal-input');
     input.value = defaultValue;
     document.getElementById('prompt-modal-overlay').style.display = '';
@@ -1002,6 +1004,10 @@ function showConfirm(message, confirmLabel = 'Delete', color = '#e53e3e') {
     document.getElementById('prompt-modal-confirm-btn').style.borderColor = color;
     document.getElementById('prompt-modal-overlay').style.display = '';
     document.getElementById('prompt-modal').style.display = '';
+    const box = document.getElementById('prompt-modal');
+    box.setAttribute?.('role', 'alertdialog');
+    // Focus the dialog, not a button: Enter must not confirm by accident.
+    setTimeout(() => box.focus?.(), 50);
   });
 }
 
@@ -1390,7 +1396,7 @@ function _startStoryProgressPoll(deckId, cat) {
           artEl.innerHTML = '';
           for (const t of titles) {
             const line = document.createElement('div');
-            line.textContent = `📰 ${t}`;
+            line.textContent = t;
             artEl.appendChild(line);
           }
         }
@@ -1738,7 +1744,8 @@ async function startSync(mode = 'sync') {
 async function forcePull() {
   const ok = await showConfirm(
     'Throw away this local database and download the server\'s copy?\n\n' +
-    'Any reviews done here that were never synced will be lost.');
+    'Any reviews done here that were never synced will be lost.',
+    'Discard and re-download');
   if (ok) startSync('pull');
 }
 

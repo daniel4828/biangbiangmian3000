@@ -24,6 +24,8 @@
   }
   h1 { margin: 0 0 .5rem; font-size: 1.25rem; text-align: center; }
   .intro { margin: 0 0 1.25rem; text-align: center; color: #555; overflow-wrap: anywhere; }
+  .intro:empty { display: none; }
+  h1:has(+ .intro:empty) { margin-bottom: 1.25rem; }
   .logo { display: block; width: 56px; height: 56px; margin: 0 auto 1rem; }
   label { display: block; margin-bottom: 1rem; font-size: .9rem; color: #666; }
   input {

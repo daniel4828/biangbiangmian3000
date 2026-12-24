@@ -698,7 +698,7 @@ function openReasoning() {
     _currentReasoningIsKnowledge
       ? '为什么选这句?'
       : _currentReasoningIsNews
-        ? (_currentStoryMode === 'paste' ? '📋 内容背景' : '📰 新闻背景')
+        ? (_currentStoryMode === 'paste' ? '内容背景' : '新闻背景')
         : '为什么这句体现本章偏误?';
   document.getElementById('reasoning-body').textContent = _currentReasoning;
   const linkEl = document.getElementById('reasoning-source-link');
@@ -922,7 +922,7 @@ function _articleHeaderHtml(s, escAttr) {
   const label = [title, s.source_name || ''].filter(Boolean).join(' · ');
   if (!label) return '';
   const url = _externalSourceUrl(s.source_url);
-  return `<div class="story-article-header"${url ? ` data-url="${escAttr(url)}"` : ''}>📰 ${escAttr(label)}</div>`;
+  return `<div class="story-article-header"${url ? ` data-url="${escAttr(url)}"` : ''}>${escAttr(label)}</div>`;
 }
 
 function openStoryModal() {
@@ -1104,6 +1104,7 @@ async function _startPlayback(startIdx) {
   _storyPlaying = true;
   const btn = document.getElementById('story-play-all-btn');
 
+  holdWidth(btn);
   btn.textContent = 'Loading audio…';
   const storyDeckId = rootDeckId || deckId;
   try {

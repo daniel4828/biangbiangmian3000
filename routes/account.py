@@ -93,7 +93,6 @@ def _page(name: str, form: str = "", error: str = "", status: int = 200,
 
 # Texts of the invitation screens (MOBILE-UX 5.1, rows 1-2).
 _INVITE_TITLE = "Join BiangBiangMian"
-_INVITE_BODY = "Learn Chinese, Spanish or French with a few minutes a day."
 _INVITE_BAD_TITLE = "This invitation can't be used"
 _INVITE_BAD_BODY = ("It may have expired or already been used. "
                     "Ask the person who invited you for a new link.")
@@ -108,8 +107,7 @@ def _inviter_name(invitation: dict) -> str:
 
 def _invite_intro(invitation: dict) -> str:
     name = _inviter_name(invitation)
-    lead = f"{name} invited you." if name else "You were invited."
-    return f"{lead} {_INVITE_BODY}"
+    return f"{name} invited you." if name else "You were invited."
 
 
 def _pw_field(label: str, name: str, hint: str = "") -> str:
@@ -231,8 +229,7 @@ def invite_accept(token: str, request: Request, username: str = Form(""),
         # The invitation is still usable here (it was just inspected or the error
         # is about the form): keep the same title as the first page.
         return _page("invite.html", form=_invite_form(token, username, display_name),
-                     error=message, status=status, title=_INVITE_TITLE,
-                     intro=_INVITE_BODY)
+                     error=message, status=status, title=_INVITE_TITLE)
 
     if password != password2:
         return again("The two passwords do not match.", 400)

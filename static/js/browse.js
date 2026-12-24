@@ -38,24 +38,24 @@ function _wordStatus(w) {
 // Order here is the order of the chips. `word` = counted from the word list;
 // the two sentence views at the end are a different kind of entity and carry
 // no count (they are fetched separately, #692/#854).
+// `title` only where the label alone doesn't say what the bucket holds.
 const BROWSE_STATUSES = [
-  { key: 'all',       icon: '\u{1F5C3}\uFE0F', label: 'All',        word: true,
-    title: 'Every entry in the chest' },
-  { key: 'active',    icon: '\u{1F525}',        label: 'Active',     word: true,
+  { key: 'all',       label: 'All',        word: true },
+  { key: 'active',    label: 'Active',     word: true,
     title: 'In rotation right now — these are the words the stories are built from' },
-  { key: 'mature',    icon: '\u{1F331}',        label: 'Learned',    word: true,
+  { key: 'mature',    label: 'Learned',    word: true,
     title: 'Every card in review with an interval of ' + BROWSE_MATURE_DAYS + '+ days — learned, so it barely comes up' },
-  { key: 'saved',     icon: '\u2605',           label: 'Star List',  word: true,
+  { key: 'saved',     label: 'Star List',  word: true,
     title: 'Parked in the Saved deck, not scheduled yet' },
-  { key: 'suspended', icon: '\u23F8\uFE0F',    label: 'Suspended',  word: true,
+  { key: 'suspended', label: 'Suspended',  word: true,
     title: 'All cards suspended — taken out of the rotation by hand' },
-  { key: 'leech',     icon: '\u{1F41B}',        label: 'Leeches',    word: true,
+  { key: 'leech',     label: 'Leeches',    word: true,
     title: 'Forgotten too often — flagged as a leech and suspended' },
-  { key: 'reference', icon: '\u{1F4C4}',        label: 'Reference',  word: true,
+  { key: 'reference', label: 'Reference',  word: true,
     title: 'Entry without any cards — looked up, never scheduled' },
-  { key: 'starred',   icon: '\u2B50',           label: 'Sentences',  word: false, sep: true,
+  { key: 'starred',   label: 'Starred sentences', word: false, sep: true,
     title: 'Sentences you starred while reviewing — good examples for prompt tuning' },
-  { key: 'flagged',   icon: '\u2691',           label: 'Sentences',  word: false,
+  { key: 'flagged',   label: 'Flagged sentences', word: false,
     title: 'Sentences you flagged while reviewing — bad examples for prompt tuning' },
 ];
 
@@ -187,17 +187,20 @@ function renderBrowseChips() {
   }
   counts.all = base.length;
   const inHanzi = _browseMode === 'hanzi';
+  // First load: the chips are already there (same height), the counts are not.
+  const pending = _browseLoading && !browseWords.length;
   _leSyncBox();   // the mistakes box belongs to the "Suggested" chip only (#1935)
   box.innerHTML = _leChipHtml() + BROWSE_STATUSES.map(st => {
     const on = (!inHanzi && _browseCardStatus === st.key) ? ' bc-on' : '';
     const sep = st.sep ? ' bc-sep' : '';
     const count = st.word
-      ? `<span class="bc-count">${counts[st.key] || 0}</span>`
+      ? `<span class="bc-count">${pending ? '…' : counts[st.key] || 0}</span>`
       : '';
-    const empty = st.word && !(counts[st.key] || 0) ? ' bc-empty' : '';
-    return `<button class="browse-chip bc-${st.key}${on}${sep}${empty}"
-      title="${_escHtml(st.title)}" onclick="setBrowseStatusFilter('${st.key}')"
-      ><span class="bc-icon">${st.icon}</span><span class="bc-label">${st.label}</span>${count}</button>`;
+    const empty = st.word && !pending && !(counts[st.key] || 0) ? ' bc-empty' : '';
+    const title = st.title ? ` title="${_escHtml(st.title)}"` : '';
+    return `<button class="browse-chip bc-${st.key}${on}${sep}${empty}"${title}
+      onclick="setBrowseStatusFilter('${st.key}')"
+      ><span class="bc-label">${st.label}</span>${count}</button>`;
   }).join('');
   // Hanzi last, behind the same separator as the sentence views: it is the third
   // kind of thing in the chest (characters, not words or sentences) and the one
@@ -205,7 +208,7 @@ function renderBrowseChips() {
   if (activeLang() === 'zh') {
     box.innerHTML += `<button class="browse-chip bc-hanzi bc-sep${inHanzi ? ' bc-on' : ''}"
       title="Every character in the database, grouped by pinyin"
-      onclick="setBrowseHanzi()"><span class="bc-icon">\u{5B57}</span><span class="bc-label">Hanzi</span>` +
+      onclick="setBrowseHanzi()"><span class="bc-label">Hanzi</span>` +
       `<span class="bc-count">${_hanziLoaded ? _allHanzi.length : '…'}</span></button>`;
   }
   // Keep the active filter visible when the chip row scrolls sideways.
@@ -396,8 +399,10 @@ async function openBrowse({ status = 'saved' } = {}) {
     setBrowseFilter('notes', 'all');
     if (status !== 'all') setBrowseStatusFilter(status);
   } else {
-    const box = document.getElementById('browse-chips');
-    if (box) box.innerHTML = '';
+    _browseMode = 'notes';
+    _browseFilter = 'all';
+    _browseDeckId = null;
+    renderBrowseChips();   // counts show '…'; reserves the chip rows' height
     const sub = document.getElementById('wortschatz-sub');
     if (sub) sub.textContent = 'Loading words…';
     _browseListLoader('Loading words…');
@@ -430,6 +435,8 @@ async function openBrowse({ status = 'saved' } = {}) {
     if (!cached) {
       const sub = document.getElementById('wortschatz-sub');
       if (sub) sub.textContent = '';
+      const chips = document.getElementById('browse-chips');
+      if (chips) chips.innerHTML = '';   // no counts to show
       _browseListError('Could not load words: ' + e.message, '_browseRetry()');
     } else {
       renderBrowseChips();
@@ -522,6 +529,7 @@ function _browseSupersedeLoad() {
 function _browseLoadStatus(done, total, verb) {
   const el = document.getElementById('browse-load-status');
   if (!el) return;
+  el.classList?.remove('bls-error');
   if (done === null || done === undefined) { el.style.display = 'none'; return; }
   el.style.display = '';
   el.querySelector('.vl-bar').style.display = '';
@@ -534,15 +542,27 @@ function _browseLoadStatusError() {
   const el = document.getElementById('browse-load-status');
   if (!el) return;
   el.style.display = '';
+  el.classList?.add('bls-error');
   el.querySelector('.vl-bar').style.display = 'none';
   el.querySelector('.bls-text').innerHTML =
     'Loading stopped — the list may be incomplete. <button class="vl-retry" onclick="_browseRetry()">Retry</button>';
 }
 
-function _browseListLoader(label) {
+// Skeleton with the same markup as the real rows, so nothing shifts on arrival.
+function _browseListLoader(label, { hanzi = false } = {}) {
   _bwDisconnect();
+  const bar = w => `<span class="sk-line sk-w${w}"></span>`;
+  const right = hanzi ? ''
+    : '<span class="rcat-btn sk-dot"></span>'.repeat(3) +
+      `<span class="bw-del-btn sk-hidden">${uiIcon('trash', 16)}</span>`;
+  const row = `<div class="bw-row sk-row">
+    <div class="bw-left"><span class="bw-hanzi">${bar(60)}</span><span class="bw-pinyin">${bar(40)}</span></div>
+    <div class="bw-mid"><span class="bw-def">${bar(60)}</span></div>
+    <div class="bw-right">${right}</div>
+  </div>`;
   document.getElementById('browse-list').innerHTML =
-    `<div class="browse-inline-loader" role="status"><div class="spinner"></div><div>${_escHtml(label)}</div></div>`;
+    (hanzi ? `<div class="browse-section-label">${bar(20)}</div>` : '') +
+    `<div class="bw-list" aria-busy="true"><span class="shell-sr" role="status">${_escHtml(label)}</span>${row.repeat(10)}</div>`;
 }
 
 // retryJs is a fixed internal call string, never user data.
@@ -608,23 +628,30 @@ function onBrowseSearch(val, { keepScroll = false } = {}) {
 function _wordRow(w) {
   const def = (w.definition || '').slice(0, 60) + ((w.definition || '').length > 60 ? '…' : '');
   const sel = _browseSelected.has(w.id) ? ' bw-row-selected' : '';
-  // The same status the chips count by, as a coloured stripe down the row: in
-  // the unfiltered list that is the only thing telling a leech apart from a
-  // word he has long since learned (#1015).
-  const status = _wordStatus(w);
+  // Unfiltered list only: the status (as the chips count it) is the one thing
+  // telling a leech apart from a word long since learned (#1015). Active is the
+  // normal case and stays unmarked.
+  let statusHtml = '';
+  if (_browseCardStatus === 'all') {
+    const status = _wordStatus(w);
+    if (status === 'leech') statusHtml = '<span class="badge badge-leech">Leech</span>';
+    else if (status !== 'active') {
+      statusHtml = `<span class="bw-status">${BROWSE_STATUSES.find(s => s.key === status).label}</span>`;
+    }
+  }
   let rightHtml;
   if (_browseCardStatus === 'saved') {
     // Words parked via ★ List (#677) already carry a full entry — offering
     // "Generate" there would just burn an API call to re-produce it.
     rightHtml =
       (w.definition ? '' :
-        `<button class="bw-saved-btn" onclick="event.stopPropagation();savedGenerate(${w.id},this)" title="Generate content with AI">✨ Generate</button>`) +
-      `<button class="bw-saved-btn bw-saved-promote" onclick="event.stopPropagation();savedPromote(${w.id},this)" title="Add to today's Daily deck">→ Add to Daily</button>`;
+        `<button class="bw-saved-btn" onclick="event.stopPropagation();savedGenerate(${w.id},this)" title="Generate content with AI">Generate</button>`) +
+      `<button class="bw-saved-btn bw-saved-promote" onclick="event.stopPropagation();savedPromote(${w.id},this)" title="Add to today's Daily deck">Add to Daily</button>`;
   } else if (_browseCardStatus === 'leech' && w.cards.some(c => c.is_leech)) {
     rightHtml =
       `<button class="bw-unleech-btn" onclick="event.stopPropagation();browseUnleechWord(${w.id},this)"` +
-      ` title="Clear the leech flag and unsuspend">✓ Unleech</button>` +
-      `<button class="bw-saved-btn" onclick="event.stopPropagation();browseLeechNewWord(${w.id},this)" title="Restart this word's leech cards from scratch">Set as New Card</button>`;
+      ` title="Clear the leech flag and unsuspend">Unleech</button>` +
+      `<button class="bw-saved-btn" onclick="event.stopPropagation();browseLeechNewWord(${w.id},this)" title="Restart this word's leech cards from scratch">Set as new</button>`;
   } else if (w.cards.length === 0) {
     rightHtml = `<button class="bw-add-btn" onclick="openAddToDeckModal(event,${w.id})" title="Add to deck">＋ Add</button>`;
   } else {
@@ -644,14 +671,14 @@ function _wordRow(w) {
   const delBtn = `<button class="bw-del-btn" title="Delete this word and all its cards"
           onclick="browseDeleteWord(event,${w.id})">${uiIcon('trash', 16)}</button>`;
   return `
-    <div class="bw-row bw-st-${status}${sel}" data-word-id="${w.id}" onclick="onBrowseRowClick(event,${w.id})">
+    <div class="bw-row${sel}" data-word-id="${w.id}" data-row tabindex="0" aria-label="${String(w.word_zh).replace(/"/g, '&quot;')}" onclick="onBrowseRowClick(event,${w.id})">
       <div class="bw-left">
         <span class="bw-hanzi">${w.word_zh}</span>
         <span class="bw-pinyin">${w.pinyin || ''}</span>
         ${['saved', 'leech'].includes(_browseCardStatus) && _hasFrequencyRanks(activeLang()) ? `<span class="bw-pinyin" title="${activeLang() !== 'zh' ? 'Lemma frequency rank from film subtitles; lower means more frequent' : 'SUBTLEX-CH whole-word frequency rank from film subtitles; lower means more frequent'}">${w.frequency_rank ? 'Rank #' + w.frequency_rank : 'Rank: unlisted'}</span>` : ''}
       </div>
       <div class="bw-mid">
-        <span class="bw-def">${def}</span>
+        <span class="bw-def">${def}</span>${statusHtml}
       </div>
       <div class="bw-right">${rightHtml}${delBtn}</div>
     </div>`;
@@ -661,11 +688,12 @@ function _wordRow(w) {
 async function browseUnleechWord(wordId, btn) {
   btn.disabled = true;
   const orig = btn.textContent;
+  if (typeof holdWidth === 'function') holdWidth(btn);
   btn.textContent = '…';
   try {
     await api('POST', '/api/cards/bulk-unleech', { word_ids: [wordId] });
     await _browseReload();
-    showQuickAddBanner('✓ Leech cleared', false);
+    showQuickAddBanner('Leech cleared', false);
   } catch (e) {
     btn.disabled = false;
     btn.textContent = orig;
@@ -677,6 +705,7 @@ async function browseUnleechWord(wordId, btn) {
 async function browseLeechNewWord(wordId, btn) {
   btn.disabled = true;
   const orig = btn.textContent;
+  if (typeof holdWidth === 'function') holdWidth(btn);
   btn.textContent = '…';
   try {
     await api('POST', '/api/cards/bulk-leech-new', { word_ids: [wordId] });
@@ -688,7 +717,7 @@ async function browseLeechNewWord(wordId, btn) {
     _browseDeckTree = allRoot ? (allRoot.children || []) : decks.filter(d => !d.virtual);
     _renderBrowseDeckSelect();
     renderDecks(decks);
-    showQuickAddBanner('✓ Leech cards set as new', false);
+    showQuickAddBanner('Leech cards set as new', false);
   } catch (e) {
     btn.disabled = false;
     btn.textContent = orig;
@@ -700,11 +729,12 @@ async function browseLeechNewWord(wordId, btn) {
 async function savedGenerate(wordId, btn) {
   btn.disabled = true;
   const orig = btn.textContent;
+  if (typeof holdWidth === 'function') holdWidth(btn);
   btn.textContent = '…';
   try {
     await api('POST', `/api/word/${wordId}/ai-enrich`);
     await _browseReload();
-    showQuickAddBanner('✨ Content generated', false);
+    showQuickAddBanner('Content generated', false);
   } catch (e) {
     btn.disabled = false;
     btn.textContent = orig;
@@ -716,11 +746,12 @@ async function savedGenerate(wordId, btn) {
 async function savedPromote(wordId, btn) {
   btn.disabled = true;
   const orig = btn.textContent;
+  if (typeof holdWidth === 'function') holdWidth(btn);
   btn.textContent = '…';
   try {
     const r = await api('POST', `/api/saved/${wordId}/promote`);
     await _browseReload();
-    showQuickAddBanner(`→ Added to ${r.deck_path}`, false);
+    showQuickAddBanner(`Added to ${r.deck_path}`, false);
   } catch (e) {
     btn.disabled = false;
     btn.textContent = orig;
@@ -792,7 +823,7 @@ async function browseActionUnleech() {
   try {
     const r = await api('POST', '/api/cards/bulk-unleech', { word_ids });
     await _browseReload();
-    showQuickAddBanner(`✓ Leech cleared on ${r.count} card${r.count === 1 ? '' : 's'}`, false);
+    showQuickAddBanner(`Leech cleared on ${r.count} card${r.count === 1 ? '' : 's'}`, false);
   } catch (e) { showError('Unleech failed: ' + e.message); }
 }
 
@@ -1040,7 +1071,10 @@ async function _renderSentenceView(kind) {
   const list = document.getElementById('browse-list');
   const cached = _sentenceCache(kind);
   if (cached) { _paintSentenceView(kind, cached); return; }
-  list.innerHTML = '<div class="browse-empty">Loading…</div>';
+  const bar = w => `<span class="sk-line sk-w${w}"></span>`;
+  const row = `<div class="bw-row ss-row sk-row"><div class="ss-main"><div class="ss-zh">${bar(80)}</div>` +
+    `<div class="ss-trans">${bar(60)}</div><div class="ss-meta">${bar(40)}</div></div></div>`;
+  list.innerHTML = `<div class="bw-list" aria-busy="true"><span class="shell-sr" role="status">Loading…</span>${row.repeat(6)}</div>`;
   let sentences;
   try {
     const r = await api('GET', `${cfg.apiPath}${_langQP('?')}`);
@@ -1077,9 +1111,9 @@ function _sentenceRow(kind, s) {
   // flagged sentence is only actionable next to the prompt that produced it.
   const promptBtn = s.has_prompt
     ? `<button class="ss-prompt-btn" title="Show the prompt that generated this sentence"
-               onclick="showStoryPrompt(${s.story_id})">📝 Prompt</button>`
+               onclick="showStoryPrompt(${s.story_id})">Show prompt</button>`
     : `<button class="ss-prompt-btn" disabled
-               title="No prompt stored for this story (legacy story, or an offline snapshot — it strips prompt_text)">📝 Prompt</button>`;
+               title="No prompt stored for this story (legacy story, or an offline snapshot — it strips prompt_text)">Show prompt</button>`;
 
   return `<div class="bw-row ss-row">
     <div class="ss-main">
@@ -1138,7 +1172,7 @@ let _hanziLoading = false;
 
 async function _showHanziList(q = '') {
   if (_hanziLoaded) { renderHanziList(_allHanzi, q); return; }
-  _browseListLoader('Loading characters…');
+  _browseListLoader('Loading characters…', { hanzi: true });
   renderBrowseChips();
   if (_hanziLoading) return;   // the fetch in flight renders when it lands
   _hanziLoading = true;
@@ -1189,7 +1223,7 @@ function renderHanziList(hanzi, q = '') {
 function _hanziRow(h) {
   const hsk = h.hsk_level ? `<span class="bw-hsk">HSK${h.hsk_level}</span>` : '';
   const etym = (h.etymology || '').slice(0, 60) + ((h.etymology || '').length > 60 ? '…' : '');
-  return `<div class="bw-row" onclick="openHanziDetail(${h.id})">
+  return `<div class="bw-row" data-row role="button" tabindex="0" onclick="openHanziDetail(${h.id})">
     <div class="bw-left">
       <span class="bw-hanzi">${h.char}</span>
       <span class="bw-pinyin">${h.pinyin || ''}</span>
@@ -1386,6 +1420,7 @@ function renderWordDetailCards(cards, wordId) {
   const el = document.getElementById('wd-cards-section');
   if (!cards.length) { el.innerHTML = ''; return; }
   const CAT_FULL = { listening: 'Listening', reading: 'Reading', creating: 'Creating' };
+  const STATE_LABEL = { new: 'New', learning: 'Learning', review: 'Review', relearn: 'Relearning', suspended: 'Suspended' };
   const rows = cards.map(c => {
     const isSuspended = c.state === 'suspended';
     const intv  = c.interval > 0 ? `${c.interval}d` : '—';
@@ -1396,9 +1431,9 @@ function renderWordDetailCards(cards, wordId) {
       <div class="wd-card-block" id="wd-card-${c.id}">
         <div class="wd-card-head">
           <span class="wd-cat-label">${CAT_FULL[c.category] || c.category}</span>
-          <span class="badge badge-${c.state}">${c.state}</span>
-          ${c.is_leech ? '<span class="badge badge-leech" title="Suspended as a leech">leech</span>' : ''}
-          ${isBuried ? '<span class="badge badge-buried">buried</span>' : ''}
+          <span class="badge badge-${c.state}">${STATE_LABEL[c.state] || c.state}</span>
+          ${c.is_leech ? '<span class="badge badge-leech" title="Suspended as a leech">Leech</span>' : ''}
+          ${isBuried ? '<span class="badge badge-buried">Buried</span>' : ''}
           <div class="wd-card-menu-wrap">
             <button class="wd-menu-btn" onclick="toggleCardMenu(${c.id}, event)">⋯</button>
             <div class="wd-card-menu" id="wd-menu-${c.id}" style="display:none">
@@ -1677,7 +1712,7 @@ function renderHanziDetail(h) {
   if (h.words?.length) {
     bodyHtml += `<div class="wd-section-head">Words containing ${h.char}</div>
       <div class="wd-section-body bw-list">` +
-      h.words.map(w => `<div class="bw-row" onclick="openWordDetail(${w.id})">
+      h.words.map(w => `<div class="bw-row" data-row role="button" tabindex="0" onclick="openWordDetail(${w.id})">
         <div class="bw-left"><span class="bw-hanzi">${w.word_zh}</span><span class="bw-pinyin">${w.pinyin||''}</span></div>
         <div class="bw-mid"><span class="bw-def">${(w.definition||'').slice(0,60)}</span></div>
       </div>`).join('') +
@@ -1755,6 +1790,11 @@ async function openStats() {
   } else {
     loader = viewLoaderShow('stats', 'Loading stats…');
   }
+  // Start the charts now: their placeholders reserve the space before the
+  // stats arrive, so nothing below them jumps later.
+  if (typeof initHomeCalendar === 'function') initHomeCalendar();
+  if (typeof initHomeEvolution === 'function') initHomeEvolution();
+  if (cachedStats) applyProgressEmptyState();
   const unstale = () => { if (statsView) statsView.classList.remove('stats-stale'); };
   try {
     const [data] = await Promise.all([

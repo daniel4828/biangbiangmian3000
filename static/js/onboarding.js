@@ -14,21 +14,21 @@ const OB_TEXT = {
   signout: "Sign out",
   step1: { title: "What do you want to learn?" },
   step2: {
-    title: "How much time do you have each day?",
+    title: "How many new words a day?",
     note: "You can change this later in Me.",
   },
   step3: {
     title: "Add your first words",
     own: "I'll add my own",
     hint: "A word to learn",
-    note: "Start with a few words. Each one becomes a card for today.",
+    note: "Each word becomes a card for today.",
   },
 };
 const OB_LANGS = [["zh", "Chinese"], ["es", "Spanish"], ["fr", "French"]];
 const OB_PER_DAY = [
-  [5, "A little - 5 new words a day"],
-  [10, "Regular - 10 new words a day"],
-  [20, "A lot - 20 new words a day"],
+  [5, "5 new words"],
+  [10, "10 new words"],
+  [20, "20 new words"],
 ];
 const OB_DEFAULT_PER_DAY = 10;
 const OB_STEPS = 3;

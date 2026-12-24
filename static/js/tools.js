@@ -179,9 +179,7 @@ function renderCostModal(data) {
     html += '</tbody></table>';
   }
 
-  // The "edit database/stats.py" hint is for the owner only; members just see the date.
-  const priceNote = _isOwnerAccount() ? ' — edit database/stats.py when providers change pricing.' : '.';
-  html += `<div class="cost-footnote">Prices as of ${data.pricing_as_of}${priceNote}</div>`;
+  html += `<div class="cost-footnote">Prices as of ${data.pricing_as_of}</div>`;
 
   document.getElementById('cost-modal-body').innerHTML = html;
 }
@@ -478,7 +476,7 @@ async function deletePromptPreset() {
     _promptEditorError('Select a saved version to delete.');
     return;
   }
-  if (!confirm('Delete this prompt version? This cannot be undone.')) return;
+  if (!await showConfirm('Delete this prompt version? This cannot be undone.')) return;
   try {
     await api('DELETE', `/api/prompt-presets/${activeId}`);
     await loadPromptEditor();
@@ -505,10 +503,10 @@ function closePromptEditor() {
 function renderStats(data) {
   // Big numbers
   document.getElementById('stat-grid').innerHTML = [
-    { num: data.streak_days,    label: 'Day Streak' },
-    { num: data.total_words,    label: 'Total Words' },
-    { num: data.reviews_today,  label: 'Reviews Today' },
-    { num: data.new_today,      label: 'New Today' },
+    { num: data.streak_days,    label: 'Day streak' },
+    { num: data.total_words,    label: 'Total words' },
+    { num: data.reviews_today,  label: 'Reviews today' },
+    { num: data.new_today,      label: 'New today' },
   ].map(s => `
     <div class="stat-card">
       <div class="stat-num">${s.num}</div>
@@ -531,11 +529,9 @@ function renderStats(data) {
   // State pills
   const sc = data.state_counts || {};
   const STATES = ['new','learning','review','relearn','suspended'];
-  const colors = { new:'var(--primary)', learning:'var(--hard)', review:'var(--good)',
-                   relearn:'var(--again)', suspended:'var(--muted)' };
   document.getElementById('state-row').innerHTML = STATES.map(s => `
     <div class="state-pill">
-      <div class="state-pill-num" style="color:${colors[s]}">${sc[s] || 0}</div>
+      <div class="state-pill-num">${sc[s] || 0}</div>
       <div class="state-pill-label">${s}</div>
     </div>`).join('');
 }
@@ -671,6 +667,7 @@ function hideInfoPop() { document.getElementById('info-pop').style.display = 'no
 document.addEventListener('click', (e) => {
   const icon = e.target.closest('.info-i');
   if (icon) {
+    e.preventDefault();  // inside a <label> row: don't toggle its checkbox
     e.stopPropagation();
     const pop = document.getElementById('info-pop');
     const same = pop.style.display === 'block' && pop.dataset.key === icon.dataset.info;
@@ -1425,7 +1422,7 @@ async function duplicatePreset() {
   if (gen !== _optGeneration) return;
   const src = allPresets.find(p => p.id === srcId);
   if (!src) return;
-  const name = (await showPrompt('Name for the copy', _copyName(src.name)))?.trim();
+  const name = (await showPrompt('Name for the copy', _copyName(src.name), 'Duplicate'))?.trim();
   if (!name || gen !== _optGeneration) return;
   let copy;
   try {
@@ -1448,7 +1445,7 @@ async function renamePreset() {
   if (!current) return;
   await _flushOptionsSave();
   if (gen !== _optGeneration) return;
-  const name = (await showPrompt('Rename preset', current.name))?.trim();
+  const name = (await showPrompt('Rename preset', current.name, 'Rename'))?.trim();
   if (!name || name === current.name || gen !== _optGeneration) return;
   try {
     await api('PUT', `/api/presets/${id}`, { name });

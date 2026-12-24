@@ -27,7 +27,21 @@ function _readHomeCache() {
   }
 }
 
-// Shows the cached list (stale) or, with no cache, the logo and a spinner where
+// First load without a cache: three deck groups in the real row structure.
+function _homeSkeletonHtml() {
+  const bar = w => `<span class="sk-line" style="width:${w}px"></span>`;
+  const pill = '<span class="cat-pill sk-pill"><span class="sk-line"></span></span>';
+  const row = `<div class="home-group"><div class="tree-row tree-parent sk-row">
+    <span class="tree-toggle"></span>
+    <span class="tree-name-wrap"><span class="tree-name">${bar(96)}</span><span class="deck-regen-btn sk-hidden"></span></span>
+    <span class="deck-counts">${bar(56)}</span>
+    <div class="cat-pills-row">${pill.repeat(3)}</div>
+  </div></div>`;
+  return `<div class="home-toolbar"><span class="deck-sort-btn deck-sort-icon sk-hidden">${uiIcon('sort', 16)}</span></div>
+    <div class="tree-card filtered-tree-card" aria-busy="true"><span class="shell-sr" role="status">Loading decks…</span>${row.repeat(3)}</div>`;
+}
+
+// Shows the cached list (stale) or, with no cache, the logo and a skeleton where
 // the list will be. Returns true when the decks view is on screen.
 function showHomeFromCache() {
   const view = document.getElementById('view-decks');
@@ -48,7 +62,7 @@ function showHomeFromCache() {
       return false;
     }
   } else {
-    view.innerHTML = _homeBrandHtml() + '<div class="home-pending"><div class="spinner"></div></div>';
+    view.innerHTML = _homeBrandHtml() + _homeSkeletonHtml();
   }
   view.classList.add('home-stale');
   showView('decks');
@@ -414,18 +428,18 @@ function buildCategoryButtons(deck) {
 // left menu — always visible on wide screens, a drawer on phones (☰ or swipe
 // from the left edge to the right; swipe left or tap outside to close).
 const _SIDE_MENU_ITEMS = `
-<button class="nav-btn" onclick="openAddWordModal()" title="Add a new word (⌘A)">＋ Add Word</button>
-      <a class="nav-btn" href="/dict" title="Dictionary lookup">Dictionary</a>
-      <button class="nav-btn" onclick="openAsk()" title="Dictionary chat">Ask</button>
-      <button class="nav-btn" onclick="openRandomWords()" title="10 random words for today">Random</button>
-      <button class="nav-btn" onclick="openBrowse()" title="Shortcut: B">Browse Cards</button>
-      <button class="nav-btn" onclick="openStats()">Stats</button>
-      <button class="nav-btn" onclick="openArchive()" title="Every generated story and every study session">Archive</button>
-      <button class="nav-btn" onclick="openSettings()" title="Customize shortcuts">Settings</button>
-      <button class="nav-btn" onclick="openCostModal()">API Costs</button>
-      <button class="nav-btn" onclick="openImportModal()" title="Shortcut: Command+I">Import</button>
-      <button class="nav-btn" onclick="openQuickAddCard()" title="Shortcut: A">Add Card</button>
-      <button class="nav-btn" onclick="createDeck()">New Deck</button>
+<button class="nav-btn" onclick="openAddWordModal()" title="⌘A">＋ Add word</button>
+      <a class="nav-btn" href="/dict">Dictionary</a>
+      <button class="nav-btn" data-view="ask" onclick="openAsk()">Ask</button>
+      <button class="nav-btn" onclick="openRandomWords()">Random words</button>
+      <button class="nav-btn" data-view="browse" onclick="openBrowse()" title="Shortcut: B">Browse cards</button>
+      <button class="nav-btn" data-view="stats" onclick="openStats()">Stats</button>
+      <button class="nav-btn" data-view="archive" onclick="openArchive()">Archive</button>
+      <button class="nav-btn" data-view="settings" onclick="openSettings()">Settings</button>
+      <button class="nav-btn" onclick="openCostModal()">API costs</button>
+      <button class="nav-btn" onclick="openImportModal()" title="Shortcut: ⌘I">Import</button>
+      <button class="nav-btn" onclick="openQuickAddCard()" title="Shortcut: A">Add card</button>
+      <button class="nav-btn" onclick="createDeck()">New deck</button>
       <button class="nav-btn" onclick="openTrash()">Trash</button>`;
 
 // T42: Account and Sign out exist in multi-user mode only. window.BBM_ACCOUNT
@@ -433,7 +447,7 @@ const _SIDE_MENU_ITEMS = `
 function _sideMenuItems() {
   if (!window.BBM_ACCOUNT) return _SIDE_MENU_ITEMS;
   const usage = window.BBM_ACCOUNT.is_admin ? `
-      <button class="nav-btn" onclick="openSettings(); openSettingsPage('usage')">AI Usage</button>` : '';
+      <button class="nav-btn" onclick="openSettings(); openSettingsPage('usage')">AI usage</button>` : '';
   return _SIDE_MENU_ITEMS + usage + `
       <button class="nav-btn" onclick="openSettings(); openSettingsPage('account')">Account</button>
       <button class="nav-btn" onclick="logout()">Sign out</button>`;
@@ -451,6 +465,7 @@ function _ensureSideMenu() {
   backdrop.onclick = closeSideMenu;
   document.body.append(nav, backdrop);
   document.body.classList.add('has-side-menu');
+  if (typeof shellSyncMenu === 'function') shellSyncMenu();
   try {
     if (localStorage.getItem('sideMenuCollapsed') === '1') document.body.classList.add('side-menu-collapsed');
   } catch {}
@@ -661,6 +676,13 @@ function _homeBrandHtml() {
   return `<div class="home-brand" aria-hidden="true"><img src="/static/logo.svg" alt="" width="72" height="72"><span>biangbiangmian3000</span></div>`;
 }
 
+// Click on a deck row does what its name does; the row's own controls don't.
+function _rowClick(event, fn) {
+  if (event.target.closest('button, a, input, .tree-toggle, .cat-pills-row, .deck-menu-wrap')) return;
+  if (document.getElementById('deck-menu')) return;  // this click only closes the open menu
+  fn();
+}
+
 function renderDecks(decks) {
   _ensureSideMenu();
   if (typeof shellUpdateDueBadge === 'function') shellUpdateDueBadge(decks);
@@ -680,7 +702,7 @@ function renderDecks(decks) {
       const total = (c.new || 0) + (c.learning || 0) + (c.review || 0);
       filteredHtml += `
         <div class="home-group">
-        <div class="filtered-row unfinished-entry" onclick="openUnfinishedModal()">
+        <div class="filtered-row unfinished-entry" data-row role="button" tabindex="0" onclick="openUnfinishedModal()">
           <span class="filtered-name">${vd.name}</span>
           <span class="filtered-count">${total}</span>
         </div>
@@ -757,8 +779,11 @@ function toggleHomeLang(lang) {
   localStorage.setItem('homeLangExpanded', JSON.stringify([...s]));
   const scrollEl = document.querySelector('main');
   const y = scrollEl ? scrollEl.scrollTop : 0;
+  const hadFocus = document.activeElement?.classList?.contains('tree-toggle');
   renderDecks(_homeDecks || _cachedDecks);
   if (scrollEl) scrollEl.scrollTop = y;
+  // The re-render replaced the toggle: keep keyboard focus on it.
+  if (hadFocus) document.querySelector(`.home-lang-row[data-lang="${lang}"] .tree-toggle`)?.focus({ preventScroll: true });
 }
 
 // Language deck = what the 'All' row used to be under that language's tab.
@@ -829,9 +854,9 @@ function _homeLanguageRows(allDeck, regularDecks) {
   if (groups.length !== 1) {
     html += `
       <div class="home-group home-group-all">
-      <div class="tree-row tree-parent">
+      <div class="tree-row tree-parent" data-row tabindex="0" aria-label="All" onclick="_rowClick(event, () => ${allClick})">
         <span class="tree-name-wrap">
-          <span class="tree-name" onclick="${allClick}" style="cursor:pointer" title="Every due card of every language, one story">All</span>
+          <span class="tree-name" title="Every due card of every language, one story">All</span>
           ${!_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();${multi ? `regenerateStoryMulti(${allDeck.id})` : `regenerateStoryLang('${groups[0]?.lang || 'zh'}')`}" title="Regenerate story" aria-label="Regenerate story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
         </span>
         <span class="deck-counts"><span class="n-new">${allCounts.new}</span>${lrnHtml(allCounts)}<span class="n-rev">${allCounts.review}</span></span>
@@ -857,10 +882,10 @@ function _homeLanguageRows(allDeck, regularDecks) {
     const open = expanded.has(g.lang);
     const label = _HOME_LANG_LABELS[g.lang] || _LANG_TAB_LABELS[g.lang] || g.lang;
     let groupHtml = `
-      <div class="tree-row tree-parent home-lang-row" data-lang="${g.lang}">
-        <span class="tree-toggle" onclick="toggleHomeLang('${g.lang}')">${uiIcon(open ? 'chevron-down' : 'chevron-right', 14)}</span>
+      <div class="tree-row tree-parent home-lang-row" data-lang="${g.lang}" data-row tabindex="0" aria-label="${label}" onclick="_rowClick(event, () => startReviewLang('${g.lang}'))">
+        <span class="tree-toggle" data-row role="button" tabindex="0" aria-expanded="${open}" aria-label="Decks" onclick="toggleHomeLang('${g.lang}')">${uiIcon(open ? 'chevron-down' : 'chevron-right', 14)}</span>
         <span class="tree-name-wrap">
-          <span class="tree-name" onclick="startReviewLang('${g.lang}')" style="cursor:pointer;font-weight:600">${label}</span>
+          <span class="tree-name" style="font-weight:600">${label}</span>
           ${!_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryLang('${g.lang}')" title="Regenerate ${label} story" aria-label="Regenerate ${label} story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
         </span>
         <span class="deck-counts"><span class="n-new">${c.new}</span>${lrnHtml(c)}<span class="n-rev">${c.review}</span></span>
@@ -928,10 +953,10 @@ function renderDeckRows(decks, depth, sortMode) {
       ? `<span class="deck-rr-badge" title="${_rrTooltip(rrData)}">${_formatRR(rrData.overall)}</span>`
       : '';
     const row = `
-      <div class="tree-row tree-parent" style="padding-left:${16 + indent}px">
-        <span class="tree-toggle" onclick="toggleDeck(${deck.id})">${toggleIcon}</span>
+      <div class="tree-row tree-parent" style="padding-left:${16 + indent}px" data-row tabindex="0" aria-label="${String(deck.name).replace(/"/g, '&quot;')}" onclick="_rowClick(event, () => startReviewMixedSingle(${deck.id},'${safeName}',${!!deck.no_story}))">
+        <span class="tree-toggle"${toggleIcon ? ' data-row role="button" tabindex="0" aria-label="Show or hide decks"' : ''} onclick="toggleDeck(${deck.id})">${toggleIcon}</span>
         <span class="tree-name-wrap">
-          <span class="tree-name" onclick="startReviewMixedSingle(${deck.id},'${safeName}',${!!deck.no_story})" style="cursor:pointer">${deck.name}</span>
+          <span class="tree-name">${deck.name}</span>
           ${deck.lang === 'fr' ? `<span class="deck-lang-chip" title="French deck">FR</span>` : ''}
           ${!deck.no_story && !_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryFromList(${deck.id})" title="Regenerate story" aria-label="Regenerate story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
         </span>
@@ -1072,9 +1097,9 @@ async function renameDeck(id, currentName) {
 }
 
 async function createDeck() {
-  const path = await showPrompt('New deck path (use :: to nest, e.g. Daily::03-19)');
+  const path = await showPrompt('New deck (use :: to nest)', '', 'Continue');
   if (!path || !path.trim()) return;
-  let lang = await showPrompt('Language: zh (Chinese), es (Spanish) or fr (French)', activeLang());
+  let lang = await showPrompt('Language: zh (Chinese), es (Spanish) or fr (French)', activeLang(), 'Create deck');
   if (lang === null) return; // user cancelled
   lang = lang.trim().toLowerCase() || 'zh';
   if (!['zh', 'es', 'fr'].includes(lang)) {
@@ -1091,7 +1116,7 @@ async function createDeck() {
 
 async function openQuickAddCard() {
   const defaultDeck = (document.getElementById('import-deck-path')?.value || '').trim();
-  const deckPath = await showPrompt('Deck path for new card (use :: to nest)', defaultDeck);
+  const deckPath = await showPrompt('Deck path for new card (use :: to nest)', defaultDeck, 'Continue');
   if (!deckPath || !deckPath.trim()) return;
 
   const yamlTemplate = [
