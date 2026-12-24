@@ -69,6 +69,13 @@ FSRS 用毕业评分播种初始 stability/difficulty：默认权重下 **Good �
 - 客户端每次评分带 `op_id`；网络重试同一个 op_id 只评一次（响应里 `replayed: true`）。`card_version`（`state/due/step_index/repetitions/lapses/last_review` 的指纹，每张复习卡的 `version`）不符 → 409 `stale_card` 并返回当前卡（两个标签页同时复习同一张卡）。
 - 撤销记录存在 `review_operations.undo_json`（评分前整张卡的相关列含 `learning_again_count`、难词标记、`next_note`，日志 ID，变位撤销记录，被推开/埋藏的兄弟卡的原 `due`/`buried_until`），重启不丢；`client_session` 限定到浏览器标签页；每个库只留最新 200 条。该卡之后又被评分过则拒绝撤销（409 `card_changed`）。表在各账号自己的库里，不含账号列；表是纯新增，旧代码可直接运行。
 
+### 预备 Good 的下一张卡（#1940）
+- 显示一张卡时，前端在后台请求 `GET /api/review/peek`：服务器在一个**一定会回滚**的事务里真的走一遍评分（`_review_writes` + `_advance`），内存队列用 `QueueManager.snapshot()` 的副本，所以什么都不保存、不启动后台任务。它复用真实评分的代码，不要另写一套「猜下一张」的逻辑。
+- 按 Good 且预备结果可用时：立刻 `loadCard(下一张)`，评分作为 `_bgRating` 在后台提交。其他按钮、预备结果没到、下一张是同一张卡或**同词兄弟卡**（会被这次评分改动，`version` 不可靠）→ 走原来的路径。
+- 服务器真正给出的下一张可能不同（例如期间有学习卡到期）：继续显示已经显示的那张，只更新计数。后端接受任意顺序的评分，另一张随后就到。
+- 保存失败：断网 → 保留任务，用同一个 `op_id` 自动重试，下一次评分、撤销、换句子都要等它；其他错误或 409 → 提示「没有保存」，那张卡仍在队列里，会再出现。
+- 评分在途时 `window._ratingBarrier` 有值，`shared.js` 的 `api()` 会先等它（最多 5 秒），这样首页计数等请求看到的是已保存的状态。
+
 ---
 
 ## 队列设计

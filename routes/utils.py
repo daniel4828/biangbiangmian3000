@@ -34,6 +34,9 @@ class _AccountQueueManager:
     def __init__(self) -> None:
         self._managers = account_context.AccountScoped(QueueManager)
 
+    def snapshot(self):
+        return self._managers.get().snapshot()
+
     def get_next(self, key, build_fn, today, now):
         return self._managers.get().get_next(key, build_fn, today, now)
 
