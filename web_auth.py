@@ -5,7 +5,8 @@ visible to endpoints) that
 
   - resolves the opaque session cookie `bbm_session` (or, as a script fallback,
     HTTP Basic credentials) to an account; /mcp accepts only an OAuth bearer
-    token (#1864, oauth.py),
+    token (#1864, oauth.py); the language-error ingest path also accepts its
+    own write-only bearer token (#1935),
   - refuses unauthenticated requests (401 JSON for /api/*, 303 /login for pages),
   - applies a same-origin check to state-changing requests that rely on the
     cookie (CSRF),
@@ -31,6 +32,7 @@ from starlette.responses import JSONResponse, RedirectResponse
 
 import account_context
 import auth
+import language_errors
 import oauth
 from auth import AuthError
 
@@ -294,6 +296,20 @@ class WebAuthMiddleware:
                 return
             await self._serve(scope, receive, send, account, None)
             return
+
+        # Language-error ingest (#1935): a write-only token that acts as the
+        # owner on this one path. Without a bearer token: the normal flow.
+        if path == language_errors.INGEST_PATH:
+            bearer = _bearer_token(headers)
+            if bearer:
+                account = None
+                if await run_in_threadpool(language_errors.token_valid, bearer):
+                    account = await run_in_threadpool(language_errors.owner_account)
+                if account is None:
+                    await _json(401, "unauthorized", "Unauthorized")(scope, receive, send)
+                    return
+                await self._serve(scope, receive, send, account, None)
+                return
 
         request = Request(scope)
         account = None

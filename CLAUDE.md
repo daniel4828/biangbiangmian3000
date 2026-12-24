@@ -36,6 +36,7 @@ Plan: `~/Documents/app-standards/android.md`.
 | `docs/architecture/api.md` | 全部 API 接口清单 | 加/改接口（改完同步更新它） |
 | `docs/architecture/mcp.md` | MCP 服务器 `/mcp` 与 OAuth：在 Claude / ChatGPT 聊天里学卡片（#1864） | 动 `routes/mcp.py`、`oauth.py`、`routes/oauth.py` |
 | `docs/architecture/android.md` | Android 外壳应用（WebView）：结构、行为与原因、提醒轮询、构建与签名（#1917） | 动 `android/`、`/api/review/due-status` |
+| `docs/architecture/language-errors.md` | 语言错误收集与每日分析（只限 owner，只写令牌，#1935） | 动 `language_errors.py`、`routes/language_errors.py`、ingest 令牌 |
 
 其他已有设计文档：`docs/multilang.md`、`docs/yaml-format.md`。
 

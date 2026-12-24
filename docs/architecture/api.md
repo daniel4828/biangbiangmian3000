@@ -124,6 +124,12 @@ DELETE /api/prompt-presets/{id}                      → 删除该版本
 GET  /api/costs                                      → 成本历史（动作分组；balances 列出各提供商余额，#580；Again 单句重生成有正式标签且相邻同标签 30 分钟内合并，#578）
 GET  /api/costs/call/{id}                            → {prompt, response}（完整提示词含 [system] 段 + AI 回答，各截断 3 万字符，#579）
 
+# 语言错误（#1935，全部仅 owner；详见 language-errors.md）
+GET  /api/language-errors[?lang=zh]                  → {connected, count, last_received_at, running, last_error, report: null | {analyzed_at, errors_analyzed, summary, top_errors:[{title,explanation,count,examples}], words:[{word,pinyin,meaning,reason,word_id|null}]}}；时间为 UTC ISO（带 Z）；未知语言 400
+POST /api/language-errors/analyze                    → body {lang} → 202 {started:true}（后台运行）；未知语言/没有错误 400；正在运行 409
+POST /api/language-errors/token                      → {token, ingest_url}（旧令牌立即作废）
+POST /api/language-errors/ingest                     → body {errors:[{id,lang,occurred_at,wrong,correct,pinyin,explanation,message}]}（最多 500，超出 422）→ {received, added, skipped}；也接受 Authorization: Bearer <令牌>（仅此路径），错误令牌 401
+
 # 其他
 POST /api/import                                     → 触发 YAML 导入（Access class: owner）
 GET  /add[?word=生态&day=today|tomorrow|list&lang=zh|fr] → 独立加词页（#668，可收藏/存主屏；不加载 app.js）；带 word 参数时打开即自动提交（#686，供 iOS 快捷指令用），提交后从地址栏抹掉该参数以免刷新重复扣费；lang（#726）每种语言一个快捷指令

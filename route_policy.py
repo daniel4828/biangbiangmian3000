@@ -99,6 +99,12 @@ POLICY: dict[str, str] = {
     # --- routes/onboarding.py (T62): non-owner accounts only get "needed": true ------
     "/api/onboarding": MEMBER,
 
+    # --- routes/language_errors.py (#1935): the owner's own mistakes ----------
+    "/api/language-errors": OWNER,
+    "/api/language-errors/analyze": OWNER,
+    "/api/language-errors/token": OWNER,
+    "/api/language-errors/ingest": OWNER,   # also the write-only token (web_auth)
+
     # --- routes/sync.py (only registered with LOCAL_MODE / OFFLINE_MODE) ------
     "/api/sync/start": OWNER,
     "/api/sync/progress": OWNER,
