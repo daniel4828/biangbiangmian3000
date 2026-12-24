@@ -95,6 +95,7 @@ POST /api/story/{deck_id}/{category}/cancel          → 中止正在跑的生�
 GET  /api/tts-file ；POST /api/preload-session/{deck_id}/{category}
 GET  /api/tts-progress/{deck_id}/{category} ；GET /api/story-progress/{deck_id}/{category}
 POST /api/story-sentence/{id}/star                   → 给句子加星/取消，body {starred: bool}（#692）；句子不存在 404
+POST /api/story-sentence/{id}/translation            → 补译缺失的德语翻译并写库（#1939）；已有则直接返回；句子不存在 404，翻译失败 502
 GET  /api/stories[?lang=&limit=]                     → 所有生成过的故事，倒序（#1023）；不含句子；排除 category='again'
 GET  /api/stories/{id}                               → 单篇故事 + 全部句子；不存在 404
 GET  /api/sessions[?lang=&limit=]                    → 学习会话（#1023）：从 review_log 按 30 分钟停顿切分，不建表

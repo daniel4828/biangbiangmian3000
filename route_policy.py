@@ -243,6 +243,7 @@ POLICY: dict[str, str] = {
     "/api/starred-sentences": MEMBER,
     "/api/story-sentence/{sentence_id}/flag": MEMBER,
     "/api/flagged-sentences": MEMBER,
+    "/api/story-sentence/{sentence_id}/translation": MEMBER,
     "/api/story-prompt/{story_id}": MEMBER,
     "/api/prompt-template/{mode}": MEMBER,   # stored in the account's own database
     "/api/prompt-presets/{mode}": MEMBER,

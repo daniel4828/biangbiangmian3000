@@ -86,3 +86,8 @@
 - 没有句子的卡（还没生成故事，正面只显示单词）不显示该按钮
 
 ---
+
+## 句子没有德语翻译（#1939）
+
+现象：`sentence_de` 为空，或其实是中文原句（只改了标点）。原因：谷歌有时原样退回，而 `translate_batch` 失败时的约定是退回原文。
+处理：① 生成时 `translator.translate_sentences` 识别并补译（google-json 单句，再走 AI），仍失败存 ""；② 读取时把回声翻译当空（`database/stories.py`）；③ 卡片出现时 `POST /api/story-sentence/{id}/translation` 补译并写回。

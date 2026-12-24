@@ -645,6 +645,101 @@ def translate_batch(texts: list[str], target: str = "en", source: str = "zh-CN",
     return out
 
 
+# Share of CJK characters above which a non-Chinese "translation" of a Chinese
+# sentence is really the input handed back.
+_ECHO_MIN_CJK = 0.3
+# Single-sentence google-json repairs per call; the rest goes to the AI.
+_REPAIR_MAX_SINGLE = 15
+
+
+def looks_untranslated(original: str, translated: str | None,
+                       source: str, target: str) -> bool:
+    """True when `translated` is not a translation of `original`: empty, or the
+    input handed back (possibly with changed punctuation)."""
+    if not (original or "").strip():
+        return False
+    if not (translated or "").strip():
+        return True
+    if source.startswith("zh") and not target.startswith("zh"):
+        import zh_annotate  # lazy: zh_annotate imports this module
+
+        return zh_annotate.cjk_ratio(translated) >= _ECHO_MIN_CJK
+
+    def _bare(s: str) -> str:
+        return re.sub(r"[\W_]+", "", s.casefold())
+
+    # Short texts ("Madrid.") may legitimately be identical in both languages.
+    return len(original.split()) >= 3 and _bare(original) == _bare(translated)
+
+
+def _repair_untranslated(texts: list[str], source: str, target: str) -> dict[int, str]:
+    """Second try for sentences the batch did not translate. Returns
+    {index into texts: translation}, only for the ones that really worked."""
+    fixed: dict[int, str] = {}
+
+    # a) one sentence per request on the google-json door
+    misses = 0
+    for i, text in enumerate(texts[:_REPAIR_MAX_SINGLE]):
+        if misses >= _ITEM_FALLBACK_MAX_MISSES or _cooldown_left("google-json")[0]:
+            break
+        try:
+            out = _google_json(text, source, target)
+        except Exception as e:
+            _cool_down_if_throttled("google-json", e)
+            misses += 1
+            continue
+        if looks_untranslated(text, out, source, target):
+            misses += 1
+            continue
+        misses = 0
+        fixed[i] = out.strip()
+
+    # b) the app's AI account for whatever is left
+    left = [i for i in range(len(texts)) if i not in fixed]
+    if left:
+        try:
+            try:
+                from routes.utils import ai_disabled
+                disabled = ai_disabled()
+            except ImportError:
+                disabled = False
+            if not disabled:
+                import ai
+
+                src = _LANG_NAMES.get(source, source)
+                tgt = _LANG_NAMES.get(target, target)
+                for offset in range(0, len(left), _DEEPSEEK_LINES_PER_CALL):
+                    batch = left[offset:offset + _DEEPSEEK_LINES_PER_CALL]
+                    got = _deepseek_numbered(
+                        ai, [texts[i].replace("\n", " ") for i in batch], src, tgt)
+                    for j, i in enumerate(batch):
+                        if j in got and not looks_untranslated(texts[i], got[j], source, target):
+                            fixed[i] = got[j]
+        except Exception as e:
+            # A missing translation must never sink the whole story.
+            logger.warning("translator: AI repair of %d sentences failed (%s)",
+                           len(left), type(e).__name__)
+
+    if len(fixed) < len(texts):
+        logger.warning("translator: %d sentences remain untranslated", len(texts) - len(fixed))
+    return fixed
+
+
+def translate_sentences(texts: list[str], target: str = "de", source: str = "zh-CN",
+                        on_progress=None) -> list[str]:
+    """translate_batch for sentences that are shown to the user: untranslated
+    results are repaired, and what still fails is "" — never the original."""
+    results = translate_batch(texts, target=target, source=source, on_progress=on_progress)
+    out = list(results)
+    bad = [i for i, (orig, res) in enumerate(zip(texts, out))
+           if looks_untranslated(orig, res, source, target)]
+    if bad:
+        fixed = _repair_untranslated([texts[i] for i in bad], source, target)
+        for j, i in enumerate(bad):
+            out[i] = fixed.get(j, "")
+    return [res if orig.strip() else "" for orig, res in zip(texts, out)]
+
+
 def selftest(text: str = "你好，世界。", source: str = "zh-CN",
              target: str = "de") -> list[dict]:
     """Ask every transport the same tiny question and report what each said.

@@ -155,16 +155,18 @@ def test_fill_translations_multi_groups_by_sentence_language(monkeypatch):
     import translator
     seen = []
 
+    german = {"你好": "Hallo", "Hola": "Grüß dich", "再见": "Tschüss"}
+
     def fake_batch(texts, target="de", source="auto", on_progress=None):
         seen.append((source, list(texts)))
-        return [f"de:{t}" for t in texts]
+        return [german[t] for t in texts]
 
     monkeypatch.setattr(translator, "translate_batch", fake_batch)
     sentences = [{"sentence_zh": "你好", "lang": "zh"},
                  {"sentence_zh": "Hola", "lang": "es"},
                  {"sentence_zh": "再见", "lang": "zh"}]
     ai._fill_translations(sentences, lang="multi")
-    assert [s["sentence_de"] for s in sentences] == ["de:你好", "de:Hola", "de:再见"]
+    assert [s["sentence_de"] for s in sentences] == ["Hallo", "Grüß dich", "Tschüss"]
     assert {src for src, _ in seen} == {"zh-CN", "es"}
 
 
