@@ -60,6 +60,8 @@ GET/PUT /api/decks/{id}/preset                       → 预设（yùshè - pres
 GET/POST /api/presets ；PUT/DELETE /api/presets/{id}
                                                     → #1885/#1900：GET 每项带 deck_count、bindings[{lang,category}]、lang_defaults[语言代码]；POST ?name=&clone_from_id= 完整复制（含类别覆盖，来源不存在 404）；POST 与 PUT 改名：空名 400，重名 409；DELETE ?replacement_id=：预设不存在 404；最后一个预设、仍在使用（牌组/默认/语言默认）却没给替代、替代不存在或等于自身 409；类别绑定直接删除
 POST   /api/presets/apply                            → #1924：body {preset_ids:[int], fields:{…}}，只把给出的字段写进这些预设（一个事务），并清掉这些字段的类别覆盖；返回 {ok, count}；空列表/未知字段/name/非法 queue_mix 400，任一预设不存在 404（什么都不写）
+GET    /api/new-limits?deck_id=|lang=               → #1942：每日新卡表格 {scope, lang, rows:[{category, preset, preset_name, deck, today, effective}]}；没设的值是 null；deck_id 和 lang 必须恰好给一个
+PUT    /api/new-limits                              → #1942：body {deck_id|lang, category, scope:"preset"|"deck"|"today", value:0–9999|null}；null 清除（preset 不行）；返回同 GET
 GET    /api/langs                                    → 当前使用的语言列表
 GET    /api/mode                                     → {offline, local, hard_offline}（#612/#625；offline 是实时值，本地模式下每 60 秒轮询）
 GET    /api/tasks                                    → 当前正在跑的后台任务（#821）：{tasks[{id,kind,icon,label,detail,percent,started_at}], count}
@@ -78,6 +80,7 @@ GET  /api/today-mixed/{deck_id}                      → 混合复习模式
 GET  /api/today-unfinished ；/api/today-unfinished-decks
 POST /api/review                                     → {card_id, rating, user_response?, op_id?, card_version?, client_session?} → {next_card, counts, transition, conj, conj_error?, replayed?}
    一次评分的所有写入是一个事务（#1748）。op_id（8–64 位 `A-Za-z0-9_-`，客户端生成）：同一个 op_id 再次提交不会重复评分，返回保存的结果并带 `"replayed": true`（next_card/counts 按当前状态重新计算）；同一个 op_id 但卡片/评分不同 → 409 `op_id_conflict`；该评分已被撤销 → 409 `op_undone`（不写入）。card_version（服务端随每张复习卡返回的 `version`）：与当前卡不符 → 409 `{"detail": "stale_card", "card": <当前卡>}`；不带则不检查（脚本、离线同步）。client_session：浏览器标签页 ID，限定撤销范围。op_id/client_session 格式错 → 400；卡片不存在 → 404。
+GET  /api/review/peek?card_id=&rating=3&card_version= → {next_card, counts, transition}；与 /api/review 相同的会话参数，只预览、不保存任何东西（事务回滚，#1940）；版本不符 → 409 `stale_card`
 POST /api/review/undo[?client_session=]              → {card, counts, stack_size}；撤销该 client_session（不带则整个账号）最新一条未撤销的评分，持久化在 `review_operations`，重启后仍有效，可连续撤销；无可撤销 → 404 `Nothing to undo`；该卡之后又被评分过或被其他操作改过（挂起、重置）→ 409 `card_changed`，该操作随即关闭但不回退（`undo_outcome='skipped'`，其评分仍有效），下一次撤销继续往更早的走；变位模式之后被别的标签页又评过则只回退卡片、不动该模式的状态；卡片已被删除 → 409 `card_deleted`（该操作随即关闭）。stack_size = 该范围内剩余可撤销条数
 POST /api/review/requeue
 POST /api/cards/{card_id}/bury | unbury | leech

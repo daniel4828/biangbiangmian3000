@@ -8,6 +8,12 @@ async function api(method, path, body) {
     opts.headers = { 'Content-Type': 'application/json' };
     opts.body = JSON.stringify(body);
   }
+  // #1940: a rating may still be on its way to the server (the next card is shown
+  // already). Home counts, suspend etc. must see it saved, so wait for it (capped).
+  // Without a rating in flight there is no await at all.
+  if (typeof window !== 'undefined' && window._ratingBarrier) {
+    await Promise.race([window._ratingBarrier, new Promise(r => setTimeout(r, 5000))]);
+  }
   const r = await fetch(path, opts);
   // Session cookie expired or was cleared (#666): send the user to the login
   // form instead of letting every view fail with an unexplained error.

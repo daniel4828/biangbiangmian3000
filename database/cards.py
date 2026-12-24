@@ -7,6 +7,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from functools import cached_property
 from languages import DEFAULT_LANG
 from .core import get_db, anki_today, get_day_cutoff_hour
+from .new_limits import (NewCardGates, cap_new_cards_by_gates, clamp_new_by_gates,
+                         effective_new_limits, load_new_limits)
 from .presets import get_preset_for_deck, effective_preset_id_sql, get_bound_new_per_day, get_lang_new_per_day
 from .decks import get_deck, get_locked_deck_ids
 from .entries import surface_forms
@@ -792,8 +794,11 @@ def lang_new_remaining(category: str, langs=None, conn=None) -> dict[str, int]:
             bound = [lg for lg in bound if lg in wanted]
         today = anki_today().isoformat()
         result: dict[str, int] = {}
+        own_limits = load_new_limits(conn) if bound else {}
         for lg in bound:
-            limit = get_lang_new_per_day(lg, category)
+            limit = own_limits.get((f"lang:{lg}", category))  # #1942
+            if limit is None:
+                limit = get_lang_new_per_day(lg, category)
             if limit is None:
                 continue
             ids = [r["id"] for r in conn.execute(
@@ -1638,6 +1643,8 @@ def _get_presets_bulk(deck_ids: list[int], category: str | None = None) -> dict[
                                  if k not in ("id", "preset_id", "category") and v is not None}
                 for r in override_rows
             }
+    # #1942: a deck's own number wins over the preset's.
+    own_limits = effective_new_limits(conn, deck_ids, category) if category else {}
     conn.close()
 
     result: dict[int, dict] = {}
@@ -1652,6 +1659,8 @@ def _get_presets_bulk(deck_ids: list[int], category: str | None = None) -> dict[
             d["bury_quick_mode"] = row["deck_bury_quick_mode"]
         # Applied last: the category override wins over the deck-level values.
         d.update(overrides.get(row["preset_id"], {}))
+        if row["deck_id"] in own_limits:
+            d["new_per_day"] = own_limits[row["deck_id"]]
         result[row["deck_id"]] = d
     return result
 
@@ -2270,6 +2279,10 @@ class _DueBatch:
                 or get_preset_for_deck(deck_id, category))
 
     @cached_property
+    def new_gates(self) -> NewCardGates:
+        return NewCardGates()
+
+    @cached_property
     def lang_rem(self) -> dict:
         return {cat: lang_new_remaining(cat) for cat in self.cats}
 
@@ -2365,6 +2378,13 @@ def _any_cat_selection(root_deck_id: int, leaf_pairs: list,
     # Language-wide total cap per category (#1599)
     langs_of = batch.langs_of
     all_cards = reorder_new_cards(all_cards, langs_of, batch.order_overrides)  # #1713, before the caps
+    # The numbers parent decks set for themselves (#1942)
+    for cat in {cat for _, cat in leaf_pairs}:
+        gates = batch.new_gates.gates(root_deck_id, [d for d, c in leaf_pairs if c == cat], cat)
+        if gates:
+            kept = {c["id"] for c in cap_new_cards_by_gates(
+                [c for c in all_cards if c["category"] == cat], gates)}
+            all_cards = [c for c in all_cards if c["category"] != cat or c["id"] in kept]
     for cat in {cat for _, cat in leaf_pairs}:
         lang_rem = batch.lang_rem.get(cat)
         if not lang_rem:
@@ -2610,6 +2630,17 @@ def _apply_root_new_cap(root_deck_id, deck_ids, category, per_deck, current_new,
     return other + auto_new + min(max(0, root_part - auto_new), root_new_remaining)
 
 
+def _gate_counts(per_deck: dict, root_deck_id, category: str,
+                 gates: NewCardGates | None = None) -> dict:
+    """per_deck ({deck_id: counts}) with `new` limited by the parent decks' own
+    numbers (#1942)."""
+    active = (gates or NewCardGates()).gates(root_deck_id, list(per_deck), category)
+    if not active:
+        return per_deck
+    new = clamp_new_by_gates({d: c.get("new", 0) for d, c in per_deck.items()}, active)
+    return {d: {**c, "new": new[d]} for d, c in per_deck.items()}
+
+
 def count_due_by_category(root_deck_id: int, lang: str | None = None) -> dict:
     """Per-category {new, learning, review} counts for mixed review display."""
     leaf_pairs = _leaf_decks_with_category(root_deck_id, lang=lang)
@@ -2619,8 +2650,10 @@ def count_due_by_category(root_deck_id: int, lang: str | None = None) -> dict:
 
     result: dict[str, dict[str, int]] = {}
     per_deck_by_cat: dict[str, dict] = {}
+    gates = NewCardGates()
     for category, cat_deck_ids in ids_by_category.items():
-        per_deck = _count_due_bulk(cat_deck_ids, category)
+        per_deck = _gate_counts(_count_due_bulk(cat_deck_ids, category),
+                                root_deck_id, category, gates)
         per_deck_by_cat[category] = per_deck
         agg = {"new": 0, "learning": 0, "review": 0, "learning_soon": 0}
         soon_pairs = []
@@ -2690,6 +2723,9 @@ def get_due_cards_multi(deck_ids: list[int], category: str, *, root_deck_id: int
         langs_of = deck_langs(deck_ids)
         # Across leaves, before any cap (#1713): leaves were only sorted inside.
         new_cards = reorder_new_cards(new_cards, langs_of)
+        # The numbers parent decks set for themselves (#1942)
+        new_cards = cap_new_cards_by_gates(
+            new_cards, NewCardGates().gates(root_deck_id, deck_ids, category))
         lang_rem = lang_new_remaining(category, set(langs_of.values()))
         new_cards = cap_new_cards_by_lang(new_cards, lang_rem, langs_of)
 
@@ -2739,7 +2775,7 @@ def get_due_cards_multi(deck_ids: list[int], category: str, *, root_deck_id: int
 def count_due_multi(deck_ids: list[int], category: str, *, root_deck_id: int | None = None) -> dict:
     """Aggregate due counts across multiple decks."""
     total = {"new": 0, "learning": 0, "review": 0, "learning_soon": 0}
-    per_deck = _count_due_bulk(deck_ids, category)
+    per_deck = _gate_counts(_count_due_bulk(deck_ids, category), root_deck_id, category)
     soon_pairs = []
     for deck_id in deck_ids:
         c = per_deck.get(deck_id, {})
@@ -3299,6 +3335,10 @@ def count_due_all_decks() -> dict:
            WHERE d.deleted_at IS NULL""",
     ).fetchall()
 
+    own_limits = {(d, cat): n for cat in _CATEGORY_ENABLED_COLUMN
+                  for d, n in effective_new_limits(
+                      conn, [r["deck_id"] for r in limit_rows if r["category"] == cat], cat).items()}
+
     # 5. Suspension flags: all cards suspended per (deck_id, category)?
     susp_rows = conn.execute(
         """SELECT c.deck_id, c.category,
@@ -3357,6 +3397,7 @@ def count_due_all_decks() -> dict:
     new_limits: dict[tuple, int] = {
         (r["deck_id"], r["category"]): r["new_per_day"] for r in limit_rows
     }
+    new_limits.update(own_limits)  # #1942
 
     auto_new_counts = daily_target_new_counts()
 

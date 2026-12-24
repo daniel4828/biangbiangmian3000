@@ -1138,6 +1138,108 @@ function _orderOptionTiles(lang) {
     cat => document.getElementById(`opt-${cat}-enabled`)?.closest('.cat-tile'));
 }
 
+// ── New cards per day (#1942) ───────────────────────────────────────────────
+// Rows = categories, columns = scopes: All decks (the preset), This deck, Today
+// only. The right-most number that is set applies. Saved per cell, on `change`.
+const _NEW_LIMIT_SCOPES = ['preset', 'deck', 'today'];
+let _newLimits = null;  // { target: {deck_id}|{lang}, rows } while the table is shown
+
+function _newLimitsUrl(target) {
+  const [key, value] = Object.entries(target)[0];
+  return `/api/new-limits?${key}=${encodeURIComponent(value)}`;
+}
+
+function _newLimitActive(row) {
+  return row.today != null ? 'today' : row.deck != null ? 'deck' : 'preset';
+}
+
+// Number, null (cleared) or undefined (not usable).
+function _parseNewLimit(text, scope, badInput = false) {
+  const t = String(text).trim();
+  if (badInput) return undefined;
+  if (!t) return scope === 'preset' ? undefined : null;
+  const n = Number(t);
+  return Number.isInteger(n) && n >= 0 && n <= 9999 ? n : undefined;
+}
+
+function _hideNewLimits() {
+  _newLimits = null;
+  document.getElementById('new-limits-group').hidden = true;
+  document.getElementById('new-limit-override-hint').hidden = true;
+}
+
+function _showNewLimits(target, data) {
+  _newLimits = { target, rows: data.rows };
+  const own = target.lang ? _presetLangLabel(target.lang) : 'This deck';
+  document.getElementById('new-limits-own-head').textContent = own;
+  const heads = { preset: 'All decks', deck: own, today: 'Today only' };
+  document.getElementById('new-limits-body').innerHTML = data.rows.map(row => `<tr>
+      <th scope="row">${_catTitle(row.category)}</th>
+      ${_NEW_LIMIT_SCOPES.map(scope => `<td><input type="number" min="0" max="9999" step="1" inputmode="numeric" placeholder="–"
+        data-cat="${row.category}" data-scope="${scope}" aria-label="${_catTitle(row.category)}, ${_escHtml(heads[scope])}"
+        onchange="saveNewLimit(this)"></td>`).join('')}
+    </tr>`).join('');
+  const names = [...new Set(data.rows.map(r => `“${r.preset_name}”`))].join(', ');
+  document.getElementById('new-limits-hint').textContent =
+    'The number furthest to the right counts. Today only ends with the day. '
+    + `All decks changes every deck that uses the preset ${names}. `
+    + 'A deck never gets more new cards than the decks inside it give.';
+  document.getElementById('new-limits-group').hidden = !data.rows.length;
+  _fillNewLimits();
+}
+
+// Values and highlight only: a cell being typed in keeps its text and focus.
+function _fillNewLimits() {
+  for (const input of document.querySelectorAll('#new-limits-body input')) {
+    const row = _newLimits.rows.find(r => r.category === input.dataset.cat);
+    if (!row) continue;
+    if (input !== document.activeElement) input.value = row[input.dataset.scope] ?? '';
+    input.classList.toggle('is-active', _newLimitActive(row) === input.dataset.scope);
+  }
+}
+
+function saveNewLimit(input) {
+  if (!_newLimits) return _optSaveChain;
+  const shown = _newLimits;  // the dialog may show another deck when the answer comes
+  const { cat, scope } = input.dataset;
+  const saved = () => shown.rows.find(r => r.category === cat)[scope];
+  const value = _parseNewLimit(input.value, scope, input.validity?.badInput);
+  if (value === undefined) {
+    input.value = saved() ?? '';
+    _setOptSaveStatus('Not saved: enter a whole number');
+    return _optSaveChain;
+  }
+  _setOptSaveStatus('Saving…');
+  _optSaveChain = _optSaveChain.then(async () => {
+    try {
+      const data = await api('PUT', '/api/new-limits',
+        { ...shown.target, category: cat, scope, value });
+      _optSavedSomething = true;
+      shown.rows = data.rows;
+      _setOptSaveStatus('Saved');
+    } catch (e) {
+      showError('Save failed: ' + e.message);
+      _setOptSaveStatus('Not saved');
+      if (_newLimits === shown) input.value = saved() ?? '';
+    }
+    if (_newLimits === shown) _fillNewLimits();
+  });
+  return _optSaveChain;
+}
+
+// Category gear: say so when the language row's own number beats the "New / day"
+// field there, or editing that field would seem to do nothing (cf. #1597).
+async function _loadNewLimitHint(lang, cat) {
+  const { rows } = await api('GET', _newLimitsUrl({ lang }));
+  const row = rows.find(r => r.category === cat);
+  const active = row ? _newLimitActive(row) : 'preset';
+  const hint = document.getElementById('new-limit-override-hint');
+  hint.hidden = active === 'preset';
+  const label = _presetLangLabel(lang);
+  hint.textContent = hint.hidden ? '' : `${label} has its own number${active === 'today' ? ' today' : ''}: `
+    + `${row.effective}. Change it with the gear next to ${label}.`;
+}
+
 // Third mode (#1696): only the queue mix, for every preset of one language.
 let optQueueMixLang = null;
 
@@ -1159,11 +1261,16 @@ async function openLangQueueMix(lang) {
   _optBaseline = null;
   _optBaselineText = null;
   _renderApplyOthers();
+  _hideNewLimits();
   _optLoading = true;
   try {
-    const resp = await api('GET', `/api/lang-queue-mix?lang=${encodeURIComponent(lang)}`);
+    const [resp, limits] = await Promise.all([
+      api('GET', `/api/lang-queue-mix?lang=${encodeURIComponent(lang)}`),
+      api('GET', _newLimitsUrl({ lang })),
+    ]);
     optQueueMixLang = lang;
-    _setOptHeader(_presetLangLabel(lang), 'Categories and queue mix');
+    _showNewLimits({ lang }, limits);
+    _setOptHeader(_presetLangLabel(lang), 'New cards, categories and queue mix');
     _applyOptionsMode();
     _orderOptionTiles(lang);
     const hint = document.getElementById('opt-queue-mix-lang-hint');
@@ -1200,6 +1307,7 @@ async function openOptions(deckId, cat = null) {
   _optBaseline = null;
   _optBaselineText = null;
   _renderApplyOthers();
+  _hideNewLimits();
   _optLoading = true;
   try {
     if (cat) {
@@ -1217,13 +1325,18 @@ async function openOptions(deckId, cat = null) {
       loadPresetFields(resp);
       _renderPresetSection();
       _showOnlyCategoryOverride(cat);
-      await _loadCategoryQueueMix(resp.lang, cat);
-      await _loadCategoryNewOrder(resp.lang, cat);
+      await Promise.all([
+        _loadCategoryQueueMix(resp.lang, cat),
+        _loadCategoryNewOrder(resp.lang, cat),
+        _loadNewLimitHint(resp.lang, cat),
+      ]);
     } else {
-      const [preset, presets] = await Promise.all([
+      const [preset, presets, limits] = await Promise.all([
         api('GET', `/api/decks/${deckId}/preset${_optLangQ()}`),
         api('GET', '/api/presets'),
+        api('GET', _newLimitsUrl({ deck_id: deckId })),
       ]);
+      _showNewLimits({ deck_id: deckId }, limits);
       allPresets = presets;
       const shared = Number(presets.find(p => p.id === preset.id)?.deck_count) || 0;
       _setOptHeader(
@@ -1814,6 +1927,8 @@ function _scheduleOptionsSave(delay) {
 })();
 
 function closeModal() {
+  // Escape or a tap on the backdrop: leave a cell first, so its `change` saves it (#1942)
+  if (document.activeElement?.closest?.('#new-limits-body')) document.activeElement.blur();
   const pending = _flushOptionsSave();  // snapshot before the globals are nulled
   _optGeneration++;
   _closeDeletePanel();
@@ -1825,6 +1940,7 @@ function closeModal() {
   optCategory = null;
   optLang = null;
   optQueueMixLang = null;
+  _hideNewLimits();
   pending.then(() => {
     _setOptSaveStatus('');
     if (_optSavedSomething) {

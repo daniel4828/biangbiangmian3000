@@ -184,6 +184,7 @@ POLICY: dict[str, str] = {
     "/api/lang-queue-mix": MEMBER,
     "/api/category-reset": MEMBER,
     "/api/category-new-order": MEMBER,
+    "/api/new-limits": MEMBER,
     "/api/category-queue-mix": MEMBER,
 
     # --- routes/dictionary.py ------------------------------------------------------
@@ -225,6 +226,7 @@ POLICY: dict[str, str] = {
     "/api/again-regen-enabled": MEMBER,
     "/api/review/requeue": MEMBER,
     "/api/review/undo": MEMBER,
+    "/api/review/peek": MEMBER,
     "/api/cards/{card_id}/bury": MEMBER,
     "/api/cards/{card_id}/unbury": MEMBER,
     "/api/cards/{card_id}/calendar": MEMBER,
