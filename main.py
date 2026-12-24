@@ -524,6 +524,12 @@ try:
     def quick_page(request: Request):
         return static_assets.html_response(request, "quick.html")
 
+    # Mac translate window (#1933): selection / OCR translation, loaded by the
+    # native app's WKWebView.
+    @app.get("/translate")
+    def translate_page(request: Request):
+        return static_assets.html_response(request, "translate.html")
+
     # Running-version info (issue #450): read the current commit once at
     # startup — deploy.sh restarts the process on every deploy, so process
     # start time ≈ deploy time. Never fails: without git (or outside a

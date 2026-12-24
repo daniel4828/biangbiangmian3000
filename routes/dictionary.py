@@ -7,6 +7,7 @@ POST /api/add-word-ai — this router never touches cards/entries directly
 """
 import json
 import logging
+import re
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
@@ -15,6 +16,7 @@ from pydantic import BaseModel, Field
 import ai
 import ai_access
 import database
+import translator
 from routes.utils import ai_disabled
 
 logger = logging.getLogger(__name__)
@@ -28,6 +30,38 @@ router = APIRouter()
 MAX_QUERY_CHARS = 500
 MAX_CHAT_MESSAGE_CHARS = 8000
 MAX_CHAT_MESSAGES = 100
+
+
+MAX_TRANSLATE_CHARS = 5000
+_LANG_CODE_RE = re.compile(r"[a-z]{2,3}(-[A-Za-z]{2,4})?")
+
+
+class TranslateRequest(BaseModel):
+    text: str = Field(max_length=MAX_TRANSLATE_CHARS)
+    target: str
+    source: str = "auto"
+
+
+@router.post("/api/translate")
+def translate(body: TranslateRequest):
+    """Server-side fallback of the Mac translate window (#1933). Not gated by
+    ai_disabled(): Google Translate is not AI."""
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(400, "text required")
+    if not _LANG_CODE_RE.fullmatch(body.target):
+        raise HTTPException(400, "invalid target language")
+    if body.source != "auto" and not _LANG_CODE_RE.fullmatch(body.source):
+        raise HTTPException(400, "invalid source language")
+    target, source = ("zh-CN" if c == "zh" else c for c in (body.target, body.source))
+    try:
+        out, detected = translator.translate_detect(text, target, source)
+    except Exception as e:  # noqa: BLE001 — every transport failure becomes a 502
+        # Privacy (T71): no user text in logs.
+        logger.error("translate failed (%d chars, %s->%s): %s",
+                     len(text), source, target, type(e).__name__)
+        raise HTTPException(502, "Übersetzung fehlgeschlagen")
+    return {"text": out, "detected": detected}
 
 
 class DictLookupRequest(BaseModel):

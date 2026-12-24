@@ -1,0 +1,68 @@
+// DOM-free helpers of the Mac translate window (#1933, translate.html). Loaded
+// as a plain script there; tests/translate_core.test.cjs requires it in Node.
+
+// Cut at `max` characters without splitting a surrogate pair.
+function cutPoint(text, max) {
+  const c = text.charCodeAt(max - 1);
+  return c >= 0xd800 && c <= 0xdbff ? max - 1 : max;
+}
+
+// [{text, sep}] with every text <= max, cut at newlines (an over-long line is
+// cut hard). Joining text + sep gives the input back.
+function splitChunks(input, max = 4000) {
+  const chunks = [];
+  let current = null;
+  const flush = () => {
+    if (current !== null) chunks.push({ text: current, sep: '\n' });
+    current = null;
+  };
+  for (let line of String(input).split('\n')) {
+    if (line.length > max) {
+      flush();
+      while (line.length > max) {
+        const n = cutPoint(line, max);
+        chunks.push({ text: line.slice(0, n), sep: '' });
+        line = line.slice(n);
+      }
+      current = line;
+    } else if (current === null) {
+      current = line;
+    } else if (current.length + 1 + line.length <= max) {
+      current += '\n' + line;
+    } else {
+      flush();
+      current = line;
+    }
+  }
+  if (current !== null) chunks.push({ text: current, sep: '' });
+  return chunks;
+}
+
+// Primary subtag: 'zh-CN' -> 'zh'.
+function base(code) {
+  return String(code || '').split('-')[0].toLowerCase();
+}
+
+// The language to translate into: `second` when the source already is `target`.
+function pickTarget(source, target, second) {
+  if (source && base(source) === base(target) && base(second) !== base(source)) return second;
+  return target;
+}
+
+// Selected text -> the word to add; '' if nothing usable is left.
+function cleanWord(text) {
+  const edge = '[\\s.,;:!?…¿¡。，、；：！？·"\'„“”‘’«»‹›()\\[\\]{}（）【】《》「」『』]+';
+  const word = String(text || '').replace(/\s+/g, ' ')
+    .replace(new RegExp(`^${edge}|${edge}$`, 'g'), '');
+  return word.length > 200 ? '' : word;
+}
+
+// Language of a selected word: Han characters win, else the box's language.
+function wordLang(word, boxLang) {
+  if (/\p{Script=Han}/u.test(word)) return 'zh';
+  return base(boxLang) || null;
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { cutPoint, splitChunks, base, pickTarget, cleanWord, wordLang };
+}

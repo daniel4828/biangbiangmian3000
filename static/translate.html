@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<script src="/static/nozoom.js"></script>
+<title>Übersetzen</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<!-- Mac translate window (#1933): loaded by the native app's WKWebView. Like
+     /quick this page deliberately does NOT load app.js. -->
+<style>
+  :root { color-scheme: light dark; --bg:#f4f5f7; --card:#fff; --fg:#1c1e21; --muted:#6b7075;
+          --line:#d7d9dd; --accent:#c7871f; --ok:#1f7a44; --err:#a3232b; --bubble:#e9ecf1; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16181c; --card:#232629; --fg:#e6e6e6; --muted:#9aa0a6;
+            --line:#3a3d42; --ok:#6ed49b; --err:#ff9ba1; --bubble:#2f3338; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    display: flex; flex-direction: column; gap: .5rem; padding: 10px; overflow: hidden;
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg); color: var(--fg);
+  }
+  button, select {
+    height: 1.9rem; font: inherit; font-size: .82rem; font-weight: 600; color: var(--muted);
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+  }
+  button { flex: none; padding: 0 .7rem; white-space: nowrap; }
+  button:disabled { opacity: .4; cursor: default; }
+  .tools { display: flex; gap: .4rem; flex: none; }
+  .tools select { flex: 1 1 0; min-width: 0; padding: 0 .3rem; }
+  .pane {
+    flex: 1 1 0; min-height: 0; display: flex; flex-direction: column;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  }
+  .pane:focus-within { border-color: var(--accent); }
+  .box {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: .5rem .7rem; outline: none;
+    white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text;
+  }
+  #source:empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
+  .pane .foot { flex: none; display: flex; justify-content: flex-end; padding: 0 .3rem .3rem; }
+  .pane .foot button { height: 1.5rem; font-size: .75rem; background: none; border-color: transparent; }
+  .pane .foot button:hover { border-color: var(--line); }
+  #adds { flex: none; max-height: 6rem; overflow-y: auto; font-size: .85rem; overflow-wrap: anywhere; }
+  #adds:empty, #status:empty, #err:empty { display: none; }
+  #adds .err { color: var(--err); }
+  #adds .ok { color: var(--ok); }
+  #adds .run { color: var(--muted); }
+  #status {
+    flex: none; font-size: .8rem; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #err {
+    flex: none; max-height: 4rem; overflow-y: auto; font-size: .85rem; color: var(--err);
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  #bubble {
+    position: fixed; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem;
+    max-width: calc(100vw - 8px); padding: .3rem .5rem; font-size: .82rem;
+    background: var(--bubble); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.25); -webkit-user-select: none; user-select: none;
+  }
+  #bubble[hidden] { display: none; }
+  #bubble .note { color: var(--muted); }
+  #bubble button { height: 1.6rem; padding: 0 .55rem; font-size: .78rem; }
+  #bubble button:hover { border-color: var(--accent); color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="tools">
+  <select id="from" aria-label="Ausgangssprache"></select>
+  <button type="button" id="swap" disabled>Tauschen</button>
+  <select id="to" aria-label="Zielsprache"></select>
+</div>
+<div class="pane">
+  <div class="box" contenteditable="plaintext-only" id="source" data-placeholder="Text eingeben…"
+       role="textbox" aria-multiline="true" aria-label="Originaltext" autocapitalize="none" spellcheck="false"></div>
+  <div class="foot"><button type="button" id="copy-source">Kopieren</button></div>
+</div>
+<div class="pane">
+  <div class="box" id="target" aria-label="Übersetzung"></div>
+  <div class="foot"><button type="button" id="copy-target">Kopieren</button></div>
+</div>
+<div id="adds"></div>
+<div id="status"></div>
+<div id="err"></div>
+<div id="bubble" hidden></div>
+
+<script src="/static/shared.js"></script>
+<script src="/static/translate-core.js"></script>
+<script>
+  // Mac translate window (#1933). All translated and selected text goes in via
+  // textContent only.
+  const sourceEl = document.getElementById('source');
+  const targetEl = document.getElementById('target');
+  const fromEl = document.getElementById('from');
+  const toEl = document.getElementById('to');
+  const swapEl = document.getElementById('swap');
+  const addsEl = document.getElementById('adds');
+  const statusEl = document.getElementById('status');
+  const errEl = document.getElementById('err');
+  const bubbleEl = document.getElementById('bubble');
+
+  const LANGS = ['de', 'en', 'zh', 'es', 'fr', 'it', 'pt', 'nl', 'pl', 'ru', 'tr', 'ar'];
+  const MAX_CHARS = 20000;
+  const DAY_LABELS = { today: 'Heute', tomorrow: 'Morgen' };
+  const displayNames = new Intl.DisplayNames(['de'], { type: 'language', fallback: 'none' });
+  function langName(code) {
+    if (base(code) === 'zh') return 'Chinesisch';
+    try { return displayNames.of(code) || 'Unbekannte Sprache'; }
+    catch (e) { return 'Unbekannte Sprache'; }  // RangeError: not a language code
+  }
+  const listed = code => (LANGS.includes(base(code)) ? base(code) : null);
+
+  let defaultTarget = 'de';  // from the native app; where every new text starts
+  let second = 'zh';         // used when the text already is in the target language
+  let wanted = 'de';         // target chosen for the current text
+  let actual = 'de';         // target of the translation on screen (may be `second`)
+  let detected = null;       // source language of the translation on screen
+  let translation = '';      // '' while pending, failed or empty
+  let seq = 0;               // only the newest translation may render
+  let timer = null;
+
+  const autoOption = new Option('Automatisch', 'auto');
+  fromEl.append(autoOption, ...LANGS.map(l => new Option(langName(l), l)));
+  toEl.append(...LANGS.map(l => new Option(langName(l), l)));
+  toEl.value = actual;
+
+  const bridge = () => window.webkit?.messageHandlers?.translate || null;
+  const sourceText = () => sourceEl.innerText.replace(/\r\n?/g, '\n');
+
+  // Native first: the Mac reaches Google directly, which blocks the server's IP.
+  async function translateOnce(text, source, target) {
+    const code = c => (c === 'zh' ? 'zh-CN' : c);
+    const msg = { text, source: code(source), target: code(target) };
+    const native = bridge();
+    if (native) {
+      try {
+        const res = await native.postMessage({ type: 'translate', ...msg });
+        if (res && typeof res.text === 'string' && res.text.trim()) return res;
+        console.warn('native translation returned no text');
+      } catch (e) {
+        console.warn('native translation failed', e);
+      }
+    }
+    const res = await api('POST', '/api/translate', msg);
+    if (!res || typeof res.text !== 'string' || !res.text.trim()) throw new Error('Übersetzung fehlgeschlagen');
+    return res;
+  }
+
+  function updateLabels() {
+    autoOption.textContent = fromEl.value === 'auto' && detected
+      ? `Automatisch (${langName(detected)})` : 'Automatisch';
+    const from = fromEl.value === 'auto' ? detected : fromEl.value;
+    swapEl.disabled = !(translation && listed(from));
+  }
+
+  // Drop whatever is in flight and forget the result on screen.
+  function invalidate() {
+    clearTimeout(timer);
+    seq++;
+    translation = '';
+    detected = null;
+    hideBubble();
+    updateLabels();
+  }
+
+  async function run({ copy = false } = {}) {
+    invalidate();
+    const my = seq;
+    let text = sourceText();
+    errEl.textContent = '';
+    statusEl.textContent = '';
+    if (!text.trim()) {
+      targetEl.textContent = '';
+      toEl.value = actual = wanted;
+      return;
+    }
+    const notes = [];
+    if (text.length > MAX_CHARS) {
+      text = text.slice(0, cutPoint(text, MAX_CHARS));
+      notes.push(`Nur die ersten ${MAX_CHARS} Zeichen übersetzt`);
+      statusEl.textContent = notes[0];
+    }
+    targetEl.textContent = '…';
+    const chosen = fromEl.value;
+    let source = chosen;
+    let target = chosen === 'auto' ? wanted : pickTarget(chosen, wanted, second);
+    toEl.value = listed(target) || wanted;
+    let found = chosen === 'auto' ? null : chosen;
+    let first = true;
+    try {
+      const parts = [];
+      for (const chunk of splitChunks(text)) {
+        const core = chunk.text.trim();
+        if (!core) {  // blank chunk: keep as is, no request
+          parts.push(chunk.text + chunk.sep);
+          continue;
+        }
+        let res = await translateOnce(core, source, target);
+        if (my !== seq) return;
+        if (first) {
+          first = false;
+          if (chosen === 'auto') {
+            found = res.detected || null;
+            const other = pickTarget(found, target, second);
+            if (other !== target) {
+              target = other;
+              res = await translateOnce(core, source, target);
+              if (my !== seq) return;
+            }
+            if (found) source = found;  // later chunks use the first one's language
+          }
+        }
+        // Keep the chunk's own leading/trailing whitespace: Google strips it.
+        const lead = chunk.text.slice(0, chunk.text.indexOf(core));
+        const trail = chunk.text.slice(lead.length + core.length);
+        parts.push(lead + res.text.trim() + trail + chunk.sep);
+      }
+      translation = parts.join('');
+    } catch (e) {
+      if (my !== seq) return;
+      targetEl.textContent = '';
+      errEl.textContent = e.message || 'Übersetzung fehlgeschlagen';
+      return;
+    }
+    detected = found;
+    actual = target;
+    toEl.value = listed(target) || wanted;
+    targetEl.textContent = translation;
+    updateLabels();
+    if (copy) {
+      try {
+        await copyText(translation);
+        notes.push('Übersetzung kopiert');
+      } catch (e) {
+        errEl.textContent = 'Kopieren fehlgeschlagen: ' + (e.message || e);
+      }
+      if (my !== seq) return;
+    }
+    statusEl.textContent = notes.join(' · ');
+  }
+
+  sourceEl.addEventListener('input', e => {
+    // A cleared contenteditable keeps a <br>, which would hide the placeholder.
+    if (e.inputType?.startsWith('delete') && !sourceEl.textContent) sourceEl.replaceChildren();
+    invalidate();
+    timer = setTimeout(run, 800);
+  });
+  fromEl.addEventListener('change', () => run());
+  toEl.addEventListener('change', () => { wanted = toEl.value; run(); });
+  swapEl.addEventListener('click', () => {
+    const from = listed(fromEl.value === 'auto' ? detected : fromEl.value);
+    if (!from || !translation) return;
+    sourceEl.textContent = translation;
+    fromEl.value = listed(actual);
+    toEl.value = wanted = actual = from;
+    run();
+  });
+
+  // Called by the native app with a selection or an OCR result.
+  window.translateStart = ({ text, target, second: other, copy } = {}) => {
+    defaultTarget = listed(target) || 'de';
+    second = listed(other) || 'zh';
+    wanted = actual = defaultTarget;
+    toEl.value = wanted;
+    fromEl.value = 'auto';
+    for (const line of addsEl.querySelectorAll('[data-finished]')) line.remove();
+    sourceEl.textContent = String(text || '').replace(/\r\n?/g, '\n');
+    sourceEl.scrollTop = 0;
+    targetEl.scrollTop = 0;
+    if (!sourceEl.textContent) sourceEl.focus();
+    run({ copy: !!copy });
+  };
+
+  async function copyText(text) {
+    const native = bridge();
+    if (native) await native.postMessage({ type: 'copy', text });
+    else await navigator.clipboard.writeText(text);
+  }
+  for (const [id, getText] of [['copy-source', sourceText], ['copy-target', () => translation]]) {
+    const button = document.getElementById(id);
+    let reset = null;
+    button.addEventListener('click', async () => {
+      const text = getText();
+      if (!text.trim()) return;
+      errEl.textContent = '';
+      try {
+        await copyText(text);
+      } catch (e) {
+        errEl.textContent = 'Kopieren fehlgeschlagen: ' + (e.message || e);
+        return;
+      }
+      button.textContent = 'Kopiert';
+      clearTimeout(reset);
+      reset = setTimeout(() => { button.textContent = 'Kopieren'; }, 1200);
+    });
+  }
+
+  // --- selection bubble: add the selected word to today's / tomorrow's list ---
+  let learnLangs = ['zh', 'es', 'fr'];
+  api('GET', '/api/langs?available=1').then(l => {
+    if (Array.isArray(l) && l.length) learnLangs = l;
+  }).catch(() => { /* keep the defaults */ });
+
+  let bubbleTimer = null;
+  let mouseDown = false;
+
+  function hideBubble() {
+    clearTimeout(bubbleTimer);
+    bubbleEl.hidden = true;
+  }
+
+  function addWord(word, day, lang) {
+    const mark = DAY_LABELS[day];
+    const line = document.createElement('div');
+    line.className = 'run';
+    line.textContent = `${mark}: ${word} …`;
+    addsEl.append(line);
+    addsEl.scrollTop = addsEl.scrollHeight;
+    addWordViaAi(word, day, (state, text) => {
+      if (state === 'running') { line.className = 'run'; line.textContent = `${mark}: ${word} … ${text || ''}`; return; }
+      if (state === 'done') { line.className = 'ok'; line.textContent = `${word} hinzugefügt${text ? ' — ' + text : ''}`; }
+      else if (state === 'error') { line.className = 'err'; line.textContent = `${word}: ${text}`; }
+      else if (state === 'idle') { line.className = 'run'; line.textContent = `${word}: abgebrochen`; }
+      line.dataset.finished = '1';
+    }, lang);
+  }
+
+  function note(text) {
+    const span = document.createElement('span');
+    span.className = 'note';
+    span.textContent = text;
+    return span;
+  }
+
+  function showBubble() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return hideBubble();
+    const range = sel.getRangeAt(0);
+    // endOffset 0: a triple click ends at the start of the following element.
+    const box = [sourceEl, targetEl].find(b => b.contains(range.startContainer)
+      && (b.contains(range.endContainer) || range.endOffset === 0));
+    if (!box || (box === targetEl && !translation)) return hideBubble();
+    const word = cleanWord(sel.toString());
+    if (!word) return hideBubble();
+    const boxLang = box === targetEl ? actual : (fromEl.value === 'auto' ? detected : fromEl.value);
+    const lang = wordLang(word, boxLang);
+
+    if (!lang) {
+      bubbleEl.replaceChildren(note('Sprache unbekannt – bitte oben wählen'));
+    } else if (!learnLangs.includes(lang)) {
+      bubbleEl.replaceChildren(note(`${langName(lang)} ist keine Lernsprache`));
+    } else {
+      const buttons = Object.entries(DAY_LABELS).map(([day, label]) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.addEventListener('click', () => { hideBubble(); addWord(word, day, lang); });
+        return button;
+      });
+      bubbleEl.replaceChildren(note('Hinzufügen:'), ...buttons);
+    }
+
+    const rect = range.getBoundingClientRect();
+    bubbleEl.style.left = bubbleEl.style.top = '0px';  // measure at full width
+    bubbleEl.hidden = false;
+    const width = bubbleEl.offsetWidth, height = bubbleEl.offsetHeight;
+    let top = rect.top - height - 6;
+    if (top < 4) top = rect.bottom + 6;
+    top = Math.max(4, Math.min(top, window.innerHeight - height - 4));
+    const left = Math.max(4, Math.min(rect.left + rect.width / 2 - width / 2,
+                                      window.innerWidth - width - 4));
+    bubbleEl.style.top = top + 'px';
+    bubbleEl.style.left = left + 'px';
+  }
+
+  function scheduleBubble() {
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(() => { if (!mouseDown) showBubble(); }, 150);
+  }
+  // preventDefault keeps the selection while a bubble button is pressed.
+  bubbleEl.addEventListener('mousedown', e => e.preventDefault());
+  document.addEventListener('mousedown', e => {
+    if (bubbleEl.contains(e.target)) return;
+    mouseDown = true;
+    hideBubble();
+  });
+  document.addEventListener('mouseup', e => {
+    mouseDown = false;
+    if (!bubbleEl.contains(e.target)) scheduleBubble();
+  });
+  document.addEventListener('keyup', e => { if (e.key !== 'Escape') scheduleBubble(); });
+  document.addEventListener('selectionchange', () => {
+    if (window.getSelection()?.isCollapsed) hideBubble();
+    else scheduleBubble();
+  });
+  document.addEventListener('scroll', hideBubble, true);
+  window.addEventListener('resize', hideBubble);
+
+  // confirmExistingWord (shared.js) appends its overlay straight to <body> with
+  // z-index 9999 and closes itself on Escape.
+  const dialogOpen = () => [...document.body.children].some(n => n.style.zIndex === '9999');
+  // Capture phase: runs before the dialog's own listener removes the overlay.
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.isComposing || dialogOpen()) return;
+    e.preventDefault();
+    if (!bubbleEl.hidden) hideBubble();
+    else bridge()?.postMessage({ type: 'close' }).catch(err => console.warn('close failed', err));
+  }, true);
+
+  sourceEl.focus();
+</script>
+</body>
+</html>
