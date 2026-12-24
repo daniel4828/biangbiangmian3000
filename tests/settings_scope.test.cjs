@@ -18,7 +18,7 @@ function load(account) {
   const ctx = vm.createContext({
     window: { BBM_ACCOUNT: account }, document, console,
     crypto: require('node:crypto').webcrypto,  // People page suggests a password
-    api: () => new Promise(() => {}),  // never answers: loaders stay "Loading…"
+    api: () => new Promise(() => {}),  // never answers: loaders stay on their skeletons
     KEYMAP_SCOPE_GROUPS: [], KEYMAP_ACTIONS: [], KEYMAP_DEFAULTS: {}, _keymap: {},
     _keyLabel: k => String(k), _key: () => null,
     _newsflowLang: 'de', _hintStageOptionsHtml: () => '', _loadSectionDefaults: () => ({}),
@@ -46,9 +46,10 @@ function renderedPages(account) {
 test('_scopeTag markup for every kind', () => {
   const ctx = load(null);
   assert.equal(ctx._scopeTag('device'), '<span class="scope-tag scope-device">This device</span>');
-  assert.equal(ctx._scopeTag('account'), '<span class="scope-tag scope-account">Your account</span>');
-  assert.equal(ctx._scopeTag('language'), '<span class="scope-tag scope-language">Per language</span>');
-  assert.equal(ctx._scopeTag('deck'), '<span class="scope-tag scope-deck">Per deck</span>');
+  // The normal scopes carry no mark, only "This device" does.
+  assert.equal(ctx._scopeTag('account'), '');
+  assert.equal(ctx._scopeTag('language'), '');
+  assert.equal(ctx._scopeTag('deck'), '');
   assert.throws(() => ctx._scopeTag('bogus'));
 });
 
@@ -80,10 +81,11 @@ test('single-user mode: everything visible, no account page', () => {
   assert.ok(!r.keys.includes('account'));
 });
 
-test('panel headings carry a scope tag', () => {
+test('only device panels carry a scope tag', () => {
   const r = renderedPages(null);
   assert.ok(r.html.includes('Theme <span class="scope-tag scope-device">This device</span>'));
-  assert.ok(r.html.includes('Day boundary <span class="scope-tag scope-account">Your account</span>'));
+  assert.match(r.html, /Day boundary\s*<\/h2>/);
+  assert.ok(!r.html.includes('scope-account'));
   assert.ok(!r.html.includes('Saved in this browser only'));
 });
 

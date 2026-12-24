@@ -41,8 +41,8 @@ test('step 2: radio group, 10 new words a day is the default', () => {
   const { ctx } = load();
   assert.equal(ctx.onboardingInitialState().newPerDay, 10);
   const html = ctx.onboardingStepHtml(state({ step: 2, langs: ['zh'] }));
-  for (const t of ['How much time do you have each day?', 'A little - 5 new words a day',
-    'Regular - 10 new words a day', 'A lot - 20 new words a day',
+  for (const t of ['How many new words a day?', '>5 new words<',
+    '>10 new words<', '>20 new words<',
     'You can change this later in Me.', '2 of 3', 'Back']) {
     assert.ok(html.includes(t), t);
   }
@@ -56,7 +56,7 @@ test('step 2: radio group, 10 new words a day is the default', () => {
 test('step 3: only "I\'ll add my own" (no starter words in this release)', () => {
   const { ctx } = load();
   const html = ctx.onboardingStepHtml(state({ step: 3 }));
-  for (const t of ['Add your first words', "I'll add my own", '3 of 3', 'Back', 'Sign out', 'Start with a few words. Each one becomes a card for today.']) {
+  for (const t of ['Add your first words', "I'll add my own", '3 of 3', 'Back', 'Sign out', 'Each word becomes a card for today.']) {
     assert.ok(html.includes(t), t);
   }
   assert.ok(!html.includes('Pick your first words'));

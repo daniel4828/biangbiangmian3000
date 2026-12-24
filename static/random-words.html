@@ -60,14 +60,25 @@
   .word-zhdef { margin-top: 6px; font-size: 15px; }
   .word-endef { margin-top: 2px; font-size: 13px; color: var(--muted); }
   #status { padding: 24px 16px; text-align: center; color: var(--muted); }
+  /* Loading skeleton: same structure as a .word-card, grey bars instead of text. */
+  .sk-bar {
+    display: inline-block; vertical-align: middle; height: 1em; border-radius: 4px;
+    background: var(--border); animation: sk-pulse 1.2s ease-in-out infinite alternate;
+  }
+  .word-zh.sk-bar { width: 3em; height: 1.1em; }
+  .word-py.sk-bar { width: 6em; }
+  .word-zhdef .sk-bar { width: 70%; }
+  .word-endef .sk-bar { width: 50%; }
+  @keyframes sk-pulse { from { opacity: 1; } to { opacity: .5; } }
+  @media (prefers-reduced-motion: reduce) { .sk-bar { animation: none; } }
 </style>
 </head>
 <body>
   <header>
-    <h1>🎲 今日随机词</h1>
+    <h1>今日随机词</h1>
     <button id="refresh-btn" onclick="load()">换一批</button>
   </header>
-  <div id="status">加载中…</div>
+  <div id="status" role="status" style="display:none"></div>
   <div id="list"></div>
 
 <script>
@@ -79,20 +90,29 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
+  const SKELETON_CARD = `
+    <div class="word-card" aria-hidden="true">
+      <div class="word-top"><span class="word-zh sk-bar"></span><span class="word-py sk-bar"></span></div>
+      <div class="word-zhdef"><span class="sk-bar"></span></div>
+      <div class="word-endef"><span class="sk-bar"></span></div>
+    </div>`;
+
   async function load() {
-    statusEl.style.display = 'block';
-    statusEl.textContent = '加载中…';
-    listEl.innerHTML = '';
+    statusEl.style.display = 'none';
+    statusEl.textContent = '';
+    listEl.setAttribute('aria-busy', 'true');
+    listEl.innerHTML = SKELETON_CARD.repeat(10);
     try {
       const res = await fetch('/api/random-words?n=10');
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       const words = data.words || [];
       if (!words.length) {
+        listEl.innerHTML = '';
+        statusEl.style.display = 'block';
         statusEl.textContent = '词库里还没有词。';
         return;
       }
-      statusEl.style.display = 'none';
       listEl.innerHTML = words.map(w => `
         <div class="word-card">
           <div class="word-top">
@@ -104,8 +124,11 @@
         </div>
       `).join('');
     } catch (e) {
+      listEl.innerHTML = '';
       statusEl.style.display = 'block';
       statusEl.textContent = '加载失败：' + e.message;
+    } finally {
+      listEl.removeAttribute('aria-busy');
     }
   }
 

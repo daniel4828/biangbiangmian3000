@@ -63,6 +63,7 @@ function _addWordFromDict(w, btns, day) {
 // and, when the word was tapped in the text, the popup's (#967).
 function _setWordBtns(btns, text, { disabled, error, done } = {}) {
   btns.forEach(b => {
+    if (typeof holdWidth === 'function') holdWidth(b);
     b.textContent = text;
     if (disabled !== undefined) b.disabled = disabled;
     if (error !== undefined) b.classList.toggle('podcast-add-error', error);

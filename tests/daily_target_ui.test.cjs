@@ -42,12 +42,12 @@ test('failed save restores prior target value', async () => {
 
 test('leech row keeps Unleech and adds restart with frequency rank', () => {
   const c=vm.createContext({_browseSelected:new Set(), _browseCardStatus:'leech',
-    activeLang:()=> 'zh', _wordStatus:()=> 'leech'});
+    activeLang:()=> 'zh', _wordStatus:()=> 'leech', uiIcon:()=> ''});
   vm.runInContext(source.slice(source.indexOf('function _hasFrequencyRanks('),source.indexOf('function _syncSortOptions(')),c);
   vm.runInContext(source.slice(source.indexOf('function _wordRow('),source.indexOf('// Clear the leech flag')),c);
   const html=c._wordRow({id:7,word_zh:'的',frequency_rank:1,cards:[{is_leech:1}]});
   assert.match(html,/Unleech/);
-  assert.match(html,/Set as New Card/);
+  assert.match(html,/Set as new/);
   assert.match(html,/Rank #1/);
 });
 
@@ -59,7 +59,7 @@ test('restart calls the leech-only endpoint and refreshes browse and counts', as
   _flattenDecks:d=>d,_renderBrowseDeckSelect(){},renderDecks:()=>calls.push('decks'),
   showQuickAddBanner(){},showError:message=>assert.fail(message)});
   vm.runInContext(source.slice(source.indexOf('async function browseLeechNewWord('),source.indexOf('// Generate AI content for a saved word')),c);
-  await c.browseLeechNewWord(7,{textContent:'Set as New Card'});
+  await c.browseLeechNewWord(7,{textContent:'Set as new'});
   assert.equal(calls[0][1],'/api/cards/bulk-leech-new');
   assert.deepEqual(Array.from(calls[0][2].word_ids),[7]);
   assert.ok(calls.includes('browse'));

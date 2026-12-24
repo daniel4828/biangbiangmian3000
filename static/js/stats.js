@@ -71,7 +71,9 @@ function initHomeCalendar() {
   if (_hcalData) { _hcalRender(); return; }
   if (_hcalLoading) return;
   _hcalLoading = true;
-  el.innerHTML = '<div class="hcal-loading">Loading calendar…</div>';
+  // Real controls (inert) plus a body as tall as the chart, so nothing jumps.
+  el.innerHTML = `<div inert>${_hcalControlsHtml()}</div>
+    <div class="hcal-body hcal-body-${_hcalMode} hcal-loading">Loading calendar…</div>`;
   api('GET', `/api/calendar-stats?days=365${_statsLangParam()}`)
     .then(d => { _hcalData = d; _hcalLoading = false; _hcalRender(); })
     .catch(err => {
@@ -85,10 +87,8 @@ function initHomeCalendar() {
 function invalidateHomeCalendar() { _hcalData = null; }
 
 // ── Top-level render ────────────────────────────────────────────────────────
-function _hcalRender() {
-  const el = document.getElementById('home-calendar');
-  if (!el || !_hcalData) return;
-
+// Also used by the loading state, so it must not depend on _hcalData.
+function _hcalControlsHtml() {
   const metricBtns = _HCAL_METRICS.map(m =>
     `<button class="hcal-seg-btn ${m.key === _hcalMetric ? 'active' : ''}"
              onclick="hcalSetMetric('${m.key}')">${m.label}</button>`).join('');
@@ -96,12 +96,20 @@ function _hcalRender() {
     `<button class="hcal-seg-btn ${k === _hcalMode ? 'active' : ''}"
              onclick="hcalSetMode('${k}')">${lbl}</button>`).join('');
 
-  el.innerHTML = `
+  return `
     <div class="hcal-controls">
       <div class="hcal-seg hcal-seg-metric">${metricBtns}</div>
       <div class="hcal-seg hcal-seg-mode">${modeBtns}</div>
       ${_statsLangSegHtml()}
-    </div>
+    </div>`;
+}
+
+function _hcalRender() {
+  const el = document.getElementById('home-calendar');
+  if (!el || !_hcalData) return;
+
+  el.innerHTML = `
+    ${_hcalControlsHtml()}
     <div class="hcal-body">${_hcalMode === 'heatmap' ? _hcalRenderHeatmap() : _hcalRenderGraph()}</div>
     <div class="hcal-detail" id="hcal-detail">${_hcalRenderDetail()}</div>`;
 
@@ -449,7 +457,10 @@ function initHomeEvolution() {
   if (_evoData) { _evoRender(); return; }
   if (_evoLoading) return;
   _evoLoading = true;
-  el.innerHTML = '<div class="hcal-loading">Loading card evolution…</div>';
+  el.innerHTML = `<div class="hcal-controls" inert><div class="hcal-seg">${
+      _evoViews().map(([k, lbl]) => `<button class="hcal-seg-btn ${k === _evoView ? 'active' : ''}">${lbl}</button>`).join('')
+    }</div>${_statsLangSegHtml()}<div class="evo-legend">${_evoLegendHtml()}</div></div>
+    <div class="evo-chart-wrap hcal-loading">Loading card evolution…</div>`;
   api('GET', `/api/card-evolution?days=365${_statsLangParam()}`)
     .then(d => { _evoData = d; _evoLoading = false; _evoRender(); })
     .catch(err => {
@@ -464,6 +475,11 @@ function invalidateHomeEvolution() { _evoData = null; }
 
 function evoSetView(v) {
   _evoView = v; localStorage.setItem('evoView', v); _evoRender();
+}
+
+function _evoLegendHtml() {
+  return _EVO_STATES.slice().reverse().map(s =>
+    `<span class="evo-leg"><span class="hcal-leg-sw" style="background:${s.color}"></span>${s.label}</span>`).join('');
 }
 
 // Sum the requested categories into one {state: [counts]} object.
@@ -532,8 +548,7 @@ function _evoRender() {
   const viewBtns = views.map(([k, lbl]) =>
     `<button class="hcal-seg-btn ${k === _evoView ? 'active' : ''}"
              onclick="evoSetView('${k}')">${lbl}</button>`).join('');
-  const legend = _EVO_STATES.slice().reverse().map(s =>
-    `<span class="evo-leg"><span class="hcal-leg-sw" style="background:${s.color}"></span>${s.label}</span>`).join('');
+  const legend = _evoLegendHtml();
 
   const fmt = d => { const [, m, dd] = d.split('-'); return `${+m}/${+dd}`; };
 

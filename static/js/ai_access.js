@@ -23,15 +23,15 @@ function _aiaErr(text) {
   return text ? `<div class="people-err" role="alert">${_escHtml(text)}</div>` : '';
 }
 
-function _aiaWaiting() {
-  if (!_aia.err) return '<div class="keymap-label">Loading…</div>';
+function _aiaWaiting(rows) {
+  if (!_aia.err) return _settingsSkeleton(rows);
   return `${_aiaErr(_aia.err)}<button type="button" class="acct-btn" onclick="_loadAiAccessPage()">Retry</button>`;
 }
 
 // ── Codex subscription ──
 function _aiaCodexHtml() {
   const d = _aia.data;
-  if (!d) return _aiaWaiting();
+  if (!d) return _aiaWaiting(2);
   if (!d.codex.installed) return '<div class="keymap-label">Codex is not installed on this server.</div>';
   const check = _aia.checks.codex;
   const status = _aia.checking.codex ? 'Checking…'
@@ -229,7 +229,7 @@ function _aiaKeyRowHtml(k) {
 }
 
 function _aiaKeysHtml() {
-  if (!_aia.data) return _aiaWaiting();
+  if (!_aia.data) return _aiaWaiting(5);
   return _aia.data.keys.map(k =>
     `<div class="people-row" id="aia-key-row-${_escAttr(k.id)}">${_aiaKeyRowHtml(k)}</div>`).join('');
 }
@@ -291,8 +291,8 @@ function _aiAccessPage() {
   return { title: 'AI access', icon: '', desc: 'Codex sign-in and API keys', html: `
     ${_canSeeGptModels() ? `<div class="keymap-panel">
       <h2 class="keymap-heading">GPT models ${_scopeTag('account')}</h2>
-      <p class="keymap-hint">Where GPT models run. <b>API</b> = OpenAI API, paid per token (default). <b>Codex subscription</b> = your ChatGPT/Codex plan, no API cost; falls back to the API if it fails. Other providers are not affected.</p>
-      <div id="ai-backend-body">Loading…</div>
+      <p class="keymap-hint">API: paid per token. Codex subscription: your ChatGPT plan, falls back to the API if it fails.</p>
+      <div id="ai-backend-body">${_settingsSkeleton(1)}</div>
     </div>` : ''}
     <div class="keymap-panel">
       <h2 class="keymap-heading">Codex subscription ${_scopeTag('account')}</h2>
@@ -300,7 +300,7 @@ function _aiAccessPage() {
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">API keys ${_scopeTag('account')}</h2>
-      <p class="keymap-hint">A key is tested before it is saved and works at once. It stays on the server; only its last four characters are shown here.</p>
+      <p class="keymap-hint">Keys are tested before they are saved. Only the last four characters are shown.</p>
       <div id="aia-keys-body">${_aiaKeysHtml()}</div>
     </div>` };
 }

@@ -36,6 +36,11 @@ async function api(method, path, body) {
   return r.json();
 }
 
+// #1943: keep a button's width while its label changes to a busy text.
+function holdWidth(btn) {
+  if (btn && btn.offsetWidth && btn.style) btn.style.minWidth = btn.offsetWidth + 'px';
+}
+
 // #1882: Codex fürs Wörterbuch vorwärmen, sobald ein Eingabefeld den Fokus bekommt (höchstens einmal pro Minute).
 let _dictWarmAt = 0;
 function dictWarm() {
@@ -77,6 +82,7 @@ document.addEventListener?.('focusin', e => {
 function confirmExistingWord(info, action, wordZh, previousDecks, deckPath, reviewsDiscarded, choices) {
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
+    overlay.className = 'confirm-word-overlay';   // dialog-steps.js
     overlay.style.cssText =
       'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;' +
       'display:flex;align-items:center;justify-content:center;padding:1rem;';

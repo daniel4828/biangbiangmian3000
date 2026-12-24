@@ -27,16 +27,24 @@ let _settingsPages = {};  // last pages object built by renderSettings(), search
 //   Shortcuts   Keyboard shortcuts = device
 //   Account     all sections = account
 //   Advanced    Server logs: server-wide, no tag
+// The account is the normal case, so only the exception (this device only) is
+// marked; the other kinds are known but render nothing.
 const _SCOPE_TAGS = {
   device: 'This device',
-  account: 'Your account',
-  language: 'Per language',
-  deck: 'Per deck',
+  account: '',
+  language: '',
+  deck: '',
 };
 function _scopeTag(kind) {
+  if (!Object.prototype.hasOwnProperty.call(_SCOPE_TAGS, kind)) throw new Error(`Unknown settings scope: ${kind}`);
   const label = _SCOPE_TAGS[kind];
-  if (!label) throw new Error(`Unknown settings scope: ${kind}`);
-  return `<span class="scope-tag scope-${kind}">${label}</span>`;
+  return label ? `<span class="scope-tag scope-${kind}">${label}</span>` : '';
+}
+
+// Loading placeholder shaped like n settings rows (also used by usage.js and ai_access.js).
+function _settingsSkeleton(n = 1) {
+  const row = '<div class="keymap-row sk-row"><span class="sk-line sk-w40"></span><span class="sk-line sk-control"></span></div>';
+  return `<div aria-busy="true" role="status" aria-label="Loading">${row.repeat(n)}</div>`;
 }
 
 // Role-based visibility (T44). The server enforces it (route_policy.py); this
@@ -77,7 +85,7 @@ const SETTINGS_SEARCH_KEYWORDS = {
   'Language': 'sprachen sprache idiomas idioma lenguas 语言 中文 chinesisch spanisch franzosisch chinese spanish french espanol frances chino ausblenden deaktivieren abschalten ausschalten desactivar ocultar 关闭 隐藏',
   'Daily card target': 'tagesziel tagliches ziel karten pro tag neue karten anzahl menge auffullen nachfullen limit objetivo diario meta tarjetas por dia nuevas cantidad 每日 目标 每天 卡片 数量 新卡 补充 leech sternliste star list lista creating prozent porcentaje 比例',
   'Day boundary': 'tagesgrenze tageswechsel uhrzeit mitternacht neuer tag beginnt nachts limite del dia hora medianoche nuevo dia 日界 换日 几点 时间 凌晨 cutoff',
-  'Playback speed on cards': 'geschwindigkeit tempo langsam schnell audio vorlesen anhoren velocidad lento rapido 语速 速度 播放 speed rate',
+  'Playback speed': 'geschwindigkeit tempo langsam schnell audio vorlesen anhoren velocidad lento rapido 语速 速度 播放 speed rate on cards',
   'Voice': 'stimme stimmen sprachausgabe vorlesen voz voces 语音 声音 朗读 tts',
   'Tense of the day': 'zeit des tages zeitform tiempo del dia tiempo verbal 时态 今日',
   'Conjugation pattern cards': 'konjugation muster musterkarten conjugacion patrones 变位 模式',
@@ -86,8 +94,8 @@ const SETTINGS_SEARCH_KEYWORDS = {
   'Codex subscription': 'codex chatgpt abo abonnement anmelden anmeldung einloggen code zugang suscripcion iniciar sesion acceso 订阅 登录 验证码 授权',
   'API keys': 'api key schlussel zugang openai deepseek zhipu qwen anthropic claude ersetzen claves clave acceso reemplazar 密钥 接口 更换',
   'Hint stages': 'hinweis tipp hilfe stufen hsk cefr niveau horen listening schieberegler pista ayuda etapas niveles escuchar 提示 阶段 听力 滑块 slider a1 a2 b1 b2',
-  'Section defaults': 'abschnitte aufklappen zuklappen offen geschlossen beispiele notizen konjugation etymologie secciones abrir cerrar ejemplos notas conjugacion 区块 展开 折叠 例句 变位 词源',
-  'Again → new sentence': 'wiederholen nochmal falsch neuer satz neu generieren erneuern otra vez nueva frase regenerar 重新生成 新句子 再来 again ki kosten',
+  'Sections when a card opens': 'abschnitte aufklappen zuklappen offen geschlossen beispiele notizen konjugation etymologie secciones abrir cerrar ejemplos notas conjugacion 区块 展开 折叠 例句 变位 词源 section defaults',
+  'New sentence after Again': 'wiederholen nochmal falsch neuer satz neu generieren erneuern otra vez nueva frase regenerar 重新生成 新句子 再来 again ki kosten regenerate',
   'Morning pre-generation': 'morgens fruh vorab generieren automatisch geschichte story manana pregenerar automatico historia 早晨 早上 预生成 自动 故事',
   'Irregular verb cards': 'unregelmassige verben konjugation verbformen gewichte zeitformen zeiten personen haufigkeit verbos irregulares conjugacion tiempos verbales pesos personas 不规则动词 变位 时态 权重 人称',
   'Ask AI prompt': 'ki fragen frage prompt chatgpt kunstliche intelligenz preguntar ia pregunta 问 ai 提问 提示词 人工智能',
@@ -200,7 +208,7 @@ async function _loadEsTenseFocus() {
 
 function _esTenseFocusHtml() {
   if (_esTenseFocusError) return `<div class="keymap-label">${_escHtml(_esTenseFocusError)}</div>`;
-  if (!_esTenseFocus) return '<div class="keymap-label">Loading…</div>';
+  if (!_esTenseFocus) return _settingsSkeleton(5);
   const { settings: s, current: cur, available } = _esTenseFocus;
   const dis = _esTenseFocusBusy ? 'disabled' : '';
   const today = cur
@@ -212,13 +220,13 @@ function _esTenseFocusHtml() {
              data-tense-code="${_escHtml(t.code)}" onchange="saveEsTenseFocusTenses()">${_escHtml(t.label)}
     </label>`).join('');
   return `
-    <div class="keymap-row">
+    <label class="keymap-row keymap-row-toggle">
       <span class="keymap-label">Tense of the day on</span>
-      <label class="switch-wrap">
+      <span class="switch-wrap">
         <input type="checkbox" class="settings-switch" ${s.enabled ? 'checked' : ''} ${dis}
                onchange="saveEsTenseFocus({enabled: this.checked})">
-      </label>
-    </div>
+      </span>
+    </label>
     <div class="keymap-row">
       <span class="keymap-label">${today}</span>
       <span>
@@ -226,18 +234,18 @@ function _esTenseFocusHtml() {
         <button class="keymap-reset-all" onclick="stepEsTenseFocus(1)" ${dis}>Next →</button>
       </span>
     </div>
-    <div class="keymap-row">
+    <label class="keymap-row keymap-row-toggle">
       <span class="keymap-label" title="Practice persons as often as they occur in real Spanish (weights under “Verb slot weights”). Off = all persons equally often.">Weight persons by frequency</span>
-      <label class="switch-wrap">
+      <span class="switch-wrap">
         <input type="checkbox" class="settings-switch" ${s.weighted_persons !== false ? 'checked' : ''} ${dis}
                onchange="saveEsTenseFocus({weighted_persons: this.checked})">
-      </label>
-    </div>
-    <div class="keymap-row">
+      </span>
+    </label>
+    <label class="keymap-row">
       <span class="keymap-label">Days per tense</span>
       <input type="number" class="settings-num" min="1" max="30" step="1" value="${_escHtml(String(s.days))}" ${dis}
              onchange="saveEsTenseFocus({days: Number(this.value)})">
-    </div>
+    </label>
     <div class="settings-chips">${boxes}</div>
     ${_esVerbTensesHtml(s, available, dis)}`;
 }
@@ -255,13 +263,13 @@ function _esVerbTensesHtml(s, available, dis) {
              data-verb-tense="${_escHtml(t.code)}" onchange="saveEsVerbTenses()">
     </label>`).join('') : '';
   return `
-    <div class="keymap-row">
+    <label class="keymap-row keymap-row-toggle">
       <span class="keymap-label" title="Form cards keep following the tense of the day. All other verbs get their tense by these weights (e.g. 80 Indefinido / 20 Imperfecto).">Other verbs: own tenses instead of tense of the day</span>
-      <label class="switch-wrap">
+      <span class="switch-wrap">
         <input type="checkbox" class="settings-switch" ${on ? 'checked' : ''} ${dis}
                onchange="saveEsTenseFocus({verb_tenses: this.checked ? ES_VERB_TENSES_DEFAULT : null})">
-      </label>
-    </div>
+      </span>
+    </label>
     ${on ? `<div class="settings-chips">${inputs}</div>` : ''}`;
 }
 
@@ -354,64 +362,64 @@ function _conjCellHtml(st) {
 
 function _conjSettingsHtml(lang) {
   if (_conjSettingsError[lang]) return `<div class="keymap-label">${_escHtml(_conjSettingsError[lang])}</div>`;
-  if (!_conjSettings[lang]) return '<div class="keymap-label">Loading…</div>';
+  if (!_conjSettings[lang]) return _settingsSkeleton(7);
   const s = _conjSettings[lang];
   const dis = _conjBusy ? 'disabled' : '';
   return `
-    <div class="keymap-row">
+    <label class="keymap-row keymap-row-toggle">
       <span class="keymap-label">Also rate the conjugation</span>
-      <label class="switch-wrap">
+      <span class="switch-wrap">
         <input type="checkbox" class="settings-switch" ${s.enabled ? 'checked' : ''} ${dis}
                onchange="saveConjSettings('${lang}', {enabled: this.checked})">
-      </label>
-    </div>
-    <div class="keymap-row">
+      </span>
+    </label>
+    <label class="keymap-row keymap-row-toggle">
       <span class="keymap-label">Blur the tense on the front</span>
-      <label class="switch-wrap">
+      <span class="switch-wrap">
         <input type="checkbox" class="settings-switch" ${_tenseBlurEnabled() ? 'checked' : ''}
                onchange="setTenseBlur(this.checked)">
-      </label>
-    </div>
-    <p class="keymap-hint settings-row-hint">In the label “${VERB_LANGS[lang].blur} · 3. Sg.” the tense is blurred until you tap it; the person stays readable. Saved on this device only.</p>
-    <div class="keymap-row">
+      </span>
+    </label>
+    <p class="keymap-hint settings-row-hint">Tap the blurred tense in “${VERB_LANGS[lang].blur} · 3. Sg.” to show it. This device only.</p>
+    <label class="keymap-row keymap-row-toggle">
       <span class="keymap-label">Tense signal words</span>
-      <label class="switch-wrap">
+      <span class="switch-wrap">
         <input type="checkbox" class="settings-switch" ${s.tense_cues ? 'checked' : ''} ${dis}
                onchange="saveConjSettings('${lang}', {tense_cues: this.checked})">
-      </label>
-    </div>
-    <p class="keymap-hint settings-row-hint">Sentences with a verb slot get context that makes the tense clear (${VERB_LANGS[lang].signals}), and the AI instead of Google writes the German translation with signal words. Off = Google only.</p>
-    <div class="keymap-row">
+      </span>
+    </label>
+    <p class="keymap-hint settings-row-hint">Sentences show the tense through signal words (${VERB_LANGS[lang].signals}), translated by AI instead of Google.</p>
+    <label class="keymap-row">
       <span class="keymap-label">Target retention</span>
       <input type="number" class="settings-num" min="0.80" max="0.97" step="0.01" value="${_escHtml(String(s.desired_retention))}" ${dis}
              onchange="saveConjSettings('${lang}', {desired_retention: Number(this.value)})">
-    </div>
-    <div class="keymap-row">
+    </label>
+    <label class="keymap-row">
       <span class="keymap-label">Verb cards pulled forward per day</span>
       <input type="number" class="settings-num" min="0" max="50" step="1" value="${_escHtml(String(s.pull_per_day))}" ${dis}
              onchange="saveConjSettings('${lang}', {pull_per_day: Number(this.value)})">
-    </div>
-    <p class="keymap-hint settings-row-hint">If a pattern is due but no matching verb card is, an already learned verb card is pulled forward to today. 0 = off.</p>
-    <div class="keymap-row">
+    </label>
+    <p class="keymap-hint settings-row-hint">Pulls a learned verb card to today when a due pattern has none. 0 = off.</p>
+    <label class="keymap-row keymap-row-toggle">
       <span class="keymap-label">Don't bury Creating for irregular verbs</span>
-      <label class="switch-wrap">
+      <span class="switch-wrap">
         <input type="checkbox" class="settings-switch" ${s.irregular_creating_unburied ? 'checked' : ''} ${dis}
                onchange="saveConjSettings('${lang}', {irregular_creating_unburied: this.checked})">
-      </label>
-    </div>
-    <div class="keymap-row">
+      </span>
+    </label>
+    <label class="keymap-row keymap-row-toggle">
       <span class="keymap-label">Show the normal Creating card for irregular verbs</span>
-      <label class="switch-wrap">
+      <span class="switch-wrap">
         <input type="checkbox" class="settings-switch" ${s.irregular_vocab_creating_visible ? 'checked' : ''} ${dis}
                onchange="saveConjSettings('${lang}', {irregular_vocab_creating_visible: this.checked})">
-      </label>
-    </div>
-    <p class="keymap-hint settings-row-hint">Off: the form cards replace it. Reading and Listening stay. Only affects verbs that have form cards.</p>`;
+      </span>
+    </label>
+    <p class="keymap-hint settings-row-hint">Off: form cards replace only the Creating card of verbs that have them.</p>`;
 }
 
 function _conjPatternsHtml(lang) {
   if (_conjPatternsError[lang]) return `<div class="keymap-label">${_escHtml(_conjPatternsError[lang])}</div>`;
-  if (!_conjPatterns[lang]) return '<div class="keymap-label">Loading…</div>';
+  if (!_conjPatterns[lang]) return _settingsSkeleton(6);
   const pats = _conjPatterns[lang].patterns || [];
   if (!pats.length) return '<div class="keymap-label">No patterns.</div>';
   let rows = '';
@@ -463,15 +471,15 @@ async function _loadTtsVoices() {
 
 function _ttsVoiceHtml(lang) {
   if (_ttsVoicesFailed) return '<div class="keymap-label">Could not load</div>';
-  if (!_ttsVoices) return '<div class="keymap-label">Loading…</div>';
+  if (!_ttsVoices) return _settingsSkeleton(1);
   const cfg = _ttsVoices.langs[lang];
   if (!cfg) return '';
   const opts = cfg.options.map(o =>
     `<option value="${_escHtml(o.voice)}"${o.voice === cfg.current ? ' selected' : ''}>${_escHtml(o.label)}${o.voice === cfg.default ? ' (default)' : ''}</option>`).join('');
-  return `<div class="keymap-row">
+  return `<label class="keymap-row">
       <span class="keymap-label">Voice</span>
       <select onchange="setTtsVoice('${lang}', this.value)">${opts}</select>
-    </div>`;
+    </label>`;
 }
 
 // Stimme direkt im Story-Setup wählen: speichert dieselbe Einstellung wie
@@ -489,7 +497,7 @@ async function _renderSetupVoice() {
     const cfg = _ttsVoices.langs[l];
     const opts = cfg.options.map(o =>
       `<option value="${_escHtml(o.voice)}"${o.voice === cfg.current ? ' selected' : ''}>${_escHtml(o.label)}</option>`).join('');
-    return `<label class="edit-label">Stimme${langs.length > 1 ? ' ' + names[l] : ''}
+    return `<label class="edit-label">Voice${langs.length > 1 ? ' ' + names[l] : ''}
       <select class="edit-input" onchange="setTtsVoice('${l}', this.value)">${opts}</select></label>`;
   }).join('');
 }
@@ -523,22 +531,21 @@ async function _loadSlotWeights(lang) {
 
 function _slotWeightsHtml(lang) {
   if (_slotWeightsFailed[lang]) return '<div class="keymap-label">Could not load</div>';
-  if (!_slotWeights[lang]) return '<div class="keymap-label">Loading…</div>';
+  if (!_slotWeights[lang]) return _settingsSkeleton(12);
   const group = (part, title) => {
     const rows = Object.keys(_slotWeights[lang].labels[part]).map(code => {
       const v = _slotDraft[lang]?.[part]?.[code] ?? _slotWeights[lang].weights[part][code];
-      return `<div class="keymap-row">
+      return `<label class="keymap-row">
         <span class="keymap-label">${_escHtml(_slotWeights[lang].labels[part][code])}</span>
         <input type="number" class="settings-num" min="0" step="any" value="${_escHtml(String(v))}"
           data-slot-part="${part}" data-slot-code="${_escHtml(code)}" data-slot-lang="${lang}"
           oninput="_slotWeightInput('${lang}', this)" onchange="saveSlotWeights('${lang}')" ${_slotWeightsBusy ? 'disabled' : ''}>
-      </div>`;
+      </label>`;
     }).join('');
     return `<div class="keymap-label"><b>${title}</b></div>${rows}`;
   };
   const imp = _slotWeights[lang].labels.imp_persons ? group('imp_persons', 'Persons (Imperativo)') : '';
   return `${group('tenses', 'Tenses')}${group('persons', 'Persons')}${imp}
-    <p class="keymap-hint settings-row-hint">Changes are saved automatically.</p>
     <div class="keymap-row">
       <button class="keymap-reset-all" onclick="resetSlotWeights('${lang}')" ${_slotWeightsBusy ? 'disabled' : ''}>Reset to defaults</button>
     </div>`;
@@ -615,17 +622,16 @@ async function _loadSentencePrompt() {
 
 function _sentencePromptHtml() {
   if (_sentencePromptFailed) return '<div class="keymap-label">Could not load</div>';
-  if (!_sentencePrompt) return '<div class="keymap-label">Loading…</div>';
+  if (!_sentencePrompt) return _settingsSkeleton(5);
   const text = _sentencePromptDraft ?? _sentencePrompt.template;
   const busy = _sentencePromptBusy ? 'disabled' : '';
   const t = _sentenceTest;
   const langOpts = [['zh', 'Chinese (zh)'], ['es', 'Spanish (es)'], ['fr', 'French (fr)']]
     .map(([v, l]) => `<option value="${v}" ${t.lang === v ? 'selected' : ''}>${l}</option>`).join('');
   return `
-    <p class="keymap-hint">Template for the first message of the chat (the ？ button on a card back). Your question is appended after a blank line. Variables: ${
+    <p class="keymap-hint">First message of the Ask AI chat. Variables: ${
       _sentencePrompt.variables.map(v => `<code>${_escHtml(v)}</code>`).join(', ')}.
-      ${_sentencePrompt.is_custom ? '<b>Custom template active.</b>' : 'Using the default.'}
-      Saved automatically when you leave the field.</p>
+      ${_sentencePrompt.is_custom ? '<b>Custom template active.</b>' : 'Using the default.'}</p>
     <textarea class="sentence-prompt-textarea" rows="8" oninput="_sentencePromptInput(this)" onchange="saveSentencePrompt()" ${busy}>${_escHtml(text)}</textarea>
     <div class="keymap-row">
       <button class="keymap-reset-all" onclick="resetSentencePrompt()" ${busy}>Reset to default</button>
@@ -736,27 +742,29 @@ async function _loadDailyTarget() {
 
 function _dailyTargetRowHtml(lang) {
   const state = _dailyTargets[lang];
+  if (!state && !_dailyTargetFailed[lang]) return _settingsSkeleton(3);
   const disabled = !state || _dailyTargetSaving[lang];
-  const loadMsg = _dailyTargetFailed[lang] ? 'Could not load' : !state ? 'Loading…' : '';
-  return `<div class="keymap-row">
+  const loadMsg = _dailyTargetFailed[lang] ? 'Could not load' : '';
+  return `<label class="keymap-row keymap-row-toggle">
     <span class="keymap-label">Fill up automatically</span>
-    <label class="switch-wrap">
+    <span class="switch-wrap">
       <input type="checkbox" class="settings-switch" ${state?.enabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}
         onchange="setDailyTargetEnabled('${lang}', this.checked)">
       ${loadMsg ? `<span>${loadMsg}</span>` : ''}
-    </label>
-  </div>
-  <div class="keymap-row">
+    </span>
+  </label>
+  <label class="keymap-row">
     <span class="keymap-label">Cards per day</span>
     <input type="number" class="settings-num" min="1" max="500" step="1" value="${state ? state.target : 50}" ${disabled ? 'disabled' : ''}
       onchange="setDailyTargetCount('${lang}', this.value)">
-  </div>
-  <div class="keymap-row">
+  </label>
+  <label class="keymap-row">
     <span class="keymap-label">Creating share (%)</span>
     <input type="number" class="settings-num" min="0" max="100" step="1" placeholder="any"
+      title="Share of added cards that are Creating (empty = no split)"
       value="${state && state.creating_pct != null ? state.creating_pct : ''}" ${disabled ? 'disabled' : ''}
       onchange="setDailyTargetCreatingPct('${lang}', this.value)">
-  </div>`;
+  </label>`;
 }
 
 async function setDailyTargetCount(lang, raw) {
@@ -826,15 +834,15 @@ async function _loadSiblingPriority() {
 
 function _siblingPriorityRowHtml(lang) {
   if (!_siblingPriority) {
-    return `<p class="keymap-hint">${_siblingPriorityFailed ? 'Could not load' : 'Loading…'}</p>`;
+    return _siblingPriorityFailed ? '<p class="keymap-hint">Could not load</p>' : _settingsSkeleton(1);
   }
   const cur = (_siblingPriority.orders[lang] || _siblingPriority.default).join(',');
   const opts = _SIBLING_ORDERS.map(o => `<option value="${o}" ${o === cur ? 'selected' : ''}>${
     o.split(',').map(c => _SIBLING_CAT_LABEL[c]).join(' → ')}</option>`).join('');
-  return `<div class="keymap-row">
+  return `<label class="keymap-row">
     <span class="keymap-label">Order</span>
     <select onchange="setSiblingPriority('${lang}', this.value)">${opts}</select>
-  </div>`;
+  </label>`;
 }
 
 async function setSiblingPriority(lang, value) {
@@ -879,14 +887,14 @@ function _verbLangPanelsHtml(lang) {
   return `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Conjugation pattern cards ${_scopeTag('language')}</h2>
-      <p class="keymap-hint">After flipping a verb card you also rate the conjugation (✓/✗). Patterns are scheduled, not verbs: a missed pattern returns in a few days with another verb. Recognition (Reading + Listening) and production (Creating) are scheduled separately.</p>
+      <p class="keymap-hint">After a verb card you also rate the conjugation. A missed pattern returns in a few days with another verb.</p>
       ${_conjSettingsHtml(lang)}
       <div class="keymap-hint">Keys: <b>${_keyLabel(_key('conj-ok'))}</b> ✓ / <b>${_keyLabel(_key('conj-fail'))}</b> ✗ — <button class="keymap-reset-all" onclick="openSettingsPage('shortcuts')">Change in Shortcuts</button></div>
       ${_conjPatternsHtml(lang)}
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Irregular verb cards ${_scopeTag('language')}</h2>
-      <p class="keymap-hint">One card per irregular verb × tense, no AI cost. A new card gets the deck and due date of the verb's own Creating card; verbs in the ${list} ★ List keep theirs parked there.</p>
+      <p class="keymap-hint">One card per irregular verb and tense, no AI cost. Verbs in the ${list} ★ List stay there.</p>
       <div class="keymap-row">
         <button class="keymap-reset-all" id="${lang}-irregular-btn" onclick="createIrregularFormCards('${lang}')">Create missing irregular verb cards</button>
         <span id="${lang}-irregular-msg" class="keymap-label"></span>
@@ -894,7 +902,7 @@ function _verbLangPanelsHtml(lang) {
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Verb slot weights ${_scopeTag('language')}</h2>
-      <p class="keymap-hint">Higher = appears more often, 0 = never. Defaults come from subtitle corpus frequencies. Weights also set the order in which new patterns are introduced (higher first).</p>
+      <p class="keymap-hint">Higher = more often, 0 = never. Also the order in which new patterns start.</p>
       ${_slotWeightsHtml(lang)}
     </div>`;
 }
@@ -916,23 +924,23 @@ async function _loadLangSettings() {
 
 // The "Use <language>" row of a language page.
 function _langEnabledRowHtml(lang) {
-  if (!_langSettings) return `<div class="keymap-hint">${_langSettingsFailed ? 'Could not load' : 'Loading…'}</div>`;
+  if (!_langSettings) return _langSettingsFailed ? '<div class="keymap-hint">Could not load</div>' : _settingsSkeleton(1);
   const l = _langSettings.langs.find(x => x.code === lang);
   if (!l) return '';
   const isZh = lang === 'zh';
   const note = l.in_use ? '' : ' <span class="keymap-hint">(no decks yet)</span>';
-  return `<div class="keymap-row">
+  return `<label class="keymap-row keymap-row-toggle">
       <span class="keymap-label">Use ${SETTINGS_LANGS[lang].name}${note}</span>
-      <label class="switch-wrap">
+      <span class="switch-wrap">
         <input type="checkbox" class="settings-switch" ${l.enabled ? 'checked' : ''} ${isZh ? 'disabled' : ''}
                onchange="setLangEnabled('${lang}', this.checked)">
-      </label>
-    </div>${isZh ? '<p class="keymap-hint settings-row-hint">Chinese cannot be switched off.</p>' : ''}`;
+      </span>
+    </label>${isZh ? '<p class="keymap-hint settings-row-hint">Chinese cannot be switched off.</p>' : ''}`;
 }
 
 // One page per language (#1761): everything that is set for that language only.
 function _langPageHtml(lang) {
-  const dailyHint = 'When fewer cards are due than the target (1–500), cards are added from Leeches and the ★ List, most common words first. Not part of classic Anki. "Creating share" is the share of added cards that are Creating (empty = no split). Turning it off keeps cards already added.';
+  const dailyHint = 'If fewer cards are due, words from Leeches and the ★ List are added, most common first. Cards already added stay when you switch this off.';
   const panels = `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Language ${_scopeTag('account')}</h2>
@@ -941,7 +949,7 @@ function _langPageHtml(lang) {
     <div class="keymap-panel">
       <h2 class="keymap-heading">Voice ${_scopeTag('language')}</h2>
       ${_ttsVoiceHtml(lang)}
-      <p class="keymap-hint">Applies to newly generated audio; existing audio keeps its voice.</p>
+      <p class="keymap-hint">Applies to new audio only.</p>
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Daily card target ${_scopeTag('language')}</h2>
@@ -950,12 +958,12 @@ function _langPageHtml(lang) {
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Card priority per word ${_scopeTag('language')}</h2>
-      <p class="keymap-hint">When a word has several cards due on the same day, the first category here is shown; the others move to tomorrow. A card in its learning steps always stays. The same order sets left to right of the categories on the home page, in review and in deck options. Default: Creating first.</p>
+      <p class="keymap-hint">If a word has several cards due on one day, the first category is shown and the others move to tomorrow. Also sets the order of the categories in the app.</p>
       ${_siblingPriorityRowHtml(lang)}
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Hint stages ${_scopeTag('device')}</h2>
-      <p class="keymap-hint">Stops of the <b>Hint</b> slider on listening cards: tick the ones you want and set their order.</p>
+      <p class="keymap-hint">Stops of the Hint slider on listening cards.</p>
       <div id="hint-stage-options" data-lang="${lang}">${_hintStageOptionsHtml(lang)}</div>
     </div>`;
   if (lang === 'zh') return panels;  // Kontextsummary removed (#1781): its story mode is retired
@@ -963,7 +971,7 @@ function _langPageHtml(lang) {
     return panels + `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Tense of the day ${_scopeTag('language')}</h2>
-      <p class="keymap-hint">One tense per day; within it the persons rotate (yo, tú, él, nosotros, vosotros, ellos).</p>
+      <p class="keymap-hint">One tense per day, all persons in turn.</p>
       ${_esTenseFocusHtml()}
     </div>${_verbLangPanelsHtml('es')}`;
   }
@@ -1076,45 +1084,42 @@ function renderSettings() {
   const shortcutsPage = { title: 'Shortcuts', icon: '', desc: 'All keyboard shortcuts', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Keyboard shortcuts ${_scopeTag('device')}</h2>
-      <p class="keymap-hint">Click a key, then press the new key — Shift is allowed (e.g. Shift+F), Ctrl/Cmd/Alt combos are not. Press Backspace or ✕ to remove a shortcut. Rating keys 1–4 and Esc are fixed, as are ⌥⇧D (delete card) and ⌘S (suspend card) during review.</p>
+      <p class="keymap-hint">Click a key, then press the new one. Backspace removes it. Fixed: 1–4, Esc, ⌥⇧D (delete card), ⌘S (suspend card). Shift is allowed, Ctrl/Cmd/Alt are not.</p>
       ${msg}
       ${groups}
       <button class="keymap-reset-all" onclick="resetKeymapAll()">Reset all to defaults</button>
     </div>` };
   pages.review = { title: 'Review', icon: '', desc: 'Day start, Again, speed', html: `
-    <p class="keymap-hint">Daily card target and card priority are set per language: <button class="settings-inline-link" onclick="openSettingsPage('languages')">Languages ›</button></p>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Day boundary ${_scopeTag('account')}</h2>
-      <p class="keymap-hint">Hour a new day starts, so late-night reviews count as the previous day. Default 5. Saved automatically.</p>
-      <div class="keymap-row">
+      <p class="keymap-hint">Reviews before this hour count as the previous day.</p>
+      <label class="keymap-row">
         <span class="keymap-label">New day starts at</span>
         <input id="day-cutoff-hour-input" class="settings-num-sm" type="number" min="0" max="23"
                value="${_dayCutoffHour}" onchange="saveDayCutoffHour()">
-        <span class="keymap-label">:00</span>
-        <span id="day-cutoff-msg" class="keymap-label"></span>
-      </div>
+        <span>:00</span>
+        <span id="day-cutoff-msg"></span>
+      </label>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Again → new sentence ${_scopeTag('account')}</h2>
-      <p class="keymap-hint">Rating a card <b>Again</b> writes a new sentence for it (one AI call). Off = the card keeps its sentence. The <b>New sentence</b> button (${_keyLabel(_key('new-sentence'))}) always regenerates.</p>
-      <div class="keymap-row">
-        <span class="keymap-label">Regenerate after Again</span>
-        <label class="switch-wrap">
+      <h2 class="keymap-heading">New sentence after Again ${_scopeTag('account')}</h2>
+      <p class="keymap-hint">One AI call per Again.</p>
+      <label class="keymap-row keymap-row-toggle">
+        <span class="keymap-label">Write a new sentence</span>
+        <span class="switch-wrap">
           <input type="checkbox" class="settings-switch" id="again-regen-switch" ${_againRegenEnabled ? 'checked' : ''}
                  onchange="setAgainRegenEnabled(this.checked)">
-        </label>
-      </div>
+        </span>
+      </label>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Playback speed on cards ${_scopeTag('device')}</h2>
-      <p class="keymap-hint">Adds <b>Playback speed</b> to the ⋯ menu on review cards. The speed keys work either way.</p>
-      <div class="keymap-row"><span class="keymap-label">Show speed in card menu</span>
-        <label class="switch-wrap"><input type="checkbox" class="settings-switch" ${_reviewSpeedControlEnabled() ? 'checked' : ''} onchange="setReviewSpeedControl(this.checked)"></label></div>
+      <h2 class="keymap-heading">Playback speed ${_scopeTag('device')}</h2>
+      <label class="keymap-row keymap-row-toggle"><span class="keymap-label">Show playback speed in the card menu</span>
+        <span class="switch-wrap"><input type="checkbox" class="settings-switch" ${_reviewSpeedControlEnabled() ? 'checked' : ''} onchange="setReviewSpeedControl(this.checked)"></span></label>
     </div>` };
   pages.cards = { title: 'Cards', icon: '', desc: 'Open sections', html: `
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Section defaults ${_scopeTag('device')}</h2>
-      <p class="keymap-hint">Initial state of each section when a card or word page opens.</p>
+      <h2 class="keymap-heading">Sections when a card opens ${_scopeTag('device')}</h2>
       ${(() => { const cur = _loadSectionDefaults(); return SECTION_SETTING_LABELS.map(([k, l]) => `
       <div class="keymap-row">
         <span class="keymap-label">${l}</span>
@@ -1123,10 +1128,10 @@ function renderSettings() {
             `<option value="${v}" ${v === cur[k] ? 'selected' : ''}>${vl}</option>`).join('')}
         </select>
       </div>`).join(''); })()}
-      <div class="keymap-row">
+      <label class="keymap-row keymap-row-toggle">
         <span class="keymap-label">Peek on phone</span>
         <input type="checkbox" class="settings-switch" aria-label="Peek on phone" ${(() => { try { return localStorage.getItem('sectionPeekMobile') === '1' ? 'checked' : ''; } catch (e) { return ''; } })()} onchange="_setSectionPeekMobile(this.checked)">
-      </div>
+      </label>
       <button class="keymap-reset-all" onclick="resetSectionDefaults()">Reset</button>
     </div>
   ` };
@@ -1136,7 +1141,7 @@ function renderSettings() {
     fr: 'Voice, daily target, verbs',
   };
   pages.languages = { title: 'Languages', icon: '', desc: 'Chinese, Spanish, French: voices, daily target, verbs', html: `
-    <p class="keymap-hint">Each language has its own page. A language that is switched off disappears from the app and its cards stay out of review; words and progress are kept.</p>
+    <p class="keymap-hint">Cards of a language that is off are not reviewed. Words and progress are kept.</p>
     <div class="settings-index">${Object.entries(SETTINGS_LANGS).map(([lang, l]) => `
       <button class="settings-index-row" onclick="openSettingsPage('lang-${lang}')">
         <span class="settings-index-icon">${l.icon}</span>
@@ -1150,8 +1155,8 @@ function renderSettings() {
   pages.stories = { title: 'Stories & AI', icon: '', desc: 'Morning stories, Ask AI', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Morning pre-generation ${_scopeTag('account')}</h2>
-      <p class="keymap-hint">Story type generated automatically each morning, per category. Off = repeat whatever you last generated manually. Saved automatically.</p>
-      <div id="pregen-config-body">Loading…</div>
+      <p class="keymap-hint">Off = the type you last generated by hand.</p>
+      <div id="pregen-config-body">${_settingsSkeleton(5)}</div>
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Ask AI prompt ${_scopeTag('account')}</h2>
@@ -1160,35 +1165,33 @@ function renderSettings() {
   pages.appearance = { title: 'Appearance', icon: '', desc: 'Theme, style, home page', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Theme ${_scopeTag('device')}</h2>
-      <p class="keymap-hint">System follows your device's light/dark setting.</p>
-      <div class="keymap-row">
+      <label class="keymap-row">
         <span class="keymap-label">Color theme</span>
         <select class="opt-input" id="theme-select" aria-label="Color theme" onchange="setThemeChoice(this.value)">
           ${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) =>
             `<option value="${v}" ${v === themeChoice ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
-      </div>
-      <div class="keymap-row">
+      </label>
+      <label class="keymap-row">
         <span class="keymap-label">Style</span>
         <select class="opt-input" id="style-select" aria-label="Style" onchange="setStyleChoice(this.value)">
           ${[['paper', 'Paper (default)'], ['classic', 'Classic'], ['jade', 'Jade'], ['bold', 'Bold']].map(([v, l]) =>
             `<option value="${v}" ${v === styleChoice ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
-      </div>
+      </label>
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Home page ${_scopeTag('device')}</h2>
-      <p class="keymap-hint">Unfinished Cards: a virtual deck with all cards left over from earlier days (off by default). All: once you pick New story or Existing sentences, the rest of the day starts the same way (on by default).</p>
-      <div class="keymap-row">
-        <span class="keymap-label">Unfinished Cards deck</span>
-        <label class="switch-wrap"><input type="checkbox" class="settings-switch" ${homeUnfinishedEnabled() ? 'checked' : ''}
-          onchange="setHomeUnfinishedEnabled(this.checked)"></label>
-      </div>
-      <div class="keymap-row">
-        <span class="keymap-label">Remember All choice for the day</span>
-        <label class="switch-wrap"><input type="checkbox" class="settings-switch" ${allStartRememberEnabled() ? 'checked' : ''}
-          onchange="setAllStartRememberEnabled(this.checked)"></label>
-      </div>
+      <label class="keymap-row keymap-row-toggle">
+        <span class="keymap-label">Show Unfinished cards deck</span>
+        <span class="switch-wrap"><input type="checkbox" class="settings-switch" ${homeUnfinishedEnabled() ? 'checked' : ''}
+          onchange="setHomeUnfinishedEnabled(this.checked)"></span>
+      </label>
+      <label class="keymap-row keymap-row-toggle">
+        <span class="keymap-label">Start All the same way for the rest of the day</span>
+        <span class="switch-wrap"><input type="checkbox" class="settings-switch" ${allStartRememberEnabled() ? 'checked' : ''}
+          onchange="setAllStartRememberEnabled(this.checked)"></span>
+      </label>
     </div>` };
   pages.shortcuts = shortcutsPage;
   // T44: server logs are admin-only; without them the Advanced page would be empty.
@@ -1196,8 +1199,7 @@ function renderSettings() {
     pages.advanced = { title: 'Advanced', icon: '', desc: 'Server logs', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Server logs</h2>
-      <p class="keymap-hint">View the last lines of the server log (helpful for debugging story generation, TTS, etc). Shortcut: Option+L (Alt+L).</p>
-      <button class="keymap-reset-all" onclick="openLogsViewer()">Open logs</button>
+      <button class="keymap-reset-all" title="Shortcut: Option+L (Alt+L)" onclick="openLogsViewer()">Open logs</button>
     </div>` };
   }
   // T42: multi-user only (window.BBM_ACCOUNT is set at boot by account.js).
@@ -1207,7 +1209,7 @@ function renderSettings() {
   if (!page) {
     const hadFocus = document.activeElement && document.activeElement.id === 'settings-search';
     root.innerHTML = `<input type="search" id="settings-search" class="opt-input settings-search"
-        placeholder="Search settings – any language (e.g. Startseite, idioma, 主题)"
+        placeholder="Search settings"
         aria-label="Search settings" value="${_escHtml(_settingsQuery)}" oninput="settingsSearch(this.value)">
     <div id="settings-search-results"></div>
     <div class="settings-index">${Object.entries(pages).filter(([, p]) => !p.parent).map(([key, p]) => `
@@ -1280,7 +1282,7 @@ function _uaLabel(ua) {
 
 function _acctSessionsHtml() {
   if (_acctLoadError.sessions) return `<div class="keymap-label">${_escHtml(_acctLoadError.sessions)}</div>`;
-  if (!_acctSessions) return '<div class="keymap-label">Loading…</div>';
+  if (!_acctSessions) return _settingsSkeleton(2);
   const rows = _acctSessions.map(s => `
     <div class="acct-session">
       <div class="acct-session-text">
@@ -1307,7 +1309,7 @@ function _acctConnectionName(c) {
 
 function _acctConnectionsHtml() {
   if (_acctConnectionsError) return `<div class="keymap-label">${_escHtml(_acctConnectionsError)}</div>`;
-  if (!_acctConnections) return '<div class="keymap-label">Loading…</div>';
+  if (!_acctConnections) return _settingsSkeleton(2);
   const { mcp_url, connections } = _acctConnections;
   const rows = connections.length ? connections.map(c => `
     <div class="acct-session">
@@ -1319,7 +1321,7 @@ function _acctConnectionsHtml() {
         onclick="revokeAccountConnection(this.dataset.id)">Disconnect</button>
     </div>`).join('') : '<div class="keymap-label">Nothing connected yet.</div>';
   // A textarea, not an input: the address has to wrap on a narrow phone.
-  return `<div class="keymap-hint">Study your cards in a chat. Add this address as a custom connector:</div>
+  return `<div class="keymap-hint">Add this address as a custom connector to study your cards in a chat.</div>
     <div class="people-link">
       <textarea id="acct-mcp-url" class="people-note" rows="2" readonly aria-label="Connector address"
         onfocus="this.select()">${_escHtml(mcp_url)}</textarea>
@@ -1350,7 +1352,7 @@ async function revokeAccountConnection(id) {
 
 function _acctLimitsHtml() {
   if (_acctLoadError.limits) return `<div class="keymap-label">${_escHtml(_acctLoadError.limits)}</div>`;
-  if (!_acctLimits) return '<div class="keymap-label">Loading…</div>';
+  if (!_acctLimits) return _settingsSkeleton(2);
   const { ai, tts } = _acctLimits;
   const aiText = ai.unlimited
     ? `AI: $${Number(ai.spent_usd).toFixed(2)} used · Unlimited`
@@ -1397,8 +1399,7 @@ function _accountPage() {
   return { title: 'Account', icon: '', desc: 'Sign-in, password, devices', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">Signed in ${_scopeTag('account')}</h2>
-      <div class="keymap-label">${_escHtml(name)}</div>
-      <div class="keymap-hint">${_acctRoleLabel(a)}</div>
+      <div class="keymap-row"><span class="keymap-label">${_escHtml(name)}</span><span>${_acctRoleLabel(a)}</span></div>
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Change password ${_scopeTag('account')}</h2>
@@ -1539,7 +1540,7 @@ function _peoplePage() {
 function _peopleQuotaHtml() {
   if (_people.err.quota) return _peopleErr(_people.err.quota);
   const q = _people.quota;
-  if (!q) return '<div class="keymap-label">Loading…</div>';
+  if (!q) return _settingsSkeleton(3);
   const isOwner = !!(window.BBM_ACCOUNT && window.BBM_ACCOUNT.is_owner);
   const sw = `<label class="quota-switch"><input type="checkbox" ${q.members_use_subscription ? 'checked' : ''}
     ${isOwner ? '' : 'disabled'} onchange="setMembersUseSubscription(this.checked)"> Members use my Codex subscription</label>`;
@@ -1676,7 +1677,7 @@ function _peopleInviteHtml() {
 
 function _peopleInvitationsHtml() {
   if (_people.err.invitations) return _peopleErr(_people.err.invitations);
-  if (!_people.invitations) return '<div class="keymap-label">Loading…</div>';
+  if (!_people.invitations) return _settingsSkeleton(2);
   if (!_people.invitations.length) return '<div class="keymap-label">No invitations yet.</div>';
   return _people.invitations.map(i => `
     <div class="people-row">
@@ -1691,12 +1692,15 @@ function _peopleInvitationsHtml() {
 
 function _peopleAccountsHtml() {
   if (_people.err.accounts) return _peopleErr(_people.err.accounts);
-  if (!_people.accounts) return '<div class="keymap-label">Loading…</div>';
+  if (!_people.accounts) return _settingsSkeleton(3);
   const me = window.BBM_ACCOUNT || {};
   return _people.accounts.map(a => {
-    const badges = (a.is_owner ? '<span class="people-badge">Owner</span>' : '')
-      + (a.is_admin ? '<span class="people-badge">Admin</span>' : '')
-      + (a.disabled ? '<span class="people-badge">Disabled</span>' : '');
+    // Owner / Admin are normal states (plain text); only Disabled is highlighted.
+    const badges = a.disabled ? '<span class="people-badge">Disabled</span>' : '';
+    const sub = [a.is_owner ? 'Owner' : '', a.is_admin ? 'Admin' : '',
+      a.display_name ? _escHtml(a.username) : '',
+      `Last login ${a.last_login_at ? _escHtml(_acctTime(a.last_login_at)) : 'never'}`]
+      .filter(Boolean).join(' · ');
     const mine = (me.id && a.id === me.id) || (!me.id && a.username === me.username);
     const acts = (a.is_owner || mine) ? '' : `<div class="people-actions">
         <button type="button" class="acct-btn" data-id="${_escAttr(a.id)}" data-disabled="${a.disabled ? '1' : '0'}"
@@ -1710,7 +1714,7 @@ function _peopleAccountsHtml() {
     return `<div class="people-row">
       <div class="people-text">
         <div>${_escHtml(a.display_name || a.username)}${badges}</div>
-        <div class="keymap-hint" style="margin:0">${a.display_name ? _escHtml(a.username) + ' · ' : ''}Last login ${a.last_login_at ? _escHtml(_acctTime(a.last_login_at)) : 'never'}</div>
+        <div class="keymap-hint" style="margin:0">${sub}</div>
       </div>
       ${acts}${rec}
     </div>`;
@@ -1772,7 +1776,7 @@ async function createPeopleInvitation() {
 }
 
 async function revokePeopleInvitation(id) {
-  if (!confirm('Revoke this invitation?')) return;
+  if (!await showConfirm('Revoke this invitation?', 'Revoke')) return;
   try {
     await api('DELETE', `/api/admin/invitations/${encodeURIComponent(id)}`);
     _people.err.invitations = '';
@@ -1785,7 +1789,10 @@ async function revokePeopleInvitation(id) {
 }
 
 async function togglePeopleAccount(id, disable) {
-  if (!confirm(disable ? 'Disable this account? They are signed out.' : 'Enable this account again?')) return;
+  const ok = disable
+    ? await showConfirm('Disable this account? They are signed out.', 'Disable')
+    : await showConfirm('Enable this account again?', 'Enable', 'var(--primary)');
+  if (!ok) return;
   try {
     await api('POST', `/api/admin/accounts/${encodeURIComponent(id)}/${disable ? 'disable' : 'enable'}`);
     _people.err.accounts = '';
@@ -1798,7 +1805,7 @@ async function togglePeopleAccount(id, disable) {
 }
 
 async function recoverPeopleAccount(id) {
-  if (!confirm('Create a recovery link? Their current sessions end.')) return;
+  if (!await showConfirm('Create a recovery link? Their current sessions end.', 'Create link', 'var(--primary)')) return;
   try {
     const r = await api('POST', `/api/admin/accounts/${encodeURIComponent(id)}/recovery`);
     _people.recovery = { id, link: r.link };
@@ -1864,8 +1871,8 @@ function _renderAiBackend(data, errMsg) {
   const opts = [['api', 'API (pay per token)'], ['subscription', 'Codex subscription']]
     .map(([v, l]) => `<option value="${v}" ${data.gpt_backend === v ? 'selected' : ''}>${l}</option>`).join('');
   el.innerHTML = `
-    <div class="keymap-row"><span>GPT via</span>
-      <select class="opt-input" id="ai-backend-select" onchange="saveAiBackend(this.value)">${opts}</select></div>
+    <label class="keymap-row"><span>GPT via</span>
+      <select class="opt-input" id="ai-backend-select" onchange="saveAiBackend(this.value)">${opts}</select></label>
     <div class="people-err" id="ai-backend-error" role="alert"></div>`;
   if (errMsg) document.getElementById('ai-backend-error').textContent = errMsg;
   if (typeof _aiaRenderCodex === 'function') _aiaRenderCodex();  // its "paid API" hint
@@ -1950,20 +1957,20 @@ function _renderPregenPanel() {
     </div>`;
   }).join('');
   el.innerHTML = `
-    <div class="keymap-row">
+    <label class="keymap-row keymap-row-toggle">
       <span class="keymap-label">Enable morning pre-generation</span>
-      <label class="switch-wrap">
+      <span class="switch-wrap">
         <input type="checkbox" class="settings-switch" id="pregen-enabled-switch" ${_pregenEnabled ? 'checked' : ''}
                onchange="setPregenEnabled(this.checked)">
-      </label>
-    </div>
+      </span>
+    </label>
     ${_pregenEnabled ? '' :
       '<p class="keymap-hint settings-row-hint">Off — the server generates nothing in the morning; open a category during the day to generate on demand.</p>'}
     <div class="${_pregenEnabled ? '' : 'pregen-dimmed'}">
-      <div class="keymap-row">
+      <label class="keymap-row">
         <span class="keymap-label">Deck</span>
         <select id="pregen-deck-select" aria-label="Deck" onchange="_pregenSelectDeck(this.value)">${deckOpts}</select>
-      </div>
+      </label>
       ${rows}
       <div class="keymap-row"><span id="pregen-save-msg" class="keymap-label"></span></div>
     </div>`;

@@ -44,14 +44,6 @@
   --hard:      #d97706;
   --good:      #16a34a;
   --easy:      #0891b2;
-  /* Word-status colours (#1015): shared by the Wortschatz chips and the
-     status stripe on each Browse row, so the two can never disagree. */
-  --st-active:    #2563eb;
-  --st-mature:    #16a34a;
-  --st-saved:     #d97706;
-  --st-suspended: #94a3b8;
-  --st-leech:     #dc2626;
-  --st-reference: #7c3aed;
   --radius:    var(--r-lg);
   --shadow:    0 1px 2px rgba(16,24,40,.04), 0 4px 16px rgba(16,24,40,.06);
   --shadow-lg: 0 12px 40px rgba(16,24,40,.16), 0 2px 6px rgba(16,24,40,.06);
@@ -780,18 +772,18 @@ body.ra-fullscreen-open #error-banner {
   text-overflow: ellipsis;
 }
 .card-hsk-badge {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  background: none;
   border: none;
   border-radius: 4px;
-  padding: 2px 6px;
-  letter-spacing: 0.3px;
+  padding: 2px 4px;
   cursor: pointer;
   transition: opacity 0.15s, background 0.15s;
 }
-.card-hsk-badge:hover { background: color-mix(in srgb, var(--primary) 22%, transparent); }
+.card-hsk-badge:hover { background: var(--hover-bg); color: var(--text); }
+.verb-reg-badge:hover { background: none; color: var(--muted); }
 .card-hsk-badge:disabled { opacity: 0.6; cursor: default; }
 .card-hsk-badge.hsk-unknown {
   color: var(--muted);
@@ -1101,14 +1093,9 @@ body.ra-fullscreen-open #error-banner {
 .word-pin  { font-size: 15px; color: var(--muted); }
 .word-pos  {
   display: inline-block;
-  font-size: 11px;
-  background: var(--bg);
-  padding: 2px 8px;
-  border-radius: 4px;
+  font-size: 12px;
   color: var(--muted);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 .word-pos-row { flex-basis: 100%; margin: 0; }
 .word-pos-row:has(.word-pos:empty):has(.word-register[style*="none"]) { display: none; }
@@ -1150,15 +1137,16 @@ body.ra-fullscreen-open #error-banner {
   background: transparent;
 }
 .rcat-active {
-  background: color-mix(in srgb, var(--primary) 8%, transparent);
-  color: var(--primary);
-  border-color: color-mix(in srgb, var(--primary) 30%, transparent);
+  background: transparent;
+  color: var(--text);
+  border-color: var(--border);
 }
 .rcat-susp {
   background: transparent;
   color: var(--muted);
   border-color: var(--border);
   opacity: 0.4;
+  text-decoration: line-through;
 }
 .rcat-current {
   font-weight: 800;
@@ -1569,11 +1557,8 @@ body.ra-fullscreen-open #error-banner {
 .setup-slider-min, .setup-slider-max { font-size: 12px; color: var(--muted); font-weight: 600; }
 .setup-hsk-badge {
   font-size: 12px;
-  font-weight: 700;
-  color: var(--primary);
-  background: var(--blue-bg, #dbeafe);
-  border-radius: 6px;
-  padding: 2px 8px;
+  font-weight: 600;
+  color: var(--muted);
   min-width: 44px;
   text-align: center;
 }
@@ -1639,7 +1624,6 @@ body.ra-fullscreen-open #error-banner {
 .story-context {
   margin: 4px 0 4px 34px;
   padding: 6px 10px;
-  border-left: 2px solid var(--border);
   opacity: 0.9;
 }
 .story-context-zh { font-size: 14px; line-height: 1.5; color: var(--muted); }
@@ -1829,12 +1813,9 @@ body.ra-fullscreen-open #error-banner {
 .wa-word-pin { font-size: 13px; color: var(--muted); }
 .wa-word-def { font-size: 13px; color: var(--muted); flex: 1; min-width: 0; }
 .wa-hsk-badge {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--muted);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 5px;
 }
 .wa-chars-list {
   border-top: 1px solid var(--border);
@@ -2260,6 +2241,10 @@ a.news-source-line:hover {
   min-width: 14px;
   flex-shrink: 0;
 }
+/* 32px hit area; negative margins keep the 14px layout width (#1943) */
+.tree-row .tree-toggle { position: relative; z-index: 1; min-width: 32px; min-height: 32px; margin: -8px -9px; }
+.tree-row .tree-toggle:empty { pointer-events: none; }  /* leaf rows: click goes to the row */
+.tree-row.deck-locked, .tree-row.deck-locked:hover { cursor: default; }
 .tree-name-wrap { flex: 1; display: flex; align-items: center; gap: 4px; min-width: 0; }
 .tree-name  { font-size: 15px; font-weight: 600; }
 
@@ -2331,8 +2316,6 @@ a.news-source-line:hover {
 .home-brand span { font-size: 17px; font-weight: 600; letter-spacing: 0.3px; }
 /* #1821: cached list shown while the fresh counts load: numbers dimmed
    (deck names too since #1880), a small spinner in the toolbar. */
-.home-pending { display: flex; justify-content: center; padding: 24px 0 48px; }
-.home-pending .spinner { width: 28px; height: 28px; margin: 0; }
 #view-decks.home-stale .deck-counts,
 #view-decks.home-stale .cat-pill-counts,
 #view-decks.home-stale .deck-rr-badge,
@@ -2605,15 +2588,6 @@ a.nav-btn { text-decoration: none; }
   gap: 12px;
   margin-bottom: 12px;
 }
-.wortschatz-chest {
-  width: 40px;
-  height: 33px;
-  flex-shrink: 0;
-}
-.wortschatz-chest .wc-lid  { fill: var(--amber-ink, #b45309); }
-.wortschatz-chest .wc-body { fill: #d97706; }
-.wortschatz-chest .wc-band { fill: var(--amber-ink, #78350f); }
-.wortschatz-chest .wc-lock { fill: #fbbf24; }
 .wortschatz-title h2 {
   font-size: 24px;
   font-weight: 800;
@@ -2647,7 +2621,7 @@ a.nav-btn { text-decoration: none; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px 6px 10px;
+  padding: 6px 12px;
   border: 1.5px solid var(--border);
   border-radius: 999px;
   background: var(--card);
@@ -2659,16 +2633,11 @@ a.nav-btn { text-decoration: none; }
   transition: border-color 0.12s, background 0.12s, color 0.12s;
 }
 .browse-chip:hover { border-color: var(--muted); }
-.bc-icon  { font-size: 13px; line-height: 1; }
+.bc-icon  { font-size: 13px; line-height: 1; }  /* "Suggested" chip only */
 .bc-count {
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--muted);
-  background: var(--bg);
-  border-radius: 999px;
-  padding: 1px 6px;
-  min-width: 20px;
-  text-align: center;
 }
 /* A zero-count bucket stays clickable (its count is the answer) but recedes,
    so the eye lands on the compartments that hold something. */
@@ -2677,28 +2646,14 @@ a.nav-btn { text-decoration: none; }
    already the *status* class of the Active bucket, so one chip would have looked
    permanently selected. */
 .browse-chip.bc-on {
-  color: #fff;
+  color: var(--card);
   border-color: transparent;
   background: var(--text);
   opacity: 1;
 }
-.browse-chip.bc-on .bc-count { background: rgba(255,255,255,0.22); color: #fff; }
-/* The selected chip wears the same colour as that status' row stripe, so chip
-   and list can't drift into telling two stories. */
-.browse-chip.bc-on.bc-active     { background: var(--st-active); }
-.browse-chip.bc-on.bc-mature     { background: var(--st-mature); }
-.browse-chip.bc-on.bc-saved      { background: var(--st-saved); }
-.browse-chip.bc-on.bc-suspended  { background: var(--st-suspended); }
-.browse-chip.bc-on.bc-leech      { background: var(--st-leech); }
-.browse-chip.bc-on.bc-reference  { background: var(--st-reference); }
-.browse-chip.bc-on.bc-starred    { background: #e0a300; }
-.browse-chip.bc-on.bc-flagged    { background: var(--red-ink, #be123c); }
-.browse-chip.bc-on.bc-suggested  { background: var(--primary); color: var(--on-primary); }
-.browse-chip.bc-on.bc-suggested .bc-count { color: var(--on-primary); }
-/* Hanzi (#1023): ink-black, the one chip that lists characters rather than
-   words or sentences. */
-.browse-chip.bc-on.bc-hanzi      { background: var(--ink, #1f2937); }
-.bc-hanzi .bc-icon { font-family: var(--font-zh, inherit); font-weight: 700; }
+.browse-chip.bc-on .bc-count { color: inherit; }
+/* No chips yet: keep the row's height */
+.browse-chips:empty { min-height: 34px; }
 /* The two sentence views list a different kind of thing (#692/#854): a gap and
    a divider keep them from reading as a sixth word bucket. */
 .browse-chip.bc-sep { margin-left: 16px; position: relative; }
@@ -2878,16 +2833,6 @@ a.nav-btn { text-decoration: none; }
 }
 .bw-row:last-child { border-bottom: none; }
 
-/* Status stripe (#1015) — same colours as the chips. In the unfiltered list
-   this is the only thing telling a leech apart from a word long since learned. */
-.bw-row { border-left: 3px solid transparent; }
-.bw-st-active    { border-left-color: var(--st-active); }
-.bw-st-mature    { border-left-color: var(--st-mature); }
-.bw-st-saved     { border-left-color: var(--st-saved); }
-.bw-st-suspended { border-left-color: var(--st-suspended); }
-.bw-st-leech     { border-left-color: var(--st-leech); }
-.bw-st-reference { border-left-color: var(--st-reference); }
-
 /* Starred sentences view (#692) — one starred sentence per row, with the
    generation context (mode / date / deck / target words / source) beneath it. */
 .ss-row    { cursor: default; align-items: flex-start; }
@@ -2921,9 +2866,11 @@ a.nav-btn { text-decoration: none; }
 }
 .bw-hanzi  { font-size: 19px; font-weight: 700; line-height: 1.2; }
 .bw-pinyin { font-size: 11px; color: var(--muted); margin-top: 1px; }
-.bw-mid  { flex: 1; overflow: hidden; }
-.bw-def  { font-size: 13px; color: var(--text);
+.bw-mid  { flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; gap: 8px; }
+.bw-def  { min-width: 0; font-size: 13px; color: var(--text);
            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bw-mid > .badge, .bw-status { flex: none; }
+.bw-status { font-size: 12px; color: var(--muted); }
 .bw-right { display: flex; gap: 5px; flex-shrink: 0; }
 
 /* Tiny state dots */
@@ -3082,12 +3029,11 @@ a.nav-btn { text-decoration: none; }
   text-transform: uppercase;
   letter-spacing: 0.4px;
 }
-.badge-new      { background: var(--blue-bg, #dbeafe); color: var(--blue-ink, #1d4ed8); }
-.badge-learning { background: var(--amber-bg, #fef3c7); color: var(--amber-ink, #b45309); }
-.badge-review   { background: var(--green-bg, #dcfce7); color: var(--green-ink, #15803d); }
-.badge-relearn  { background: var(--red-bg, #fee2e2); color: var(--red-ink, #b91c1c); }
-.badge-suspended{ background: var(--surface-subtle, #f1f5f9); color: var(--ink-muted, #64748b); }
-.badge-buried   { background: var(--blue-bg, #e0e7ff); color: #4338ca; }
+/* Badges are for exceptions (#1943): ordinary states are plain text */
+.badge-new, .badge-learning, .badge-review, .badge-relearn, .badge-suspended, .badge-buried {
+  color: var(--muted); font-size: 12px; font-weight: 500; padding: 0;
+  text-transform: none; letter-spacing: 0;
+}
 .badge-leech    { background: var(--amber-line, #fde68a); color: var(--amber-ink, #92400e); }
 
 /* ── Word / Hanzi detail views (break out of narrow main) ── */
@@ -3418,7 +3364,7 @@ a.nav-btn { text-decoration: none; }
   box-sizing: border-box;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg);
+  background-color: var(--bg);  /* not the shorthand: it would drop the select arrow */
   color: var(--text);
   font: inherit;
   font-size: 15px;
@@ -3489,9 +3435,8 @@ a.nav-btn { text-decoration: none; }
    Muted pill, wraps below the title on narrow screens. */
 .keymap-heading .scope-tag, .scope-tag {
   display: inline-block; vertical-align: middle; margin-left: 6px;
-  padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px;
-  background: var(--hover-bg); color: var(--muted);
-  font-size: 11px; font-weight: 600; line-height: 1.6; letter-spacing: 0.02em;
+  color: var(--muted);
+  font-size: 12px; font-weight: 400; line-height: 1.6;
   text-transform: none; white-space: nowrap;
 }
 .keymap-heading { overflow-wrap: anywhere; }
@@ -3499,6 +3444,18 @@ a.nav-btn { text-decoration: none; }
 /* T42: account settings page */
 .acct-form { display: flex; flex-direction: column; gap: 8px; }
 .acct-form input { width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 8px 10px; }
+/* Same look as the other settings fields (password inputs had the browser default) */
+.acct-form input:not([type="checkbox"]):not([type="radio"]) {
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); outline: none;
+}
+.acct-form input:not([type="checkbox"]):not([type="radio"]):focus { border-color: var(--primary); }
+/* Phones: the label keeps its width instead of breaking words */
+@media (max-width: 600px) {
+  #view-settings-content label.keymap-row { flex-wrap: nowrap; }
+  #view-settings-content .keymap-row > .keymap-label:first-child { min-width: 40%; overflow-wrap: normal; word-break: normal; }
+  #view-settings-content .keymap-row > select,
+  #view-settings-content .keymap-row > input[type="text"]:not(.sentence-test-input) { flex: 0 1 auto; max-width: 55%; }
+}
 .acct-msg { font-size: 13px; min-height: 1.2em; }
 .acct-msg.err { color: var(--danger, #e06c5a); }
 .acct-session { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid rgba(128,128,128,0.15); }
@@ -3937,7 +3894,6 @@ a.nav-btn { text-decoration: none; }
 .knowledge-tldr {
   margin: 0 0 12px;
   padding: 8px 12px;
-  border-left: 3px solid var(--primary);
   background: var(--hover-bg);
   border-radius: 4px;
 }
@@ -3964,7 +3920,6 @@ a.nav-btn { text-decoration: none; }
   line-height: 1.8;
   color: var(--text);
   background: var(--bg-alt, rgba(128, 128, 128, 0.08));
-  border-left: 3px solid var(--border);
   padding: 10px 14px;
   margin: 0 0 14px;
 }
@@ -4024,22 +3979,23 @@ a.nav-btn { text-decoration: none; }
   overflow-y: auto;
 }
 
+/* The four figures form one card (#1943) */
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(4, 1fr);
   margin-bottom: 20px;
-}
-.stat-card {
   background: var(--card);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  padding: 16px;
-  text-align: center;
 }
-.stat-num  { font-size: 36px; font-weight: 800; color: var(--primary); }
-.stat-label{ font-size: 11px; font-weight: 600; text-transform: uppercase;
-             letter-spacing: 0.6px; color: var(--muted); margin-top: 2px; }
+.stat-grid:empty { min-height: 74px; }
+.stat-card { min-width: 0; padding: 14px 8px; text-align: center; }
+.stat-num  { font-size: 24px; font-weight: 700; color: var(--text); }
+.stat-label{ font-size: 12px; color: var(--muted); margin-top: 2px; }
+@media (max-width: 419.98px) {
+  .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .stat-grid:empty { min-height: 134px; }
+}
 
 .section-title {
   font-size: 12px;
@@ -4102,9 +4058,8 @@ a.nav-btn { text-decoration: none; }
   flex: 1;
   min-width: 60px;
 }
-.state-pill-num   { font-size: 22px; font-weight: 800; }
-.state-pill-label { font-size: 10px; color: var(--muted); font-weight: 600;
-                    text-transform: uppercase; letter-spacing: 0.4px; }
+.state-pill-num   { font-size: 22px; font-weight: 700; }
+.state-pill-label { font-size: 12px; color: var(--muted); text-transform: capitalize; }
 
 /* ── Options modal ───────────────────────────────────── */
 .modal-overlay {
@@ -4175,9 +4130,9 @@ a.nav-btn { text-decoration: none; }
 }
 /* Small grey explanation under a label (was an inline style on every row). */
 .opt-hint { font-weight: 400; font-size: 11px; color: var(--muted); }
-/* A row that only matters while the switch above it is on: indented with a
-   thin guide line so the dependency is visible; hidden while that switch is off. */
-.opt-sub { margin-left: 6px; padding-left: 12px; border-left: 2px solid var(--border); }
+/* A row that only matters while the switch above it is on: indented so the
+   dependency is visible; hidden while that switch is off. */
+.opt-sub { margin-left: 6px; padding-left: 12px; }
 .opt-sub2 { margin-left: 20px; }
 div.opt-hint.opt-sub { margin-bottom: 8px; }
 .opt-input {
@@ -5597,15 +5552,20 @@ details[open] .cat-override-summary::before { transform: rotate(45deg); }
     padding: 0;
     overflow: hidden;
   }
+  /* Columns shrink when the side menu takes 240px; at full width 300/500/300 */
   .review-layout {
     display: grid;
-    grid-template-columns: 300px 500px 300px;
+    grid-template-columns: minmax(200px, 300px) minmax(380px, 500px) minmax(200px, 300px);
     grid-template-rows: calc(100vh - 106px);
     grid-template-rows: calc(100dvh - 106px);
     gap: 16px;
     justify-content: center;
-    padding-top: 16px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 16px 8px 0;
   }
+  .review-layout > * { min-width: 0; }
+  .review-layout > .review-side-tile { padding: 16px 12px; }
   .review-center-tile {
     grid-column: 2;
     grid-row: 1;
@@ -5860,7 +5820,6 @@ details[open] .cat-override-summary::before { transform: rotate(45deg); }
   margin: 0;
   padding: 10px 14px;
   background: var(--purple-bg, #ede9fe);
-  border-left: 3px solid #a78bfa;
   border-radius: 8px;
   font-size: 16px;
   line-height: 1.6;
@@ -5883,6 +5842,10 @@ details[open] .cat-override-summary::before { transform: rotate(45deg); }
 /* Hide the container entirely if calendar.js never populated it */
 .hcal-card:empty { display: none; }
 .hcal-loading { color: var(--muted); font-size: 13px; padding: 8px 2px; }
+/* Reserve the loaded chart's height so nothing below jumps */
+.hcal-body.hcal-body-heatmap.hcal-loading { min-height: 150px; }
+.hcal-body.hcal-body-graph.hcal-loading { min-height: 160px; }
+.evo-chart-wrap.hcal-loading { min-height: 208px; }
 
 .hcal-controls {
   display: flex;
@@ -6791,8 +6754,9 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
    bar. In the flow, so it only pushes what's below it down. Not a chat. */
 .tense-note {
   margin: 6px 0 10px;
-  padding: 2px 0 2px 12px;
-  border-left: 3px solid color-mix(in srgb, var(--primary) 45%, var(--border));
+  padding: 8px 12px;
+  background: var(--hover-bg);
+  border-radius: 8px;
   font-size: 14px;
   line-height: 1.55;
   color: var(--text);
@@ -7689,7 +7653,6 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
   border: 1px solid var(--border,#ddd);
   background: var(--bg);
 }
-.knowledge-chat-me { border-left: 3px solid var(--primary); }
 .knowledge-chat-who {
   font-size: 0.78em;
   color: var(--muted);
@@ -7842,10 +7805,9 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
   font-size: 13px;
 }
 
-.arch-row { cursor: pointer; align-items: center; gap: 10px; }
-.arch-cat { font-size: 18px; width: 26px; text-align: center; flex-shrink: 0; }
+.arch-row { cursor: pointer; align-items: center; gap: 10px; flex-wrap: nowrap; }
 .arch-row-title { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
-.arch-chev { color: var(--muted); font-size: 12px; margin-left: auto; padding-left: 8px; }
+.arch-chev { color: var(--muted); display: inline-flex; flex: none; margin-left: auto; padding-left: 8px; }
 
 /* Rating split of one session as a single bar — the shape of how it went. */
 .arch-bar { display: flex; height: 5px; border-radius: 3px; overflow: hidden; margin-top: 6px; max-width: 360px; }
@@ -7898,12 +7860,8 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
   cursor: pointer;
 }
 .arch-word:hover { border-color: var(--primary); color: var(--primary); }
-/* A word's rating, as a left edge — legible next to red-green colour blindness
-   because the colours differ in lightness too, and the tooltip names them. */
-.arch-r1-tint { border-left: 4px solid #dc2626; }
-.arch-r2-tint { border-left: 4px solid #f59e0b; }
-.arch-r3-tint { border-left: 4px solid #16a34a; }
-.arch-r4-tint { border-left: 4px solid #0284c7; }
+/* Only Again / Hard are spelled out after the word */
+.arch-word-rating { margin-left: 6px; font-size: 11px; color: var(--muted); }
 
 .arch-back { margin-bottom: 12px; }
 .arch-story-head { margin-bottom: 16px; }
@@ -8008,9 +7966,16 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
 }
 .view-loader.vl-error .vl-label { color: var(--again, #dc2626); }
 /* Words list: slim progress strip above the list while later pages stream in */
-.browse-load-status { margin: 0 0 10px; }
-.browse-load-status .vl-bar { height: 3px; }
-.browse-load-status .bls-text { margin-top: 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Takes no height (it sits in the gap above the list), so nothing moves when
+   loading ends. The error state is a normal block. */
+.browse-load-status { position: relative; height: 0; }
+.browse-load-status .vl-bar { position: absolute; left: 0; right: 0; top: -2px; height: 2px; }
+.browse-load-status .bls-text {
+  position: absolute; right: 2px; top: -13px; font-size: 11px; line-height: 11px;
+  color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.browse-load-status.bls-error { height: auto; margin: 0 0 10px; }
+.browse-load-status.bls-error .bls-text { position: static; font-size: 12px; line-height: 1.5; }
 .browse-load-status .vl-retry {
   margin-left: 8px; padding: 2px 10px; border-radius: 6px; cursor: pointer;
   border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit;
@@ -8030,11 +7995,6 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
 .hint-stage-option { display: flex; gap: 8px; align-items: center; max-width: 340px; margin: 6px 0; }
 .hint-stage-option label { flex: 1; }
 .hint-stage-option button { min-width: 36px; min-height: 32px; }
-
-/* #1256: the vocab card's background is var(--bg), the pos pill's own colour —
-   give the pill the card colour so it stays visible inside it. */
-.vocab-detail .word-pos { background: var(--card); }
-
 
 /* #1271：主题只改变配色，保留原有排版与词汇状态的颜色含义。 */
 :root[data-theme="dark"] {
@@ -8104,8 +8064,6 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
   --again-border: #79653d;
 }
 :root[data-theme="dark"] .r-btn { color: #141b24; }
-:root[data-theme="dark"] .browse-chip.bc-on:not(.bc-active):not(.bc-mature):not(.bc-saved):not(.bc-leech):not(.bc-reference),
-:root[data-theme="dark"] .browse-chip.bc-on:not(.bc-active):not(.bc-mature):not(.bc-saved):not(.bc-leech):not(.bc-reference) .bc-count { color: var(--on-primary); }
 :root[data-theme="dark"] .kn-kind-pill.active .kn-kind-count { color: #24303e; }
 :root[data-theme="dark"] .hcal-tip-sub,
 :root[data-theme="dark"] .hcal-tip-cats { color: var(--muted); }
@@ -8128,15 +8086,23 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
 
 /* ── Side menu (#1393) ───────────────────────────────── */
 #side-menu {
-  position: fixed; top: 0; left: 0; bottom: 0; width: 240px; z-index: 900;
+  position: fixed; top: 0; left: 0; bottom: 0; width: 240px; z-index: 90;  /* below every dialog (z >= 97) */
   background: var(--card); border-right: 1px solid var(--border);
   overflow-y: auto; padding: calc(env(safe-area-inset-top) + 64px) 12px 24px;
   transform: translateX(-100%); transition: transform .22s ease;
 }
-.side-menu-items { display: flex; flex-direction: column; gap: 6px; }
-#side-menu .nav-btn { flex: none; text-align: left; padding: 10px 12px; font-size: 14px; }
+.side-menu-items { display: flex; flex-direction: column; gap: 2px; }
+/* Plain rows; only "Add word" is emphasised */
+#side-menu .nav-btn {
+  flex: none; text-align: left; padding: 8px 12px; font-size: 14px; font-weight: 500;
+  border: 0; border-radius: 8px; background: none; box-shadow: none; transform: none; color: var(--text);
+}
+#side-menu .nav-btn:hover, #side-menu .nav-btn[aria-current="page"] {
+  background: var(--hover-bg); box-shadow: none; transform: none; color: var(--text);
+}
+#side-menu .nav-btn:first-child { font-weight: 600; color: var(--primary); }
 #side-menu-backdrop {
-  position: fixed; inset: 0; z-index: 899; background: rgba(0,0,0,.35);
+  position: fixed; inset: 0; z-index: 89; background: rgba(0,0,0,.35);
   opacity: 0; pointer-events: none; transition: opacity .22s;
 }
 body.side-menu-open #side-menu { transform: none; }
@@ -8162,7 +8128,7 @@ body.side-menu-open #side-menu-backdrop { opacity: 1; pointer-events: auto; }
 }
 
 /* Settings search (index page) */
-#view-settings-content .settings-search { width: 100%; box-sizing: border-box; margin: 8px 0 4px; padding: 10px 12px; font-size: 16px; }
+#view-settings-content .settings-search { width: 100%; text-align: left; box-sizing: border-box; margin: 8px 0 4px; padding: 10px 12px; font-size: 16px; }
 #view-settings-content .settings-search-page { display: block; margin: 14px 0 4px; padding: 0; background: none; border: none; color: var(--primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .hcal-seg-lang .hcal-seg-btn { padding-left: 8px; padding-right: 8px; }
 
@@ -8373,7 +8339,6 @@ body[data-view="ask"] main {
 /* Word box + sections are one card: the word sits directly on the card, no box of its own. */
 #review-vocab-panel { padding: 14px; }
 #review-vocab-panel > .vocab-detail { background: none; border-radius: 0; padding: 0 2px 16px; }
-#review-vocab-panel > .vocab-detail .word-pos { background: var(--bg); }
 .vocab-detail .word-pin:empty { display: none; }
 #vocab-content > .info-box:last-child { margin-bottom: 0; }
 /* Badges and buttons get their own line, so a long word never runs into them. */
@@ -8429,6 +8394,53 @@ body[data-view="ask"] main {
   background: none; border: 0; padding: 4px 0; cursor: pointer;
   font: inherit; font-size: 13px; color: var(--primary);
 }
+
+/* ── Shared helpers (#1943) ───────────────────────────────────────────────── */
+/* A dialog that opened another one is hidden: never two modals on screen */
+.dialog-parent, .dialog-parent * { visibility: hidden !important; pointer-events: none !important; }
+
+/* Clickable rows (keyboard: loader.js) */
+[data-row] { cursor: pointer; }
+[data-row]:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+[data-row]:active { background: var(--hover-bg); }
+
+/* Loading skeletons: same markup as the real rows, grey bars for the text.
+   They appear after 150 ms so fast loads don't flash. */
+.sk-line, .sk-dot {
+  background: color-mix(in srgb, var(--muted) 18%, transparent);
+  opacity: 0;
+  animation: sk-appear .2s .15s forwards, sk-pulse 1.4s .35s ease-in-out infinite;
+}
+.sk-line { display: inline-block; height: .8em; border-radius: 4px; }
+.rcat-btn.sk-dot { border-color: transparent; border-radius: 50%; }
+.sk-w20 { width: 20%; }
+.sk-w40 { width: 40%; }
+.sk-w60 { width: 60%; }
+.sk-w80 { width: 80%; }
+.sk-control { display: inline-block; width: 46px; height: 28px; margin-left: auto; }
+.sk-row { pointer-events: none; }
+.sk-row .bw-left { width: 80px; }
+.sk-row .bw-def { flex: 1; }
+.sk-hidden { visibility: hidden; }
+.sk-pill { min-width: 96px; min-height: 24px; justify-content: center; }
+.sk-pill .sk-line { width: 60px; }
+@keyframes sk-appear { to { opacity: 1; } }
+@keyframes sk-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) {
+  .sk-line, .sk-dot { animation: none; opacity: 1; }
+}
+
+/* Rows that toggle something */
+.opt-check { width: 18px; height: 18px; cursor: pointer; }
+label.opt-row, label.keymap-row, .keymap-row-toggle, .trash-row-toggle { cursor: pointer; }
+@media (hover: hover) {
+  label.opt-row:hover, label.keymap-row:hover, .keymap-row-toggle:hover, .trash-row-toggle:hover { background: var(--hover-bg); }
+}
+.trash-row-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+  padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.import-conflict-btn { width: 100%; }
 .le-btn {
   border: 1px solid var(--border); border-radius: 8px; background: var(--card);
   color: var(--text); font: inherit; font-size: 13px; padding: 6px 12px; cursor: pointer;

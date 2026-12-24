@@ -54,6 +54,14 @@ function shellSyncChrome() {
   if (on !== wasOn && typeof _hsLayout === 'function') _hsLayout();
 }
 
+// Current page in the desktop side menu (items carry data-view).
+function shellSyncMenu() {
+  document.querySelectorAll('#side-menu .nav-btn[data-view]').forEach(b => {
+    if (b.dataset.view === _shellView) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+}
+
 // Called at the end of showView().
 function shellOnViewChange(name) {
   const changed = name !== _shellView;
@@ -67,6 +75,7 @@ function shellOnViewChange(name) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
+  shellSyncMenu();
   shellSyncChrome();
 }
 

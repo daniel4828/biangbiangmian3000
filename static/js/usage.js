@@ -64,10 +64,11 @@ function _usageMetrics(t) {
   return `<div class="usage-metrics">${cells.map(c => `<span>${_escHtml(c)}</span>`).join('')}</div>`;
 }
 
-function _usageRouteBadge(backend) {
+// Subscription / API are normal states: escaped plain text, no badge.
+function _usageRouteText(backend) {
   if (!backend) return '';
   const label = backend === 'subscription' ? 'Subscription' : backend === 'api' ? 'API' : backend;
-  return `<span class="people-badge">${_escHtml(label)}</span>`;
+  return _escHtml(label);
 }
 
 function _usageServerNow() {
@@ -109,7 +110,7 @@ function _usageKey() {
 
 // ── Panels ──
 function _usageWaiting() {
-  return `<div class="keymap-label">${_usage.err ? 'Not loaded.' : 'Loading…'}</div>`;
+  return _usage.err ? '<div class="keymap-label">Not loaded.</div>' : _settingsSkeleton(3);
 }
 
 // Data for the chosen range and person; the old answer is not shown as the new one.
@@ -227,9 +228,8 @@ function _usagePeopleHtml() {
   const isOwner = !!(window.BBM_ACCOUNT && window.BBM_ACCOUNT.is_owner);
   return accounts.map(a => {
     const id = String(a.id);
-    const badges = (a.is_owner ? '<span class="people-badge">Owner</span>' : '')
-      + (a.disabled ? '<span class="people-badge">Disabled</span>' : '')
-      + _usageRouteBadge(a.backend);
+    const badges = a.disabled ? '<span class="people-badge">Disabled</span>' : '';
+    const sub = [a.is_owner ? 'Owner' : '', _usageRouteText(a.backend)].filter(Boolean).join(' · ');
     const active = _usage.account === id;
     const limits = isOwner && !a.is_owner
       ? `<button type="button" class="acct-btn" data-id="${_escAttr(id)}" aria-expanded="${_usage.edit === id}"
@@ -239,6 +239,7 @@ function _usagePeopleHtml() {
       : _usageMetrics(a.totals || {}) + _usageTodayHtml(a);
     return `<div class="usage-person">
       <div class="usage-name">${_escHtml(a.display_name || a.username)}${badges}</div>
+      ${sub ? `<div class="keymap-hint usage-sub">${sub}</div>` : ''}
       ${body}
       <div class="usage-actions">
         <button type="button" class="acct-btn" data-id="${_escAttr(id)}" aria-pressed="${active}"
@@ -405,7 +406,7 @@ function _usageByModelHtml() {
   const rows = data.by_model || [];
   if (!rows.length) return '<div class="keymap-label">No AI use in this period.</div>';
   return rows.map(r => `<div class="usage-row">
-      <div class="usage-name">${_usageRouteBadge(r.backend)} ${_escHtml(_prettyModel(String(r.model || 'unknown')))}</div>
+      <div class="usage-name">${_escHtml(_prettyModel(String(r.model || 'unknown')))} <span class="usage-count">${_usageRouteText(r.backend)}</span></div>
       ${_usageMetrics(r)}
     </div>`).join('');
 }
@@ -419,7 +420,8 @@ function _usageCallHtml(c) {
     has(c.cost_usd) ? _usageUsd(c.cost_usd) : (c.backend === 'api' ? 'no price' : ''),
   ].filter(Boolean);
   return `<div class="usage-call">
-    <div>${_escHtml(_fmtCostTime(String(c.called_at || '')))} ${_usageRouteBadge(c.backend)} ${_escHtml(_prettyModel(String(c.model || 'unknown')))} · ${_escHtml(_usageHuman(c.purpose))}</div>
+    <div>${[_escHtml(_fmtCostTime(String(c.called_at || ''))), _usageRouteText(c.backend),
+      _escHtml(_prettyModel(String(c.model || 'unknown'))), _escHtml(_usageHuman(c.purpose))].filter(Boolean).join(' · ')}</div>
     <div class="usage-metrics">${parts.map(p => `<span>${_escHtml(p)}</span>`).join('')}</div>
   </div>`;
 }

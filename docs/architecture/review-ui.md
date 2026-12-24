@@ -98,7 +98,7 @@ removed in #1758（按钮 `#gloss-toggle-btn`、Option 键、左滑、`/api/tran
 ## 设置页结构（#1761）
 
 - **Languages 页**（`static/js/settings.js`）：顶层只有一个 `languages` 页，里面列出 Chinese / Spanish / French，每种语言一个子页 `lang-zh` / `lang-es` / `lang-fr`（`pages` 里带 `parent: 'languages'`；设置首页的列表跳过带 `parent` 的页，子页的返回按钮回到父页；搜索仍遍历所有页）。每个子页的面板顺序：Language（开关，中文不可关）、Voice、Daily card target、Card priority per word、Hint stages，然后是语言专属内容——中文：Kontextsummary；西语：Tense of the day + 动词面板；法语：动词面板。`_langPageHtml(lang)` 生成。
-- 从别的页搬走的：Review 页不再有每日目标/同词卡优先级（只留一行指向 Languages 的提示）；Cards 页不再有 Hint stages；Stories 页不再有 Kontextsummary。Hint stages 的函数（`review.js`）带可选 `lang` 参数，默认 `activeLang()`。
+- 从别的页搬走的：Review 页不再有每日目标/同词卡优先级；Cards 页不再有 Hint stages；Stories 页不再有 Kontextsummary。Hint stages 的函数（`review.js`）带可选 `lang` 参数，默认 `activeLang()`。
 - **全部自动保存，没有 Save 按钮**：设置页的输入在 `onchange` 时保存（日界线、动词槽位权重、Ask AI 提示词（失焦保存）、早晨预生成）。牌组选项弹窗（`tools.js`）：弹窗内 `opt-*` 控件的 `change`（立即）/`input`（600ms 防抖）触发 `_scheduleOptionsSave`；`_collectOptionsJob()` 同步快照所有字段（`closeModal()` 会清空 `opt*` 全局，而保存可能还在跑），`_sendOptionsJob(job)` 只读快照、按顺序发送；`closeModal()`、`switchPreset()`、`setDefaultPreset()` 先 `_flushOptionsSave()`，没有改动就不写。预设下拉（`#opt-preset-select`）不触发保存，它自己走 `switchPreset`。关闭弹窗后若保存过才刷新牌组树。
 - **窄屏（<1000px）没有顶栏**（`mobile.css`，`body.has-tabbar:not(.review-open) header`）：header 只剩浮动控件（搜索、任务指示、同步）。设置首页底部原有的 More 区块（侧边菜单入口的重复）已按 Daniel 要求删除：Account 在设置列表里，Sign out 在 Account 页底部；其余入口只留在电脑宽度的侧边菜单，不要再加回来。复习中的紧凑顶栏不变。头部语言标签（`#header-lang-tabs`）已删除，`_renderHeaderLangTabs()` 只剩 `_applyLangTheme()`。
 - **主屏幕 App 顶部模糊由 `#top-edge` 关闭**（#1894，`index.html` + `mobile.css`）：它是一个真实的全宽 fixed 元素，让 iOS 把状态栏填成纯色并停用模糊。不要改成伪元素、高度不要低于 11px（指状态栏以下部分）、不要设 `black-translucent`、顶部中央不要放窄的 fixed 元素盖在它上面，也不要再用不透明条遮挡。
@@ -116,3 +116,16 @@ removed in #1758（按钮 `#gloss-toggle-btn`、Option 键、左滑、`/api/tran
 - 它只由 `_keyboardInset()`（`static/js/review.js`）计算：没有聚焦的文本框就是 0；超过屏幕高度 75% 的值直接忽略。
 - 焦点变化、回到前台、换新卡和翻面时都会重新计算。
 - 原因：iOS 有时报告错误的 viewport 高度（后台时是 0），之后又不再发 `resize` 事件，所有按钮会被推出屏幕并一直停在那里。
+
+## 全站界面规则（#1943）
+
+新功能也按这些规则做，拿不准时宁可少放东西。
+
+- **没有彩色左边线。** 状态用文字表示：Browse 的行不再有色条，只在 All 列表里用灰字写出非 Active 的状态，Leech 用红色徽章；存档里只写出 Again / Hard。
+- **徽章只给例外**（Leech、Disabled）。普通状态是灰色文字。设置项只在「仅本设备」时标 `This device`（`_scopeTag`），账号级是默认情况，不标。
+- **屏幕上同时只有一个弹窗**（`static/js/dialog-steps.js`）：从弹窗里打开的弹窗会把下面那个藏起来，关掉后回到它，焦点也回去；Esc 只关最上面一层。🔴 新弹窗要登记进 `DIALOG_REGISTRY`（运行时创建的进 `DIALOG_DYNAMIC`），能用 Esc 关的再加进 `dialogCloseTopChild()`。用 `showConfirm` / `showPrompt`，不用原生 `confirm()`；按钮写动作（Rename、Revoke），不写 OK。
+- **整行可点**：`<div data-row tabindex="0" onclick=…>`，Enter / 空格由 `loader.js` 统一处理；行内按钮自己 `stopPropagation`。开关行用 `<label class="keymap-row keymap-row-toggle">`。首页牌组行点空白处等于点名字（`_rowClick`）。
+- **加载时用骨架**，标记与真实行相同（`.sk-row`、`.sk-line`；设置页用 `_settingsSkeleton(n)`），150 ms 后才出现。图表先占好高度。
+- **按钮文字变化时先 `holdWidth(btn)`**，宽度不跳。
+- **桌面侧边菜单**：普通文字行，只有 Add word 强调，当前页 `aria-current`。z-index 90，低于所有弹窗（≥97）；≥1100px 的复习三栏会随菜单缩窄。
+- 说明文字只写标签看不出来的内容，不写「自动保存」这类话。

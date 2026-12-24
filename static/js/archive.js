@@ -7,10 +7,10 @@
 // review_log) — this view is the reader. It is deliberately NOT part of Browse:
 // Browse is the chest of words he owns, this is the record of what happened.
 const _ARCHIVE_TABS = [
-  { key: 'stories',  icon: '\u{1F4D6}', label: 'Stories'  },
-  { key: 'sessions', icon: '\u{1F551}', label: 'Sessions' },
+  { key: 'stories',  label: 'Stories'  },
+  { key: 'sessions', label: 'Sessions' },
 ];
-const _CAT_ICON = { listening: '\u{1F3A7}', reading: '\u{1F4D6}', creating: '✍️', unified: '\u{1F500}' };
+const _CAT_NAME = { listening: 'Listening', reading: 'Reading', creating: 'Creating', unified: 'Mixed' };
 const _RATING_LABEL = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' };
 
 let _archiveState = { tab: 'stories', stories: null, sessions: null, storyId: null, openSession: null };
@@ -24,6 +24,7 @@ function _fmtDur(ms) {
 
 function _fmtClock(ts) { return (ts || '').slice(11, 16); }
 function _fmtDay(ts)   { return (ts || '').slice(0, 10); }
+function _plural(n, word) { return `${n} ${word}${Number(n) === 1 ? '' : 's'}`; }
 
 async function openArchive(tab = 'stories') {
   navPush(`archive:${tab}`);
@@ -49,12 +50,22 @@ async function openArchive(tab = 'stories') {
 function _archiveShell(body) {
   const tabs = _ARCHIVE_TABS.map(t =>
     `<button class="arch-tab${_archiveState.tab === t.key ? ' arch-tab-on' : ''}"
-             onclick="openArchive('${t.key}')">${t.icon} ${t.label}</button>`).join('');
+             onclick="openArchive('${t.key}')">${t.label}</button>`).join('');
   return `<div class="arch-head">
-      <div class="arch-title"><h2>\u{1F4DC} Archive</h2>
-        <span class="arch-sub">Everything the app wrote, and every session you sat through</span></div>
+      <div class="arch-title"><h2>Archive</h2></div>
       <div class="arch-tabs">${tabs}</div>
     </div>${body}`;
+}
+
+// Loading state with the same rows as the loaded list.
+function _archiveSkeleton(tab) {
+  const bar = w => `<span class="sk-line sk-w${w}"></span>`;
+  const inner = tab === 'sessions'
+    ? `<div class="ss-meta">${bar(60)}</div><div class="arch-bar">${bar(80)}</div>`
+    : `<div class="arch-row-title">${bar(40)}</div><div class="ss-meta">${bar(60)}</div>`;
+  const row = `<div class="bw-row arch-row sk-row"><div class="ss-main">${inner}</div></div>`;
+  return `<div class="browse-section-label">${bar(20)}</div>` +
+    `<div class="bw-list" aria-busy="true"><span class="shell-sr" role="status">Loading…</span>${row.repeat(6)}</div>`;
 }
 
 function _renderArchive() {
@@ -67,7 +78,7 @@ function _renderArchive() {
   }
   if (_archiveState.storyId != null) { box.innerHTML = _archiveStoryHtml(); return; }
   const data = _archiveState.tab === 'stories' ? _archiveState.stories : _archiveState.sessions;
-  if (!data) { box.innerHTML = _archiveShell('<div class="browse-empty">Loading…</div>'); return; }
+  if (!data) { box.innerHTML = _archiveShell(_archiveSkeleton(_archiveState.tab)); return; }
   box.innerHTML = _archiveShell(
     _archiveState.tab === 'stories' ? _archiveStoriesHtml(data) : _archiveSessionsHtml(data));
 }
@@ -78,14 +89,15 @@ function _archiveStoriesHtml(stories) {
   let html = '', lastDay = null;
   for (const s of stories) {
     if (s.date !== lastDay) { html += `<div class="browse-section-label">${_escHtml(s.date)}</div>`; lastDay = s.date; }
+    const cat = _CAT_NAME[s.category] || s.category;
     const meta = [
-      s.deck_name, `${s.sentence_count} sentences`, s.mode,
+      s.topic ? cat : null,   // without a topic the category is already the title
+      s.deck_name, _plural(s.sentence_count, 'sentence'), s.mode,
       s.model, _fmtClock(s.generated_at),
     ].filter(Boolean).map(x => `<span>${_escHtml(String(x))}</span>`).join('<span class="ss-dot">·</span>');
-    html += `<div class="bw-row arch-row" onclick="openArchiveStory(${s.id})">
-      <div class="arch-cat" title="${_escHtml(s.category)}">${_CAT_ICON[s.category] || '\u{1F4C4}'}</div>
+    html += `<div class="bw-row arch-row" data-row role="button" tabindex="0" onclick="openArchiveStory(${s.id})">
       <div class="ss-main">
-        <div class="arch-row-title">${_escHtml(s.topic || s.category)}</div>
+        <div class="arch-row-title">${_escHtml(s.topic || cat)}</div>
         <div class="ss-meta">${meta}</div>
       </div>
     </div>`;
@@ -121,8 +133,8 @@ function _archiveStoryHtml() {
   const meta = [st.date, st.deck_name, st.category, st.mode, st.model, st.topic]
     .filter(Boolean).map(x => `<span>${_escHtml(String(x))}</span>`).join('<span class="ss-dot">·</span>');
   const prompt = st.has_prompt
-    ? `<button class="ss-prompt-btn" onclick="showStoryPrompt(${st.id})">\u{1F4DD} Prompt</button>`
-    : `<button class="ss-prompt-btn" disabled title="No prompt stored for this story">\u{1F4DD} Prompt</button>`;
+    ? `<button class="ss-prompt-btn" onclick="showStoryPrompt(${st.id})">Show prompt</button>`
+    : `<button class="ss-prompt-btn" disabled title="No prompt stored for this story">Show prompt</button>`;
   const rows = (st.sentences || []).map(s => {
     const trans = s.sentence_de || s.sentence_fr || s.sentence_en || '';
     // The target words are what makes an archived story worth reading back:
@@ -160,23 +172,28 @@ function _archiveSessionsHtml(sessions) {
     }).join('');
     const meta = [
       `${_fmtClock(s.started_at)}–${_fmtClock(s.ended_at)}`,
-      `${s.count} reviews`,
-      `${s.unique_cards} cards`,
+      _plural(s.count, 'review'),
+      _plural(s.unique_cards, 'card'),
       _fmtDur(s.duration_ms || s.elapsed_ms),
       s.retention != null ? `${s.retention}% retention` : null,
-      Object.keys(s.categories || {}).map(c => _CAT_ICON[c] || c).join(' '),
+      Object.keys(s.categories || {}).map(c => _CAT_NAME[c] || c).join(', '),
     ].filter(Boolean).map(x => `<span>${_escHtml(String(x))}</span>`).join('<span class="ss-dot">·</span>');
-    html += `<div class="bw-row arch-row" onclick="toggleArchiveSession('${s.started_at}')">
+    html += `<div class="bw-row arch-row" data-row role="button" tabindex="0" aria-expanded="${open}"
+                  data-session="${s.started_at}" onclick="toggleArchiveSession('${s.started_at}')">
       <div class="ss-main">
         <div class="ss-meta">${meta}</div>
         <div class="arch-bar">${bar}</div>
       </div>
-      <div class="arch-chev">${open ? '▾' : '▸'}</div>
+      <div class="arch-chev">${uiIcon(open ? 'chevron-down' : 'chevron-right', 14)}</div>
     </div>`;
     if (open) {
-      const words = (s.words || []).map(w =>
-        `<button class="arch-word arch-r${w.rating}-tint" title="${_RATING_LABEL[w.rating]}"
-                 onclick="event.stopPropagation();openWordDetail(${w.word_id})">${_escHtml(w.word_zh)}</button>`).join('');
+      const words = (s.words || []).map(w => {
+        // Only the ratings worth noticing are spelled out.
+        const rating = w.rating === 1 || w.rating === 2
+          ? `<span class="arch-word-rating">${_RATING_LABEL[w.rating]}</span>` : '';
+        return `<button class="arch-word" title="${_RATING_LABEL[w.rating]}"
+                 onclick="event.stopPropagation();openWordDetail(${w.word_id})">${_escHtml(w.word_zh)}${rating}</button>`;
+      }).join('');
       html += `<div class="arch-session-words">${words || '<span class="arch-sub">No words recorded.</span>'}</div>`;
     }
   }
@@ -185,5 +202,8 @@ function _archiveSessionsHtml(sessions) {
 
 function toggleArchiveSession(startedAt) {
   _archiveState.openSession = _archiveState.openSession === startedAt ? null : startedAt;
+  const hadFocus = document.activeElement?.dataset?.session === startedAt;
   _renderArchive();
+  // Re-rendering drops keyboard focus: put it back on the toggled row.
+  if (hadFocus) document.querySelector(`.arch-row[data-session="${startedAt}"]`)?.focus();
 }
