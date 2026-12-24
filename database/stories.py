@@ -191,6 +191,28 @@ def _attach_conj_pattern(d: dict, lang: str | None) -> None:
                                             d.get("id"), e)
 
 
+def _drop_echoed_translation(d: dict, lang: str | None) -> None:
+    """Old rows can hold the original sentence as its "German translation";
+    read those as untranslated."""
+    if not d.get("sentence_de"):
+        return
+    import languages
+    import translator
+    # None, "multi" and unknown codes fall back to zh.
+    source = languages.get_lang_config(lang)["translator_source"]
+    if translator.looks_untranslated(d["sentence_zh"], d["sentence_de"], source, "de"):
+        d["sentence_de"] = ""
+
+
+def set_sentence_translation(sentence_id: int, sentence_de: str) -> None:
+    """Store the German translation of one story sentence."""
+    conn = get_db()
+    conn.execute("UPDATE story_sentences SET sentence_de = ? WHERE id = ?",
+                 (sentence_de, sentence_id))
+    conn.commit()
+    conn.close()
+
+
 def get_story_sentence(sentence_id: int) -> dict | None:
     """One story sentence (hydrated like get_story_sentences entries) with the
     effective language in `lang` (own lang, else the story's); None if missing."""
@@ -234,12 +256,13 @@ def _hydrate_sentence(conn, sent_row) -> dict:
         d["definition"] = wlist[0]["definition"]
     raw_tokens = d.get("tokens")
     d["tokens"] = json.loads(raw_tokens) if raw_tokens else []
+    lang = d.get("lang") or d.get("story_lang")
+    if not lang and (d.get("verb_slot") or d.get("sentence_de")):
+        story = conn.execute("SELECT lang FROM stories WHERE id = ?",
+                             (d.get("story_id"),)).fetchone()
+        lang = story["lang"] if story else None
+    _drop_echoed_translation(d, lang)
     if d.get("verb_slot"):
-        lang = d.get("lang") or d.get("story_lang")
-        if not lang:
-            story = conn.execute("SELECT lang FROM stories WHERE id = ?",
-                                 (d.get("story_id"),)).fetchone()
-            lang = story["lang"] if story else None
         _attach_conj_pattern(d, lang)
     return d
 
@@ -604,6 +627,7 @@ def get_story_sentences(story_id: int) -> list[dict]:
             d["definition"] = wlist[0]["definition"]
         raw_tokens = d.get("tokens")
         d["tokens"] = json.loads(raw_tokens) if raw_tokens else []
+        _drop_echoed_translation(d, d.get("lang") or story_lang)
         if d.get("verb_slot"):
             _attach_conj_pattern(d, d.get("lang") or story_lang)
         result.append(d)

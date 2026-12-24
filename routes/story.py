@@ -16,6 +16,7 @@ import database
 import ai
 import languages
 import limits
+import translator
 import tts
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
@@ -856,6 +857,22 @@ def flag_sentence(sentence_id: int, body: dict | None = None):
 @router.get("/api/flagged-sentences")
 def list_flagged_sentences(lang: str | None = None, limit: int = 500):
     return {"sentences": database.get_flagged_sentences(lang=lang, limit=limit)}
+
+
+# A card whose sentence has no German translation asks for it here.
+@router.post("/api/story-sentence/{sentence_id}/translation")
+def translate_story_sentence(sentence_id: int):
+    s = database.get_story_sentence(sentence_id)
+    if s is None:
+        raise HTTPException(status_code=404, detail=f"No sentence with id {sentence_id}")
+    if s.get("sentence_de"):
+        return {"sentence_de": s["sentence_de"]}
+    source = languages.get_lang_config(s.get("lang"))["translator_source"]
+    de = translator.translate_sentences([s["sentence_zh"]], target="de", source=source)[0]
+    if not de:
+        raise HTTPException(status_code=502, detail="Translation failed")
+    database.set_sentence_translation(sentence_id, de)
+    return {"sentence_de": de}
 
 
 # NOT /api/story/{story_id}/prompt: GET /api/story/{deck_id}/{category} is

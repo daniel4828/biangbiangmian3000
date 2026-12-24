@@ -1040,6 +1040,7 @@ function loadCard(c, counts) {
   // path below re-prefetches once the real sentence arrives.
   _prefetchSentenceAudio();
   _prefetchStoryAudio(story?.sentences);
+  _ensureSentenceTranslation();
 
   // In unfinished mode or mixed mode: story may be from a different deck/category.
   // Async-load the correct story and update the display when it arrives.
@@ -1077,6 +1078,7 @@ function loadCard(c, counts) {
       }
       // Real sentence now known — prefetch its audio so the flip plays instantly (#554).
       _prefetchSentenceAudio();
+      _ensureSentenceTranslation();
     };
     // In unfinished "existing story" mode, only fetch a cached story (never generate).
     const unfNoGen = unfinishedMode && _unfinishedStoryMode === 'existing';
@@ -5169,6 +5171,40 @@ function _syncFrontTransToggle() {
   btn.style.display = (front && front.textContent) ? '' : 'none';
   btn.classList.toggle('active', visible);
   _syncCardToggleBarFront();
+}
+
+// A story sentence without any translation asks the server to add the German
+// one, at most once per session and sentence; a failed request may be retried.
+const _translationRequested = new Set();
+
+async function _ensureSentenceTranslation() {
+  const s = sentence;
+  if (!s?.id || _offlineMode || card?.note_type === 'sentence'
+      || s.sentence_de || s.sentence_fr || s.sentence_en
+      || _translationRequested.has(s.id)) return;
+  _translationRequested.add(s.id);
+  try {
+    const r = await api('POST', `/api/story-sentence/${s.id}/translation`);
+    s.sentence_de = r.sentence_de;
+  } catch (e) {
+    // Background repair: no popup, the next appearance of the card tries again.
+    _translationRequested.delete(s.id);
+    console.warn('sentence translation failed:', e.message);
+    return;
+  }
+  if (sentence !== s) return; // the card changed meanwhile
+  if (category === 'creating' && !quickMode) {
+    const front = document.getElementById('sentence-en-front');
+    front.textContent = s.sentence_de;
+    front.style.display = _alwaysTranslation ? 'block' : 'none';
+    _syncFrontTransToggle();
+  }
+  if (document.getElementById('side-back').style.display !== 'none') {
+    const de = document.getElementById('sentence-de');
+    de.textContent = s.sentence_de;
+    de.style.display = (_alwaysTranslation && de.textContent) ? '' : 'none';
+    _syncCardToggleBar();
+  }
 }
 
 // ── Creating-mode translation hint toggle (🇬🇧/🇫🇷/🇩🇪) ───────────────────────

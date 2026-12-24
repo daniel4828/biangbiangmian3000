@@ -3788,7 +3788,9 @@ Return ONLY valid JSON, no explanation, no markdown:
 
 def _fill_translations(sentences: list[dict], progress_key: str | None = None,
                        lang: str = "zh") -> None:
-    """Translate sentence_zh → sentence_de in-place using Google Translate."""
+    """Translate sentence_zh → sentence_de in-place (translator.translate_sentences).
+
+    A sentence that cannot be translated gets "", never the original text."""
     if lang == MULTI_LANG:
         # Multi-language story (#1378): translate each language's sentences with
         # that language as the source. Groups hold the same dict objects, so the
@@ -3825,7 +3827,7 @@ def _fill_translations(sentences: list[dict], progress_key: str | None = None,
             ex = concurrent.futures.ThreadPoolExecutor(max_workers=1)
             try:
                 # on_progress writes account-scoped progress, so the account travels along.
-                fut = account_context.submit(ex, _t.translate_batch, texts, target="de",
+                fut = account_context.submit(ex, _t.translate_sentences, texts, target="de",
                                              source=source, on_progress=_on)
                 while True:
                     try:
@@ -3836,8 +3838,8 @@ def _fill_translations(sentences: list[dict], progress_key: str | None = None,
             finally:
                 ex.shutdown(wait=False)
         else:
-            de_results = _t.translate_batch(texts, target="de", source=source,
-                                            on_progress=None)
+            de_results = _t.translate_sentences(texts, target="de", source=source,
+                                                on_progress=None)
         logger.info("translate DE done in %.1fs (%d sentences)", time.time() - t0, total)
 
         if progress_key and total > 0:
