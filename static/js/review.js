@@ -948,42 +948,16 @@ function _renderSessionCat(cat, single) {
   el.style.display = '';
 }
 
-function loadCard(c, counts) {
-  card = c;
-  _setAudioLoading(false);   // #1809：清掉上一张卡的加载条
-  wordDetails = null;
-  _resetConjRating();   // no conjugation choice may leak to the next card
-  renderCardKindTag(); // 新卡立刻显示类别字母（暂停状态等 wordDetails 到了再更新）
-
-  // In unfinished mode each card may belong to a different deck/category
-  if (unfinishedMode) {
-    category = c.category;
-    deckId   = c.deck_id;
-  }
-
-  _saveReviewPointer();   // T61: lets a reload or a phone wake-up resume this session
-  _armRevealGuard();      // T61: a double tap on a rating must not flip this card too
-  if (!_pendingOp) _setOfflineNote(false);
-
-  // Update progress counts
+// Header numbers of the review screen. Separate from loadCard() so a rating that
+// was saved in the background can refresh them (#1940).
+function _renderReviewCounts(counts) {
   _lastCounts = counts;
   document.getElementById('cnt-new').textContent = counts.new;
   setLrnCounter('cnt-lrn', 'cnt-lrn-soon', counts);
   document.getElementById('cnt-rev').textContent = counts.review;
 
-  // Highlight the active state item — same classification as the backend
-  // counts: a review card below learned_interval is still "learning"
-  const stateToItemId = { new: 'cnt-item-new', learning: 'cnt-item-lrn', review: 'cnt-item-rev', relearn: 'cnt-item-lrn' };
-  ['cnt-item-new', 'cnt-item-lrn', 'cnt-item-rev'].forEach(id => document.getElementById(id)?.classList.remove('cnt-item-active'));
-  const youngReview = c?.state === 'review' && (c.interval || 0) < (c.learned_interval ?? 4);
-  const activeStateId = youngReview ? 'cnt-item-lrn' : stateToItemId[c?.state];
-  if (activeStateId) document.getElementById(activeStateId)?.classList.add('cnt-item-active');
-
-  // A single-category session shows only its own symbol and numbers (#1874).
-  const singleCat = !rootDeckId && !unfinishedMode;
-  _renderSessionCat(c?.category, singleCat);
-
   // Per-category breakdown (mixed/all mode only)
+  const singleCat = !rootDeckId && !unfinishedMode;
   const byCatEl = document.getElementById('cnt-by-cat');
   if (!singleCat && counts.by_cat && byCatEl) {
     byCatEl.style.display = 'flex';
@@ -1002,12 +976,50 @@ function loadCard(c, counts) {
       const item = document.getElementById(`cnt-cat-${cat}`);
       if (item) item.style.display = counts.by_cat[cat] ? '' : 'none';
     }
-    // Highlight the active category item
+  } else if (byCatEl) {
+    byCatEl.style.display = 'none';
+  }
+}
+
+function loadCard(c, counts) {
+  card = c;
+  _goodPeek = null;   // #1940: belonged to the previous card (or an older state)
+  _setAudioLoading(false);   // #1809：清掉上一张卡的加载条
+  wordDetails = null;
+  _resetConjRating();   // no conjugation choice may leak to the next card
+  renderCardKindTag(); // 新卡立刻显示类别字母（暂停状态等 wordDetails 到了再更新）
+
+  // In unfinished mode each card may belong to a different deck/category
+  if (unfinishedMode) {
+    category = c.category;
+    deckId   = c.deck_id;
+  }
+
+  _saveReviewPointer();   // T61: lets a reload or a phone wake-up resume this session
+  _armRevealGuard();      // T61: a double tap on a rating must not flip this card too
+  if (!_pendingOp && !_bgRating) _setOfflineNote(false);
+
+  // Update progress counts
+  _renderReviewCounts(counts);
+
+  // Highlight the active state item — same classification as the backend
+  // counts: a review card below learned_interval is still "learning"
+  const stateToItemId = { new: 'cnt-item-new', learning: 'cnt-item-lrn', review: 'cnt-item-rev', relearn: 'cnt-item-lrn' };
+  ['cnt-item-new', 'cnt-item-lrn', 'cnt-item-rev'].forEach(id => document.getElementById(id)?.classList.remove('cnt-item-active'));
+  const youngReview = c?.state === 'review' && (c.interval || 0) < (c.learned_interval ?? 4);
+  const activeStateId = youngReview ? 'cnt-item-lrn' : stateToItemId[c?.state];
+  if (activeStateId) document.getElementById(activeStateId)?.classList.add('cnt-item-active');
+
+  // A single-category session shows only its own symbol and numbers (#1874).
+  const singleCat = !rootDeckId && !unfinishedMode;
+  _renderSessionCat(c?.category, singleCat);
+
+  // Highlight the active category item (the numbers: _renderReviewCounts)
+  const byCatEl = document.getElementById('cnt-by-cat');
+  if (!singleCat && counts.by_cat && byCatEl) {
     ['cnt-cat-reading', 'cnt-cat-listening', 'cnt-cat-creating'].forEach(id => document.getElementById(id)?.classList.remove('cnt-cat-item-active'));
     const activeCat = c?.category;
     if (activeCat) document.getElementById(`cnt-cat-${activeCat}`)?.classList.add('cnt-cat-item-active');
-  } else if (byCatEl) {
-    byCatEl.style.display = 'none';
   }
 
   // Set interval labels on rating buttons (e.g. "1m", "10m", "4d")
@@ -1122,8 +1134,7 @@ function loadCard(c, counts) {
         } else {
           // Word not in this story (e.g. cross-day card in mixed review): fall back to
           // the word's own most recent sentence, which carries the German translation.
-          fetch(`/api/sentence-for-word/${card.word_id}?card_id=${card.id}`)
-            .then(r => r.ok ? r.json() : null)
+          _getJsonPrefetched(`/api/sentence-for-word/${card.word_id}?card_id=${card.id}`)
             .then(d => {
               if (card !== snap) return;
               if (d?.sentence) {
@@ -1199,8 +1210,7 @@ function loadCard(c, counts) {
   if (reviewSuspendBtn) reviewSuspendBtn.textContent = (c.state === 'suspended') ? 'Unsuspend (⌘S)' : 'Suspend (⌘S)';
 
   // Preload full word details for the back side (local DB — near-instant)
-  fetch(`/api/word/${c.word_id}`)
-    .then(r => r.ok ? r.json() : null)
+  _getJsonPrefetched(`/api/word/${c.word_id}`)
     .then(d => {
       if (!d) return;
       wordDetails = d;
@@ -1249,6 +1259,11 @@ function loadCard(c, counts) {
       if (card === snap) playSentence();
     }
   }
+
+  // #1940: compute what follows "Good" in the background; this card's own
+  // requests go first.
+  clearTimeout(_peekTimer);
+  _peekTimer = setTimeout(_requestGoodPeek, 150);
 }
 
 // #1927: on stacked layouts the word box opens the card panel (word + sections
@@ -1451,6 +1466,7 @@ function diffAnswer(userInput, correct, wordZh) {
 function revealAnswer() {
   // Keep the timer running on the back side (it freezes at the 40s cap).
   _armRatingGuard();   // T61: ignore touch taps on the ratings for a moment
+  _requestGoodPeek();  // #1940: refresh a missing or old "Good" preview
   const isCreating = category === 'creating';
 
   // Capture user input before hiding front
@@ -4473,10 +4489,10 @@ function _opIdFor(cardId, rating) {
 
 // POST /api/review. api() cannot be used: it drops the body of a 409, and the
 // stale_card answer carries the card to show instead.
-async function _postReview(url) {
+async function _postReview(url, opts = {}) {
   let r;
   try {
-    r = await fetch(url, { method: 'POST' });
+    r = await fetch(url, { method: 'POST', ...opts });
   } catch (netErr) {
     // No response at all (offline, dead connection): rate() retries with the same op_id.
     const err = new Error('Network unavailable');
@@ -4497,6 +4513,161 @@ async function _postReview(url) {
     throw new Error(detail || `POST /api/review → ${r.status}`);
   }
   return body;
+}
+
+// ── "Good" preview and background rating (#1940) ────────────────────────────
+// While a card is on screen the server is asked what would follow "Good"
+// (/api/review/peek, nothing is stored). Pressing Good then shows that card at
+// once and saves the rating in the background. Without a usable preview
+// everything works as before.
+let _goodPeek = null;      // {cardId, version, ctx, at, data}
+let _peekBusy = false;     // one peek request at a time
+let _peekAgain = false;    // asked while busy: run once more afterwards
+let _peekTimer = null;
+const _PEEK_REFRESH_MS = 20000;
+const _PEEK_MAX_AGE_MS = 10 * 60 * 1000;
+let _bgRating = null;      // {url, cardId, word, nextId, opId, attempt}
+
+// Query parameters describing the current review session.
+function _reviewCtxQuery() {
+  let q = '';
+  if (unfinishedMode) q += `&unfinished_mode=true&unfinished_scope=${_unfinishedScope}`;
+  else if (rootDeckId) q += `&root_deck_id=${rootDeckId}`;
+  else if (deckId) q += `&parent_deck_id=${deckId}`;
+  return q + _langQP('&');
+}
+
+// One-shot prefetch of the JSON the next card will ask for: url → Promise<json|null>.
+const _preFetched = new Map();
+function _prefetchJson(url) {
+  const p = fetch(url)
+    .then(r => r.ok ? r.json() : null)
+    .catch(e => { console.debug('prefetch failed, loadCard will fetch again', e); return null; });
+  _preFetched.set(url, p);
+  return p;
+}
+function _getJsonPrefetched(url) {
+  const fresh = () => fetch(url).then(r => r.ok ? r.json() : null);
+  const pre = _preFetched.get(url);
+  if (!pre) return fresh();
+  _preFetched.delete(url);
+  return pre.then(d => d === null ? fresh() : d);
+}
+
+function _peekMatchesCard(p) {
+  return !!p && !!card && p.cardId === card.id && p.version === card.version
+    && p.ctx === _reviewCtxQuery();
+}
+
+async function _requestGoodPeek() {
+  if (!card || !card.version || _currentView !== 'review' || _bgRating || _rateInFlight !== null) return;
+  if (_peekBusy) { _peekAgain = true; return; }
+  if (_peekMatchesCard(_goodPeek) && Date.now() - _goodPeek.at <= _PEEK_REFRESH_MS) return;
+  const want = { cardId: card.id, version: card.version, ctx: _reviewCtxQuery() };
+  _peekBusy = true;
+  try {
+    const r = await fetch(`/api/review/peek?card_id=${want.cardId}&rating=3${want.ctx}`
+      + `&card_version=${encodeURIComponent(want.version)}`);
+    // Only an optimisation: on any failure the normal rating path works as before.
+    if (!r.ok) { console.debug('review peek not available', r.status); return; }
+    const data = await r.json();
+    if (!_peekMatchesCard(want)) return;
+    _goodPeek = { ...want, at: Date.now(), data };
+    _warmPeekedCard(data.next_card);
+  } catch (e) {
+    // Same as above: the preview is optional, rate() does not depend on it.
+    console.debug('review peek failed', e);
+  } finally {
+    _peekBusy = false;
+    if (_peekAgain) { _peekAgain = false; _requestGoodPeek(); }
+  }
+}
+
+// Load what the previewed card needs: word details, sentence, audio.
+function _warmPeekedCard(next) {
+  _preFetched.clear();
+  if (!next) return;
+  _prefetchJson(`/api/word/${next.word_id}`);
+  const known = next.again_sentence
+    || story?.sentences?.find(s => s.word_ids?.includes(next.word_id))
+    || null;
+  const warm = s => _warmAudio(_ttsUrl(s?.sentence_zh || next.word_zh,
+    (s?.sentence_zh && s.lang) || next.word_lang || currentCardLang()));
+  if (!known && rootDeckId && !unfinishedMode && !quickMode) {
+    _prefetchJson(`/api/sentence-for-word/${next.word_id}?card_id=${next.id}`)
+      .then(d => warm(d?.sentence));
+  } else {
+    warm(known);
+  }
+}
+
+// The preview that "Good" may use right now, or null.
+function _usablePeek(rating) {
+  const p = _goodPeek;
+  if (rating !== 3 || _bgRating || _pendingOp) return null;
+  if (!_peekMatchesCard(p) || Date.now() - p.at >= _PEEK_MAX_AGE_MS) return null;
+  const next = p.data?.next_card;
+  // A sibling card of the same word is changed by this very rating: wait for the server.
+  if (!next || next.id === card.id || next.word_id === card.word_id) return null;
+  return p.data;
+}
+
+// What follows every stored rating.
+function _afterRatingSaved() {
+  if (typeof invalidateHomeCalendar === 'function') invalidateHomeCalendar();
+  if (typeof invalidateHomeEvolution === 'function') invalidateHomeEvolution();
+  api('GET', `/api/retention?days=0${_langQP('&')}`).then(r => {
+    _retentionData = r;
+    _updateReviewRRBadge(deckId);
+  }).catch(() => {});
+}
+
+// Send (or join the running send of) the background rating. Resolves to
+// 'none' | 'saved' | 'network' | 'failed', never rejects. 'network' keeps the
+// job, so the retry uses the same op_id.
+function _attemptBackgroundRating() {
+  const job = _bgRating;
+  if (!job) return Promise.resolve('none');
+  if (job.attempt) return job.attempt;
+  const attempt = (async () => {
+    try {
+      const result = await _postReview(job.url, { keepalive: true });
+      _bgRating = null;
+      if (result.stale) {
+        showNotice(`The rating of "${job.word}" was not saved: the card was changed elsewhere. It will come back if it is still due.`);
+        return 'failed';
+      }
+      _rateRetryAttempt = 0;
+      _setOfflineNote(false);
+      _afterRatingSaved();
+      // The server may name another next card than the one on screen. Keep the
+      // shown one: ratings are accepted in any order, so the other comes next.
+      if (_currentView === 'review' && card?.id === job.nextId) _renderReviewCounts(result.counts);
+      if (_rateInFlight === null) _requestGoodPeek();
+      return 'saved';
+    } catch (e) {
+      if (e && e.network) {
+        _setOfflineNote(true);
+        _scheduleRateRetry();
+        return 'network';
+      }
+      _bgRating = null;
+      showError(`Rating of "${job.word}" was not saved: ${e.message}`);
+      return 'failed';
+    }
+  })();
+  job.attempt = attempt;
+  window._ratingBarrier = attempt;   // api() waits for it (shared.js)
+  attempt.finally(() => {
+    job.attempt = null;
+    if (window._ratingBarrier === attempt) window._ratingBarrier = null;
+  });
+  return attempt;
+}
+
+// Before an action that builds on the last rating: make sure it is stored.
+function _settleBackgroundRating() {
+  return _attemptBackgroundRating();
 }
 
 // ── Submit rating ───────────────────────────────────────────────────────────
@@ -4531,10 +4702,7 @@ async function rate(rating) {
     if (_cardMs != null) url += `&duration_ms=${_cardMs}`;
     const noteInput = document.getElementById('next-note-input');
     if (noteInput) url += `&next_note=${encodeURIComponent(noteInput.value)}`;
-    if (unfinishedMode) url += `&unfinished_mode=true&unfinished_scope=${_unfinishedScope}`;
-    else if (rootDeckId) url += `&root_deck_id=${rootDeckId}`;
-    else if (deckId) url += `&parent_deck_id=${deckId}`;
-    url += _langQP('&');
+    url += _reviewCtxQuery();
     const _convRow = document.getElementById('conj-rating-row');
     if (_conjChoice !== null && sentence?.id != null && _convRow && _convRow.style.display !== 'none') {
       url += `&conj_ok=${_conjChoice ? 1 : 0}&sentence_id=${sentence.id}`;
@@ -4544,9 +4712,34 @@ async function rate(rating) {
     const _derived = _derivedConjOk(card, sentence, rating);
     if (_derived !== null) url += `&conj_ok=${_derived}&sentence_id=${sentence.id}`;
     const reviewedId = card.id;
-    url += `&op_id=${encodeURIComponent(_opIdFor(reviewedId, rating))}`;
+    const peek = _usablePeek(rating);   // before _opIdFor(), which sets _pendingOp
+    const opId = _opIdFor(reviewedId, rating);
+    url += `&op_id=${encodeURIComponent(opId)}`;
     url += `&client_session=${encodeURIComponent(_clientSession())}`;
     if (card.version) url += `&card_version=${encodeURIComponent(card.version)}`;
+    if (peek) {
+      // #1940: show the previewed card at once, save the rating in the background.
+      _pendingOp = null;
+      _goodPeek = null;
+      _bgRating = { url, cardId: reviewedId, word: card.word_zh, nextId: peek.next_card.id,
+                    opId, attempt: null };
+      _attemptBackgroundRating();   // starts the request before the next card loads
+      _flashUndoChip();
+      _sessionReviewedCount++;
+      if (peek.transition?.changed) showStateChangeAnim(peek.transition);
+      if (unfinishedMode || rootDeckId) category = peek.next_card.category;
+      loadCard(peek.next_card, peek.counts);
+      document.getElementById('undo-btn').disabled = false;
+      return;   // the rating buttons come back with revealAnswer(), as usual
+    }
+    if (_bgRating) {
+      // The previous rating goes first.
+      if (await _settleBackgroundRating() === 'network') {
+        const err = new Error('Network unavailable');
+        err.network = true;
+        throw err;
+      }
+    }
     const result = await _postReview(url);
     if (result.stale) {
       // The card was changed elsewhere (another tab or device): show its
@@ -4566,12 +4759,7 @@ async function rate(rating) {
     _flashUndoChip();
     _sessionReviewedCount++;
     if (result.transition?.changed) showStateChangeAnim(result.transition);
-    if (typeof invalidateHomeCalendar === 'function') invalidateHomeCalendar();
-    if (typeof invalidateHomeEvolution === 'function') invalidateHomeEvolution();
-    api('GET', `/api/retention?days=0${_langQP('&')}`).then(r => {
-      _retentionData = r;
-      _updateReviewRRBadge(deckId);
-    }).catch(() => {});
+    _afterRatingSaved();
     if (!result.next_card) {
       _lastCounts = result.counts || _lastCounts;
       rootDeckId = null;
@@ -4659,13 +4847,16 @@ function _scheduleRateRetry() {
   const delay = _RATE_RETRY_DELAYS_MS[_rateRetryAttempt++];
   _rateRetryTimer = setTimeout(_retryPendingRating, delay);
 }
-function _retryPendingRating() {
-  _rateRetryTimer = null;
+async function _retryPendingRating() {
+  _clearRateRetryTimer();
+  // #1940: an unsaved background rating goes first; on 'network' it has already
+  // scheduled the next attempt.
+  if (_bgRating && await _attemptBackgroundRating() === 'network') return;
   if (!_pendingOp || _rateInFlight !== null || !card || card.id !== _pendingOp.cardId) return;
   rate(_pendingOp.rating);
 }
 window.addEventListener('online', () => {
-  if (!_pendingOp) return;
+  if (!_pendingOp && !_bgRating) return;
   _rateRetryAttempt = 0;
   _retryPendingRating();
 });
@@ -4772,7 +4963,7 @@ let _reviewHiddenAt = 0;
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'hidden') { _reviewHiddenAt = Date.now(); return; }
   if (_currentView !== 'review') return;
-  if (_pendingOp) {
+  if (_pendingOp || _bgRating) {
     _rateRetryAttempt = 0;
     _retryPendingRating();
     return;
@@ -4802,6 +4993,12 @@ document.addEventListener('visibilitychange', async () => {
 async function requeueNewSentence() {
   const btn = document.getElementById('new-sentence-btn');
   if (btn) btn.disabled = true;
+  const saved = await _settleBackgroundRating();   // #1940
+  if (saved === 'network' || saved === 'failed') {   // 'failed' already said why
+    if (saved === 'network') showError('Connection problem: the last rating is not saved yet. Please try again.');
+    if (btn) btn.disabled = false;
+    return;
+  }
   try {
     let url = `/api/review/requeue?card_id=${card.id}`;
     if (unfinishedMode) url += `&unfinished_mode=true&unfinished_scope=${_unfinishedScope}`;
@@ -4827,6 +5024,13 @@ async function requeueNewSentence() {
 
 // ── Undo last rating ─────────────────────────────────────────────────────────
 async function undoReview() {
+  // #1940: Undo must revert the last rating, not the one before it.
+  const saved = await _settleBackgroundRating();
+  if (saved === 'network') {
+    showError('Connection problem: the last rating is not saved yet. Please try again.');
+    return;
+  }
+  if (saved === 'failed') return;   // the error is already shown
   try {
     const result = await api('POST',
       `/api/review/undo?client_session=${encodeURIComponent(_clientSession())}`);

@@ -240,18 +240,22 @@ def _key_and_build(
     return key, build_fn
 
 
-def _next_card_from_queue(key, build_fn) -> dict | None:
+def _next_card_from_queue(key, build_fn, mgr=None) -> dict | None:
     """Ask the queue manager for the next card ID, then fetch the full card.
 
     Queues are built once per Anki day, so a card can be buried/suspended/
     deleted in the DB after the queue was built (e.g. bury_siblings from a
     review in another category, issue #573).  Such stale entries are dropped
     here instead of being served.
+
+    `mgr` (default: the live queues) lets /api/review/peek run this on a queue
+    snapshot, inside a transaction that is rolled back (#1940).
     """
+    mgr = _queue_mgr if mgr is None else mgr
     today = database.anki_today().isoformat()
     now = datetime.now().isoformat(timespec="seconds")
     while True:
-        card_id = _queue_mgr.get_next(key, build_fn, today, now)
+        card_id = mgr.get_next(key, build_fn, today, now)
         if card_id is None:
             return None
         card = database.get_card(card_id)
@@ -263,7 +267,7 @@ def _next_card_from_queue(key, build_fn) -> dict | None:
                 "deleted" if card is None else
                 f"state={card['state']} buried_until={card.get('buried_until')}",
             )
-            _queue_mgr.discard_everywhere([card_id])
+            mgr.discard_everywhere([card_id])
             continue
         return _serve_card(card)
 
@@ -305,9 +309,12 @@ def get_today_unfinished_decks(scope: str = "unfinished", lang: str | None = Non
     return database.get_unfinished_deck_categories(scope, lang=lang)
 
 
-def _any_cat_counts(root_deck_id: int, lang: str | None, key: tuple | None) -> dict:
-    """count_due_any_cat() with the new cards taken from the live queue (#1738)."""
-    new_ids = _queue_mgr.new_ids(key) if key is not None else None
+def _any_cat_counts(root_deck_id: int, lang: str | None, key: tuple | None,
+                    mgr=None) -> dict:
+    """count_due_any_cat() with the new cards taken from the live queue (#1738),
+    or from `mgr` (a queue snapshot: the peek, inside a rolled back transaction)."""
+    mgr = _queue_mgr if mgr is None else mgr
+    new_ids = mgr.new_ids(key) if key is not None else None
     return database.count_due_any_cat(root_deck_id, lang=lang, new_ids=new_ids)
 
 
@@ -336,11 +343,15 @@ def get_today_mixed(deck_id: int, lang: str | None = None):
 
 def _advance(card_id: int, deck_id: int, cat: str, *, root_deck_id: int | None,
              parent_deck_id: int | None, unfinished_mode: bool, unfinished_scope: str,
-             lang: str | None, after: tuple | None = None) -> tuple[dict | None, dict]:
+             lang: str | None, after: tuple | None = None,
+             mgr=None) -> tuple[dict | None, dict]:
     """The next card and the counts for a review context. `after` =
     (updated_card, newly_buried_ids) of a review that just committed: the
-    in-memory queue is updated with it first. Runs only after the database
-    transaction of the review has committed."""
+    in-memory queue is updated with it first. With the live queues (mgr=None) it
+    runs only after the database transaction of the review has committed.
+    /api/review/peek calls it inside a transaction that is rolled back, with a
+    queue snapshot as `mgr` (#1940)."""
+    mgr = _queue_mgr if mgr is None else mgr
     if unfinished_mode:
         next_card = _serve_card(database.get_next_unfinished_card(unfinished_scope, lang=lang))
         return next_card, database.count_unfinished(unfinished_scope, lang=lang)
@@ -355,11 +366,11 @@ def _advance(card_id: int, deck_id: int, cat: str, *, root_deck_id: int | None,
         queue_key, build_fn = _key_and_build(deck_id=deck_id, category=cat, lang=lang)
 
     if after is not None:
-        _queue_mgr.after_review(queue_key, card_id, after[0], after[1])
-    next_card = _next_card_from_queue(queue_key, build_fn)
+        mgr.after_review(queue_key, card_id, after[0], after[1])
+    next_card = _next_card_from_queue(queue_key, build_fn, mgr)
 
     if root_deck_id:
-        counts = _any_cat_counts(root_deck_id, lang, queue_key)
+        counts = _any_cat_counts(root_deck_id, lang, queue_key, mgr)
         counts["by_cat"] = database.count_due_by_category(root_deck_id, lang=lang)
     elif parent_deck_id:
         counts = database.count_due_multi(ids, cat, root_deck_id=parent_deck_id)
@@ -561,6 +572,51 @@ def _commit_review(card_id: int, rating: int, *, user_response: str | None,
                     op_id, card_id, done["log_id"], client_session,
                     done["result"], undo)
     return replay, stale_card, done
+
+
+class _PeekRollback(Exception):
+    """Raised on purpose to roll back the trial review of peek_review()."""
+
+
+@router.get("/api/review/peek")
+def peek_review(card_id: int, rating: int = 3, root_deck_id: int | None = None,
+                unfinished_mode: bool = False, parent_deck_id: int | None = None,
+                unfinished_scope: str = "unfinished", lang: str | None = None,
+                card_version: str | None = None):
+    """What /api/review would answer for this rating, without storing it (#1940):
+    the frontend loads the card after "Good" in the background.
+
+    The review is played through for real in a transaction that is always rolled
+    back, with a copy of the queues. No background work, no review operation. The
+    transaction holds the write lock until the rollback (a few milliseconds).
+    Interval fuzz is random, so intervals may differ slightly from the real
+    rating. 409 stale_card when card_version is outdated."""
+    _t0 = time.perf_counter()
+    if rating not in (1, 2, 3, 4):
+        raise HTTPException(status_code=400, detail="rating must be 1-4")
+    mgr = _queue_mgr.snapshot()
+    try:
+        with database.transaction():
+            card_before = database.get_card(card_id)
+            if card_before is None:
+                raise HTTPException(status_code=404, detail="Card not found")
+            if card_version and card_version != database.card_version(card_before):
+                raise HTTPException(status_code=409, detail="stale_card")
+            done = _review_writes(
+                card_id, rating, card_before, user_response=None, duration_ms=None,
+                next_note=None, conj_ok=None, sentence_id=None)
+            next_card, counts = _advance(
+                card_id, done["deck_id"], done["cat"], root_deck_id=root_deck_id,
+                parent_deck_id=parent_deck_id, unfinished_mode=unfinished_mode,
+                unfinished_scope=unfinished_scope, lang=lang,
+                after=(done["updated"], done["newly_buried"]), mgr=mgr)
+            raise _PeekRollback
+    except _PeekRollback:
+        pass
+    logger.debug("peek_review: %.0f ms (card=#%d)",
+                 (time.perf_counter() - _t0) * 1000, card_id)
+    return {"next_card": next_card, "counts": counts,
+            "transition": done["result"]["transition"]}
 
 
 @router.post("/api/review")

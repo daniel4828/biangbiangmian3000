@@ -64,6 +64,18 @@ class QueueManager:
     # Public API
     # ------------------------------------------------------------------
 
+    def snapshot(self) -> "QueueManager":
+        """Independent copy of all queues (#1940): the Good peek plays a review
+        through on it, so the real queues stay untouched."""
+        copy = QueueManager()
+        # list() first: another request may add or drop a queue while we copy.
+        for key, q in list(self._queues.items()):
+            dup = SessionQueue(list(q.main), [dict(e) for e in q.intraday],
+                               q.built_date, new_ids=set(q.new_ids))
+            dup.requeued = deque(dict(e) for e in q.requeued)
+            copy._queues[key] = dup
+        return copy
+
     def get_next(
         self,
         key: tuple,
