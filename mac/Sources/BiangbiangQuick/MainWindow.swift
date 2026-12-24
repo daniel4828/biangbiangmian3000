@@ -18,6 +18,8 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
 
     /// true beim Anzeigen, false beim Schließen des Hauptfensters.
     var onVisibilityChange: ((Bool) -> Void)?
+    /// Seite geladen, z. B. nach der Anmeldung oder wenn der Server wieder erreichbar ist.
+    var onLoad: (() -> Void)?
 
     private let window: NSWindow
     /// Erst beim ersten Anzeigen erzeugt; bleibt nach dem Schließen am Leben (Audio läuft weiter).
@@ -289,6 +291,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView === self.webView else { return }
         hideError()
+        onLoad?()
         let path = webView.url?.path
         if (path == "/" || path == ""), let script = pending {
             pending = nil

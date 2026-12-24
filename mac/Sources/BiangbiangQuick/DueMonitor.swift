@@ -146,6 +146,8 @@ final class DueMonitor: NSObject, UNUserNotificationCenterDelegate {
             guard await center.notificationSettings().authorizationStatus == .notDetermined else { return }
             do {
                 _ = try await center.requestAuthorization(options: [.alert, .sound, .badge])
+                // Das Dock zeigt die Zahl erst mit Erlaubnis; danach neu setzen.
+                onChange?(status)
             } catch {
                 NSLog("Mitteilungen nicht erlaubt: %@", error.localizedDescription)
             }

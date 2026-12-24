@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.updateCount()
             self?.monitor?.refresh()
         }
+        mainWindow.onLoad = { [weak self] in self?.monitor?.refresh() }
         monitor.start()
         if !asLoginItem { mainWindow.show() }
         // Für Tests und CI: -startScript "openStats()"
