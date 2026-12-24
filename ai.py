@@ -3203,12 +3203,13 @@ def _parse_language_error_report(raw: str, lang: str, errors: list[dict],
         if not title or not numbers:
             continue
         # count and examples come from the real errors, never from the model
+        examples = dict.fromkeys((errors[n - 1]["wrong"], errors[n - 1]["correct"])
+                                 for n in sorted(numbers, reverse=True))  # distinct, newest first
         top_errors.append({
             "title": title,
             "explanation": _capped(item.get("explanation"), 500),
             "count": len(numbers),
-            "examples": [{"wrong": errors[n - 1]["wrong"], "correct": errors[n - 1]["correct"]}
-                         for n in sorted(numbers, reverse=True)[:3]],
+            "examples": [{"wrong": w, "correct": c} for w, c in list(examples)[:3]],
         })
     top_errors.sort(key=lambda t: t["count"], reverse=True)
 

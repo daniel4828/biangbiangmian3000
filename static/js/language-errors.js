@@ -84,6 +84,8 @@ async function _leLoad() {
   try {
     const data = await api('GET', `/api/language-errors?lang=${encodeURIComponent(lang)}`);
     if (seq !== _le.seq) return;
+    // New mistakes arrived: the Mac is connected, the command has done its job.
+    if (_le.data && data.last_received_at !== _le.data.last_received_at) _le.command = '';
     _le.data = data;
     _le.error = '';
   } catch (e) {
