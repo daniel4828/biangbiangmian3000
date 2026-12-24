@@ -41,12 +41,13 @@ def test_cancel_interrupts_a_blocked_translation(monkeypatch):
 
 
 def test_translation_fills_sentences_without_cancel(monkeypatch):
+    german = {"你好": "Hallo", "再见": "Auf Wiedersehen"}
     monkeypatch.setattr(translator, "translate_batch",
                         lambda texts, target="de", source="zh-CN", on_progress=None:
-                        [f"de:{t}" for t in texts])
+                        [german[t] for t in texts])
     sentences = [{"sentence_zh": "你好"}, {"sentence_zh": "再见"}]
 
     ai._fill_translations(sentences, progress_key="k1265b")
     ai._story_progress.pop("k1265b", None)
 
-    assert [s["sentence_de"] for s in sentences] == ["de:你好", "de:再见"]
+    assert [s["sentence_de"] for s in sentences] == ["Hallo", "Auf Wiedersehen"]
