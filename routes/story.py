@@ -162,7 +162,7 @@ def _get_cards_for_story(deck_id: int, category: str, lang: str | None = None) -
         # leaves handed the AI hundreds of new words the queue caps at zero —
         # paid for, never reviewed. The review queue passes it (routes/review.py).
         cards = (database.get_due_cards_multi(ids, category, root_deck_id=deck_id)
-                 if len(ids) > 1
+                 if len(ids) > 1 or database.has_new_gates(deck_id, ids, category)
                  else database.get_due_cards(ids[0], category))
         # Sentence notes are standalone — never embed them in AI-generated stories
         cards = [c for c in cards if c.get("note_type") != "sentence"]

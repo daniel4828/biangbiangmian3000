@@ -796,6 +796,15 @@ def _init_db_impl() -> None:
         preset_id INTEGER NOT NULL REFERENCES deck_presets(id),
         PRIMARY KEY (lang, category)
     )""")
+    # #1942: new cards per day for one deck or language row (database/new_limits.py).
+    conn.execute("""CREATE TABLE IF NOT EXISTS new_card_limits (
+        scope       TEXT NOT NULL,
+        category    TEXT NOT NULL CHECK (category IN ('listening','reading','creating')),
+        deck_limit  INTEGER,
+        today_limit INTEGER,
+        today_date  TEXT,
+        PRIMARY KEY (scope, category)
+    )""")
 
     # ── One-time historical leech backfill ─────────────────────────────────────
     # Retroactively flag cards that already exceed their deck's leech thresholds,

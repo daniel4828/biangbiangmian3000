@@ -416,6 +416,11 @@ def get_preset_for_deck(deck_id: int, category: str | None = None) -> dict:
             for key, val in dict(override_row).items():
                 if key not in ("id", "preset_id", "category") and val is not None:
                     preset[key] = val
+        # #1942: the deck's own number wins over the preset's.
+        from .new_limits import effective_new_limits
+        own = effective_new_limits(conn, [deck_id], category)
+        if deck_id in own:
+            preset["new_per_day"] = own[deck_id]
 
     conn.close()
     return preset

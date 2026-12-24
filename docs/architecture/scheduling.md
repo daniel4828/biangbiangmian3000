@@ -101,6 +101,17 @@ FSRS 用毕业评分播种初始 stability/difficulty：默认权重下 **Good �
 - 只改新卡之间的顺序，新卡/学习/复习的混合（queue mix、new/review order）不变；全类别会话（All、语言行）同样生效——这是选卡，不是会话混合（与 #1698 的「从哪开始用哪的设置」不冲突）
 - 测试 `tests/test_new_order_cat.py`
 
+### 每日新卡上限的三个范围（#1942）
+
+像 Anki 的 Daily Limits（Preset / This deck / Today only）：牌组 ⋯ → Options 和首页语言行 ⚙ 里有「New cards per day」表格，每个启用的类别一行。**生效值 = Today only ?? This deck ?? All decks（预设，含类别绑定和类别覆盖）**。代码在 `database/new_limits.py`，表 `new_card_limits(scope, category, deck_limit, today_limit, today_date)`，接口 `GET/PUT /api/new-limits`。
+- `scope`：`deck:<id>`，或 `lang:<代码>`（首页「中文」「Español」行不是牌组，是 All 按语言过滤）。类别叶子（`X · Listening`）用父牌组 X 的值，因为界面上只看得到 X。`today_limit` 只在 `today_date` 等于当前 Anki 日时有效，不需要清理任务
+- 覆盖值直接替换原来读预设的地方：`get_preset_for_deck(id, category)` / `_get_presets_bulk(ids, category)`（带类别时）、`lang_new_remaining`、`count_due_all_decks`、`daily_target._caps`。界面要显示预设原值时用 `new_limits._preset_number`，不要用 `get_preset_for_deck`
+- **母牌组是闸门**：`NewCardGates` 找出从会话根牌组到叶子之间所有自己设了值的牌组，今天已学的新卡从余量里扣。闸门在叶子上限之后、语言上限和根上限之前套用，所以只会减少，不会让子牌组多给。没有自己设值的中间层牌组照旧不限制
+- 直接学子牌组时不受母牌组的值限制（同 Anki 默认）；语言总上限（有绑定的类别、非中文语言）照旧到处生效
+- 只有一个叶子的会话平时走 `get_due_cards`；上层有闸门时（`has_new_gates`）改走 multi 分支。multi 队列的缓存键含根牌组，因为闸门取决于从哪里打开
+- 类别 ⚙ 里的 New / day 被语言行的值盖住时，下面显示一行提示（避免 #1597 那种「改了没反应」）
+- 没有设置任何值时每次只多一条空表查询。测试 `tests/test_new_limits.py`、`tests/new_limits_ui.test.cjs`
+
 ### 按类别一键重置为新卡（#1715）
 
 **界面按钮已于 2026-12-15 按 Daniel 要求移除**，后端接口保留。原为类别 ⚙ 底部「Reset to new…」：把某语言某类别所有 learning/review/relearn 卡重置为新卡（字段同 `reset_word_to_new`，牌组不变，due=今天，`review_log` 保留）。**不动** suspended（手动、leech、各种闸门）和 `Saved` 牌组。`GET /api/category-reset` 预览张数，`POST` body `{expected:N}` 与当前张数不一致 → 409，什么都不写。不可撤销，所以前端先显示张数再 `confirm()`。测试 `tests/test_category_reset.py`
