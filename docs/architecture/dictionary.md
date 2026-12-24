@@ -26,9 +26,9 @@ Daniel 长期把 DeepSeek 聊天当中文词典用，再手工把结果复制进
 ## Mac 快捷窗口与词典聊天（#1510）
 
 - `mac/` 里是原生 Mac 应用（用 `mac/install.sh` 构建安装）：全局快捷键弹出浮动面板，面板里是 WKWebView，加载服务器的 `/quick`；该应用不含任何词典逻辑
-- 🔴 **改完 Mac 应用（`mac/` 或 `static/quick.html`）就直接重启它**，不等 Daniel 说（2026-11-14 他明确要求）：改了 `mac/` → 合并后跑 `bash mac/install.sh`（构建+退出旧版+启动）；只改了 `quick.html` → 等部署上线后 `pkill -x biangbiang-quick; open "/Applications/Biangbiang Quick.app"`（页面只在启动时加载）。两者都要在沙箱外执行
+- 🔴 **改完 Mac 应用（`mac/` 或 `static/quick.html`）就直接重启它**，不等 Daniel 说（2026-11-14 他明确要求）：改了 `mac/` → 合并后跑 `bash mac/install.sh`（构建+退出旧版+启动）；只改了 `quick.html` → 等部署上线后 `pkill -x biangbiang-quick; open "/Applications/Biangbiang.app"`（页面只在启动时加载）。两者都要在沙箱外执行
 - 面板位置（#1528/#1532）：下边缘默认在屏幕高度 1/8（12.5%）处，向上生长，最高到距顶部 12.5%；新问题锚定在消息区顶部，回答从头可读；页面逐个测固定部分上报自然高度（#1526）
-- **位置和大小由 Daniel 在菜单「Fenster…」里自己改（#1534）**：`PanelSettings`（`QuickPanel.swift`）读 `UserDefaults` 的 `panelBottomPercent`/`panelTopPercent`/`panelWidth`/`panelMaxHeight`，空 = 默认，下次打开生效。拖动上边缘同样写 `panelWidth`/`panelMaxHeight`。**他要换数值时提醒他用这个菜单，不必改代码**
+- **位置和大小由 Daniel 在菜单「Wörterbuch-Fenster…」里自己改（#1534）**：`PanelSettings`（`QuickPanel.swift`）读 `UserDefaults` 的 `panelBottomPercent`/`panelTopPercent`/`panelWidth`/`panelMaxHeight`，空 = 默认，下次打开生效。拖动上边缘同样写 `panelWidth`/`panelMaxHeight`。**他要换数值时提醒他用这个菜单，不必改代码**
 - `/quick`（`static/quick.html`，不加载 `app.js`）是小型多轮聊天：输入框固定在底部、回答在上方、面板向上生长；语言 zh/es/fr 存 `localStorage.quickLang`；「Neu」清空对话
 - 语言下拉菜单（#1649）收起时只显示当前语言；输入框中的 Tab 可继续切换语言。
 - **每次打开都是新对话（#1543）**：`show()` 先调 `window.quickNewChat()` 清空、回调里再显示（避免旧对话闪一下）；菜单勾选项「Beim Öffnen neuer Chat」（`UserDefaults` `newChatOnOpen`，默认开）可关掉

@@ -1,0 +1,35 @@
+# Erfundene Karten für die Fotos in der CI (.github/workflows/mac.yml).
+entries:
+  - type: word
+    simplified: 散步
+    pinyin: sànbù
+    english: to take a walk
+    german: spazieren gehen
+    hsk: "3"
+    examples:
+      - zh: 晚饭后我们去公园散步。
+        pinyin: Wǎnfàn hòu wǒmen qù gōngyuán sànbù.
+        english: After dinner we go for a walk in the park.
+        de: Nach dem Abendessen gehen wir im Park spazieren.
+  - type: word
+    simplified: 面条
+    pinyin: miàntiáo
+    english: noodles
+    german: Nudeln
+    hsk: "2"
+    examples:
+      - zh: 这家店的面条很好吃。
+        pinyin: Zhè jiā diàn de miàntiáo hěn hǎochī.
+        english: The noodles in this shop are delicious.
+        de: Die Nudeln in diesem Laden sind sehr lecker.
+  - type: word
+    simplified: 天气
+    pinyin: tiānqì
+    english: weather
+    german: Wetter
+    hsk: "1"
+    examples:
+      - zh: 今天天气很好。
+        pinyin: Jīntiān tiānqì hěn hǎo.
+        english: The weather is nice today.
+        de: Heute ist das Wetter schön.

@@ -9,6 +9,8 @@ Funktionen, keinen Umbau: nur kleinste Reparaturen auf ausdrücklichen Wunsch. N
 die native Hülle dünn halten, damit eine spätere Android-App (Kotlin oder PWA) einfach wird.
 Plan: `~/Documents/app-standards/android.md`.
 
+Ausnahme `mac/` (Daniel, 2026-12-24): native Mac-App ausdrücklich gewünscht, siehe `mac/README.md`. `ios/` bleibt eingefroren.
+
 > **所有 AI 代理（dàilǐ - agent）和开发者必须遵守（zūnshǒu - comply with）以下规则。这些是固定规则，不是建议。**
 
 ## 🔴 进行中：多用户发布（#1748）
