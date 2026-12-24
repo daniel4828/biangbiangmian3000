@@ -53,7 +53,7 @@ final class KeyPanel: NSPanel {
     }
 }
 
-/// Position und Größe des Fensters; im Menü „Fenster…“ änderbar.
+/// Position und Größe des Fensters; im Menü „Wörterbuch-Fenster…“ änderbar.
 enum PanelSettings {
     static let bottomKey = "panelBottomPercent"
     static let topKey = "panelTopPercent"
