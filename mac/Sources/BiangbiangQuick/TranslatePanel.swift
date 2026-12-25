@@ -35,6 +35,7 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
     private var release: Task<Void, Never>?
     /// Eigenes setFrame zählt nicht als Verschieben durch den Nutzer.
     private var placing = false
+    private lazy var fader = PanelFader(panel)
 
     override init() {
         panel = KeyPanel(contentRect: NSRect(origin: .zero, size: Self.defaultSize),
@@ -47,6 +48,7 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none  // eingeblendet wird selbst, geschlossen sofort (#1951)
         panel.minSize = NSSize(width: 320, height: 300)
         panel.delegate = self
         panel.onCancel = { [weak self] in self?.hide() }
@@ -80,7 +82,7 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
     private func show() {
         release?.cancel()
         if !panel.isVisible { place() }
-        panel.makeKeyAndOrderFront(nil)
+        fader.show(animated: true) { panel.makeKeyAndOrderFront(nil) }
     }
 
     /// Zuletzt benutzte Position, sonst oben rechts auf dem Bildschirm mit dem Mauszeiger.
@@ -100,7 +102,8 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
     }
 
     func hide() {
-        panel.orderOut(nil)
+        // Ohne Ausblenden: Der Tastaturfokus muss sofort zurück an die vordere App.
+        fader.hide(animated: false, duration: 0)
         scheduleRelease()
     }
 

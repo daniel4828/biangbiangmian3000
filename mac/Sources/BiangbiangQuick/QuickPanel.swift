@@ -2,6 +2,7 @@
 // Message-Handler "quick"; die Unterkante des Fensters bleibt fest (ein Drittel über dem unteren
 // Bildschirmrand), es wächst nach oben – die Eingabezeile sitzt unten (#1520).
 import AppKit
+import QuartzCore
 import WebKit
 
 /// Randloses Fenster, das Tastatureingaben annimmt, ohne die vordere App zu wechseln.
@@ -135,6 +136,7 @@ final class QuickPanelController: NSObject, NSWindowDelegate, WKScriptMessageHan
     /// (neue Nachricht, neuer Chat) – dann gilt wieder: Inhaltshöhe, höchstens maxHeight (#1524).
     private var pinned = false
     private var resizeMonitor: Any?
+    private lazy var fader = PanelFader(panel)
 
     var isVisible: Bool { panel.isVisible }
 
@@ -222,14 +224,18 @@ final class QuickPanelController: NSObject, NSWindowDelegate, WKScriptMessageHan
     private func present() {
         applyOpacity()  // #1744: auch bei jedem Öffnen, falls die Seite den Wert noch nicht hat
         applyFrame()
-        panel.makeKeyAndOrderFront(nil)
+        let appearing = !panel.isVisible
+        fader.show(animated: true) { panel.makeKeyAndOrderFront(nil) }
+        // Wächst aus der Unterkante: Inhalt von 8 pt tiefer (#1951).
+        if appearing { Motion.enter(panel.contentView?.layer, from: CATransform3DMakeTranslation(0, -8, 0), in: panel) }
         panel.makeFirstResponder(webView)
         webView.evaluateJavaScript("window.quickFocus && window.quickFocus()", completionHandler: nil)
     }
 
     func hide() {
         endResize()
-        panel.orderOut(nil)
+        // Ohne Ausblenden: Der Tastaturfokus muss sofort zurück an die vordere App.
+        fader.hide(animated: false, duration: 0)
     }
 
     func windowDidResignKey(_ notification: Notification) { hide() }

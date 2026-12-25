@@ -71,16 +71,19 @@ function _archiveSkeleton(tab) {
 function _renderArchive() {
   const box = document.getElementById('view-archive-content');
   if (!box) return;
+  const paint = body => {
+    box.innerHTML = _archiveShell(body);
+    motionTabs(box.querySelector('.arch-tabs'), 'archive');
+  };
   if (_archiveState.error) {
-    box.innerHTML = _archiveShell(`<div class="browse-empty">Could not load: ${_escHtml(_archiveState.error)}</div>`);
+    paint(`<div class="browse-empty">Could not load: ${_escHtml(_archiveState.error)}</div>`);
     _archiveState.error = null;
     return;
   }
   if (_archiveState.storyId != null) { box.innerHTML = _archiveStoryHtml(); return; }
   const data = _archiveState.tab === 'stories' ? _archiveState.stories : _archiveState.sessions;
-  if (!data) { box.innerHTML = _archiveShell(_archiveSkeleton(_archiveState.tab)); return; }
-  box.innerHTML = _archiveShell(
-    _archiveState.tab === 'stories' ? _archiveStoriesHtml(data) : _archiveSessionsHtml(data));
+  if (!data) { paint(_archiveSkeleton(_archiveState.tab)); return; }
+  paint(_archiveState.tab === 'stories' ? _archiveStoriesHtml(data) : _archiveSessionsHtml(data));
 }
 
 // ── Stories tab ──────────────────────────────────────────────────────────────

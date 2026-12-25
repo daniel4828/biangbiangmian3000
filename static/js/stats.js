@@ -16,6 +16,14 @@ function _statsLangValid() {
   return _statsLang;
 }
 function _statsLangParam() { const l = _statsLangValid(); return l ? `&lang=${l}` : ''; }
+// Sliding thumb (#1951) for every segmented control in a chart card; the card
+// prefix keeps the two language switches apart.
+function _statsTabThumbs(el, prefix) {
+  el.querySelectorAll?.('.hcal-seg').forEach(seg => {
+    const kind = ['metric', 'mode', 'lang'].find(k => seg.classList.contains(`hcal-seg-${k}`)) || 'view';
+    motionTabs(seg, `${prefix}-${kind}`);
+  });
+}
 // Flag buttons; hidden when only one language is enabled.
 function _statsLangSegHtml() {
   if (_availableLangs.length < 2) return '';
@@ -74,6 +82,7 @@ function initHomeCalendar() {
   // Real controls (inert) plus a body as tall as the chart, so nothing jumps.
   el.innerHTML = `<div inert>${_hcalControlsHtml()}</div>
     <div class="hcal-body hcal-body-${_hcalMode} hcal-loading">Loading calendar…</div>`;
+  _statsTabThumbs(el, 'cal');
   api('GET', `/api/calendar-stats?days=365${_statsLangParam()}`)
     .then(d => { _hcalData = d; _hcalLoading = false; _hcalRender(); })
     .catch(err => {
@@ -112,6 +121,7 @@ function _hcalRender() {
     ${_hcalControlsHtml()}
     <div class="hcal-body">${_hcalMode === 'heatmap' ? _hcalRenderHeatmap() : _hcalRenderGraph()}</div>
     <div class="hcal-detail" id="hcal-detail">${_hcalRenderDetail()}</div>`;
+  _statsTabThumbs(el, 'cal');
 
   // Past metrics: newest data is at the right edge → scroll there. Future: keep left (today first).
   const wrap = el.querySelector('.hcal-heatmap-wrap, .hcal-graph-wrap');
@@ -461,6 +471,7 @@ function initHomeEvolution() {
       _evoViews().map(([k, lbl]) => `<button class="hcal-seg-btn ${k === _evoView ? 'active' : ''}">${lbl}</button>`).join('')
     }</div>${_statsLangSegHtml()}<div class="evo-legend">${_evoLegendHtml()}</div></div>
     <div class="evo-chart-wrap hcal-loading">Loading card evolution…</div>`;
+  _statsTabThumbs(el, 'evo');
   api('GET', `/api/card-evolution?days=365${_statsLangParam()}`)
     .then(d => { _evoData = d; _evoLoading = false; _evoRender(); })
     .catch(err => {
@@ -570,6 +581,7 @@ function _evoRender() {
       </svg>
       <div class="hcal-graph-axis"><span>${fmt(dates[0])}</span><span>${fmt(dates[n - 1])}</span></div>
     </div>`;
+  _statsTabThumbs(el, 'evo');
 }
 
 function evoMove(ev) {

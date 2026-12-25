@@ -233,6 +233,7 @@ async function _askOpenHistory() {
         e.stopPropagation();
         try {
           await api('DELETE', `/api/quick-chats/${it.id}`);
+          await collapseRow(row);
           row.remove();
           if (it.id === _askChat.id) _askChat.id = null;
           if (!hist.children.length) hist.replaceChildren(_askMk('div', 'ask-empty-line', 'No chats yet'));

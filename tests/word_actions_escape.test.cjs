@@ -23,6 +23,7 @@ function setup() {
   const ctx = vm.createContext({document, _pageOpen: true,
     _wordTableWords: [word], _glossWordIndex: new Map([['word', word]]),
     _escHtml: s => s, _placeWordActions() {}, setTimeout() {},
+    motionRemove: el => el?.remove(),
   });
   // _wordGrammarHtml, _tapDayButtonsHtml and _bindTapDayButtons are helpers the
   // two openers call while building the panel; load the real ones.

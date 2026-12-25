@@ -1344,6 +1344,7 @@ async function _loadAcctConnections() {
 async function revokeAccountConnection(id) {
   try {
     await api('DELETE', `/api/account/connections/${encodeURIComponent(id)}`);
+    await _collapseSettingsRow('#acct-connections-body', id, '.acct-session');
   } catch (e) {
     showError('Could not disconnect: ' + e.message);
   }
@@ -1482,6 +1483,7 @@ async function changeAccountPassword(ev) {
 async function revokeAccountSession(id) {
   try {
     await api('DELETE', `/api/account/sessions/${encodeURIComponent(id)}`);
+    await _collapseSettingsRow('#acct-sessions-body', id, '.acct-session');
   } catch (e) {
     showError('Could not sign out the device: ' + e.message);
   }
@@ -1785,7 +1787,15 @@ async function revokePeopleInvitation(id) {
     _renderPeople('invitations');
     return;
   }
+  await _collapseSettingsRow('#people-inv-body', id, '.people-row');
   _loadPeopleInvitations();
+}
+
+// The list row holding the button with data-id, collapsed before the reload.
+async function _collapseSettingsRow(body, id, rowSelector) {
+  const btn = Array.from(document.querySelectorAll(`${body} [data-id]`))
+    .find(b => b.dataset.id === String(id));
+  if (btn) await collapseRow(btn.closest(rowSelector));
 }
 
 async function togglePeopleAccount(id, disable) {

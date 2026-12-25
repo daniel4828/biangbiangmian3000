@@ -24,6 +24,7 @@ test('a word with word_id gets both day buttons; clicking moves it by id', () =>
   const ctx = vm.createContext({
     document, _glossWordIndex: new Map([['促销', word]]),
     _escHtml: s => s, _placeWordActions() {}, setTimeout() {},
+    motionRemove: el => el?.remove(),
     moveWordToDay: (id, day) => calls.push([id, day]),
     _addWordFromDict: () => assert.fail('must not add by headword'),
   });

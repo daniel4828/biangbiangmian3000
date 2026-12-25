@@ -129,6 +129,7 @@
     }
   }
 </style>
+<link rel="stylesheet" href="/static/motion.css">
 </head>
 <body>
 <div id="main">
@@ -151,6 +152,7 @@
 <div class="grip topright" data-edge="topright"></div>
 
 <script src="/static/shared.js"></script>
+<script src="/static/js/motion.js"></script>
 <script>
   // Quick dictionary chat (#1510). Stateless server: the history lives here
   // and is sent with every turn. All AI text goes in via textContent.
@@ -414,6 +416,7 @@
             e.stopPropagation();
             try {
               await api('DELETE', `/api/quick-chats/${it.id}`);
+              await collapseRow(row);
               row.remove();
               if (it.id === chatId) chatId = null;
               if (it.id === previousChat?.id) previousChat = null;

@@ -133,6 +133,7 @@ function openStorySetup(sentenceCount, { isMixed = false, isUnfinished = false, 
   updateHskLabel();
   _applySetupLangRestrictions();
   updateSetupMode();
+  document.getElementById('price-table-popup').style.display = 'none';
   document.getElementById('setup-modal-overlay').style.display = 'block';
   document.getElementById('setup-modal').style.display        = 'flex';
   document.getElementById('setup-topic').focus();
@@ -908,7 +909,6 @@ function cancelStorySetup() {
 function _closeSetupModal() {
   document.getElementById('setup-modal-overlay').style.display = 'none';
   document.getElementById('setup-modal').style.display        = 'none';
-  document.getElementById('price-table-popup').style.display  = 'none';
 }
 
 // ── Story modal ───────────────────────────────────────────────────────────────
@@ -1613,6 +1613,7 @@ function openReviewRatePicker() {
   el.style.width = `${w}px`;
   el.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))}px`;
   el.style.top = `${r.bottom + window.scrollY + 6}px`;
+  motionOrigin(el, document.getElementById('review-card-menu-wrap') || btn);
   btn.setAttribute('aria-expanded', 'true');
   _syncReviewRateUI();
   requestAnimationFrame(() => _rrpScrollTo(_reviewTtsRate, false));
@@ -1622,7 +1623,9 @@ function openReviewRatePicker() {
 
 function closeReviewRatePicker() {
   if (!_rrp.el?.isConnected) return;
-  _rrp.el.remove();
+  const el = _rrp.el;
+  _rrp.el = _rrp.ruler = _rrp.track = null;   // rebuilt on the next open
+  motionRemove(el);
   document.getElementById('review-rate-btn')?.setAttribute('aria-expanded', 'false');
   document.removeEventListener('click', _rrpOutside, true);
   document.removeEventListener('keydown', _rrpKey, true);
@@ -1894,6 +1897,7 @@ async function regenerateStoryFromList(deckId, category = 'unified') {
   // Sync the per-mode control visibility to the current dropdown value (e.g. hide
   // story-only controls when Words-only is selected, #547).
   updateSetupMode();
+  document.getElementById('price-table-popup').style.display = 'none';
   document.getElementById('setup-modal-overlay').style.display = 'block';
   document.getElementById('setup-modal').style.display = 'flex';
   document.getElementById('setup-topic').focus();

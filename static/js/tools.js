@@ -661,6 +661,7 @@ function showInfoPop(target, key) {
   pop.style.left = Math.max(8, left) + 'px';
   pop.style.top  = Math.max(8, top) + 'px';
   pop.style.visibility = 'visible';
+  motionOrigin(pop, target);
 }
 function hideInfoPop() { document.getElementById('info-pop').style.display = 'none'; }
 
@@ -1931,16 +1932,18 @@ function closeModal() {
   if (document.activeElement?.closest?.('#new-limits-body')) document.activeElement.blur();
   const pending = _flushOptionsSave();  // snapshot before the globals are nulled
   _optGeneration++;
-  _closeDeletePanel();
+  // State only (#1951): the dialog is still visible while it fades out. The next
+  // open resets its panels (_closeDeletePanel, _renderApplyOthers, _hideNewLimits).
+  _presetDelete = null;
   _optBaseline = null;
   _optBaselineText = null;
-  _renderApplyOthers();
+  _applyOthersOff = null;
   document.getElementById('modal-overlay').classList.remove('open');
   optDeckId = null;
   optCategory = null;
   optLang = null;
   optQueueMixLang = null;
-  _hideNewLimits();
+  _newLimits = null;
   pending.then(() => {
     _setOptSaveStatus('');
     if (_optSavedSomething) {

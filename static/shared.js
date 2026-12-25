@@ -239,7 +239,9 @@ function confirmExistingWord(info, action, wordZh, previousDecks, deckPath, revi
 
     const cleanup = (result) => {
       document.removeEventListener('keydown', onKeydown);
-      overlay.remove();
+      // motion.js is not on every page that loads shared.js.
+      if (typeof motionRemove === 'function') motionRemove(overlay);
+      else overlay.remove();
       resolve(result);
     };
     const onKeydown = (e) => { if (e.key === 'Escape') cleanup(false); };

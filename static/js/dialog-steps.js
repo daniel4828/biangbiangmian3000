@@ -66,13 +66,21 @@ function _dlgSetClass(el, name, on) {
 }
 
 function _dlgIsShown(el) {
-  return !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  if (!el || !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') return false;
+  // Inside a dialog that is fading out (#1951) it still has a box, but is gone.
+  for (let n = el; n; n = n.parentElement) {
+    if (n.style?.display === 'none' || n.classList?.contains('is-leaving')) return false;
+    if (n.id === 'modal-overlay' && !n.classList.contains('open')) return false;
+  }
+  return true;
 }
 
 function _dlgRestoreFocus(opener) {
   const active = document.activeElement;
   // Leave it alone if some code already focused something visible.
   if (active && active !== document.body && _dlgIsShown(active)) return;
+  // Keys must not reach a control of the dialog that is still fading out.
+  if (active && active !== document.body) active.blur?.();
   if (!opener || opener === document.body || !opener.isConnected || !_dlgIsShown(opener)) return;
   // Outside any dialog, don't refocus a text field: on phones that pops the keyboard.
   if (!_dlgStack.length && opener.matches('textarea, input:not([type=checkbox]):not([type=radio])')) return;
@@ -80,7 +88,7 @@ function _dlgRestoreFocus(opener) {
 }
 
 function dialogSync() {
-  const open = _dlgEntries.filter(e => e.overlay.isConnected && getComputedStyle(e.overlay).display !== 'none');
+  const open = _dlgEntries.filter(e => e.overlay.isConnected && dialogIsOpen(e.overlay));
   const prev = _dlgStack;
   const next = dialogStackSync(prev, open);
   const removed = prev.filter(e => !next.includes(e));
@@ -160,7 +168,12 @@ function _dlgInit() {
   _dlgObserver = new MutationObserver(dialogSync);
   for (const [overlayId, boxId] of DIALOG_REGISTRY) {
     const overlay = document.getElementById(overlayId);
-    if (overlay) _dlgRegister(overlay, boxId);
+    if (!overlay) continue;
+    _dlgRegister(overlay, boxId);
+    // Enter/leave styles (motion.css). The word-detail box is also a normal
+    // page, so it is animated under body.wd-popup instead.
+    overlay.classList.add('dlg-overlay');
+    if (boxId !== overlayId && boxId !== 'view-word-detail') document.getElementById(boxId)?.classList.add('dlg-box');
   }
   const isDialog = node => node.nodeType === 1 && node.matches(DIALOG_DYNAMIC);
   new MutationObserver(records => {

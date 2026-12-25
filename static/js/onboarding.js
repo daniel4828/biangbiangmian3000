@@ -318,7 +318,7 @@ function showLimitReached() {
     '<div class="sheet-body"><p class="limit-text">AI features (adding words, stories) are paused until tomorrow. ' +
     'You can still study.</p>' +
     '<button type="button" class="empty-btn empty-btn-primary limit-ok">OK</button></div></section>';
-  const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey, true); };
+  const close = () => { motionRemove(scrim); document.removeEventListener('keydown', onKey, true); };
   const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
   scrim.addEventListener('click', e => {
     if (e.target === scrim || e.target.closest('.limit-ok')) close();
@@ -403,7 +403,7 @@ function showCodexQuotaSheet() {
       quotaSheetHtml(state, error) + '</section>';
   };
   draw('can_ask');
-  const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey, true); };
+  const close = () => { motionRemove(scrim); document.removeEventListener('keydown', onKey, true); };
   const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
   scrim.addEventListener('click', async e => {
     if (e.target === scrim || e.target.closest('.limit-ok')) { close(); return; }

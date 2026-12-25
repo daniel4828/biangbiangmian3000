@@ -878,6 +878,7 @@ function _wdRenderCardTile() {
       <div id="wd-tile-graph">${_cardGraphHtml(card)}</div>
       <div class="card-calendar wd-cal-scroll" id="wd-cal-scroll"><div id="wd-cal-timeline"></div></div>
     </div>`;
+  motionTabs(el.querySelector('.hcal-seg'), `wd-cat:${cards[0]?.id}`);
   if (_wdCalData) {
     const saved = _calData, savedCat = _calCategory, savedTl = _calTimeline;
     _calData = _wdCalData;
@@ -953,6 +954,7 @@ let _promptResolve = null;
 function showPrompt(title, defaultValue = '', confirmLabel = 'OK') {
   return new Promise(resolve => {
     _promptResolve = resolve;
+    _resetPromptModal();   // on open, not on close: the dialog stays visible while fading
     document.getElementById('prompt-modal-title').textContent = title;
     document.getElementById('prompt-modal-confirm-btn').textContent = confirmLabel;
     document.getElementById('prompt-modal').setAttribute?.('role', 'dialog');
@@ -967,13 +969,11 @@ function confirmPromptModal() {
   const input = document.getElementById('prompt-modal-input');
   const val = input.style.display === 'none' ? true : input.value;
   const resolve = _promptResolve;
-  _resetPromptModal();
   closePromptModal();
   if (resolve) resolve(val);
 }
 function cancelPromptModal() {
   const resolve = _promptResolve;
-  _resetPromptModal();
   closePromptModal();
   if (resolve) resolve(null);
 }

@@ -1,14 +1,18 @@
 // Kurze Meldung oben rechts, ohne den Fokus zu nehmen (#1933).
 import AppKit
+import QuartzCore
 
 @MainActor
 enum Toast {
     private static var window: NSPanel?
+    private static var fader: PanelFader?
     private static var timer: Task<Void, Never>?
 
     static func show(_ title: String, detail: String? = nil) {
         let panel = window ?? makePanel()
         window = panel
+        let fader = Self.fader ?? PanelFader(panel)
+        Self.fader = fader
 
         var labels = [NSTextField(labelWithString: title)]
         labels[0].font = .boldSystemFont(ofSize: 13)
@@ -39,12 +43,15 @@ enum Toast {
         guard let visible = screen?.visibleFrame else { return }
         panel.setFrame(NSRect(x: visible.maxX - width - 16, y: visible.maxY - height - 16, width: width, height: height),
                        display: true)
-        panel.orderFrontRegardless()
+        // Steht die Meldung noch (oder blendet aus), ist die neue sofort voll da (#1951).
+        let appearing = !panel.isVisible
+        fader.show(animated: appearing) { panel.orderFrontRegardless() }
+        if appearing { Motion.enter(background.layer, from: CATransform3DMakeTranslation(0, 6, 0), in: panel) }
 
         timer?.cancel()
         timer = Task {
             try? await Task.sleep(nanoseconds: 1_600_000_000)
-            if !Task.isCancelled { panel.orderOut(nil) }
+            if !Task.isCancelled { fader.hide(animated: true, duration: 0.16) }
         }
     }
 

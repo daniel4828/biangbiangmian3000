@@ -952,9 +952,12 @@ function _renderSessionCat(cat, single) {
 // was saved in the background can refresh them (#1940).
 function _renderReviewCounts(counts) {
   _lastCounts = counts;
-  document.getElementById('cnt-new').textContent = counts.new;
-  setLrnCounter('cnt-lrn', 'cnt-lrn-soon', counts);
-  document.getElementById('cnt-rev').textContent = counts.review;
+  // #1951: roll only after a rating in this session; rolling from the previous
+  // session's numbers into the first card would be noise.
+  const roll = _sessionReviewedCount > 0;
+  rollNumber(document.getElementById('cnt-new'), counts.new, roll);
+  setLrnCounter('cnt-lrn', 'cnt-lrn-soon', counts, roll);
+  rollNumber(document.getElementById('cnt-rev'), counts.review, roll);
 
   // Per-category breakdown (mixed/all mode only)
   const singleCat = !rootDeckId && !unfinishedMode;
@@ -965,9 +968,9 @@ function _renderReviewCounts(counts) {
     const catMap = {r: 'reading', l: 'listening', c: 'creating'};
     for (const [prefix, cat] of Object.entries(catMap)) {
       const cc = counts.by_cat[cat] || {new: 0, learning: 0, review: 0};
-      document.getElementById(`cnt-${prefix}-new`).textContent = cc.new;
-      setLrnCounter(`cnt-${prefix}-lrn`, `cnt-${prefix}-lrn-soon`, cc);
-      document.getElementById(`cnt-${prefix}-rev`).textContent = cc.review;
+      rollNumber(document.getElementById(`cnt-${prefix}-new`), cc.new, roll);
+      setLrnCounter(`cnt-${prefix}-lrn`, `cnt-${prefix}-lrn-soon`, cc, roll);
+      rollNumber(document.getElementById(`cnt-${prefix}-rev`), cc.review, roll);
     }
     // A category disabled via preset is absent from by_cat → hide its tile.
     // One rule for all three (#869): the reading-only special case left "创 0·0·0"
@@ -2154,7 +2157,7 @@ function _addRegenCompound(btn) {
 }
 
 function _closeRegenPreviewModal() {
-  document.getElementById('regen-preview-overlay')?.remove();
+  motionRemove(document.getElementById('regen-preview-overlay'));
 }
 
 function _getRegenResultFromModal() {
@@ -2720,6 +2723,7 @@ function openQuickAddMenu(event, wordZh, pinyin, meaning) {
   const y = event.clientY + 8;
   menu.style.left = x + 'px';
   menu.style.top = y + 'px';
+  motionOrigin(menu, event);
 
   // Close on outside click
   setTimeout(() => document.addEventListener('click', closeQuickAddMenu, { once: true }), 0);
@@ -2727,7 +2731,7 @@ function openQuickAddMenu(event, wordZh, pinyin, meaning) {
 
 function closeQuickAddMenu() {
   if (_quickAddMenu) {
-    _quickAddMenu.remove();
+    motionRemove(_quickAddMenu);
     _quickAddMenu = null;
   }
 }
@@ -3031,14 +3035,16 @@ function _headerSearchPanelEl() { return document.getElementById('header-search-
 
 function closeHeaderSearchPanel() {
   const panel = _headerSearchPanelEl();
-  if (panel) { panel.style.display = 'none'; panel.replaceChildren(); }
+  // The rows stay for the fade-out (#1951); the next render replaces them.
+  if (panel) panel.style.display = 'none';
   _headerSearchRows = [];
   _headerSearchActive = -1;
 }
 
 function _hsRowEls() {
   const panel = _headerSearchPanelEl();
-  return panel ? Array.from(panel.querySelectorAll('.hs-row, .hs-action')) : [];
+  if (!panel || panel.style.display === 'none') return [];
+  return Array.from(panel.querySelectorAll('.hs-row, .hs-action'));
 }
 
 function _hsSetActive(idx) {
@@ -3180,7 +3186,7 @@ function headerSearchAdd(q, day = 'list') {
 function closeDictResultModal() {
   document.getElementById('dict-result-overlay').style.display = 'none';
   document.getElementById('dict-result-modal').style.display = 'none';
-  document.getElementById('dict-result-body').replaceChildren();
+  // The body is cleared by the next lookup, not here: it is visible while fading.
   document.body.classList.remove('dict-result-open');
 }
 
