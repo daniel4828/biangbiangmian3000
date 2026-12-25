@@ -74,3 +74,4 @@ Daniel 长期把 DeepSeek 聊天当中文词典用，再手工把结果复制进
 - 选中文字弹出「Heute / Morgen」气泡，加词**仍只走 `addWordViaAi()`**（`/api/add-word-ai`，#643）；不是学习语言的词不能加
 - 测试：`tests/test_translate.py`、`tests/translate_core.test.cjs`
 - 翻译窗口失去焦点就隐藏，同词典窗口（#1936）；菜单「Übersetzer öffnen」在 WebView 释放前（5 分钟）重新显示上次的内容
+- 划词图标（#1952）：Chromium / Electron 应用常把选区报告成空字符串，所以「空」不等于没选中：鼠标指针像在文字上就显示图标，点击时才用 ⌘C 读。诊断：`log show --predicate 'category == "selection"'`（不含文字内容）
