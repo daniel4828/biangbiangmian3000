@@ -2,6 +2,10 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import os
+
+/// Nur Ergebnisse, nie der markierte Text. Lesen: log show --predicate 'category == "selection"'
+private let logger = Logger(subsystem: "eu.danielschreiber.biangbiang.quick", category: "selection")
 
 /// Kleines Fenster, das nie Tastaturfokus annimmt.
 private final class IconPanel: NSPanel {
@@ -59,6 +63,10 @@ final class SelectionWatcher {
     // MARK: Markierung lesen
 
     static func selectedText() -> Selection {
+        // Das eigene Fenster nicht über Bedienungshilfen fragen: Die Antwort bräuchte den hier blockierten Hauptthread.
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+            return .unknown
+        }
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.3)
         var focused: CFTypeRef?
@@ -74,6 +82,11 @@ final class SelectionWatcher {
 
     /// Notlösung: ⌘C schicken, das Ergebnis lesen und die alte Zwischenablage wiederherstellen.
     static func copySelection() async -> String? {
+        // Solange ⌥⇧ vom Kurzbefehl noch gedrückt ist, käme in manchen Apps ⌥⇧⌘C an.
+        for _ in 0..<30 {
+            guard !CGEventSource.flagsState(.combinedSessionState).isDisjoint(with: [.maskAlternate, .maskShift]) else { break }
+            try? await Task.sleep(nanoseconds: 30_000_000)
+        }
         let pasteboard = NSPasteboard.general
         let backup = (pasteboard.pasteboardItems ?? []).map { item -> NSPasteboardItem in
             let copy = NSPasteboardItem()
@@ -101,7 +114,10 @@ final class SelectionWatcher {
                 break
             }
         }
-        guard pasteboard.changeCount != before else { return nil }
+        guard pasteboard.changeCount != before else {
+            logger.notice("copy: clipboard unchanged")
+            return nil
+        }
         pasteboard.clearContents()
         if !backup.isEmpty, !pasteboard.writeObjects(backup) {
             NSLog("Zwischenablage konnte nicht wiederhergestellt werden")
@@ -137,26 +153,37 @@ final class SelectionWatcher {
             return
         }
         guard hypot(location.x - downAt.x, location.y - downAt.y) > 5 || clicks >= 2 else { return }
-        let iBeam = Self.isIBeam()
+        let overText = Self.mayBeOverText()
         check?.cancel()
         check = Task { [weak self] in
             // Kurz warten, bis die App ihre Markierung gesetzt hat.
             try? await Task.sleep(nanoseconds: 120_000_000)
-            guard !Task.isCancelled, Self.trusted else { return }
+            guard !Task.isCancelled else { return }
+            guard Self.trusted else {
+                logger.notice("icon: no accessibility permission")
+                return
+            }
+            let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
             switch Self.selectedText() {
             case .text(let text):
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { self?.showIcon(at: location, text: text) }
-            case .unknown:
-                if iBeam { self?.showIcon(at: location, text: nil) }
-            case .empty:
-                break
+                let blank = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                logger.notice("icon: \(app, privacy: .public) text, blank=\(blank, privacy: .public)")
+                if !blank { self?.showIcon(at: location, text: text) }
+            case .empty, .unknown:
+                // Chromium und Electron (Vivaldi, Claude) melden oft „leer“, obwohl Text markiert ist (#1952).
+                // Dann entscheidet der Mauszeiger, und der Text kommt erst beim Klick per ⌘C.
+                logger.notice("icon: \(app, privacy: .public) no text, pointer over text=\(overText, privacy: .public)")
+                if overText { self?.showIcon(at: location, text: nil) }
             }
         }
     }
 
-    private static func isIBeam() -> Bool {
-        guard let current = NSCursor.currentSystem else { return false }
-        return current.image.size == NSCursor.iBeam.image.size && current.hotSpot == NSCursor.iBeam.hotSpot
+    /// false bei Pfeil, Hand und Co. – dann wurde eher ein Fenster, Link oder Rollbalken bewegt.
+    private static func mayBeOverText() -> Bool {
+        guard let current = NSCursor.currentSystem else { return true }
+        let others: [NSCursor] = [.arrow, .pointingHand, .openHand, .closedHand, .crosshair,
+                                  .resizeLeftRight, .resizeUpDown, .operationNotAllowed, .dragCopy, .dragLink]
+        return !others.contains { $0.image.size == current.image.size && $0.hotSpot == current.hotSpot }
     }
 
     private func makeIcon() -> NSPanel {
