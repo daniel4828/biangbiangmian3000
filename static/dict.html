@@ -96,6 +96,22 @@
   ul#hist-list button.hist-del:hover { color: var(--err); }
   ul#hist-list button.hist-del.armed { color: var(--err); font-size: .85rem; font-weight: 600; }
   #hist-empty { color: var(--muted); font-size: .88rem; margin-top: .5rem; }
+
+  /* Compact mode ?popup=1: the Android lookup sheet (#1955). */
+  body.popup { padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)); }
+  body.popup header, body.popup #go, body.popup #history { display: none; }
+  body.popup #lookup-card { padding: 0; background: transparent; }
+  body.popup textarea#query { min-height: 0; resize: none; }
+  body.popup #status { margin-top: .3rem; }
+  body.popup #result { margin-top: 0; }
+  /* The "already in your collection" question (shared.js) is the next step in
+     the same window, not a dialog on a dialog. !important beats its inline
+     styles and the scrim colour in motion.css. */
+  body.popup .confirm-word-overlay { padding: 0 !important; background: var(--card) !important; }
+  body.popup .confirm-word-overlay > div {
+    width: 100%; height: 100%; max-width: none !important; max-height: none !important;
+    border-radius: 0 !important; box-shadow: none !important;
+  }
 </style>
 <link rel="stylesheet" href="/static/motion.css">
 </head>
@@ -106,23 +122,25 @@
     <a href="/">← app</a>
   </header>
 
-  <div class="card">
+  <div class="card" id="lookup-card">
     <div class="langs" id="langs"></div>
     <textarea id="query" placeholder="German / English / Chinese word, phrase or sentence…"
-              autocapitalize="none" autocorrect="off" spellcheck="false" autofocus></textarea>
+              autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"></textarea>
     <button class="go" id="go">Look up</button>
     <div id="status"></div>
   </div>
 
   <div id="result"></div>
 
-  <h2>History</h2>
-  <div class="card">
-    <input type="text" id="hist-search" placeholder="Search history…" autocomplete="off"
-           autocapitalize="none" autocorrect="off" spellcheck="false">
-    <ul id="hist-list"></ul>
-    <p id="hist-empty" style="display:none">No queries yet.</p>
-  </div>
+  <section id="history">
+    <h2>History</h2>
+    <div class="card">
+      <input type="text" id="hist-search" placeholder="Search history…" autocomplete="off"
+             autocapitalize="none" autocorrect="off" spellcheck="false">
+      <ul id="hist-list"></ul>
+      <p id="hist-empty" style="display:none">No queries yet.</p>
+    </div>
+  </section>
 </main>
 
 <script src="/static/shared.js"></script>
@@ -140,6 +158,15 @@
   const histSearch = document.getElementById('hist-search');
   const histList = document.getElementById('hist-list');
   const histEmpty = document.getElementById('hist-empty');
+
+  // Compact mode for the Android lookup sheet (#1955).
+  const params = new URLSearchParams(location.search);
+  const popup = params.get('popup') === '1';
+  if (popup) {
+    document.body.classList.add('popup');
+    queryEl.rows = 1;
+  }
+  const MAX_QUERY_CHARS = 500;  // same limit as routes/dictionary.py
 
   // Language of the lookup (#805) — same picker pattern as /add (#726).
   // Chinese unless ?lang= or the picker says otherwise.
@@ -159,6 +186,22 @@
     }
   }
 
+  // In the popup there is no page to set up first: Chinese characters mean
+  // Chinese, anything else uses the language picked there last time.
+  function popupLang(q) {
+    if (/\p{Script=Han}/u.test(q)) return 'zh';
+    try { return localStorage.getItem('dictPopupLang') || 'zh'; } catch (e) { return 'zh'; }
+  }
+
+  // A tap on a language button. In the popup it is remembered and re-asks.
+  function pickLang(l) {
+    const changed = l !== lang;
+    setLang(l);
+    if (!popup) return;
+    try { localStorage.setItem('dictPopupLang', l); } catch (e) { /* storage unavailable */ }
+    if (changed) submit();
+  }
+
   async function loadLangs() {
     let langs;
     try {
@@ -173,7 +216,7 @@
       b.type = 'button';
       b.dataset.lang = l;
       b.textContent = LANG_LABELS[l] || l;
-      b.onclick = () => setLang(l);
+      b.onclick = () => pickLang(l);
       return b;
     }));
     el.style.display = 'flex';
@@ -206,8 +249,10 @@
   // success) and a pasted German sentence is painful to retype, so the
   // callback closes over the stored record instead of the input box.
   let shownRecord = null;  // the stored record currently rendered (null = none/partial)
+  let partialOnScreen = false;  // a half-streamed answer is painted
   function renderResult(record) {
     shownRecord = record;
+    partialOnScreen = false;
     renderDictResult(resultEl, record, {
       onRepeat: rec => lookup(rec.query, rec.id, rec.lang),
       addLang: lang,
@@ -227,8 +272,22 @@
   // queryLang (#805, optional): Repeat re-asks in the language the stored
   // record was originally answered in, not whatever the picker currently
   // shows — switching tabs must not silently change a repeat's language.
+  // Switching the language in the popup can start a lookup while the previous one
+  // is still streaming; only the newest may touch the page (#1955).
+  let lookupSeq = 0;
   async function lookup(q, replaceId, queryLang) {
     if (!q) return;
+    // Counted in code points, like the server does.
+    if ([...q].length > MAX_QUERY_CHARS) {
+      setStatus(`Too long (max ${MAX_QUERY_CHARS} characters)`, true);
+      return;
+    }
+    const seq = ++lookupSeq;
+    if (partialOnScreen) {  // left behind by a superseded lookup
+      resultEl.replaceChildren();
+      shownRecord = null;
+      partialOnScreen = false;
+    }
     goBtn.disabled = true;
     queryEl.disabled = true;
     const repeatBtns = resultEl.querySelectorAll('button.dr-repeat');
@@ -242,19 +301,25 @@
       const body = { query: q, lang: queryLang || lang };
       if (replaceId) body.replace_id = replaceId;
       const record = await dictLookupStream(body, partial => {
+        if (seq !== lookupSeq) return;
         partialShown = true;
+        partialOnScreen = true;
         setStatus('');
         renderDictResult(resultEl, { query: q, lang: queryLang || lang, result: partial },
                          { pending: true, addLang: lang });
       });
+      if (seq !== lookupSeq) return;
       setStatus('');
       // Cleared only on success: a failed lookup (AI hiccup, bad JSON) is worth
       // retrying verbatim, and retyping a pasted German sentence is painful.
-      if (queryEl.value.trim() === q) queryEl.value = '';
+      // The popup keeps the looked-up word on screen.
+      if (!popup && queryEl.value.trim() === q) queryEl.value = '';
       renderResult(record);
       loadHistory(histSearch.value.trim());
     } catch (e) {
+      if (seq !== lookupSeq) return;
       if (partialShown) {
+        partialOnScreen = false;
         // The streamed partial was never stored. A repeat's old answer still
         // is (the server writes nothing on failure), so restore it; a fresh
         // lookup has nothing valid to show.
@@ -266,15 +331,19 @@
       // must leave its Repeat button usable rather than stranding the answer.
       repeatBtns.forEach(b => { b.disabled = false; });
     } finally {
-      goBtn.disabled = false;
-      queryEl.disabled = false;
-      queryEl.focus();
+      if (seq === lookupSeq) {
+        goBtn.disabled = false;
+        queryEl.disabled = false;
+        // In the popup this would bring up the keyboard over the answer.
+        if (!popup) queryEl.focus();
+      }
     }
   }
 
   function submit() {
     const q = queryEl.value.trim();
     if (!q) return;
+    if (popup) queryEl.blur();  // closes the keyboard
     lookup(q);
   }
 
@@ -289,6 +358,7 @@
   // ---- History ----
   let histSeq = 0;
   async function loadHistory(q) {
+    if (popup) return;  // no history there
     const seq = ++histSeq;
     let data;
     try {
@@ -372,13 +442,19 @@
   // afterwards (history.replaceState): a reload or an iOS "restore tabs" would
   // otherwise silently spend another AI call, the same trap #686 hit on /add.
   // ?lang=fr (#805) picks the language, same convention as /add (#726).
-  const params = new URLSearchParams(location.search);
-  const preset = (params.get('q') || params.get('query') || '').trim();
+  // The Android lookup sheet passes the selected text as #q=… instead: a
+  // fragment never reaches the server's access log (#1955). ?popup=1 stays, so
+  // a reload remains compact and does not look up again.
+  const preset = (params.get('q') || params.get('query') ||
+                  new URLSearchParams(location.hash.slice(1)).get('q') || '').trim();
   const langParam = (params.get('lang') || '').trim();
   if (langParam) setLang(langParam);
+  else if (popup) setLang(popupLang(preset));
   loadLangs();
+  // No keyboard over the answer when the popup opens with a word.
+  if (!popup || !preset) queryEl.focus();
   if (preset) {
-    history.replaceState(null, '', location.pathname);
+    history.replaceState(null, '', location.pathname + (popup ? '?popup=1' : ''));
     queryEl.value = preset;
     lookup(preset);
   }
