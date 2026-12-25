@@ -129,3 +129,24 @@ removed in #1758（按钮 `#gloss-toggle-btn`、Option 键、左滑、`/api/tran
 - **按钮文字变化时先 `holdWidth(btn)`**，宽度不跳。
 - **桌面侧边菜单**：普通文字行，只有 Add word 强调，当前页 `aria-current`。z-index 90，低于所有弹窗（≥97）；≥1100px 的复习三栏会随菜单缩窄。
 - 说明文字只写标签看不出来的内容，不写「自动保存」这类话。
+
+## 动效规范（#1951）
+
+时长和缓动只用 `static/motion.css` 里的变量（`--dur-press/hover/icon/pop/tab/modal/layout/page/exit`、`--ease-out/in/in-out`），函数在 `static/js/motion.js`。Mac 和 Android 的主界面就是网页，自动跟随；`/quick`、`/dict` 也加载这两个文件，`/translate` 只加载 CSS。
+
+| 需要什么 | 用什么 |
+|----------|--------|
+| 变化的数字 | `rollNumber(el, value, animate)`；`textContent` 立刻是新值，只动变化的数位 |
+| 运行时创建的菜单 / 浮层 | 定位后 `motionOrigin(menu, 触发元素)`，关闭用 `motionRemove(el)`，不用 `.remove()` |
+| 用 `style.display` 显隐的菜单 | 把选择器加进 `motion.css`「Static menus」 |
+| 弹窗 | 登记进 `DIALOG_REGISTRY` 就有进出动画 |
+| 分段按钮、标签 | 每次重绘后 `motionTabs(container, key)` |
+| 删除列表行 | 服务器确认后 `await collapseRow(row)`，再移除或重绘 |
+
+- 🔴 判断弹窗是否打开用 `dialogIsOpen(el)`，不要看 `getComputedStyle(el).display`：淡出期间它还不是 `none`。
+- 🔴 关闭弹窗时不要清空或重置内容（淡出时会看到），在下次打开时做。
+- 进出动画用独立属性 `scale` / `translate`，不用 `transform`：很多弹窗靠 `transform` 居中。
+- 滚动数字用 `clip-path`，不用 `overflow: hidden`（会改基线）。复习里第一张卡不滚动，评过分以后才滚。
+- 不支持 `@starting-style` 的浏览器直接显隐。`prefers-reduced-motion` 的总规则在 `motion.css`；JS 动画用 `motionReduced()` 判断。
+- Mac 原生（`Motion.swift`）：词典和翻译窗口只有进入动画，关闭是立即的，否则关闭后马上打的字会丢。提示和划词图标进出都有。遵守「减弱动态效果」。
+- Android 原生：只有错误页淡入淡出，其余都是网页。

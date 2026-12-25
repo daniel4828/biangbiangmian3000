@@ -17,8 +17,6 @@
   /* 5.4:1 on --bg (was #64748b); dark theme keeps its own --muted. */
   --muted: #586579;
   --scrim: rgba(15, 23, 42, .45);
-  --dur-fast: 120ms;
-  --dur-sheet: 200ms;
   /* #1765: tab bar and review dock sit below the modal tier (style.css
      modals use z-index 99-101), so an open dialog covers them; still above
      the floating composer (89) and the full-screen player (95). */
@@ -29,18 +27,6 @@
    `manipulation` switches off double-tap zoom. */
 html, button, a, input, select, textarea, summary, label,
 [role="button"], [onclick] { touch-action: manipulation; }
-
-/* ── Motion ──────────────────────────────────────────── */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
-    scroll-behavior: auto !important;
-  }
-  /* The loading spinner is status feedback, not decoration. */
-  .spinner { animation-duration: 1.5s !important; animation-iteration-count: infinite !important; }
-}
 
 /* ── Screen-reader helper and live region ────────────── */
 .shell-sr {
@@ -75,7 +61,16 @@ body.tabbar-on .tabbar {
   transition: opacity .2s ease, visibility 0s;
 }
 .tab:focus-visible { outline: 2px solid var(--primary); outline-offset: -4px; }
-.tab[aria-current="page"] { color: var(--primary); border-top-color: var(--primary); }
+.tab[aria-current="page"] { color: var(--primary); }
+/* One sliding line for the current tab; --i is set by shell.js. The tabs keep
+   their transparent 3px top border, so nothing moves. */
+.tab-indicator {
+  position: absolute; top: 0; left: var(--safe-left);
+  width: calc((100% - var(--safe-left) - var(--safe-right)) / 5); height: 3px;
+  background: var(--primary); border-radius: 0; pointer-events: none;
+  transform: translateX(calc(var(--i, 0) * 100%));
+  transition: transform var(--dur-tab) var(--ease-in-out), opacity .2s ease, visibility 0s;
+}
 .tab-icon { position: relative; display: grid; place-items: center; width: 40px; height: 28px; border-radius: var(--r-pill); }
 .tab-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tab[aria-current="page"] .tab-icon svg { fill: color-mix(in srgb, var(--primary) 16%, transparent); }
@@ -115,6 +110,11 @@ body.tabbar-on:not(.hs-hidden) header #header-search-wrap:not(:focus-within) {
 body.tabbar-on:not(.hs-hidden):not([data-view="ask"]) .tabbar .tab,
 body.tabbar-on.dict-result-open:not([data-view="ask"]) .tabbar .tab {
   opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .16s ease, visibility 0s .16s;
+}
+body.tabbar-on:not(.hs-hidden):not([data-view="ask"]) .tabbar .tab-indicator,
+body.tabbar-on.dict-result-open:not([data-view="ask"]) .tabbar .tab-indicator {
+  opacity: 0; visibility: hidden;
   transition: opacity .16s ease, visibility 0s .16s;
 }
 body.tabbar-on.hs-hidden main { padding-bottom: calc(var(--sp-5) + var(--nav-total)); }
@@ -213,7 +213,7 @@ body.tabbar-on.hs-hidden #mini-player { bottom: calc(var(--nav-total) + 8px); }
   position: fixed; inset: 0; z-index: var(--z-modal);
   display: flex; align-items: flex-end; justify-content: center;
   background: var(--scrim);
-  animation: sheet-fade var(--dur-sheet) ease-out;
+  animation: sheet-fade var(--dur-modal) var(--ease-out);
 }
 .sheet {
   width: 100%; max-width: 560px;
@@ -222,7 +222,7 @@ body.tabbar-on.hs-hidden #mini-player { bottom: calc(var(--nav-total) + 8px); }
   background: var(--card); color: var(--text);
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   box-shadow: var(--shadow-lg);
-  animation: sheet-up var(--dur-sheet) ease-out;
+  animation: sheet-up var(--dur-modal) var(--ease-out);
 }
 .sheet-head {
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
@@ -417,7 +417,7 @@ body.review-open.hs-review-open #hs-edge-tab { display: none !important; }
     min-height: var(--tap-action); min-width: 0; padding: 4px 2px;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     border-radius: 12px; font-size: 16px; line-height: 1.2;
-    transition: opacity .25s, transform var(--dur-fast);
+    transition: opacity .25s, transform var(--dur-press);
   }
   body.review-open .r-btn small {
     min-height: 1.2em; margin-top: 2px;

@@ -565,8 +565,8 @@ function _openKnownWordActions(key, anchor) {
 // tomorrow's Daily deck, like the dictionary's buttons — the same one add
 // pipeline (#643), only the `day` differs from ★ List.
 function _tapDayButtonsHtml() {
-  return `<button class="word-table-btn" id="word-actions-today" title="Add to today's deck">T</button>
-      <button class="word-table-btn" id="word-actions-tomorrow" title="Add to tomorrow's deck">T+1</button>`;
+  return `<button class="word-table-btn word-actions-day" id="word-actions-today" title="Add to today's deck">T</button>
+      <button class="word-table-btn word-actions-day" id="word-actions-tomorrow" title="Add to tomorrow's deck">T+1</button>`;
 }
 
 function _bindTapDayButtons(box, w) {
@@ -587,7 +587,7 @@ function _bindTapDayButtons(box, w) {
         _setWordBtns([b], failed ? text : '✓', { disabled: !failed, error: failed, done: !failed });
         if (!failed) b.title = text;
         // A click in the confirm dialog closes the panel: still say what happened.
-        if (!b.isConnected) (failed ? showError : showNotice)(text);
+        if (!b.isConnected || b.closest?.('.is-leaving')) (failed ? showError : showNotice)(text);
       });
     };
   }
@@ -616,6 +616,7 @@ function _placeWordActions(box, anchor) {
   const maxTop = window.innerHeight - h - _WORD_ACTIONS_EDGE;
   box.style.top = `${Math.max(_WORD_ACTIONS_EDGE, Math.min(top, maxTop))}px`;
   box.style.left = `${Math.max(_WORD_ACTIONS_EDGE, Math.min(left, window.innerWidth - w - _WORD_ACTIONS_EDGE))}px`;
+  motionOrigin(box, anchor);
 }
 
 function _wordActionsOutside(e) {
@@ -631,7 +632,7 @@ function _wordActionsEscape(e) {
 }
 
 function closeWordActions() {
-  document.getElementById('word-actions')?.remove();
+  motionRemove(document.getElementById('word-actions'));
   document.removeEventListener('click', _wordActionsOutside);
   document.removeEventListener('keydown', _wordActionsEscape, true);
 }

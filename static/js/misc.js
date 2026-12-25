@@ -453,14 +453,9 @@ function openImportModal() {
 function closeImportModal() {
   document.getElementById('import-modal-overlay').style.display = 'none';
   document.getElementById('import-modal').style.display = 'none';
-  const btn = document.getElementById('import-submit-btn');
-  btn.onclick = doImport;
-  btn.disabled = false;
-  btn.textContent = 'Import';
+  // Button and deck-B field are reset on open: they are visible while fading out.
   _resizeHandlesInited = false;
   _deckBPath = null;
-  document.getElementById('import-deck-b-path').value = '';
-  document.getElementById('deck-b-new-badge').style.display = 'none';
   document.getElementById('deck-b-picker-dropdown').style.display = 'none';
 }
 
@@ -479,6 +474,12 @@ function onImportFileChange() {
   document.getElementById('import-result').style.display = 'none';
   document.getElementById('import-deck-section').style.display = 'none';
   document.getElementById('import-submit-btn').style.display = 'none';
+  const btn = document.getElementById('import-submit-btn');
+  btn.onclick = doImport;
+  btn.disabled = false;
+  btn.textContent = 'Import';
+  document.getElementById('import-deck-b-path').value = '';
+  document.getElementById('deck-b-new-badge').style.display = 'none';
 
   // Open modal now that a file has been chosen
   document.getElementById('import-modal-overlay').style.display = 'block';
@@ -927,7 +928,7 @@ function _renderTrash() {
             <span class="trash-toggle" aria-hidden="true">${expanded ? '▾' : '▸'}</span>${info}
           </button>`
         : `<span class="trash-toggle-spacer"></span>${info}`;
-      html += `<div class="trash-row${hasCards ? ' trash-row-toggle' : ''}"${hasCards ? ` onclick="toggleTrashDeck(${d.id})"` : ''}>
+      html += `<div class="trash-row${hasCards ? ' trash-row-toggle' : ''}" data-trash-deck="${d.id}"${hasCards ? ` onclick="toggleTrashDeck(${d.id})"` : ''}>
         ${main}
         <div class="trash-row-actions">
           <button class="trash-restore-btn" onclick="event.stopPropagation();restoreDeck(${d.id})">Restore</button>
@@ -940,7 +941,7 @@ function _renderTrash() {
             <button class="trash-purge-btn trash-purge-all-cards-btn" onclick="purgeAllCardsFromDeck(${d.id}, ${d.cards.length})">Delete all cards</button>
           </div>`;
         for (const c of d.cards) {
-          html += `<div class="trash-card-row">
+          html += `<div class="trash-card-row" data-trash-card="${c.id}">
             <div class="trash-row-info">
               <span class="trash-name">${c.word_zh}</span>
               <span class="trash-meta">${c.category} · ${c.state}</span>
@@ -955,7 +956,7 @@ function _renderTrash() {
 
   if (cards.length) {
     html += '<div class="trash-section-header">Cards</div>';
-    html += cards.map(c => `<div class="trash-row">
+    html += cards.map(c => `<div class="trash-row" data-trash-card="${c.id}">
       <div class="trash-row-info">
         <span class="trash-name">${c.word_zh}</span>
         <span class="trash-meta">${c.category} · ${c.deck_path} · ${_trashDaysLeft(c.deleted_at)}d left</span>
@@ -1003,9 +1004,17 @@ function closeTrash() {
   document.getElementById('trash-modal-overlay').style.display = 'none';
   document.getElementById('trash-modal').style.display = 'none';
 }
+// Collapses a trash row (and an expanded deck's card block) before the redraw.
+function _collapseTrashRow(selector) {
+  const row = document.querySelector(`#trash-modal-body ${selector}`);
+  const rows = [row];
+  if (row?.nextElementSibling?.classList.contains('trash-deck-cards')) rows.push(row.nextElementSibling);
+  return Promise.all(rows.map(r => collapseRow(r)));
+}
 async function restoreDeck(id) {
   await api('POST', `/api/trash/${id}/restore`);
   loadDecks();
+  await _collapseTrashRow(`[data-trash-deck="${id}"]`);
   await _refreshTrash();
 }
 async function purgeDeck(id) {
@@ -1013,23 +1022,27 @@ async function purgeDeck(id) {
   if (!ok) return;
   await api('DELETE', `/api/trash/${id}`);
   _trashExpandedDecks.delete(id);
+  await _collapseTrashRow(`[data-trash-deck="${id}"]`);
   await _refreshTrash();
   loadDecks();
 }
 async function restoreCard(id) {
   await api('POST', `/api/trash/cards/${id}/restore`);
+  await _collapseTrashRow(`[data-trash-card="${id}"]`);
   await _refreshTrash();
 }
 async function purgeCard(id) {
   const ok = await showConfirm('Permanently delete this card?');
   if (!ok) return;
   await api('DELETE', `/api/trash/cards/${id}`);
+  await _collapseTrashRow(`[data-trash-card="${id}"]`);
   await _refreshTrash();
 }
 async function purgeCardFromDeck(deckId, cardId) {
   const ok = await showConfirm('Permanently delete this card?');
   if (!ok) return;
   await api('DELETE', `/api/trash/${deckId}/cards/${cardId}`);
+  await _collapseTrashRow(`[data-trash-card="${cardId}"]`);
   await _refreshTrash();
 }
 async function purgeAllCardsFromDeck(deckId, count) {
@@ -1184,8 +1197,7 @@ async function importYamlEntry() {
 
 
 function _isVisible(id) {
-  const el = document.getElementById(id);
-  return !!el && getComputedStyle(el).display !== 'none';
+  return dialogIsOpen(document.getElementById(id));
 }
 
 function _isEditableFocusTarget(el) {
@@ -1321,6 +1333,12 @@ document.addEventListener('keydown', async e => {
     if (_fsrsInspectorOpen()) {
       e.preventDefault();
       closeFsrsInspector();
+      return;
+    }
+    // Deck options had no Esc of its own (#1951).
+    if (_isVisible('modal-overlay')) {
+      e.preventDefault();
+      closeModal();
       return;
     }
     // #1077: the word detail popup floats over whatever review card was

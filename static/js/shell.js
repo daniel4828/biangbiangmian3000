@@ -75,8 +75,19 @@ function shellOnViewChange(name) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
+  _shellSyncIndicator(tab);
   shellSyncMenu();
   shellSyncChrome();
+}
+
+// The sliding line above the current tab (#1951). While hidden it has no box,
+// so it reappears in place instead of sliding in.
+function _shellSyncIndicator(tab) {
+  const line = document.querySelector('#tabbar .tab-indicator');
+  if (!line) return;
+  const i = Array.from(document.querySelectorAll('#tabbar .tab[data-tab]')).findIndex(b => b.dataset.tab === tab);
+  if (i >= 0) line.style.setProperty('--i', i);
+  line.hidden = i < 0;
 }
 
 // Called from renderDecks(): number of cards due now on the Learn tab.
@@ -88,8 +99,9 @@ function shellUpdateDueBadge(decks) {
   const c = all && all.counts;
   const n = c ? (c.new || 0) + (c.learning || 0) + (c.review || 0) : 0;
   _shellLastDue = n;
+  const roll = !badge.hidden && n > 0;   // only from a number already on screen
   badge.hidden = n <= 0;
-  badge.textContent = n > 99 ? '99+' : String(n);
+  rollNumber(badge, n > 99 ? '99+' : String(n), roll);
   btn.setAttribute('aria-label', n > 0 ? `Learn, ${n} cards due` : 'Learn');
 }
 
@@ -145,7 +157,7 @@ function closeMoreSheet() {
   if (!_shellSheet) return;
   const { scrim, opener } = _shellSheet;
   _shellSheet = null;
-  scrim.remove();
+  motionRemove(scrim);
   ['main', 'header', '#tabbar'].forEach(sel => {
     const el = document.querySelector(sel);
     if (el) el.inert = false;

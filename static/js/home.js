@@ -344,14 +344,14 @@ function lrnHtml(c) {
 // Same split for the review-screen counters (fixed elements, so the ⏳ badge is
 // its own sibling span rather than markup): the orange number is what's
 // reviewable now, the ⏳ is what's still waiting in a learning step.
-function setLrnCounter(numId, soonId, c) {
+function setLrnCounter(numId, soonId, c, animate = false) {
   const num = document.getElementById(numId);
   const soonEl = document.getElementById(soonId);
-  if (num) num.textContent = c?.learning || 0;
+  if (num) rollNumber(num, c?.learning || 0, animate);
   if (soonEl) {
     const soon = c?.learning_soon || 0;
     // Always shown, 0 included, so the layout never jumps (#1789).
-    soonEl.textContent = String(soon);
+    rollNumber(soonEl, soon, animate);
     soonEl.classList.toggle('n-soon-zero', !soon);
     soonEl.title = `${soon} in a learning step, not due yet`;
   }
@@ -935,7 +935,7 @@ function renderDeckRows(decks, depth, sortMode) {
     // Future-dated daily decks are locked until their date: greyed, not reviewable.
     if (deck.locked) {
       const lockRow = `
-        <div class="tree-row tree-parent deck-locked" style="padding-left:${16 + indent}px">
+        <div class="tree-row tree-parent deck-locked" data-deck-id="${deck.id}" style="padding-left:${16 + indent}px">
           <span class="tree-toggle"></span>
           <span class="tree-name-wrap">
             <span class="tree-name">${deck.name}</span>
@@ -953,7 +953,7 @@ function renderDeckRows(decks, depth, sortMode) {
       ? `<span class="deck-rr-badge" title="${_rrTooltip(rrData)}">${_formatRR(rrData.overall)}</span>`
       : '';
     const row = `
-      <div class="tree-row tree-parent" style="padding-left:${16 + indent}px" data-row tabindex="0" aria-label="${String(deck.name).replace(/"/g, '&quot;')}" onclick="_rowClick(event, () => startReviewMixedSingle(${deck.id},'${safeName}',${!!deck.no_story}))">
+      <div class="tree-row tree-parent" data-deck-id="${deck.id}" style="padding-left:${16 + indent}px" data-row tabindex="0" aria-label="${String(deck.name).replace(/"/g, '&quot;')}" onclick="_rowClick(event, () => startReviewMixedSingle(${deck.id},'${safeName}',${!!deck.no_story}))">
         <span class="tree-toggle"${toggleIcon ? ' data-row role="button" tabindex="0" aria-label="Show or hide decks"' : ''} onclick="toggleDeck(${deck.id})">${toggleIcon}</span>
         <span class="tree-name-wrap">
           <span class="tree-name">${deck.name}</span>
@@ -1057,10 +1057,11 @@ function toggleDeckMenu(e, id, safeName, filtered = false, allSuspended = false)
     : r.top  + window.scrollY - menuH - 4;
   menu.style.top  = top + 'px';
   menu.style.left = (r.left + window.scrollX - menu.offsetWidth + btn.offsetWidth) + 'px';
+  motionOrigin(menu, btn);
   setTimeout(() => document.addEventListener('click', closeDeckMenu, { once: true }), 0);
 }
 function closeDeckMenu() {
-  document.getElementById('deck-menu')?.remove();
+  motionRemove(document.getElementById('deck-menu'));
 }
 
 async function deleteDeck(id, name) {
@@ -1068,10 +1069,20 @@ async function deleteDeck(id, name) {
   if (!confirmed) return;
   try {
     await api('DELETE', `/api/decks/${id}`);
+    await _collapseDeckRows(id);
     loadDecks();
   } catch (e) {
     showError('Delete failed: ' + e.message);
   }
+}
+
+// The rows of a deck and of its child decks (siblings in the flat tree).
+function _collapseDeckRows(id) {
+  const ids = [id];
+  const walk = d => (d?.children || []).forEach(c => { ids.push(c.id); walk(c); });
+  walk(_findDeckInTree(_cachedDecks, id));
+  return Promise.all(ids.flatMap(i => Array.from(
+    document.querySelectorAll(`#view-decks [data-deck-id="${i}"]`))).map(row => collapseRow(row)));
 }
 
 async function clearDeckCards(id, name) {

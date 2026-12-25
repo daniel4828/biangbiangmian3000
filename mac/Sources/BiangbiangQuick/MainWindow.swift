@@ -2,7 +2,14 @@
 // die Anzeige, wenn der Server nicht erreichbar ist (#1947).
 import AppKit
 import BiangKit
+import QuartzCore
 import WebKit
+
+/// Fehlerseite, die beim Ausblenden Klicks an die Web-Ansicht darunter durchlässt (#1951).
+private final class ErrorBox: NSBox {
+    var passesClicks = false
+    override func hitTest(_ point: NSPoint) -> NSView? { passesClicks ? nil : super.hitTest(point) }
+}
 
 @MainActor
 final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
@@ -28,13 +35,14 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     private var popups: [Popup] = []
     /// JavaScript, das läuft, sobald die Startseite geladen ist.
     private var pending: String?
-    private var errorView: NSView?
+    private var errorView: ErrorBox?
+    /// Schon während des Ausblendens false; die Generation verwirft überholtes Ausblenden.
+    private var errorShown = false
+    private var errorGeneration = 0
     private var errorDetail: NSTextField?
     private var retry: Task<Void, Never>?
 
     var isVisible: Bool { window.isVisible }
-
-    private var errorShown: Bool { errorView?.isHidden == false }
 
     private var base: URL {
         URL(string: ServerSettings.base) ?? URL(string: ServerSettings.defaultURL)!
@@ -176,7 +184,20 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     private func showError(_ text: String) {
         if errorView == nil { makeErrorView() }
         errorDetail?.stringValue = text
-        errorView?.isHidden = false
+        if !errorShown, let box = errorView {
+            errorShown = true
+            errorGeneration += 1
+            box.passesClicks = false
+            if box.isHidden {
+                box.alphaValue = 0
+                box.isHidden = false
+            }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = Motion.reduced ? 0 : 0.2
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                box.animator().alphaValue = 1
+            }
+        }
         guard retry == nil else { return }
         retry = Task { [weak self] in
             while !Task.isCancelled {
@@ -191,12 +212,28 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     private func hideError() {
         retry?.cancel()
         retry = nil
-        errorView?.isHidden = true
+        guard errorShown, let box = errorView else { return }
+        errorShown = false
+        errorGeneration += 1
+        let current = errorGeneration
+        box.passesClicks = true
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = Motion.reduced ? 0 : 0.16
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            box.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.errorGeneration == current else { return }
+                self.errorView?.isHidden = true
+            }
+        })
     }
 
     private func makeErrorView() {
         guard let container = window.contentView else { return }
-        let box = NSBox(frame: container.bounds)
+        let box = ErrorBox(frame: container.bounds)
+        box.wantsLayer = true
+        box.isHidden = true
         box.boxType = .custom
         box.titlePosition = .noTitle
         box.borderWidth = 0

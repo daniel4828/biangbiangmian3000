@@ -31,6 +31,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -46,6 +48,10 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var errorPanel: LinearLayout
     private lateinit var errorMessage: TextView
+    private lateinit var retryButton: Button
+
+    /** False already while the error panel fades out. */
+    private var errorShown = false
 
     /** Set by the page script on every touch; true for pages without the script. */
     var pullAllowed = true
@@ -111,9 +117,9 @@ class MainActivity : Activity() {
         errorMessage = TextView(this)
         errorMessage.gravity = Gravity.CENTER
         errorMessage.setPadding(0, padding / 2, 0, padding / 2)
-        val retry = Button(this)
-        retry.setText(R.string.error_retry)
-        retry.setOnClickListener { reload() }
+        retryButton = Button(this)
+        retryButton.setText(R.string.error_retry)
+        retryButton.setOnClickListener { reload() }
 
         errorPanel = LinearLayout(this)
         errorPanel.orientation = LinearLayout.VERTICAL
@@ -124,7 +130,7 @@ class MainActivity : Activity() {
         errorPanel.visibility = View.GONE
         errorPanel.addView(title, LinearLayout.LayoutParams(WRAP, WRAP))
         errorPanel.addView(errorMessage, LinearLayout.LayoutParams(WRAP, WRAP))
-        errorPanel.addView(retry, LinearLayout.LayoutParams(WRAP, WRAP))
+        errorPanel.addView(retryButton, LinearLayout.LayoutParams(WRAP, WRAP))
         root.addView(errorPanel, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
@@ -172,7 +178,7 @@ class MainActivity : Activity() {
 
         override fun onPageFinished(view: WebView, url: String) {
             refresh.isRefreshing = false
-            if (!failed) errorPanel.visibility = View.GONE
+            if (!failed) hideError()
             view.evaluateJavascript(PAGE_SCRIPT, null)
             if (!failed) askForNotifications(url)
             // Reset here, not in onPageStarted: HTTP errors can arrive before that call.
@@ -208,7 +214,28 @@ class MainActivity : Activity() {
         failed = true
         refresh.isRefreshing = false
         errorMessage.text = message
-        errorPanel.visibility = View.VISIBLE
+        if (errorShown) return
+        errorShown = true
+        errorPanel.animate().cancel()
+        if (errorPanel.visibility != View.VISIBLE) {
+            errorPanel.alpha = 0f
+            errorPanel.visibility = View.VISIBLE
+        }
+        errorPanel.isClickable = true
+        retryButton.isClickable = true
+        errorPanel.animate().alpha(1f).setDuration(200).setInterpolator(DecelerateInterpolator())
+    }
+
+    private fun hideError() {
+        if (!errorShown) return
+        errorShown = false
+        // Touches go to the page below while fading out.
+        errorPanel.isClickable = false
+        retryButton.isClickable = false
+        errorPanel.animate().cancel()
+        errorPanel.animate().alpha(0f).setDuration(150).setInterpolator(AccelerateInterpolator())
+            // Checked again: a pending end action can carry over to the next animation.
+            .withEndAction { if (!errorShown) errorPanel.visibility = View.GONE }
     }
 
     private fun reload() {
@@ -379,7 +406,7 @@ class MainActivity : Activity() {
         // Retry by itself when the network comes back.
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                runOnUiThread { if (errorPanel.visibility == View.VISIBLE) reload() }
+                runOnUiThread { if (errorShown) reload() }
             }
         }
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)

@@ -2,6 +2,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import QuartzCore
 import os
 
 /// Nur Ergebnisse, nie der markierte Text. Lesen: log show --predicate 'category == "selection"'
@@ -42,6 +43,7 @@ final class SelectionWatcher {
     private var iconText: String?
     private lazy var icon: NSPanel = makeIcon()
     private var iconShown = false
+    private lazy var fader = PanelFader(icon)
 
     init() {
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -218,8 +220,11 @@ final class SelectionWatcher {
         let x = min(max(point.x + 8, visible.minX), visible.maxX - Self.iconSize)
         let y = min(max(point.y + 8, visible.minY), visible.maxY - Self.iconSize)
         iconText = text
+        // Ein noch ausblendendes Symbol sofort schließen, damit es an neuer Stelle frisch erscheint.
+        fader.hide(animated: false, duration: 0)
         icon.setFrameOrigin(NSPoint(x: x, y: y))
-        icon.orderFrontRegardless()
+        fader.show(animated: true) { icon.orderFrontRegardless() }
+        growIcon()
         iconShown = true
         dismissMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
@@ -232,13 +237,24 @@ final class SelectionWatcher {
         }
     }
 
+    /// Von 0,8 auf 1 aus der linken unteren Ecke, also vom Mauszeiger weg (#1951).
+    private func growIcon() {
+        guard let layer = icon.contentView?.layer else { return }
+        let scale: CGFloat = 0.8
+        // Verschiebung so, dass die Ecke stehen bleibt, egal wo der Ankerpunkt der Ebene liegt.
+        let shift = -(1 - scale) * Self.iconSize
+        var start = CATransform3DMakeTranslation(shift * layer.anchorPoint.x, shift * layer.anchorPoint.y, 0)
+        start = CATransform3DScale(start, scale, scale, 1)
+        Motion.enter(layer, from: start, in: icon)
+    }
+
     private func hideIcon() {
         guard iconShown else { return }
         iconShown = false
         timeout?.cancel()
         if let monitor = dismissMonitor { NSEvent.removeMonitor(monitor) }
         dismissMonitor = nil
-        icon.orderOut(nil)
+        fader.hide(animated: true, duration: 0.12)
     }
 
     private func clicked() {

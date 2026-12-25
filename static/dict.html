@@ -97,6 +97,7 @@
   ul#hist-list button.hist-del.armed { color: var(--err); font-size: .85rem; font-weight: 600; }
   #hist-empty { color: var(--muted); font-size: .88rem; margin-top: .5rem; }
 </style>
+<link rel="stylesheet" href="/static/motion.css">
 </head>
 <body>
 <main>
@@ -125,6 +126,7 @@
 </main>
 
 <script src="/static/shared.js"></script>
+<script src="/static/js/motion.js"></script>
 <script>
   // Standalone dictionary page (#746). Daniel already uses DeepSeek as an
   // ad-hoc dictionary — this gives that a home with history and one-tap
@@ -322,6 +324,7 @@
         }
         try {
           await api('DELETE', `/api/dict/history/${it.id}`);
+          await collapseRow(li);
           loadHistory(histSearch.value.trim());
         } catch (e) {
           setStatus(e.message || 'Failed to delete', true);

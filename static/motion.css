@@ -1,0 +1,157 @@
+/* Motion rules for the whole app (#1951); helpers in js/motion.js.
+   Loaded last on the main page, and by quick/dict/translate. Entering and
+   leaving use the separate `scale`/`translate` properties, never `transform`
+   (many boxes are positioned with it). */
+
+:root {
+  --dur-press: 100ms;
+  --dur-hover: 150ms;
+  --dur-icon: 180ms;
+  --dur-pop: 180ms;
+  --dur-tab: 220ms;
+  --dur-modal: 250ms;
+  --dur-layout: 280ms;
+  --dur-page: 320ms;
+  --dur-exit: 160ms;
+  --stagger: 40ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-in: cubic-bezier(.4, 0, 1, 1);
+  --ease-in-out: cubic-bezier(.4, 0, .2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* The loading spinner is status feedback, not decoration. */
+  .spinner { animation-duration: 1.5s !important; animation-iteration-count: infinite !important; }
+}
+
+.is-leaving { pointer-events: none !important; }
+
+/* ── Press feedback ──────────────────────────────────── */
+.r-btn:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.reveal-btn:active:not(:disabled),
+#reveal-btn:active:not(:disabled) { transform: scale(.97); }
+
+/* ── Rolling numbers ─────────────────────────────────── */
+.n-new, .n-lrn, .n-rev, .n-soon, .tab-badge { font-variant-numeric: tabular-nums; }
+/* clip-path, not overflow: hidden, which would move the baseline. */
+.roll { position: relative; display: inline-block; clip-path: inset(0); }
+.roll-new { position: relative; display: inline-block; animation: var(--dur-tab) var(--ease-out) both; }
+.roll-new::after { content: attr(data-old); position: absolute; left: 0; right: 0; text-align: center; }
+.roll-up > .roll-new { animation-name: roll-up; }
+.roll-up > .roll-new::after { top: -100%; }
+.roll-down > .roll-new { animation-name: roll-down; }
+.roll-down > .roll-new::after { top: 100%; }
+@keyframes roll-up { from { translate: 0 100%; } to { translate: 0 0; } }
+@keyframes roll-down { from { translate: 0 -100%; } to { translate: 0 0; } }
+
+/* ── Sliding thumb of segmented controls ─────────────── */
+.has-thumb { position: relative; isolation: isolate; }
+.tab-thumb { position: absolute; z-index: -1; background: var(--primary); pointer-events: none; }
+.hcal-seg.has-thumb { background: var(--card); }
+.hcal-seg.has-thumb .hcal-seg-btn { background: transparent; transition: color var(--dur-tab) var(--ease-out); }
+.hcal-seg.has-thumb .hcal-seg-btn:not(.active):hover { background: var(--bg); }
+.arch-tabs.has-thumb .arch-tab { background: transparent; transition: color var(--dur-tab) var(--ease-out); }
+.arch-tabs.has-thumb .arch-tab-on { border-color: transparent; }
+.arch-tabs.has-thumb .tab-thumb { border-radius: 999px; }
+
+/* ── Static menus: grow from their trigger (style.display) ── */
+.wd-card-menu, #tasks-panel, #info-pop, #header-search-panel {
+  transform-origin: top right;
+  transition: opacity var(--dur-pop) var(--ease-out), scale var(--dur-pop) var(--ease-out),
+              display var(--dur-pop) allow-discrete;
+}
+#header-search-panel { transform-origin: bottom center; }
+.wd-card-menu[style*="display: none"], .wd-card-menu[style*="display:none"],
+#tasks-panel[style*="display: none"], #tasks-panel[style*="display:none"],
+#info-pop[style*="display: none"], #info-pop[style*="display:none"],
+#header-search-panel[style*="display: none"], #header-search-panel[style*="display:none"] {
+  opacity: 0; scale: .96; pointer-events: none;
+  transition-duration: var(--dur-exit); transition-timing-function: var(--ease-in);
+}
+@starting-style {
+  .wd-card-menu, #tasks-panel, #info-pop, #header-search-panel { opacity: 0; scale: .96; }
+}
+
+/* ── Menus created at runtime (removed by motionRemove) ── */
+.deck-dropdown, .quick-add-menu, .rrp, .word-actions { animation: pop-in var(--dur-pop) var(--ease-out); }
+.deck-dropdown.is-leaving, .quick-add-menu.is-leaving, .rrp.is-leaving, .word-actions.is-leaving {
+  animation: pop-out var(--dur-exit) var(--ease-in) forwards;
+}
+@keyframes pop-in { from { opacity: 0; scale: .96; } }
+@keyframes pop-out { to { opacity: 0; scale: .96; } }
+
+/* ── Dialogs (classes set by js/dialog-steps.js) ─────── */
+.dlg-overlay, .sheet-scrim, .cost-prompt-overlay, .regen-preview-overlay, .confirm-word-overlay {
+  background: var(--scrim, rgba(15, 23, 42, .45)) !important;
+}
+
+.dlg-overlay, .cost-prompt-overlay {
+  transition: opacity var(--dur-modal) var(--ease-out), display var(--dur-modal) allow-discrete;
+}
+/* Box of a translate(-50%, -50%) dialog: its layout corner is the visual centre. */
+.dlg-box { transform-origin: 0 0; }
+.dlg-box, .dlg-overlay > .modal-box, .dlg-overlay > #fsrs-inspector, .cost-prompt-overlay > div {
+  transition: opacity var(--dur-modal) var(--ease-out), scale var(--dur-modal) var(--ease-out),
+              translate var(--dur-modal) var(--ease-out), display var(--dur-modal) allow-discrete;
+}
+
+/* Closed */
+.dlg-overlay[style*="display: none"], .dlg-overlay[style*="display:none"],
+.modal-overlay.dlg-overlay:not(.open),
+.cost-prompt-overlay[style*="display: none"], .cost-prompt-overlay[style*="display:none"] {
+  opacity: 0; pointer-events: none;
+  transition-duration: var(--dur-exit); transition-timing-function: var(--ease-in);
+}
+.dlg-box[style*="display: none"], .dlg-box[style*="display:none"],
+.dlg-overlay[style*="display: none"] > .modal-box, .dlg-overlay[style*="display:none"] > .modal-box,
+.modal-overlay.dlg-overlay:not(.open) > .modal-box,
+.dlg-overlay[style*="display: none"] > #fsrs-inspector, .dlg-overlay[style*="display:none"] > #fsrs-inspector,
+.cost-prompt-overlay[style*="display: none"] > div, .cost-prompt-overlay[style*="display:none"] > div {
+  opacity: 0; scale: .97; translate: 0 6px; pointer-events: none;
+  transition-duration: var(--dur-exit); transition-timing-function: var(--ease-in);
+}
+@starting-style {
+  .dlg-overlay, .cost-prompt-overlay { opacity: 0; }
+  .dlg-box, .dlg-overlay > .modal-box, .dlg-overlay > #fsrs-inspector, .cost-prompt-overlay > div {
+    opacity: 0; scale: .97; translate: 0 6px;
+  }
+}
+
+/* The dictionary result is a sheet above the search pill: slides, no scaling. */
+#dict-result-modal.dlg-box[style*="display: none"], #dict-result-modal.dlg-box[style*="display:none"] {
+  scale: 1; translate: 0 8px;
+}
+@starting-style { #dict-result-modal.dlg-box { scale: 1; translate: 0 8px; } }
+@media (max-width: 560px) { #add-word-modal.dlg-box { transform-origin: 50% 100%; } }
+
+/* A child dialog keeps its scrim: the one below was just hidden, so fading in
+   would flash. Dropping opacity from the list also cancels a fade already begun. */
+.dlg-overlay.dialog-child, .cost-prompt-overlay.dialog-child { transition: display var(--dur-modal) allow-discrete; }
+@starting-style { .dlg-overlay.dialog-child, .cost-prompt-overlay.dialog-child { opacity: 1; } }
+
+/* Word detail popup: the box is also a normal page, so only under body.wd-popup. */
+body.wd-popup #view-word-detail { transform-origin: 0 0; animation: dlg-in var(--dur-modal) var(--ease-out); }
+
+/* Overlays created at runtime */
+.regen-preview-overlay, .confirm-word-overlay { animation: dlg-fade-in var(--dur-modal) var(--ease-out); }
+.regen-preview-modal, .confirm-word-overlay > div { animation: dlg-in var(--dur-modal) var(--ease-out); }
+.sheet-scrim.dialog-child, .regen-preview-overlay.dialog-child, .confirm-word-overlay.dialog-child { animation: none; }
+.sheet-scrim.is-leaving, .regen-preview-overlay.is-leaving, .confirm-word-overlay.is-leaving {
+  animation: dlg-fade-out var(--dur-exit) var(--ease-in) forwards;
+}
+.sheet-scrim.is-leaving .sheet { animation: dlg-sheet-out var(--dur-exit) var(--ease-in) forwards; }
+.regen-preview-overlay.is-leaving > div, .confirm-word-overlay.is-leaving > div {
+  animation: dlg-out var(--dur-exit) var(--ease-in) forwards;
+}
+@keyframes dlg-fade-in { from { opacity: 0; } }
+@keyframes dlg-fade-out { to { opacity: 0; } }
+@keyframes dlg-in { from { opacity: 0; scale: .97; translate: 0 6px; } }
+@keyframes dlg-out { to { opacity: 0; scale: .97; translate: 0 6px; } }
+@keyframes dlg-sheet-out { to { opacity: 0; translate: 0 24px; } }

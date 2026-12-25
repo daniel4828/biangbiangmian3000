@@ -994,6 +994,7 @@ async function browseDeleteWord(e, wordId) {
   }
   try {
     await api('DELETE', `/api/word/${wordId}`);
+    await collapseRow(document.querySelector(`.bw-row[data-word-id="${wordId}"]`));
     browseWords = browseWords.filter(w => w.id !== wordId);
     _browseSelected.delete(wordId);
     _updateBrowseActionBar();
@@ -1136,7 +1137,9 @@ async function _removeFromSentenceView(kind, sentenceId, btn) {
     await api('POST', cfg.toggleUrl(sentenceId), { [cfg.field]: false });
     const cached = _sentenceCache(kind);
     if (cached) _setSentenceCache(kind, cached.filter(s => s.id !== sentenceId));
-    btn.closest('.ss-row')?.remove();
+    const row = btn.closest('.ss-row');
+    await collapseRow(row);
+    row?.remove();
     if (!document.querySelector('.ss-row')) _renderSentenceView(kind);  // back to empty state
   } catch (e) {
     btn.disabled = false;
