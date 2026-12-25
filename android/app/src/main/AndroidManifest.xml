@@ -31,6 +31,28 @@
             </intent-filter>
         </activity>
 
+        <!-- Look up selected text in any app: selection menu and share sheet. -->
+        <activity
+            android:name=".LookupActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode|fontScale"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/lookup_label"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Biang.Lookup"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".PlaybackService"
             android:exported="false"

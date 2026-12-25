@@ -2,4 +2,6 @@
 <resources>
     <color name="app_background">#F6F1E7</color>
     <color name="icon_background">#FFFFFF</color>
+    <!-- --bg of static/dict.html, so the lookup sheet does not flash. -->
+    <color name="lookup_background">#F4F5F7</color>
 </resources>

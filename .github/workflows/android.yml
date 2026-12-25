@@ -66,6 +66,7 @@ jobs:
           name: smoke
           path: |
             android/start.png
+            android/lookup.png
             android/logcat.txt
 
   # Signed with the key from the Actions secrets, published as biang.apk.
