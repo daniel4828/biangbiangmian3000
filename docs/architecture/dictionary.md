@@ -72,6 +72,7 @@ Daniel 长期把 DeepSeek 聊天当中文词典用，再手工把结果复制进
 - **为什么由 Mac 直接请求 Google**：Google 封机房 IP（#1140），服务器的 `/api/translate` 只在原生请求失败或没有原生时作后备
 - **第二语言规则**：原文已经是目标语言时改译成 `second`（默认 zh）；默认目标不变，下一段文本仍从默认目标开始
 - 长文本按换行切成 ≤4000 字符的块依次翻译，总上限 20000 字符
+- 框的语言是正在学的语言（`/api/langs`，设置里关掉的不算）时，框下直接有「Heute / Morgen」按钮，加整段文字（≤200 字符，#1961）
 - 选中文字弹出「Heute / Morgen」气泡，加词**仍只走 `addWordViaAi()`**（`/api/add-word-ai`，#643）；不是学习语言的词不能加
 - 测试：`tests/test_translate.py`、`tests/translate_core.test.cjs`
 - 翻译窗口失去焦点就隐藏，同词典窗口（#1936）；菜单「Übersetzer öffnen」在 WebView 释放前（5 分钟）重新显示上次的内容
