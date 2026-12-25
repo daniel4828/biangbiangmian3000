@@ -22,8 +22,9 @@ GET    /.well-known/oauth-authorization-server       → 授权服务器元数�
 POST   /oauth/register                               → 动态客户端注册（只接受公开客户端；重定向地址白名单）
 GET/POST /oauth/authorize                            → 授权确认页 / 提交同意（PKCE S256）
 POST   /oauth/token                                  → 授权码或 refresh token 换令牌（access 1 小时，refresh 180 天滑动轮换）
-POST   /mcp                                          → MCP JSON-RPC；只认 OAuth access token（Cookie/Basic 无效）
+POST   /mcp                                          → MCP JSON-RPC；只认 OAuth access token 或固定令牌（Cookie/Basic 无效）
 GET    /api/account/connections                      → {mcp_url, connections:[{id,client_name,redirect_host,created_at,last_used_at}]}
+POST   /api/account/connections {name}               → {token, connections}：新建固定令牌（只用于 /mcp，明文只返回这一次，#1957）
 DELETE /api/account/connections/{id}                 → 断开一个连接
 # 管理员（require_admin；从不读学习内容）
 GET    /api/admin/accounts ；GET /api/admin/audit[?limit=]

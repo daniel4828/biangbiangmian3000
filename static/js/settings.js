@@ -105,7 +105,7 @@ const SETTINGS_SEARCH_KEYWORDS = {
   'Limits for everyone': 'limits grenzen kontingent tageslimit verbrauch token prozent kosten budget limite cuota 限额 额度 用量 预算',
   'By action': 'verbrauch pro aktion token kosten prozent consumo por accion coste 用量 操作 花费',
   'By model': 'verbrauch pro modell token kosten prozent consumo por modelo coste 用量 模型 花费',
-  'Claude & ChatGPT': 'mcp connector konnektor verbinden verbindung chat sprachchat conectar conexion conector 连接 连接器 聊天 语音',
+  'AI assistants': 'mcp connector konnektor verbinden verbindung chat sprachchat conectar conexion conector 连接 连接器 聊天 语音 claude chatgpt token schlussel key api clave 令牌 密钥 助手 assistent asistente',
   'Latest actions': 'letzte aktionen verlauf einzeln aufruf verbrauch token kosten ultimas acciones historial consumo 最近 记录 调用 用量',
 };
 function _settingsNorm(t) {
@@ -1247,6 +1247,7 @@ let _acctLimits = null;     // GET /api/account/limits
 let _acctLoadError = { sessions: '', limits: '' };
 let _acctConnections = null;       // GET /api/account/connections → {mcp_url, connections}; null = not loaded (#1864)
 let _acctConnectionsError = '';
+let _acctNewToken = '';            // fixed token just created, shown only once (#1957)
 
 const _escAttr = s => _escHtml(s).replace(/"/g, '&quot;');
 
@@ -1301,6 +1302,8 @@ function _acctSessionsHtml() {
 // #1864: chat apps connected through the MCP server.
 function _acctConnectionName(c) {
   const host = String(c.redirect_host || '');
+  // A fixed token (#1957): the name is the one the user typed.
+  if (host === 'token') return c.client_name || 'Unknown app';
   if (host === 'claude.ai' || host === 'claude.com') return 'Claude';
   if (host === 'chatgpt.com') return 'ChatGPT';
   // Registration is open, so the client name is only a claim: show the host too.
@@ -1320,13 +1323,48 @@ function _acctConnectionsHtml() {
       <button type="button" class="acct-btn" data-id="${_escAttr(c.id)}"
         onclick="revokeAccountConnection(this.dataset.id)">Disconnect</button>
     </div>`).join('') : '<div class="keymap-label">Nothing connected yet.</div>';
-  // A textarea, not an input: the address has to wrap on a narrow phone.
-  return `<div class="keymap-hint">Add this address as a custom connector to study your cards in a chat.</div>
+  const newToken = _acctNewToken ? `<div class="keymap-label">New token, shown only once</div>
     <div class="people-link">
+      <textarea id="acct-new-token" class="people-note" rows="2" readonly aria-label="New token"
+        onfocus="this.select()">${_escHtml(_acctNewToken)}</textarea>
+      <button type="button" class="acct-btn" data-input="acct-new-token" onclick="copyPeopleLink(this.dataset.input)">Copy</button>
+    </div>` : '';
+  // A textarea, not an input: the address has to wrap on a narrow phone.
+  return `<div class="people-link">
       <textarea id="acct-mcp-url" class="people-note" rows="2" readonly aria-label="Connector address"
         onfocus="this.select()">${_escHtml(mcp_url)}</textarea>
       <button type="button" class="acct-btn" data-input="acct-mcp-url" onclick="copyPeopleLink(this.dataset.input)">Copy</button>
-    </div>${rows}`;
+    </div>${rows}${newToken}
+    <form class="acct-form" onsubmit="createAccountToken(event)">
+      <label class="keymap-label" for="acct-token-name">Token name</label>
+      <input type="text" id="acct-token-name" maxlength="80" autocomplete="off" required>
+      <button type="submit" class="acct-btn">Create token</button>
+    </form>`;
+}
+
+function _renderAcctConnections() {
+  const el = document.getElementById('acct-connections-body');
+  if (el) el.innerHTML = _acctConnectionsHtml();
+}
+
+async function createAccountToken(ev) {
+  ev.preventDefault();
+  const input = document.getElementById('acct-token-name');
+  const name = input ? input.value.trim() : '';
+  if (!name) return;
+  const btn = ev.target.querySelector('button[type="submit"]');
+  if (btn) btn.disabled = true;
+  let r;
+  try {
+    r = await api('POST', '/api/account/connections', { name });
+  } catch (e) {
+    showError('Could not create token: ' + e.message);
+    if (btn) btn.disabled = false;
+    return;
+  }
+  _acctNewToken = r.token;
+  _acctConnections.connections = r.connections;
+  _renderAcctConnections();
 }
 
 async function _loadAcctConnections() {
@@ -1337,18 +1375,18 @@ async function _loadAcctConnections() {
     _acctConnections = null;
     _acctConnectionsError = 'Could not load: ' + e.message;
   }
-  const el = document.getElementById('acct-connections-body');
-  if (el) el.innerHTML = _acctConnectionsHtml();
+  _renderAcctConnections();
 }
 
 async function revokeAccountConnection(id) {
   try {
     await api('DELETE', `/api/account/connections/${encodeURIComponent(id)}`);
+    _acctNewToken = '';  // it may be the one just disconnected
     await _collapseSettingsRow('#acct-connections-body', id, '.acct-session');
   } catch (e) {
     showError('Could not disconnect: ' + e.message);
   }
-  _loadAccountPage();
+  _loadAcctConnections();
 }
 
 function _acctLimitsHtml() {
@@ -1418,7 +1456,7 @@ function _accountPage() {
       <div id="acct-sessions-body">${_acctSessionsHtml()}</div>
     </div>
     <div class="keymap-panel">
-      <h2 class="keymap-heading">Claude &amp; ChatGPT ${_scopeTag('account')}</h2>
+      <h2 class="keymap-heading">AI assistants ${_scopeTag('account')}</h2>
       <div id="acct-connections-body">${_acctConnectionsHtml()}</div>
     </div>
     <div class="keymap-panel">
@@ -1434,6 +1472,10 @@ function _renderAcctSessions() {
 }
 
 async function _loadAccountPage() {
+  if (_acctNewToken) {  // a token is shown only until the page is opened again
+    _acctNewToken = '';
+    _renderAcctConnections();
+  }
   const connections = _loadAcctConnections();  // own error state; runs beside the rest
   try {
     _acctSessions = (await api('GET', '/api/account/sessions')).sessions;

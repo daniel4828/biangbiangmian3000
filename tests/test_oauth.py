@@ -482,6 +482,80 @@ def test_connections_list_and_delete_only_own(world, alice, ben):
     assert r.status_code == 404
 
 
+# --- fixed tokens (#1957) -----------------------------------------------------------
+
+def create_token(client, name="My phone"):
+    r = client.post("/api/account/connections", headers=ORIGIN, json={"name": name})
+    assert r.status_code == 200, r.text
+    assert r.headers["cache-control"] == "no-store"
+    return r.json()
+
+
+def test_fixed_token_opens_only_mcp(world, alice):
+    body = create_token(alice)
+    token = body["token"]
+    assert token.startswith("bbm_")
+    assert ping(token).status_code == 200
+    bearer = {"Authorization": "Bearer " + token}
+    assert new_client().get("/api/decks", headers=bearer).status_code == 401
+    assert new_client().get("/api/account/connections", headers=bearer).status_code == 401
+    r = new_client().post("/api/account/connections", json={}, headers={**ORIGIN, **bearer})
+    assert r.status_code == 401
+    # it is not a refresh token
+    r = do_refresh(register(), token)
+    assert r.status_code == 400 and r.json()["error"] == "invalid_grant"
+    r = do_refresh("token", token)
+    assert r.status_code == 401 and r.json()["error"] == "invalid_client"
+    assert ping(token).status_code == 200
+    # only the hash is stored, one access token and no refresh token
+    assert sql("SELECT token_hash, kind FROM oauth_tokens") == [
+        (hashlib.sha256(token.encode()).hexdigest(), "access")]
+    assert "oauth_granted" in [row[0] for row in sql("SELECT action FROM audit_log")]
+
+
+def test_fixed_token_listed_and_disconnected_only_by_its_account(world, alice, ben):
+    body = create_token(ben)
+    token = body["token"]
+    assert [(c["client_name"], c["redirect_host"]) for c in body["connections"]] == [
+        ("My phone", "token")]
+    assert ben.get("/api/account/connections").json()["connections"] == body["connections"]
+    assert alice.get("/api/account/connections").json()["connections"] == []
+    grant_id = body["connections"][0]["id"]
+    r = alice.delete(f"/api/account/connections/{grant_id}", headers=ORIGIN)
+    assert r.status_code == 404 and ping(token).status_code == 200
+    r = ben.delete(f"/api/account/connections/{grant_id}", headers=ORIGIN)
+    assert r.status_code == 200
+    assert ping(token).status_code == 401
+    assert ben.get("/api/account/connections").json()["connections"] == []
+
+
+def test_password_change_revokes_fixed_token(world, alice, ben):
+    token = create_token(ben)["token"]
+    r = ben.post("/api/account/password", headers=ORIGIN,
+                 json={"current": PW2, "new": PW3})
+    assert r.status_code == 200
+    assert ping(token).status_code == 401
+    assert ben.get("/api/account/connections").json()["connections"] == []
+
+
+def test_fixed_token_needs_login(world):
+    r = new_client().post("/api/account/connections", json={"name": "x"}, headers=ORIGIN)
+    assert r.status_code == 401
+    assert sql("SELECT COUNT(*) FROM oauth_grants") == [(0,)]
+
+
+def test_fixed_token_blank_name_gets_the_default(world, alice):
+    body = create_token(alice, name=" \x00 ")
+    assert body["connections"][0]["client_name"] == "MCP client"
+
+
+def test_oauth_grant_with_expired_refresh_token_is_not_listed(world, alice):
+    _, tokens = connect(alice)
+    sql("UPDATE oauth_tokens SET expires_at=1 WHERE kind='refresh'")
+    assert ping(tokens["access_token"]).status_code == 200
+    assert alice.get("/api/account/connections").json()["connections"] == []
+
+
 # --- migration -----------------------------------------------------------------
 
 def test_version_2_control_database_is_upgraded(tmp_path, monkeypatch):

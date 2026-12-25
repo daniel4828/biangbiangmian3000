@@ -10,7 +10,8 @@
 
 - 手写 JSON-RPC，**不依赖 `mcp` 包**；无状态，直接回 JSON
 - 两代协议都支持：`initialize`（到 2025-11-25 为止）和 2026-07-28（`server/discover`）
-- 工具：`get_overview`、`get_due_cards`、`submit_reviews`、`undo_last_review`、`get_word`、`search_words`、`add_words`、`get_add_status`、`update_word`、`manage_card`、`delete_word`
+- 工具：`get_overview`、`get_due_cards`、`submit_reviews`、`undo_last_review`、`get_word`、`search_words`、`add_words`、`get_add_status`、`restart_word`、`update_word`、`manage_card`、`delete_word`
+- `add_words` 故意**不**标记为 destructive（客户端对每个 destructive 工具都要求确认）：它从不改动已有的词，只返回 `exists_needs_confirmation`。从零重学用 `restart_word`（destructive，会删除学习进度，先问用户）
 - `review_id` = 卡片 id + `card_version`：过时的卡片会被拒绝，重发的同一批不会评两次分
 - 评分走 `review._commit_review`，与 `/api/review` 是同一个事务；`client_session` 记为 `"mcp"`
 - 一批评分之后让内存里的复习队列失效
@@ -26,7 +27,18 @@
 - 只在 `MULTI_USER=1` 时启用，否则 404
 - 不做 CIMD：服务器得去抓外部 URL（SSRF 风险）
 
-用户在 Settings → Account → 「Claude & ChatGPT」查看地址和断开连接（`static/js/settings.js`，`GET/DELETE /api/account/connections`）。
+用户在 Settings → Account → 「AI assistants」查看地址、创建固定令牌和断开连接（`static/js/settings.js`，`GET/POST/DELETE /api/account/connections`）。
+
+### 固定令牌（#1957）
+
+给做不了 OAuth 的客户端（自己的 AI 助手应用；OAuth 的重定向地址是白名单）。
+
+- 在「AI assistants」里填名称 → Create token；明文令牌只显示这一次
+- 客户端发 `Authorization: Bearer bbm_…`
+- 有效期 10 年，没有 refresh token；数据库只存哈希
+- 和 OAuth access token 一样**只能用于 `/mcp`**
+- 断开连接、改密码、停用账号都会撤销
+- 存为一个 grant，`client_id` 和 `redirect_host` 都是 `token`（沿用 `oauth_grants` / `oauth_tokens`，无结构变更）
 
 ## 怎么连接
 
