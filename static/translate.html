@@ -41,8 +41,14 @@
     white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text;
   }
   #source:empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
-  .pane .foot { flex: none; display: flex; justify-content: flex-end; padding: 0 .3rem .3rem; }
+  .pane .foot { flex: none; display: flex; align-items: center; gap: .2rem; padding: 0 .3rem .3rem .7rem; }
+  .pane .foot .add { display: flex; align-items: center; gap: .2rem; min-width: 0; }
+  .pane .foot .add[hidden] { display: none; }
+  .pane .foot .add span { font-size: .75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  .pane .foot .add button { min-width: 0; padding: 0 .5rem; border-color: var(--line); }
+  .pane .foot .add button:hover { border-color: var(--accent); color: var(--accent); }
   .pane .foot button { height: 1.5rem; min-width: 6.5em; font-size: .75rem; background: none; border-color: transparent; }
+  .pane .foot .copy { margin-left: auto; }
   .pane .foot button:hover { border-color: var(--line); }
   #adds { flex: none; max-height: 6rem; overflow-y: auto; font-size: .85rem; overflow-wrap: anywhere; }
   #adds:empty, #status:empty, #err:empty { display: none; }
@@ -79,11 +85,11 @@
 <div class="pane">
   <div class="box" contenteditable="plaintext-only" id="source" data-placeholder="Text eingeben…"
        role="textbox" aria-multiline="true" aria-label="Originaltext" autocapitalize="none" spellcheck="false"></div>
-  <div class="foot"><button type="button" id="copy-source">Kopieren</button></div>
+  <div class="foot"><div class="add" id="add-source" hidden></div><button type="button" id="copy-source" class="copy">Kopieren</button></div>
 </div>
 <div class="pane">
   <div class="box" id="target" aria-label="Übersetzung"></div>
-  <div class="foot"><button type="button" id="copy-target">Kopieren</button></div>
+  <div class="foot"><div class="add" id="add-target" hidden></div><button type="button" id="copy-target" class="copy">Kopieren</button></div>
 </div>
 <div id="adds"></div>
 <div id="status"></div>
@@ -157,6 +163,7 @@
       ? `Auto: ${langName(detected)}` : 'Automatisch';
     const from = fromEl.value === 'auto' ? detected : fromEl.value;
     swapEl.disabled = !(translation && listed(from));
+    updateAddButtons();
   }
 
   // Drop whatever is in flight and forget the result on screen.
@@ -302,10 +309,35 @@
   }
 
   // --- selection bubble: add the selected word to today's / tomorrow's list ---
+  // Languages the user is learning now (switched-off ones are left out).
   let learnLangs = ['zh', 'es', 'fr'];
-  api('GET', '/api/langs?available=1').then(l => {
+  api('GET', '/api/langs').then(l => {
     if (Array.isArray(l) && l.length) learnLangs = l;
+    updateAddButtons();
   }).catch(() => { /* keep the defaults */ });
+
+  function dayButtons(word, lang) {
+    return Object.entries(DAY_LABELS).map(([day, label]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', () => { hideBubble(); addWord(word, day, lang); });
+      return button;
+    });
+  }
+
+  // Under each box in a language being learned: add its whole text (#1961).
+  // A part of it goes through the selection bubble below.
+  function updateAddButtons() {
+    const from = fromEl.value === 'auto' ? detected : fromEl.value;
+    for (const [id, text, boxLang] of [['add-source', sourceText(), from], ['add-target', translation, actual]]) {
+      const el = document.getElementById(id);
+      const word = translation ? cleanWord(text) : '';
+      const lang = word && wordLang(word, boxLang);
+      el.hidden = !(lang && learnLangs.includes(lang));
+      el.replaceChildren(...(el.hidden ? [] : [note('Hinzufügen:'), ...dayButtons(word, lang)]));
+    }
+  }
 
   let bubbleTimer = null;
   let mouseDown = false;
@@ -315,7 +347,11 @@
     bubbleEl.hidden = true;
   }
 
+  const adding = new Set();  // a second click must not generate the entry twice
   function addWord(word, day, lang) {
+    const key = `${lang}:${word}`;
+    if (adding.has(key)) return;
+    adding.add(key);
     const mark = DAY_LABELS[day];
     const line = document.createElement('div');
     line.className = 'run';
@@ -328,6 +364,7 @@
       else if (state === 'error') { line.className = 'err'; line.textContent = `${word}: ${text}`; }
       else if (state === 'idle') { line.className = 'run'; line.textContent = `${word}: abgebrochen`; }
       line.dataset.finished = '1';
+      adding.delete(key);
     }, lang);
   }
 
@@ -356,14 +393,7 @@
     } else if (!learnLangs.includes(lang)) {
       bubbleEl.replaceChildren(note(`${langName(lang)} ist keine Lernsprache`));
     } else {
-      const buttons = Object.entries(DAY_LABELS).map(([day, label]) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = label;
-        button.addEventListener('click', () => { hideBubble(); addWord(word, day, lang); });
-        return button;
-      });
-      bubbleEl.replaceChildren(note('Hinzufügen:'), ...buttons);
+      bubbleEl.replaceChildren(note('Hinzufügen:'), ...dayButtons(word, lang));
     }
 
     const rect = range.getBoundingClientRect();
