@@ -218,7 +218,9 @@ final class SelectionWatcher {
         let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
         let x = min(max(point.x + 8, visible.minX), visible.maxX - Self.iconSize)
-        let y = min(max(point.y + 8, visible.minY), visible.maxY - Self.iconSize)
+        // Rechts unter dem Mauszeiger; nur am unteren Bildschirmrand darüber.
+        let below = point.y - 8 - Self.iconSize
+        let y = min(below >= visible.minY ? below : point.y + 8, visible.maxY - Self.iconSize)
         iconText = text
         // Ein noch ausblendendes Symbol sofort schließen, damit es an neuer Stelle frisch erscheint.
         fader.hide(animated: false, duration: 0)
