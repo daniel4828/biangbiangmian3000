@@ -6,11 +6,13 @@ on:
     branches: [main]
     paths:
       - "mac/**"
+      - "static/icons/app-icon.svg"
       - ".github/workflows/mac.yml"
   push:
     branches: [main]
     paths:
       - "mac/**"
+      - "static/icons/app-icon.svg"
       - ".github/workflows/mac.yml"
 
 permissions:
@@ -65,7 +67,7 @@ jobs:
           bash mac/bundle.sh "$app"
           codesign --force --deep -s - "$app"
           shot() {
-            screencapture -x "shots/$1.png"
+            [ -f "shots/$1.png" ] || screencapture -x "shots/$1.png"
             # 同时缩小写进日志：不下载 artifact 也能通过 GitHub API 看图
             sips -Z 1400 -s format jpeg -s formatOptions 60 "shots/$1.png" --out "$RUNNER_TEMP/$1.jpg" >/dev/null
             echo "::group::SHOT $1"; base64 -b 4000 -i "$RUNNER_TEMP/$1.jpg" | sed 's/^/B64 /'; echo "::endgroup::"
@@ -77,6 +79,7 @@ jobs:
           }
           stop() { kill "$pid"; wait "$pid" 2>/dev/null || true; }
           keys() { for k in "$@"; do osascript -e "tell application \"System Events\" to $k"; sleep 1.5; done; }
+          sips -s format png "$app/Contents/Resources/AppIcon.icns" --out shots/icon.png >/dev/null; shot icon
           start; shot home
           keys 'keystroke "2" using command down'; shot browse
           keys 'keystroke "n" using command down'; shot add
