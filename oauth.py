@@ -4,6 +4,7 @@ Public clients only (no client secret), authorization code + PKCE S256,
 rotating refresh tokens. HTTP is in routes/oauth.py, all SQL in
 database/accounts.py. Only token hashes are stored; plain tokens and codes are
 returned exactly once. This module must not import web_auth (which imports it).
+Besides OAuth there are fixed bearer tokens created in the settings (#1957).
 """
 import base64
 import hashlib
@@ -25,6 +26,13 @@ MAX_REDIRECT_URIS = 10
 MAX_URI_LENGTH = 2000
 CLIENT_NAME_MAX = 80
 DEFAULT_CLIENT_NAME = "MCP client"
+
+# Fixed tokens (#1957), for clients that cannot do OAuth. Their grants use
+# FIXED_CLIENT as client_id and redirect_host; it cannot collide with OAuth
+# grants (client ids are random, redirect hosts come from the allow-list).
+FIXED_CLIENT = "token"
+FIXED_PREFIX = "bbm_"
+FIXED_TTL = 3650 * 86400
 
 # Registration is open to anybody, so the redirect targets are a strict
 # allow-list: otherwise a phishing link to our own consent page could send an
@@ -109,6 +117,12 @@ def resource_ok(resource: str | None, base: str) -> bool:
 # Clients
 # ---------------------------------------------------------------------------
 
+def _clean_name(name) -> str:
+    """A displayable client name; the default for anything unusable."""
+    name = "".join(c for c in name if c.isprintable()) if isinstance(name, str) else ""
+    return name.strip()[:CLIENT_NAME_MAX] or DEFAULT_CLIENT_NAME
+
+
 def register(body, now: int | None = None) -> dict:
     """Dynamic client registration (RFC 7591)."""
     if not isinstance(body, dict):
@@ -120,11 +134,9 @@ def register(body, now: int | None = None) -> dict:
             "invalid_redirect_uri",
             "redirect_uris must be 1 to 10 callback addresses of Claude, ChatGPT "
             "or a program on this device.")
-    name = body.get("client_name")
-    name = "".join(c for c in name if c.isprintable()) if isinstance(name, str) else ""
-    name = name.strip()[:CLIENT_NAME_MAX] or DEFAULT_CLIENT_NAME
     client = accounts.insert_oauth_client(
-        client_id=auth._new_id(), client_name=name, redirect_uris=uris, now=now)
+        client_id=auth._new_id(), client_name=_clean_name(body.get("client_name")),
+        redirect_uris=uris, now=now)
     return {
         "client_id": client["client_id"],
         "client_id_issued_at": client["created_at"],
@@ -213,6 +225,20 @@ def refresh(*, client_id: str, refresh_token: str, now: int | None = None) -> di
     except AuthError as exc:
         raise _invalid_grant(exc.message) from exc
     return response
+
+
+def create_fixed_token(*, account_id: str, name: str,
+                       now: int | None = None) -> str:
+    """A long-lived access token without refresh token (#1957). The plain token
+    is returned only here; only its hash is stored."""
+    now = auth._now(now)
+    token = FIXED_PREFIX + auth._new_token()
+    accounts.insert_fixed_grant(
+        grant_id=auth._new_id(), account_id=account_id, client_id=FIXED_CLIENT,
+        client_name=_clean_name(name), redirect_host=FIXED_CLIENT,
+        access_hash=auth._hash_token(token), access_expires_at=now + FIXED_TTL,
+        now=now)
+    return token
 
 
 def resolve_access_token(token: str | None, now: int | None = None) -> dict | None:

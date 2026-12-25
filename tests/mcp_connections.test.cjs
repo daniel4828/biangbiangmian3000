@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-// #1864: "Claude & ChatGPT" panel on the Account page. Loads the real
+// #1864, #1957: "AI assistants" panel on the Account page. Loads the real
 // static/js/settings.js into a vm sandbox (same stubs as admin_people.test.cjs).
 function load(extra = {}) {
   const els = {};
@@ -47,6 +47,50 @@ test('panel sits between Devices and limits', () => {
   const at = s => html.indexOf(s);
   assert.ok(at('acct-sessions-body') < at('acct-connections-body'));
   assert.ok(at('acct-connections-body') < at('acct-limits-body'));
+  assert.ok(html.includes('AI assistants'));
+});
+
+test('a fixed token is listed by its name and the form has a visible label', () => {
+  const html = render([conn('1', 'token', 'My phone')]);
+  assert.ok(html.includes('<div>My phone</div>'));
+  assert.ok(html.includes('for="acct-token-name">Token name</label>'));
+  assert.ok(html.includes('>Create token<'));
+  assert.ok(!html.includes('acct-new-token'));
+});
+
+test('a new token is shown once, escaped', () => {
+  const ctx = load();
+  ctx.__data = { mcp_url: URL_, connections: [] };
+  vm.runInContext(`_acctConnections = __data; _acctNewToken = '<b>secret'`, ctx);
+  const html = vm.runInContext('_acctConnectionsHtml()', ctx);
+  assert.ok(html.includes('New token, shown only once'));
+  assert.ok(html.includes('&lt;b&gt;secret</textarea>'));
+  assert.ok(!html.includes('<b>secret'));
+  assert.ok(html.indexOf('acct-new-token') < html.indexOf('<form'));
+  vm.runInContext('_loadAccountPage()', ctx);  // opened again
+  assert.equal(vm.runInContext('_acctNewToken', ctx), '');
+});
+
+test('createAccountToken posts the trimmed name and shows the token', async () => {
+  const calls = [];
+  const body = { innerHTML: '' };
+  const button = { disabled: false };
+  const ctx = load({
+    api: async (method, url, data) => {
+      calls.push([method, url, data && data.name]);
+      return { token: 'bbm_abc', connections: [conn('9', 'token', 'My phone')] };
+    },
+  });
+  ctx.__els['acct-connections-body'] = body;
+  ctx.__els['acct-token-name'] = { value: '  My phone ' };
+  ctx.__data = { mcp_url: URL_, connections: [] };
+  ctx.__ev = { preventDefault() {}, target: { querySelector: () => button } };
+  vm.runInContext('_acctConnections = __data', ctx);
+  await vm.runInContext('createAccountToken(__ev)', ctx);
+  assert.deepEqual(calls.filter(c => c[0] === 'POST'),   // settings.js also loads by itself
+    [['POST', '/api/account/connections', 'My phone']]);
+  assert.ok(body.innerHTML.includes('bbm_abc'));
+  assert.ok(body.innerHTML.includes('<div>My phone</div>'));
 });
 
 test('labels: known hosts by product name, others with client name and host', () => {

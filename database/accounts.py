@@ -1201,6 +1201,25 @@ def redeem_oauth_code(*, code_hash, client_id, redirect_uri, code_challenge,
         raise AuthError("invalid_grant")
 
 
+def insert_fixed_grant(*, grant_id, account_id, client_id, client_name,
+                       redirect_host, access_hash, access_expires_at,
+                       now=None) -> None:
+    """A grant with a single access token and no refresh token (#1957)."""
+    now = _now(now)
+    with transaction() as conn:
+        conn.execute(
+            "INSERT INTO oauth_grants (id, account_id, client_id, client_name, "
+            "redirect_host, created_at) VALUES (?,?,?,?,?,?)",
+            (grant_id, account_id, client_id, client_name, redirect_host, now),
+        )
+        conn.execute(
+            "INSERT INTO oauth_tokens (token_hash, grant_id, kind, created_at, "
+            "expires_at) VALUES (?,?,'access',?,?)",
+            (access_hash, grant_id, now, access_expires_at),
+        )
+        _audit(conn, now, account_id, "oauth_granted", account_id, redirect_host)
+
+
 def rotate_refresh_token(*, token_hash, client_id, access_hash, access_expires_at,
                          refresh_hash, refresh_expires_at, now=None) -> None:
     """Replace a refresh token by a new pair. A second use within REFRESH_GRACE
@@ -1272,16 +1291,23 @@ def touch_oauth_grant(*, grant_id: str, now=None) -> None:
 
 
 def list_oauth_grants(*, account_id: str, now=None) -> list[dict]:
-    """Connections that can still be used (an unused, unexpired refresh token)."""
+    """Connections that can still be used: an unused, unexpired refresh token,
+    or, for a grant that never had a refresh token (fixed token, #1957), an
+    unexpired access token."""
+    now = _now(now)
     with reader() as conn:
         rows = conn.execute(
             "SELECT g.id, g.client_name, g.redirect_host, g.created_at, "
             "g.last_used_at FROM oauth_grants g "
-            "WHERE g.account_id=? AND g.revoked_at IS NULL AND EXISTS ("
+            "WHERE g.account_id=? AND g.revoked_at IS NULL AND (EXISTS ("
             "SELECT 1 FROM oauth_tokens t WHERE t.grant_id=g.id "
             "AND t.kind='refresh' AND t.used_at IS NULL AND t.expires_at>?) "
+            "OR (EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id=g.id "
+            "AND t.kind='access' AND t.expires_at>?) "
+            "AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id=g.id "
+            "AND t.kind='refresh'))) "
             "ORDER BY g.created_at DESC, g.id",
-            (account_id, _now(now)),
+            (account_id, now, now),
         ).fetchall()
     return [dict(r) for r in rows]
 

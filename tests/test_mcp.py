@@ -25,8 +25,8 @@ import routes.utils
 
 VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
 TOOL_NAMES = ["get_overview", "get_due_cards", "submit_reviews", "undo_last_review",
-              "get_word", "search_words", "add_words", "get_add_status", "update_word",
-              "manage_card", "delete_word"]
+              "get_word", "search_words", "add_words", "get_add_status", "restart_word",
+              "update_word", "manage_card", "delete_word"]
 
 
 @pytest.fixture
@@ -384,6 +384,33 @@ def test_add_existing_word_needs_confirmation(fake_generation):
     assert result["status"] == "exists_needs_confirmation"
     assert result["reviews_discarded"] == 5 and result["current_decks"]
     assert database.get_card(card_id)["state"] == "review"  # nothing changed
+
+
+def test_add_words_is_not_destructive(db):
+    tools = {t["name"]: t for t in rpc("tools/list")[1]["result"]["tools"]}
+    assert tools["add_words"]["annotations"]["destructiveHint"] is False
+    assert tools["restart_word"]["annotations"]["destructiveHint"] is True
+    result, is_error = call("add_words", words=["学习"], lang="zh", reset_existing=True)
+    assert is_error and result["error"].startswith("Invalid arguments")
+
+
+def test_restart_word(fake_generation):
+    _, card_id = add_card("学习")
+    make_review_card(card_id)
+    result = ok("restart_word", word=" 学习 ", lang="zh")
+    assert result["status"] == "reset" and result["reviews_discarded"] == 5
+    assert database.get_card(card_id)["state"] == "new"
+
+
+def test_restart_word_unknown_word(db, monkeypatch):
+    generated = []
+    monkeypatch.setattr(routes.imports, "ai_disabled", lambda: False)
+    monkeypatch.setattr(routes.imports, "_generate_and_import_word",
+                        lambda *a: generated.append(a))
+    result, is_error = call("restart_word", word="生态", lang="zh")
+    assert is_error and result["error"] == "Word not found; use add_words"
+    assert generated == []
+    assert database.get_word_by_zh("生态", "zh") is None
 
 
 def test_get_search_and_update_word(db):

@@ -3443,6 +3443,7 @@ a.nav-btn { text-decoration: none; }
 
 /* T42: account settings page */
 .acct-form { display: flex; flex-direction: column; gap: 8px; }
+#acct-connections-body .acct-form, #acct-connections-body .acct-session + .keymap-label { margin-top: 12px; }
 .acct-form input { width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 8px 10px; }
 /* Same look as the other settings fields (password inputs had the browser default) */
 .acct-form input:not([type="checkbox"]):not([type="radio"]) {

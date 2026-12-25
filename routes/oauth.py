@@ -13,6 +13,7 @@ from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 import auth
@@ -317,6 +318,19 @@ def get_connections(request: Request):
     me = _me(request)
     return {"mcp_url": web_auth.public_base_url(request) + oauth.MCP_PATH,
             "connections": oauth.list_grants(account_id=me["id"])}
+
+
+class _NewToken(BaseModel):
+    name: str = Field("", max_length=200)
+
+
+@router.post("/api/account/connections")
+def create_connection_token(body: _NewToken, request: Request):
+    """A fixed bearer token for /mcp (#1957). Shown only in this answer."""
+    me = _me(request)
+    token = oauth.create_fixed_token(account_id=me["id"], name=body.name)
+    return _json({"token": token,
+                  "connections": oauth.list_grants(account_id=me["id"])})
 
 
 @router.delete("/api/account/connections/{grant_id}")
