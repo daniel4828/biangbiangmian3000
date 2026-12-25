@@ -20,7 +20,41 @@ adb shell input keyevent KEYCODE_HOME; sleep 3
 adb shell cmd jobscheduler run -f "$PKG" 1; sleep 5
 adb shell am start -W -n "$PKG/eu.danielschreiber.biang.MainActivity"; sleep 3
 adb shell input keyevent KEYCODE_BACK; sleep 2
+echo "== look up selected text"
+# Output goes into variables first: grep may stop early and break the pipe (pipefail).
+for action in PROCESS_TEXT SEND; do
+  found=$(adb shell cmd package query-activities --brief -a "android.intent.action.$action" -t text/plain)
+  grep "$PKG/" <<<"$found"
+done
+lookup_resumed() {
+  local activities
+  activities=$(adb shell dumpsys activity activities)
+  grep -E "(topResumedActivity|mResumedActivity|ResumedActivity).*LookupActivity" <<<"$activities"
+}
+adb shell am start -W -a android.settings.SETTINGS; sleep 3
+adb shell am start -W -a android.intent.action.PROCESS_TEXT -t text/plain \
+  --es android.intent.extra.PROCESS_TEXT "调整" -n "$PKG/eu.danielschreiber.biang.LookupActivity"
+sleep 12
+lookup_resumed
+adb exec-out screencap -p > lookup.png
+# A tap above the sheet closes it.
+adb shell input tap 500 200; sleep 2
+if lookup_resumed; then
+  echo "LookupActivity is still open after tapping above it"
+  exit 1
+fi
 adb logcat -d > logcat.txt
 grep -E " Biang +:|chromium.*CONSOLE" logcat.txt | tail -20 || true
 if grep -A25 "FATAL EXCEPTION" logcat.txt; then exit 1; fi
 adb shell pidof "$PKG"
+# Artifacts cannot be opened from cloud sessions, so a small picture goes into the log.
+echo "== lookup.png"
+python3 -m venv /tmp/pic && /tmp/pic/bin/pip install -q pillow && /tmp/pic/bin/python - <<'PY' || true
+import base64, io
+from PIL import Image
+image = Image.open("lookup.png").convert("RGB")
+image.thumbnail((400, 900))
+out = io.BytesIO()
+image.save(out, "JPEG", quality=60)
+print("JPEG " + base64.b64encode(out.getvalue()).decode())
+PY

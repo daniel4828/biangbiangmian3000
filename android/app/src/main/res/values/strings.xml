@@ -2,6 +2,9 @@
 <resources>
     <string name="app_name" translatable="false">Biang</string>
 
+    <string name="lookup_label" translatable="false">Biangbiang</string>
+    <string name="lookup_close">Close</string>
+
     <string name="error_title">No connection</string>
     <string name="error_retry">Try again</string>
     <string name="error_server">Server error %1$d</string>
