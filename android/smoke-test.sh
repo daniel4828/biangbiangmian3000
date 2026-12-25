@@ -49,5 +49,12 @@ if grep -A25 "FATAL EXCEPTION" logcat.txt; then exit 1; fi
 adb shell pidof "$PKG"
 # Artifacts cannot be opened from cloud sessions, so a small picture goes into the log.
 echo "== lookup.png"
-convert lookup.png -resize 360x -quality 60 jpg:- 2>/dev/null | base64 -w0 || true
-echo
+python3 -m venv /tmp/pic && /tmp/pic/bin/pip install -q pillow && /tmp/pic/bin/python - <<'PY' || true
+import base64, io
+from PIL import Image
+image = Image.open("lookup.png").convert("RGB")
+image.thumbnail((400, 900))
+out = io.BytesIO()
+image.save(out, "JPEG", quality=60)
+print("JPEG " + base64.b64encode(out.getvalue()).decode())
+PY
