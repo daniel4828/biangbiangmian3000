@@ -2,14 +2,9 @@
 
 > 🔴 **全局规则（`~/.codex/AGENTS.md`）照常适用，这里不重复。本文件只放项目专属规则。**
 
-## Apple-Code eingefroren (Daniel, 2026-12-15)
+## iPhone 代码冻结（Daniel，2026-12-15）
 
-Daniel steigt aus Apple aus (Android/GrapheneOS + Linux). Am nativen Apple-Teil (`ios/`, `mac/`) keine neuen
-Funktionen, keinen Umbau: nur kleinste Reparaturen auf ausdrücklichen Wunsch. Neues in Web-App/Server bauen,
-die native Hülle dünn halten, damit eine spätere Android-App (Kotlin oder PWA) einfach wird.
-Plan: `~/Documents/app-standards/android.md`.
-
-Ausnahme `mac/` (Daniel, 2026-12-24): native Mac-App ausdrücklich gewünscht, siehe `mac/README.md`. `ios/` bleibt eingefroren.
+`ios/` 不加新功能、不重构，只在 Daniel 明确要求时做最小的修复。Web、Android、Mac 继续开发，见 R17 和 `~/Documents/app-standards/android.md`。
 
 > **所有 AI 代理（dàilǐ - agent）和开发者必须遵守（zūnshǒu - comply with）以下规则。这些是固定规则，不是建议。**
 
@@ -65,6 +60,7 @@ Ausnahme `mac/` (Daniel, 2026-12-24): native Mac-App ausdrücklich gewünscht, s
 | R14 | **主会话编排，Sonnet 执行** | （2026-08-14 起，由 Daniel 决定；2026-09-05 起编排者可以是 **Opus 或 Fable**）主会话是编排者：读代码、定方案、写施工图、审查结果、跑 Git/gh 流程；**实现代码派给 Sonnet 子代理**，类型固定用 `implementer`（#1021，工具表里没有 Bash，物理上碰不了 Git）。见"代理编排"章节 |
 | R15 | **回答又短又简单** | 先说结果，不复述过程（2026-08-14 起） |
 | R16 | **技能里的「先得到批准再实现」门槛在本仓库无效** | 方案定了就直接动手（见全局「不确定才问，有推荐就直接做」） |
+| R17 | **每个改动都要到所有版本** | （2026-12-26 起，由 Daniel 决定）新功能、改动和修复在同一个任务里做到 Web、Android（`android/`）和 Mac（`mac/`）。逻辑放在网页或服务端；Android 和 Mac 主窗口直接显示网页，原生部分（提醒、菜单栏、快捷键等）要跟着改。某个版本不适合或做不到时，在最后的回答里说明 |
 
 ---
 
