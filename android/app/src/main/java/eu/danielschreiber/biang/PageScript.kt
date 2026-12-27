@@ -29,13 +29,49 @@ const val PAGE_SCRIPT = """
     app.setPull(allowed);
   }, { capture: true, passive: true });
 
-  // System bars follow the theme colour (static/theme.js keeps it current).
-  var meta = document.querySelector('meta[name="theme-color"]:not([media])');
-  if (meta) {
-    var send = function () { app.setBar(meta.getAttribute('content') || ''); };
-    send();
-    new MutationObserver(send).observe(meta, { attributes: true, attributeFilter: ['content'] });
-  }
+  // System bars take the colours at the top and bottom edge of the page, so a bottom bar
+  // reaches the edge of the screen. Only the page and fixed or sticky parts count: content
+  // scrolling past the edge must not change the bars. Translucent layers are blended.
+  var pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  var counts = function (el) {
+    if (el === document.body || el === document.documentElement) return true;
+    for (; el; el = el.parentElement) {
+      var position = getComputedStyle(el).position;
+      if (position === 'fixed' || position === 'sticky') return true;
+    }
+    return false;
+  };
+  var colorAt = function (y) {
+    var hit = document.elementsFromPoint(innerWidth / 2, y);
+    pen.clearRect(0, 0, 1, 1);
+    for (var i = hit.length - 1; i >= 0; i--) {
+      if (!counts(hit[i])) continue;
+      pen.fillStyle = getComputedStyle(hit[i]).backgroundColor;
+      pen.fillRect(0, 0, 1, 1);
+    }
+    var c = pen.getImageData(0, 0, 1, 1).data;
+    if (c[3] !== 255) return '';
+    return '#' + [c[0], c[1], c[2]].map(function (n) { return n.toString(16).padStart(2, '0'); }).join('');
+  };
+  var last = '';
+  var timer = 0;
+  var report = function () {
+    timer = 0;
+    if (document.hidden) return;
+    var top = colorAt(1);
+    var bottom = colorAt(innerHeight - 2);
+    if (!top || !bottom || top + bottom === last) return;
+    last = top + bottom;
+    app.setBars(top, bottom);
+  };
+  var soon = function () { timer = timer || setTimeout(report, 60); };
+  new MutationObserver(soon).observe(document.documentElement, {
+    subtree: true, childList: true, attributes: true,
+    attributeFilter: ['class', 'style', 'hidden', 'data-theme', 'data-style', 'data-view'],
+  });
+  ['resize', 'visibilitychange', 'transitionend'].forEach(function (name) { addEventListener(name, soon, true); });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', soon);
+  report();
 
   // The page plays through off-DOM Audio objects, so watch play() itself.
   var proto = HTMLMediaElement.prototype;

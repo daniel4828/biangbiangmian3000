@@ -7,8 +7,8 @@
 | 文件 | 职责 |
 |------|------|
 | `MainActivity.kt` | WebView、下拉刷新、错误面板、链接分流、JS 对话框、文件选择、返回键、系统栏颜色 |
-| `PageScript.kt` | 页面加载完成后注入的脚本（下拉守卫、主题色、播放状态） |
-| `NativeBridge.kt` | `window.BiangNative`：`setPull` / `setBar` / `setPlaying` |
+| `PageScript.kt` | 页面加载完成后注入的脚本（下拉守卫、系统栏颜色、播放状态） |
+| `NativeBridge.kt` | `window.BiangNative`：`setPull` / `setBars` / `setPlaying` |
 | `PlaybackService.kt` | 后台播放的前台服务 |
 | `ReminderJob.kt` | 定时轮询服务器 |
 | `Reminder.kt` | 提醒判定（纯 Kotlin，有单元测试） |
@@ -21,6 +21,7 @@
 ## 行为与原因
 
 - **下拉刷新有守卫**：页面里有自己的滚动容器、固定浮层和输入框，在那上面向下滑是在滚动内容，不能变成整页刷新（复习中途刷新很恼人）。只有单指、触点不在这些元素上、页面在顶部时才允许。
+- **系统栏颜色取自页面边缘**：状态栏用页面最上边的颜色，手势条区域用最下边的颜色，所以标签栏和复习按钮栏会一直延伸到屏幕底部。脚本只看页面背景和 `fixed`/`sticky` 元素，滚动的内容不影响颜色；半透明的层会叠加计算。
 - **播放前台服务**：锁屏或切到别的应用后，系统可能冻结进程，故事朗读会中断。所以离开应用时若正在播放就起 `mediaPlayback` 服务；故事是逐句播放、句间有加载空隙，停止播放 20 秒后服务才退出。代码里绝不调用 `webView.onPause()` / `pauseTimers()`。
 - **用 JobScheduler 轮询，而不是推送**：不依赖 Google 服务，以后换到 GrapheneOS 也能用，所以不用 Firebase。
 - **约 15 分钟轮询一次**（系统允许的最短周期，省电模式下可能更晚）。应用在前台时不查。两条提醒规则，每条每个 Anki 日最多一次：

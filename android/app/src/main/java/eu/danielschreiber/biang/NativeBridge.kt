@@ -10,8 +10,8 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
-    fun setBar(color: String) {
-        activity.runOnUiThread { activity.setBarColor(color) }
+    fun setBars(top: String, bottom: String) {
+        activity.runOnUiThread { activity.setBarColors(top, bottom) }
     }
 
     @JavascriptInterface

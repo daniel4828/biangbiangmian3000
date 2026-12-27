@@ -10,6 +10,30 @@ echo "== visible texts"
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null || true
 adb shell cat /sdcard/ui.xml | grep -oE '(text|hint)="[^"]+"' | sort -u || true
 adb exec-out screencap -p > start.png
+echo "== colours behind the system bars"
+# A bar at the bottom of the page: the strip under the gesture bar must take its colour.
+python3 -m venv /tmp/pic && /tmp/pic/bin/pip install -q pillow websocket-client
+adb forward tcp:9222 "localabstract:webview_devtools_remote_$(adb shell pidof "$PKG" | tr -d '\r')"
+/tmp/pic/bin/python - <<'PY'
+import json, urllib.request, websocket
+pages = json.load(urllib.request.urlopen("http://localhost:9222/json"))
+socket = websocket.create_connection(pages[0]["webSocketDebuggerUrl"], suppress_origin=True)
+script = """document.body.insertAdjacentHTML('beforeend',
+  '<div id="bar" style="position:fixed;left:0;right:0;bottom:0;height:56px;background:#336699"></div>')"""
+socket.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": script}}))
+print(socket.recv())
+PY
+sleep 3
+adb exec-out screencap -p > bars.png
+/tmp/pic/bin/python - <<'PY'
+from PIL import Image
+image = Image.open("bars.png").convert("RGB")
+top = image.getpixel((image.width // 20, 2))
+bottom = image.getpixel((image.width // 20, image.height - 2))
+print("top", top, "bottom", bottom)
+if max(abs(a - b) for a, b in zip(bottom, (0x33, 0x66, 0x99))) > 3 or top == bottom:
+    raise SystemExit("The strip under the gesture bar does not have the colour of the bottom bar")
+PY
 echo "== reminder job"
 adb shell cmd jobscheduler run -f "$PKG" 1
 echo "== rotate, leave, return"
@@ -47,16 +71,19 @@ if lookup_resumed; then
 fi
 adb logcat -d > logcat.txt
 grep -E " Biang +:|chromium.*CONSOLE" logcat.txt | tail -20 || true
-if grep -A25 "FATAL EXCEPTION" logcat.txt; then exit 1; fi
+# Only crashes of this app count: `uiautomator dump` above sometimes crashes in its own process.
+grep -A25 "FATAL EXCEPTION" logcat.txt || true
+if grep -E "AndroidRuntime: Process: ${PKG//./\\.}[,:]" logcat.txt; then exit 1; fi
 adb shell pidof "$PKG"
 # Artifacts cannot be opened from cloud sessions, so a small picture goes into the log.
-echo "== lookup.png"
-python3 -m venv /tmp/pic && /tmp/pic/bin/pip install -q pillow && /tmp/pic/bin/python - <<'PY' || true
+echo "== bars.png and lookup.png"
+/tmp/pic/bin/python - <<'PY' || true
 import base64, io
 from PIL import Image
-image = Image.open("lookup.png").convert("RGB")
-image.thumbnail((400, 900))
-out = io.BytesIO()
-image.save(out, "JPEG", quality=60)
-print("JPEG " + base64.b64encode(out.getvalue()).decode())
+for name in ("bars.png", "lookup.png"):
+    image = Image.open(name).convert("RGB")
+    image.thumbnail((400, 900))
+    out = io.BytesIO()
+    image.save(out, "JPEG", quality=60)
+    print("JPEG " + base64.b64encode(out.getvalue()).decode())
 PY

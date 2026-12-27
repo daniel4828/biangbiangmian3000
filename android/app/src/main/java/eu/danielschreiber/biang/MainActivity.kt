@@ -8,7 +8,12 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
@@ -58,6 +63,23 @@ class MainActivity : Activity() {
 
     private var failed = false
     private var webViewGone = false
+
+    // Behind the system bars: page colour, and at the bottom the colour of the page's lower edge.
+    private val pageColor = Paint()
+    private val bottomColor = Paint()
+    private val bars = object : Drawable() {
+        override fun draw(canvas: Canvas) {
+            canvas.drawRect(bounds, pageColor)
+            val edge = (bounds.bottom - root.paddingBottom).toFloat()
+            canvas.drawRect(0f, edge, bounds.right.toFloat(), bounds.bottom.toFloat(), bottomColor)
+        }
+
+        override fun setAlpha(alpha: Int) = Unit
+        override fun setColorFilter(filter: ColorFilter?) = Unit
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = PixelFormat.OPAQUE
+    }
     private var popup: WebView? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -70,7 +92,8 @@ class MainActivity : Activity() {
         }
         buildViews()
         setContentView(root)
-        applyBarColor(getColor(R.color.app_background))
+        val background = getColor(R.color.app_background)
+        applyBarColors(background, background)
         live = WeakReference(this)
         Notifications.createChannels(this)
         ReminderJob.schedule(this)
@@ -80,14 +103,14 @@ class MainActivity : Activity() {
     private fun buildViews() {
         val background = getColor(R.color.app_background)
         root = FrameLayout(this)
-        root.setBackgroundColor(background)
+        root.background = bars
         root.setOnApplyWindowInsetsListener { view, insets ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val bars = insets.getInsets(
+                val edges = insets.getInsets(
                     WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or
                         WindowInsets.Type.ime(),
                 )
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
                 WindowInsets.CONSUMED
             } else {
                 @Suppress("DEPRECATION")
@@ -365,24 +388,32 @@ class MainActivity : Activity() {
 
     // ---- system bars, notifications, audio ---------------------------------------
 
-    fun setBarColor(color: String) {
-        if (!HEX_COLOR.matches(color)) return
-        applyBarColor(Color.parseColor(color))
+    fun setBarColors(top: String, bottom: String) {
+        if (!HEX_COLOR.matches(top) || !HEX_COLOR.matches(bottom)) return
+        applyBarColors(Color.parseColor(top), Color.parseColor(bottom))
     }
 
-    private fun applyBarColor(color: Int) {
-        root.setBackgroundColor(color)
-        val light = Color.luminance(color) > 0.5f
+    private fun applyBarColors(top: Int, bottom: Int) {
+        pageColor.color = top
+        bottomColor.color = bottom
+        bars.invalidateSelf()
+        val lightTop = Color.luminance(top) > 0.5f
+        val lightBottom = Color.luminance(bottom) > 0.5f
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(if (light) mask else 0, mask)
+            val status = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            val navigation = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(
+                (if (lightTop) status else 0) or (if (lightBottom) navigation else 0),
+                status or navigation,
+            )
         } else {
-            val mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            val status = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            val navigation = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             @Suppress("DEPRECATION")
-            val flags = window.decorView.systemUiVisibility
+            val flags = window.decorView.systemUiVisibility and (status or navigation).inv()
             @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = if (light) flags or mask else flags and mask.inv()
+            window.decorView.systemUiVisibility =
+                flags or (if (lightTop) status else 0) or (if (lightBottom) navigation else 0)
         }
     }
 
