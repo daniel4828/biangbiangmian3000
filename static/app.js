@@ -951,6 +951,14 @@ function _updateStoryInfoRow() {
 
 // ── Prompt modal ────────────────────────────────────────────────────────────
 let _promptResolve = null;
+
+// Focus set by the page, not by a tap on the field. On touch screens it would
+// bring up the keyboard over the content, so only a tap does that there.
+function autoFocus(el) {
+  if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
+  el.focus();
+}
+
 function showPrompt(title, defaultValue = '', confirmLabel = 'OK') {
   return new Promise(resolve => {
     _promptResolve = resolve;

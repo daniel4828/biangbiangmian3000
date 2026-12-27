@@ -116,6 +116,7 @@ removed in #1758（按钮 `#gloss-toggle-btn`、Option 键、左滑、`/api/tran
 - 它只由 `_keyboardInset()`（`static/js/review.js`）计算：没有聚焦的文本框就是 0；超过屏幕高度 75% 的值直接忽略。
 - 焦点变化、回到前台、换新卡和翻面时都会重新计算。
 - 原因：iOS 有时报告错误的 viewport 高度（后台时是 0），之后又不再发 `resize` 事件，所有按钮会被推出屏幕并一直停在那里。
+- 触屏（`pointer: coarse`）上页面不自动聚焦输入框，否则键盘会遮住卡片；页面自己发起的聚焦一律用 `autoFocus(el)`（`static/app.js`），用户点按钮主动打开的输入界面（搜索、加词、Ask）仍直接 `focus()`。
 
 ## 全站界面规则（#1943）
 

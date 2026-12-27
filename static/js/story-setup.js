@@ -136,7 +136,7 @@ function openStorySetup(sentenceCount, { isMixed = false, isUnfinished = false, 
   document.getElementById('price-table-popup').style.display = 'none';
   document.getElementById('setup-modal-overlay').style.display = 'block';
   document.getElementById('setup-modal').style.display        = 'flex';
-  document.getElementById('setup-topic').focus();
+  autoFocus(document.getElementById('setup-topic'));
   return new Promise(resolve => { _setupResolve = resolve; });
 }
 
@@ -1900,7 +1900,7 @@ async function regenerateStoryFromList(deckId, category = 'unified') {
   document.getElementById('price-table-popup').style.display = 'none';
   document.getElementById('setup-modal-overlay').style.display = 'block';
   document.getElementById('setup-modal').style.display = 'flex';
-  document.getElementById('setup-topic').focus();
+  autoFocus(document.getElementById('setup-topic'));
 }
 
 // Regenerate a deck's story in the BACKGROUND: instead of a blocking full-screen

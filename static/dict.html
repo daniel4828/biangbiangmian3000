@@ -340,8 +340,8 @@
       if (seq === lookupSeq) {
         goBtn.disabled = false;
         queryEl.disabled = false;
-        // In the popup this would bring up the keyboard over the answer.
-        if (!popup) queryEl.focus();
+        // In the popup and on touch screens this would bring up the keyboard over the answer.
+        if (!popup && !window.matchMedia('(pointer: coarse)').matches) queryEl.focus();
       }
     }
   }
