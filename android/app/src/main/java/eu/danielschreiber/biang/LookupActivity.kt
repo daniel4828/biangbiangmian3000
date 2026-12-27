@@ -19,6 +19,7 @@ import android.view.WindowInsetsController
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -31,7 +32,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 
-/** A bottom sheet over the current app with the dictionary page, for selected or shared text. */
+/** A bottom sheet over the current app with the translate page, for selected or shared text. */
 class LookupActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var scrim: View
@@ -45,6 +46,7 @@ class LookupActivity : Activity() {
     private var webViewGone = false
     private var entered = false
     private var closing = false
+    private var contentHeight: Int? = null
 
     private var leftInset = 0
     private var topInset = 0
@@ -64,6 +66,8 @@ class LookupActivity : Activity() {
                 intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
             },
         )
+        // What the page will report for a word, so the sheet does not change right after opening.
+        if (query.isNotEmpty()) contentHeight = dp(WORD_HEIGHT_DP)
         buildViews()
         setContentView(root)
         applyBarAppearance()
@@ -156,15 +160,32 @@ class LookupActivity : Activity() {
         panel.addView(errorPanel, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
-    // A fixed height, so nothing jumps while the answer streams in.
+    /** window.BiangSheet. Calls arrive on a background thread. */
+    private inner class SheetBridge {
+        /** Height of the page in CSS pixels, which are dp here. */
+        @JavascriptInterface
+        fun fit(height: Int) {
+            runOnUiThread {
+                // A late report from the page that was just left.
+                if (webViewGone || !isTranslatePage(webView.url)) return@runOnUiThread
+                contentHeight = dp(height)
+                resizePanel()
+            }
+        }
+    }
+
+    private fun isTranslatePage(url: String?) =
+        url != null && isOwnPage(url) && Uri.parse(url).path == "/translate"
+
     private fun resizePanel() {
         val width = root.width
         val height = root.height
         if (width == 0 || height == 0) return
         val panelWidth = minOf(width - leftInset - rightInset, dp(640))
-        val panelHeight = minOf((height * 0.6f).toInt() + bottomInset, height - topInset)
+        val panelHeight = minOf(sheetHeight(height, contentHeight) + bottomInset, height - topInset)
         panel.setPadding(0, 0, 0, bottomInset)
         val params = panel.layoutParams as FrameLayout.LayoutParams
+        val growth = panelHeight - params.height
         if (params.width != panelWidth || params.height != panelHeight ||
             params.leftMargin != leftInset || params.rightMargin != rightInset
         ) {
@@ -173,6 +194,11 @@ class LookupActivity : Activity() {
             params.leftMargin = leftInset
             params.rightMargin = rightInset
             panel.layoutParams = params
+            // One layout pass, then only a slide; interrupts the slide before it.
+            if (entered && !closing && growth > 0) {
+                panel.translationY += growth
+                panel.animate().translationY(0f).setDuration(250).setInterpolator(DecelerateInterpolator())
+            }
         }
         if (entered || closing) return
         entered = true
@@ -215,6 +241,7 @@ class LookupActivity : Activity() {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
         webView.setBackgroundColor(getColor(R.color.lookup_background))
+        webView.addJavascriptInterface(SheetBridge(), "BiangSheet")
         webView.webViewClient = client
     }
 
@@ -238,6 +265,10 @@ class LookupActivity : Activity() {
             // A successful login always lands on the home page: go on to the lookup.
             if (isOwnPage(url) && Uri.parse(url).path.orEmpty().let { it == "" || it == "/" }) {
                 view.loadUrl(lookupUrl(query))
+            }
+            if (!isTranslatePage(url)) {
+                contentHeight = null
+                resizePanel()
             }
         }
 
@@ -333,7 +364,9 @@ class LookupActivity : Activity() {
     @SuppressLint("MissingSuperCall")
     @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
     override fun onBackPressed() {
-        close()
+        // From the dictionary back to the translation, otherwise out.
+        val onDictionary = !webViewGone && Uri.parse(webView.url.orEmpty()).path == "/dict"
+        if (onDictionary && webView.canGoBack()) webView.goBack() else close()
     }
 
     private companion object {
@@ -342,5 +375,7 @@ class LookupActivity : Activity() {
 
         /** Black, about 45 % opaque. */
         const val SCRIM_COLOR = 0x73000000
+
+        const val WORD_HEIGHT_DP = 265
     }
 }

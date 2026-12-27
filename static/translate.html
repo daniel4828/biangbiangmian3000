@@ -73,6 +73,53 @@
   #bubble .note { color: var(--muted); }
   #bubble button { height: 1.6rem; padding: 0 .55rem; font-size: .78rem; }
   #bubble button:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* ?popup=1: the Android sheet for selected text. As high as its content; the
+     native sheet follows (BiangSheet.fit). */
+  #speak { display: none; }
+  #dict { display: none; }
+  body.popup {
+    height: auto; gap: 0; padding: .5rem 1rem calc(.75rem + env(safe-area-inset-bottom));
+    overflow: auto; background: var(--card); font-size: 16px;
+  }
+  body.popup .tools { display: none; }
+  body.popup .pane { flex: none; border: 0; border-radius: 0; }
+  body.popup .pane + .pane { margin-top: .25rem; padding-top: .25rem; border-top: 1px solid var(--line); }
+  body.popup .head { display: flex; align-items: center; min-height: 44px; }
+  body.popup .head select {
+    height: 44px; max-width: 75%; margin-left: -4px; padding: 0; font-size: .9rem; font-weight: 500;
+    background: none; border: 0;
+  }
+  body.popup .head select { margin-right: auto; }
+  body.popup .head button {
+    height: 44px; padding: 0 .5rem; font-size: .9rem; font-weight: 500; background: none; border: 0;
+  }
+  body.popup .head .copy { min-width: 5.5rem; margin-right: -.5rem; text-align: right; }
+  body.popup .head #speak { width: 44px; margin-right: -10px; padding: 0; place-items: center; }
+  body.popup .box { max-height: 30vh; min-height: 2rem; padding: 0; font-size: 1.3rem; line-height: 1.4; }
+  body.popup .foot { min-height: 60px; padding: .5rem 0; }
+  body.popup .foot:has(.add[hidden]) { display: none; }
+  /* Keeps the place of the buttons until the language is known. */
+  body.popup.waiting #add-source { display: flex; }
+  body.popup.waiting .foot:has(#add-source) { display: flex; }
+  body.popup .foot .add { gap: .5rem; }
+  body.popup .foot .add span { font-size: .9rem; white-space: nowrap; }
+  body.popup .foot .add button {
+    height: 44px; min-width: 6rem; padding: 0 1rem; font-size: .95rem; color: var(--fg);
+    background: var(--bg); border-color: var(--line);
+  }
+  body.popup .foot .add button:active { border-color: var(--accent); color: var(--accent); }
+  body.popup #copy-source { display: none; }
+  body.popup #dict { display: block; }
+  body.popup #speak:not([hidden]) { display: grid; }
+  body.popup #adds { min-height: 1.5rem; max-height: 4.5rem; font-size: .95rem; }
+  body.popup #adds:empty { display: block; }
+  /* "Already in your collection" fills the sheet instead of a dialog on it (as in dict.html). */
+  body.popup .confirm-word-overlay { padding: 0 !important; background: var(--card) !important; }
+  body.popup .confirm-word-overlay > div {
+    width: 100%; height: 100%; max-width: none !important; max-height: none !important;
+    border-radius: 0 !important; box-shadow: none !important;
+  }
 </style>
 <link rel="stylesheet" href="/static/motion.css">
 </head>
@@ -89,7 +136,7 @@
 </div>
 <div class="pane">
   <div class="box" id="target" aria-label="Übersetzung"></div>
-  <div class="foot"><div class="add" id="add-target" hidden></div><button type="button" id="copy-target" class="copy">Kopieren</button></div>
+  <div class="foot"><div class="add" id="add-target" hidden></div><button type="button" id="dict">Wörterbuch</button><button type="button" id="copy-target" class="copy">Kopieren</button></div>
 </div>
 <div id="adds"></div>
 <div id="status"></div>
@@ -111,6 +158,9 @@
   const errEl = document.getElementById('err');
   const bubbleEl = document.getElementById('bubble');
 
+  // Compact mode for the Android sheet: /translate?popup=1#q=<text>. The text is
+  // in the fragment so that it never reaches the server's access log.
+  const popup = new URLSearchParams(location.search).get('popup') === '1';
   const LANGS = ['de', 'en', 'zh', 'es', 'fr', 'it', 'pt', 'nl', 'pl', 'ru', 'tr', 'ar'];
   const MAX_CHARS = 20000;
   const DAY_LABELS = { today: 'Heute', tomorrow: 'Morgen' };
@@ -119,6 +169,15 @@
     if (base(code) === 'zh') return 'Chinesisch';
     try { return displayNames.of(code) || 'Unbekannte Sprache'; }
     catch (e) { return 'Unbekannte Sprache'; }  // RangeError: not a language code
+  }
+  const dictEl = document.getElementById('dict');
+  const speakEl = document.createElement('button');
+  speakEl.type = 'button';
+  speakEl.id = 'speak';
+  speakEl.hidden = true;
+  // Tells the Android sheet how high the page is, so a single word gets a small sheet.
+  function fitSheet() {
+    if (popup) window.BiangSheet?.fit(Math.ceil(document.body.getBoundingClientRect().height));
   }
   const listed = code => (LANGS.includes(base(code)) ? base(code) : null);
 
@@ -139,6 +198,19 @@
   const bridge = () => window.webkit?.messageHandlers?.translate || null;
   const sourceText = () => sourceEl.innerText.replace(/\r\n?/g, '\n');
 
+  // The phone asks Google itself for the same reason as the Mac below. No
+  // cookies, no referrer.
+  async function googleDirect({ text, source, target }) {
+    const url = 'https://translate.googleapis.com/translate_a/single?' +
+      new URLSearchParams({ client: 'gtx', sl: source, tl: target, dt: 't', q: text });
+    if (url.length > 6000) throw new Error('too long for a URL');
+    const res = await fetch(url, {
+      credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return parseGoogle(await res.json());
+  }
+
   // Native first: the Mac reaches Google directly, which blocks the server's IP.
   async function translateOnce(text, source, target) {
     const code = c => (c === 'zh' ? 'zh-CN' : c);
@@ -151,6 +223,13 @@
         console.warn('native translation returned no text');
       } catch (e) {
         console.warn('native translation failed', e);
+      }
+    }
+    if (popup) {
+      try {
+        return await googleDirect(msg);
+      } catch (e) {
+        console.warn('direct translation failed', e.message);
       }
     }
     const res = await api('POST', '/api/translate', msg);
@@ -233,6 +312,7 @@
       if (my !== seq) return;
       targetEl.textContent = '';
       errEl.textContent = e.message || 'Übersetzung fehlgeschlagen';
+      updateLabels();
       return;
     }
     detected = found;
@@ -259,7 +339,14 @@
     timer = setTimeout(run, 800);
   });
   fromEl.addEventListener('change', () => run());
-  toEl.addEventListener('change', () => { wanted = toEl.value; run(); });
+  toEl.addEventListener('change', () => {
+    wanted = toEl.value;
+    // Remember what German text should become (the Mac has a setting for it).
+    if (popup && wanted !== defaultTarget) {
+      try { localStorage.setItem('translatePopupSecond', wanted); } catch (e) { /* storage unavailable */ }
+    }
+    run();
+  });
   swapEl.addEventListener('click', () => {
     const from = listed(fromEl.value === 'auto' ? detected : fromEl.value);
     if (!from || !translation) return;
@@ -332,11 +419,27 @@
     const from = fromEl.value === 'auto' ? detected : fromEl.value;
     for (const [id, text, boxLang] of [['add-source', sourceText(), from], ['add-target', translation, actual]]) {
       const el = document.getElementById(id);
-      const word = translation ? cleanWord(text) : '';
+      const part = popup && picked?.box === id ? picked.word : '';
+      const word = translation ? part || cleanWord(text) : '';
       const lang = word && wordLang(word, boxLang);
       el.hidden = !(lang && learnLangs.includes(lang));
-      el.replaceChildren(...(el.hidden ? [] : [note('Hinzufügen:'), ...dayButtons(word, lang)]));
+      el.replaceChildren(...(el.hidden ? [] : [note(!popup ? 'Hinzufügen:' : part || 'Hinzufügen'), ...dayButtons(word, lang)]));
     }
+    speakEl.hidden = !(popup && translation && learnLangs.includes(wordLang(sourceText(), from))
+      && sourceText().trim().length <= 200);
+    document.body.classList.toggle('waiting', popup && !translation && !errEl.textContent && !!sourceText().trim());
+    dictEl.disabled = !sourceText().trim();
+    fitSheet();
+  }
+
+  // The sheet marks a part of the text by the buttons of its box instead of a
+  // bubble, which would collide with Android's own selection menu.
+  let picked = null;  // {box: 'add-source' | 'add-target', word}
+  function pickPart(box, word) {
+    const next = box && word ? { box: box === sourceEl ? 'add-source' : 'add-target', word } : null;
+    if (next?.box === picked?.box && next?.word === picked?.word) return;
+    picked = next;
+    updateAddButtons();
   }
 
   let bubbleTimer = null;
@@ -377,13 +480,14 @@
 
   function showBubble() {
     const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.rangeCount) return hideBubble();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) { pickPart(null); return hideBubble(); }
     const range = sel.getRangeAt(0);
     // endOffset 0: a triple click ends at the start of the following element.
     const box = [sourceEl, targetEl].find(b => b.contains(range.startContainer)
       && (b.contains(range.endContainer) || range.endOffset === 0));
     if (!box || (box === targetEl && !translation)) return hideBubble();
     const word = cleanWord(sel.toString());
+    if (popup) return pickPart(box, word);
     if (!word) return hideBubble();
     const boxLang = box === targetEl ? actual : (fromEl.value === 'auto' ? detected : fromEl.value);
     const lang = wordLang(word, boxLang);
@@ -411,7 +515,7 @@
 
   function scheduleBubble() {
     clearTimeout(bubbleTimer);
-    bubbleTimer = setTimeout(() => { if (!mouseDown) showBubble(); }, 150);
+    bubbleTimer = setTimeout(() => { if (!mouseDown) showBubble(); }, popup ? 350 : 150);
   }
   // preventDefault keeps the selection while a bubble button is pressed.
   bubbleEl.addEventListener('mousedown', e => e.preventDefault());
@@ -426,7 +530,9 @@
   });
   document.addEventListener('keyup', e => { if (e.key !== 'Escape') scheduleBubble(); });
   document.addEventListener('selectionchange', () => {
-    if (window.getSelection()?.isCollapsed) hideBubble();
+    // In the sheet a tap on a button collapses the selection first; its word must
+    // still be there when the click arrives.
+    if (window.getSelection()?.isCollapsed && !popup) hideBubble();
     else scheduleBubble();
   });
   document.addEventListener('scroll', hideBubble, true);
@@ -443,7 +549,46 @@
     else bridge()?.postMessage({ type: 'close' }).catch(err => console.warn('close failed', err));
   }, true);
 
-  sourceEl.focus();
+  if (popup) startPopup();
+  else sourceEl.focus();
+
+  function startPopup() {
+    document.body.classList.add('popup');
+    for (const [select, box] of [[fromEl, sourceEl], [toEl, targetEl]]) {
+      const head = document.createElement('div');
+      head.className = 'head';
+      head.append(select);
+      box.before(head);
+    }
+    fromEl.after(dictEl, speakEl);
+    toEl.after(document.getElementById('copy-target'));
+    speakEl.setAttribute('aria-label', 'Vorlesen');
+    speakEl.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M11 5 6.5 9H3v6h3.5L11 19zM15 9a4 4 0 0 1 0 6M17.7 6.3a8 8 0 0 1 0 11.4"/></svg>';
+    const audio = new Audio();
+    speakEl.addEventListener('click', () => {
+      const text = sourceText().trim();
+      const lang = wordLang(text, fromEl.value === 'auto' ? detected : fromEl.value);
+      errEl.textContent = '';
+      audio.src = `/api/tts-file?text=${encodeURIComponent(text)}&lang=${lang}`;
+      audio.play().catch(e => {
+        if (e.name !== 'AbortError') errEl.textContent = 'Vorlesen fehlgeschlagen';
+      });
+    });
+    dictEl.addEventListener('click', () => {
+      const lang = wordLang(sourceText(), fromEl.value === 'auto' ? detected : fromEl.value);
+      const target = learnLangs.includes(lang) ? lang : learnLangs.includes(actual) ? actual : '';
+      location.href = `/dict?popup=1&view=dict${target ? '&lang=' + target : ''}` +
+        `#q=${encodeURIComponent(sourceText().trim())}`;
+    });
+    new ResizeObserver(fitSheet).observe(document.body);
+    let other = null;
+    try { other = localStorage.getItem('translatePopupSecond'); } catch (e) { /* storage unavailable */ }
+    window.translateStart({
+      text: new URLSearchParams(location.hash.slice(1)).get('q') || '', target: 'de', second: other,
+    });
+  }
 </script>
 </body>
 </html>

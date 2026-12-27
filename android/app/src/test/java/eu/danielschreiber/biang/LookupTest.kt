@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LookupTest {
-    private val page = "https://${AppConfig.HOST}/dict?popup=1"
+    private val page = "https://${AppConfig.HOST}/translate?popup=1"
     private val link = "https://example.com/a#:~:text=%E8%B0%83"
 
     private fun check(expected: String, raw: CharSequence?) = assertEquals("$raw", expected, lookupText(raw))
@@ -57,5 +57,13 @@ class LookupTest {
     @Test
     fun lookupStaysInApp() {
         assertEquals(LinkAction.IN_APP, classify(lookupUrl("a b&c")))
+    }
+
+    @Test
+    fun sheetFollowsThePageWithinLimits() {
+        assertEquals(600, sheetHeight(1000, null))
+        assertEquals(450, sheetHeight(1000, 450))
+        assertEquals(300, sheetHeight(1000, 10))
+        assertEquals(850, sheetHeight(1000, 5000))
     }
 }
