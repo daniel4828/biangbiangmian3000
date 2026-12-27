@@ -275,7 +275,7 @@ async function _askRestoreChat(id) {
     _askCloseHistory();
     _askClearSuggest();
     _askAutosize();
-    _askEl('ask-input').focus();
+    autoFocus(_askEl('ask-input'));
   } catch (e) {
     _askEl('ask-err').textContent = e.message || 'Error';
   }

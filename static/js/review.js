@@ -1414,7 +1414,7 @@ function showFront() {
       const inp = document.getElementById('creating-input');
       inp.value = '';
       userInput = '';
-      setTimeout(() => inp.focus(), 80);
+      setTimeout(() => autoFocus(inp), 80);
     } else {
       // Word bank mode: German/French translation as hint; word bank renders below
       document.getElementById('sentence-en-front').textContent = sentence?.sentence_de || sentence?.sentence_fr || sentence?.sentence_en || '';
@@ -4279,7 +4279,7 @@ function wordBankAddToken(num) {
   const cur = inp.value.trim();
   inp.value = cur ? cur + ' ' + num : String(num);
   updateWordBankPreview(inp.value);
-  inp.focus();
+  autoFocus(inp);
 }
 
 // #1569: a form card's headword "comprobar · Presente" shown as two fields:
@@ -4378,7 +4378,7 @@ async function renderWordBankUI() {
   const inp = document.getElementById('word-bank-input');
   inp.value = '';
   userInput = '';
-  setTimeout(() => inp.focus(), 80);
+  setTimeout(() => autoFocus(inp), 80);
 }
 
 function _renderMultiRatingIfNeeded() {
