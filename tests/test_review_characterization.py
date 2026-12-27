@@ -234,11 +234,13 @@ def _changes(state: str, rating: int, today) -> dict:
         if rating == 3:
             ivl = _days(s0)
             return dict(state="review", step_index=0, repetitions=1, interval=ivl,
+                        difficulty=fsrs.next_difficulty(W, d0, 3),
                         last_review=td, due=after(ivl))
         s = _short(s0, 4)
         ivl = _days(s)
         return dict(state="review", step_index=0, repetitions=1, interval=ivl,
-                    stability=s, last_review=td, due=after(ivl))
+                    stability=s, difficulty=fsrs.next_difficulty(W, d0, 4),
+                    last_review=td, due=after(ivl))
 
     if state == "review":  # interval 20, S=20 D=5, last review 20 days ago
         s0, d0, el = 20.0, 5.0, 20
@@ -263,10 +265,11 @@ def _changes(state: str, rating: int, today) -> dict:
         if rating == 3:
             ivl = max(1, _days(s0))
             return dict(state="review", interval=ivl, repetitions=5, last_review=td,
-                        due=after(ivl))
+                        difficulty=fsrs.next_difficulty(W, d0, 3), due=after(ivl))
         s = _short(s0, 4)
         ivl = max(1, _days(s))
         return dict(state="review", interval=ivl, repetitions=5, stability=s,
+                    difficulty=fsrs.next_difficulty(W, d0, 4),
                     last_review=td, due=after(ivl))
     raise AssertionError(state)
 

@@ -102,7 +102,8 @@ def evaluate(weights: list[float], sequences: list[list[tuple[float, int]]]) -> 
     """Replay every sequence and return (mean log loss, scored review count).
 
     Only reviews separated by at least a day are scored. Same-day repeats are
-    replayed through the short-term formula so state stays faithful, but their
+    replayed through the short-term stability formula and the difficulty
+    update, as the live scheduler does, so state stays faithful; their
     retrievability prediction is not a claim about long-term memory and
     scoring them would drown out the signal we actually care about.
     """
@@ -117,6 +118,7 @@ def evaluate(weights: list[float], sequences: list[list[tuple[float, int]]]) -> 
         for elapsed, rating in seq[1:]:
             if elapsed < 1.0:
                 stability = fsrs.next_short_term_stability(weights, stability, rating)
+                difficulty = fsrs.next_difficulty(weights, difficulty, rating)
                 continue
 
             r = fsrs.retrievability(elapsed, stability)
@@ -148,6 +150,7 @@ def calibration(weights: list[float], sequences: list[list[tuple[float, int]]]) 
         for elapsed, rating in seq[1:]:
             if elapsed < 1.0:
                 stability = fsrs.next_short_term_stability(weights, stability, rating)
+                difficulty = fsrs.next_difficulty(weights, difficulty, rating)
                 continue
             r = fsrs.retrievability(elapsed, stability)
             for i in range(len(edges) - 1):
