@@ -47,7 +47,7 @@ BBM 在 FSRS-5 之上有几条 Daniel 多年调出来的自定义规则。每条
 - **Good** → 推进一步；最后一步 → 毕业
 - **Easy** → 立即毕业
 - **1 天按钮碰撞（#1242）**：学习/重学时若 Hard 与原本的 Good 都显示 1 天，且 Easy 至少 3 天，Good 提前毕业，落在 Hard（1 天）到 Easy 毕业天数之间的百分比位置：每个预设可配 `learning_good_compromise_pct`（默认 35%，#1376，偏向 Hard），`good = round(1 + (easy-1)·pct/100)`，夹在 2 天与 easy-1 天之间；预设开关 `learning_good_compromise` 关闭则完全不碰（Good 照旧）。例如 `1d / 1d / 13d` 变为 `1d / 5d / 13d`；实际随机浮动后的 Good 仍至少 2 天，且短于 Easy 的基础天数。其他步骤照旧。
-- **短期记忆（#470）**：FSRS 开启时，步骤阶段每次作答都更新 S/D——新卡第一次作答即播种，之后 Again ×0.50 / Hard ×0.84 / 推进步骤的 Good ×1.41（短期公式 w17/w18）；毕业间隔与按钮预览因此随作答历史自适应（先 Again 再 Good ≈ 1 天，纯 Good 仍 ≈ 3 天）
+- **短期记忆（#470）**：FSRS 开启时，步骤阶段每次作答都更新 S/D——新卡第一次作答即播种，之后 Again ×0.50 / Hard ×0.84 / 推进步骤的 Good ×1.41（短期公式 w17/w18）；毕业间隔与按钮预览因此随作答历史自适应（先 Again 再 Good ≈ 1 天，纯 Good 仍 ≈ 3 天）。#1975 起毕业那次作答也更新 Difficulty（之前只升不降），Stability/毕业间隔不变；训练脚本同日作答也更新 Difficulty。
 
 ### 毕业间隔
 FSRS 用毕业评分播种初始 stability/difficulty：默认权重下 **Good ≈ 3 天，Easy ≈ 16 天**（`fsrs.init_stability`）。FSRS 关闭时用预设的 `graduating_interval`（1）/ `easy_interval`（4）。

@@ -516,6 +516,9 @@ def _handle_learning(card: dict, preset: dict, rating: int) -> dict:
                 if grad_rating == 4:
                     s = fsrs.next_short_term_stability(w, s, 4)
                     c["stability"] = s
+                # The graduating answer counts for difficulty too (#1975).
+                if c.get("difficulty") is not None:
+                    c["difficulty"] = fsrs.next_difficulty(w, c["difficulty"], grad_rating)
             else:
                 s = fsrs.init_stability(w, grad_rating)
                 c["stability"] = s
@@ -629,8 +632,10 @@ def _handle_review_sm2(card: dict, preset: dict, rating: int) -> dict:
 def _handle_relearn(card: dict, preset: dict, rating: int) -> dict:
     """Advance through relearning steps. Completion → back to review.
 
-    Stability/difficulty were set when the card lapsed; the relearn steps are
-    sub-day spacing only. On graduation the stored stability sets the interval."""
+    Stability/difficulty were set when the card lapsed; step answers adjust
+    them through the short-term update. On graduation the stored stability sets
+    the interval (Easy also raises stability) and the graduating rating updates
+    difficulty."""
     steps = _parse_steps(preset["relearning_steps"])
     c = dict(card)
     # Clamp a stale step_index (relearn steps may have been shortened).
@@ -667,9 +672,12 @@ def _handle_relearn(card: dict, preset: dict, rating: int) -> dict:
         c["step_index"] = 0
         c["repetitions"] += 1
         c["last_review"] = database.anki_today().isoformat()
-        if _fsrs_enabled(preset) and card.get("stability") and grad_rating == 4:
+        if _fsrs_enabled(preset) and card.get("stability"):
             w, _, _ = _fsrs_cfg(preset)
-            c["stability"] = fsrs.next_short_term_stability(w, card["stability"], 4)
+            if grad_rating == 4:
+                c["stability"] = fsrs.next_short_term_stability(w, card["stability"], 4)
+            if c.get("difficulty") is not None:
+                c["difficulty"] = fsrs.next_difficulty(w, c["difficulty"], grad_rating)
 
     if rating == 4:  # Easy — skip steps, graduate with bonus
         _graduate(4)

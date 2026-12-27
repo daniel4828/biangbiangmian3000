@@ -102,6 +102,24 @@ def test_evaluate_scores_only_cross_day_reviews():
     assert n == 1
 
 
+def test_evaluate_applies_difficulty_update_on_same_day_reviews():
+    """Mirrors the live scheduler: a same-day answer moves difficulty too."""
+    w = fsrs.DEFAULT_WEIGHTS
+    seq = [[(0.0, 3), (0.1, 1), (3.0, 3), (7.0, 3)]]
+
+    s = fsrs.init_stability(w, 3)
+    d = fsrs.init_difficulty(w, 3)
+    s = fsrs.next_short_term_stability(w, s, 1)
+    d = fsrs.next_difficulty(w, d, 1)
+    first = -math.log(fsrs.retrievability(3.0, s))
+    s, d = fsrs.review_state(w, d, s, 3.0, 3)
+    second = -math.log(fsrs.retrievability(7.0, s))
+
+    loss, n = opt.evaluate(w, seq)
+    assert n == 2
+    assert loss == pytest.approx((first + second) / 2)
+
+
 def test_evaluate_penalises_confidently_wrong_predictions():
     """A lapse one day after a high-stability review must cost more than a
     lapse long after it, where the model already expected forgetting."""

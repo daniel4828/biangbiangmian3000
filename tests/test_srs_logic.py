@@ -368,6 +368,34 @@ class TestLearningShortTermMemory:
         card = {**card, **FSRS_PRESET}
         assert srs.preview_intervals(card)[3] == "1d"
 
+    @pytest.mark.parametrize("state,handler", [("learning", srs._handle_learning),
+                                               ("relearn", srs._handle_relearn)])
+    def test_easy_graduation_lowers_difficulty(self, state, handler):
+        card = {**make_card(state=state, step_index=0), **FSRS_PRESET,
+                "stability": 3.0, "difficulty": 8.0}
+        result = handler(card, FSRS_PRESET, rating=4)
+        assert result["state"] == "review"
+        assert result["difficulty"] == pytest.approx(fsrs.next_difficulty(W, 8.0, 4))
+        assert result["difficulty"] < 8.0
+
+    @pytest.mark.parametrize("state,handler", [("learning", srs._handle_learning),
+                                               ("relearn", srs._handle_relearn)])
+    def test_good_graduation_updates_difficulty_not_stability(self, state, handler):
+        # Step index past the end is clamped to the last step, so Good graduates.
+        card = {**make_card(state=state, step_index=9), **FSRS_PRESET,
+                "stability": 3.0, "difficulty": 8.0}
+        result = handler(card, FSRS_PRESET, rating=3)
+        assert result["state"] == "review"
+        assert result["difficulty"] == pytest.approx(fsrs.next_difficulty(W, 8.0, 3))
+        assert result["stability"] == 3.0
+
+    def test_first_answer_easy_seeds_difficulty(self):
+        card = make_card(state="new", step_index=0)
+        card["stability"] = None
+        card["difficulty"] = None
+        result = srs._handle_learning(card, FSRS_PRESET, rating=4)
+        assert result["difficulty"] == pytest.approx(fsrs.init_difficulty(W, 4))
+
 
 # ---------------------------------------------------------------------------
 # _kouyu_hsk_to_int — importer helper
