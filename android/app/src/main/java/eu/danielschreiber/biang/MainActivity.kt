@@ -8,9 +8,12 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.LayerDrawable
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
@@ -62,9 +65,21 @@ class MainActivity : Activity() {
     private var webViewGone = false
 
     // Behind the system bars: page colour, and at the bottom the colour of the page's lower edge.
-    private val pageColor = ColorDrawable()
-    private val bottomColor = ColorDrawable()
-    private val bars = LayerDrawable(arrayOf(pageColor, bottomColor)).apply { setLayerGravity(1, Gravity.BOTTOM) }
+    private val pageColor = Paint()
+    private val bottomColor = Paint()
+    private val bars = object : Drawable() {
+        override fun draw(canvas: Canvas) {
+            canvas.drawRect(bounds, pageColor)
+            val edge = (bounds.bottom - root.paddingBottom).toFloat()
+            canvas.drawRect(0f, edge, bounds.right.toFloat(), bounds.bottom.toFloat(), bottomColor)
+        }
+
+        override fun setAlpha(alpha: Int) = Unit
+        override fun setColorFilter(filter: ColorFilter?) = Unit
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = PixelFormat.OPAQUE
+    }
     private var popup: WebView? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -96,7 +111,6 @@ class MainActivity : Activity() {
                         WindowInsets.Type.ime(),
                 )
                 view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
-                bars.setLayerHeight(1, edges.bottom)
                 WindowInsets.CONSUMED
             } else {
                 @Suppress("DEPRECATION")
@@ -104,8 +118,6 @@ class MainActivity : Activity() {
                     insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
                     insets.systemWindowInsetRight, insets.systemWindowInsetBottom,
                 )
-                @Suppress("DEPRECATION")
-                bars.setLayerHeight(1, insets.systemWindowInsetBottom)
                 @Suppress("DEPRECATION")
                 insets.consumeSystemWindowInsets()
             }
@@ -384,6 +396,7 @@ class MainActivity : Activity() {
     private fun applyBarColors(top: Int, bottom: Int) {
         pageColor.color = top
         bottomColor.color = bottom
+        bars.invalidateSelf()
         val lightTop = Color.luminance(top) > 0.5f
         val lightBottom = Color.luminance(bottom) > 0.5f
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
