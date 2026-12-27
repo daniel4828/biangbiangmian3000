@@ -129,6 +129,27 @@ def test_real_lexicon_has_haber_supplement():
     assert verb_slots.irregular_card_plan("haber", "es")
 
 
+# --- person codes of the forms (#1976) ----------------------------------------
+
+def test_form_persons():
+    # own copy: an imperative tag in the shared LEXICON would change other tests
+    data = json.loads(json.dumps(LEXICON))
+    data["verbs"]["habla"].append(["hablar", "imp_aff", "2s"])
+    lexicon.inject("es", data)
+    persons = verb_slots.form_persons("hablar", "es")
+    assert persons["hablo"] == ["1s"]
+    assert persons["habla"] == ["3s", "i2s"]
+    assert persons["habló"] == ["3s"]
+    assert "hablado" not in persons  # participle has no person
+    assert verb_slots.form_persons("casa", "es") == {}
+    assert verb_slots.form_persons("说", "zh") == {}
+
+
+def test_form_persons_form_card_keeps_its_tense():
+    persons = verb_slots.form_persons("hablar · Indefinido", "es")
+    assert persons == {"habló": ["3s"]}
+
+
 def _full_usage(n=1, **overrides):
     usage = {}
     for t in ("ind_pres", "ind_pret", "ind_impf", "perf"):

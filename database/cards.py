@@ -618,7 +618,9 @@ def get_card(card_id: int) -> dict | None:
 
 def _attach_word_forms(card: dict) -> None:
     """Attach card["word_forms"] — every conjugated/inflected surface form of
-    this card's word (issue #903), for the review UI's cloze-blank matcher.
+    this card's word (issue #903), for the review UI's cloze-blank matcher —
+    and card["form_persons"] (form -> person codes, #1976) for the person shown
+    in front of the German hint.
 
     Chinese words never change form, and the frontend's existing plain
     indexOf() matching is already exact for them, so this deliberately skips
@@ -627,6 +629,8 @@ def _attach_word_forms(card: dict) -> None:
     if card.get("word_lang", "zh") == "zh":
         return
     card["word_forms"] = surface_forms(card.get("word_id"), card.get("word_zh") or "", card["word_lang"])
+    import verb_slots  # lazy: verb_slots imports database
+    card["form_persons"] = verb_slots.form_persons(card.get("word_zh") or "", card["word_lang"])
 
 
 

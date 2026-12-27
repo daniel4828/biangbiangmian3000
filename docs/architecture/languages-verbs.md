@@ -75,6 +75,7 @@ Browse 的中文 ★ List 新增 `Frequency: most common first`，整词排名�
 - **只在 story/qa/expository 三个模式生效**（`ai.generate_story` 的非中文分支）；知识模式和 Again 单句重生成不变，因此那些句子没有标签
 - 复习句高亮（#1643）：非中文卡复用填空的词形匹配，按词边界忽略大小写，保留原句文字并高亮完整词形（如 `Cualquiera`、`aportara`）。
 - 前端：`static/app.js` 的 `_renderGrammarHint()` 填正面 `#grammar-hint` 和背面 `#grammar-hint-back`（只用 `textContent`），每张卡都重置；测试见 `tests/test_verb_slots.py`
+- **填空里的德语人称（#1976）**：Creating 卡目标词空格里的德语释义前加人称，如 `(du) sprechen`、`(er/sie/es) gehen`（中文卡、名词、不定式/分词/副动词不加）。后端 `verb_slots.form_persons()` 给出“变位形→人称代码”（命令式带 `i` 前缀，随卡片 `form_persons` 下发），前端 `verbPersonHint()` 按句子的槽位、主语代词和德语译文决定标签；测试见 `tests/verb_person_hint.test.cjs`
 
 ## 西班牙语不规则动词形态卡（#1296）
 
