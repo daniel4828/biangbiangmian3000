@@ -4326,6 +4326,120 @@ function formCardHint(c) {
   return String(c.definition_de || '').trim() || lemma;
 }
 
+// #1976: the German person ("du", "er/sie/es") of a Spanish/French verb in the
+// cloze sentence, shown in front of the German hint in the blank. Returns ''
+// for anything that is no conjugated verb. Pure function (no DOM/global access).
+function verbPersonHint(card, sentence, lang) {
+  if (lang === 'zh' || !card?.form_persons || !Object.keys(card.form_persons).length) return '';
+  const zh = sentence?.sentence_zh;
+  if (!zh) return '';
+
+  // subject pronoun -> [person code, German label]
+  const pronouns = lang === 'es' ? {
+    'yo': ['1s', 'ich'], 'tú': ['2s', 'du'], 'él': ['3s', 'er'], 'ella': ['3s', 'sie'],
+    'usted': ['3s', 'Sie'], 'nosotros': ['1p', 'wir'], 'nosotras': ['1p', 'wir'],
+    'vosotros': ['2p', 'ihr'], 'vosotras': ['2p', 'ihr'], 'ellos': ['3p', 'sie'],
+    'ellas': ['3p', 'sie'], 'ustedes': ['3p', 'Sie'],
+  } : {
+    'je': ['1s', 'ich'], "j'": ['1s', 'ich'], 'tu': ['2s', 'du'], 'il': ['3s', 'er'],
+    'elle': ['3s', 'sie'], 'on': ['3s', 'man'], 'nous': ['1p', 'wir'],
+    'ils': ['3p', 'sie'], 'elles': ['3p', 'sie'],
+  };
+  // clitics and negation that may stand between the subject and the verb
+  const clitics = new Set((lang === 'es'
+    ? 'no me te se le les la lo las los nos os'
+    : "ne n' me m' te t' se s' le la l' les lui leur y en nous vous").split(' '));
+
+  // Where the verb form stands: the longest known form overlapping the target.
+  const target = resolveTargetSurfaces(zh, card.word_zh, card.word_forms || [], lang)[0];
+  let verbStart = null, verbEnd = null, matched = [];
+  for (const key of Object.keys(card.form_persons).sort((a, b) => b.length - a.length)) {
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’]/g, "['’]")
+      // compound tenses may be split: "n'ai pas parlé", "ha ya hablado"
+      .replace(/ /g, '\\s+(?:[\\p{L}\\p{M}]+\\s+){0,2}');
+    // French participles agree: "sont souvenus" also finds "sont souvenues"
+    const agree = lang === 'fr' && key.includes(' ') ? 'e?s?' : '';
+    const re = new RegExp(`(?<![\\p{L}\\p{M}])${escaped.replace(agree ? /s$/ : /$^/, 's?')}${agree}(?![\\p{L}\\p{M}])`, 'giu');
+    const hit = [...zh.matchAll(re)]
+      .find(m => !target || (m.index < target[1] && m.index + m[0].length > target[0]));
+    if (!hit) continue;
+    verbStart = hit.index;
+    verbEnd = hit.index + hit[0].length;
+    matched = card.form_persons[key];
+    break;
+  }
+
+  // Person codes: the sentence's own slot when it has a single target word,
+  // otherwise whatever the matched form can be.
+  let codes;
+  if (sentence.verb_slot && (sentence.word_ids || []).length <= 1) {
+    const [tense, person] = sentence.verb_slot.split(':');
+    if (!person) return '';
+    codes = [tense.startsWith('imp') ? 'i' + person : person];
+    if (verbStart == null && target) [verbStart, verbEnd] = target;
+  } else {
+    codes = matched;
+    const imp = codes.filter(c => c.startsWith('i'));
+    const plain = codes.filter(c => !c.startsWith('i'));
+    if (imp.length && plain.length) {
+      const before = zh.slice(0, verbStart);
+      codes = zh.includes('!') && (!before || /[¡¿,.!?:;«"“-]\s*$/.test(before)) ? imp : plain;
+    }
+  }
+  if (!codes.length) return '';
+
+  const de = sentence.sentence_de || '';
+  // German polite address: a capitalised Sie/Ihnen that does not open a sentence
+  const formal = /[^.!?…:"„“»«\s]\s+(Sie|Ihnen)\b/.test(de);
+  const youPlural = () => {
+    if (lang === 'es') return 'ihr';
+    if (formal) return 'Sie';
+    return /\bihr\b|\beuch\b/i.test(de) ? 'ihr' : 'ihr/Sie';
+  };
+
+  if (codes[0].startsWith('i')) {
+    const imperative = { i2s: 'du', i3s: 'Sie', i1p: 'wir', i3p: 'Sie' };
+    return [...new Set(codes.map(c => c === 'i2p' ? youPlural() : imperative[c]).filter(Boolean))].join('/');
+  }
+
+  // A subject pronoun in the sentence decides.
+  const subject = word => {
+    const entry = pronouns[word.toLowerCase().replace('’', "'")];
+    return entry && codes.includes(entry[0]) ? entry[1] : '';
+  };
+  if (verbStart != null) {
+    let before = zh.slice(0, verbStart);
+    let m;
+    while ((m = /([\p{L}\p{M}]+['’]?)\s*$/u.exec(before))) {
+      const label = subject(m[1]);
+      if (label) return label;
+      if (!clitics.has(m[1].toLowerCase().replace('’', "'"))) break;
+      before = before.slice(0, m.index);
+    }
+    // inversion: "parles-tu", "parle-t-il", "¿Habla usted…?"
+    const inv = (lang === 'fr' ? /^-(?:t-)?([\p{L}\p{M}]+)/u : /^\s+([\p{L}\p{M}]+)/u).exec(zh.slice(verbEnd));
+    const inverted = inv ? subject(inv[1]) : '';
+    if (inverted) return inverted;
+  }
+
+  // No pronoun: narrow an ambiguous form down by the German sentence.
+  if (codes.length > 1 && de) {
+    const needs = { '1s': /\bich\b/i, '2s': /\bdu\b/i, '1p': /\bwir\b/i, '2p': /\bihr\b|\bSie\b/i };
+    let kept = codes.filter(c => !needs[c] || needs[c].test(de));
+    if (kept.includes('1s') && /\bich\b/i.test(de) && !/\b(er|sie|es)\b/i.test(de)) {
+      kept = kept.filter(c => c !== '3s');
+    }
+    if (kept.length) codes = kept;
+  }
+
+  const polite = lang === 'es' && formal;
+  const labelOf = {
+    '1s': 'ich', '2s': 'du', '3s': polite ? 'Sie' : 'er/sie/es',
+    '1p': 'wir', '2p': youPlural(), '3p': polite ? 'Sie' : 'sie',
+  };
+  return [...new Set(codes.map(c => labelOf[c]).filter(Boolean))].join('/');
+}
+
 async function renderWordBankUI() {
   await _buildWordBank();
   if (!wordBankOrder.length) {
@@ -4345,7 +4459,10 @@ async function renderWordBankUI() {
     // Hint shown faintly inside the target word's blank (first target only):
     // prefer the German definition, fall back to English when no German exists
     // (form cards: first German sense via formCardHint, #1444).
-    const deHint = (formCardHint(card) || card.definition_de || card.definition || '').trim();
+    let deHint = (formCardHint(card) || card.definition_de || card.definition || '').trim();
+    // #1976: conjugated verbs name the person first, "(du) sprechen"
+    const person = deHint ? verbPersonHint(card, sentence, currentCardLang()) : '';
+    if (person) deHint = `(${person}) ${deHint}`;
     let deShown = false;
     let slotIdx = 0;
     skelEl.innerHTML = wordBankOrder.map(tok => {

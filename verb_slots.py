@@ -886,3 +886,39 @@ def _slot_lemma(word_zh: str, lang: str) -> str | None:
     return None
 
 
+def form_persons(word: str, lang: str) -> dict[str, list[str]]:
+    """{lower-cased verb form: person codes} of a verb card's word (#1976), for
+    the person in front of the German hint in the cloze blank. Imperative codes
+    carry an "i" prefix ("i2s"). A form card only covers its own tense. {} for
+    non-verbs. Never raises."""
+    try:
+        lemma = _slot_lemma(word, lang)
+        g = grammar(lang)
+        if not lemma or not g:
+            return {}
+        parsed = parse_form_card(word, lang)
+        # A reflexive verb also has its own forms ("me suis souvenu": être).
+        verbs = [lemma] + ([word] if not parsed and g.is_reflexive(word) else [])
+        tenses = [parsed[1]] if parsed else list(labels.TENSE.get(lang, {}))
+        out: dict[str, list[str]] = {}
+        for tense in tenses:
+            # imp_neg is spelled like the subjunctive: "que no hable" would read
+            # as an imperative.
+            if tense in g.NO_PERSON_TENSES or tense == "imp_neg":
+                continue
+            imp = tense == "imp_aff"
+            for p in (g.IMP_PERSONS if imp else PERSONS):
+                code = "i" + p if imp else p
+                for verb in verbs:
+                    f = target_form(verb, tense, p, lang)
+                    if not f:
+                        continue
+                    codes = out.setdefault(f.lower(), [])
+                    if code not in codes:
+                        codes.append(code)
+        return out
+    except Exception as e:
+        logger.debug("form_persons(%r) failed — %s", word, e)
+        return {}
+
+
