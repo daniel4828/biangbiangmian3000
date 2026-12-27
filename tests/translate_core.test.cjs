@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { splitChunks, base, pickTarget, cleanWord, wordLang } = require('../static/translate-core.js');
+const { splitChunks, base, pickTarget, cleanWord, wordLang, parseGoogle } = require('../static/translate-core.js');
 
 const join = chunks => chunks.map(c => c.text + c.sep).join('');
 
@@ -51,4 +51,12 @@ test('wordLang', () => {
   assert.equal(wordLang('你好', 'de'), 'zh');
   assert.equal(wordLang('casa', 'es-ES'), 'es');
   assert.equal(wordLang('casa', null), null);
+});
+
+test('parseGoogle joins the segments and keeps the detected language', () => {
+  assert.deepEqual(parseGoogle([[['Hallo. ', 'Hola. '], ['Welt', 'Mundo'], [null, null, 'x']], null, 'es']),
+    { text: 'Hallo. Welt', detected: 'es' });
+  assert.equal(parseGoogle([[['Hallo', 'Hola']]]).detected, null);
+  assert.throws(() => parseGoogle({ error: 1 }));
+  assert.throws(() => parseGoogle([[]]));
 });

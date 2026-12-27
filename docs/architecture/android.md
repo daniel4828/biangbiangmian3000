@@ -14,7 +14,7 @@
 | `Reminder.kt` | 提醒判定（纯 Kotlin，有单元测试） |
 | `Notifications.kt` | 通知渠道与发送 |
 | `Links.kt` | 链接分类（纯 Kotlin，有单元测试） |
-| `LookupActivity.kt` | 选词查词的底部小窗口（加载 `/dict?popup=1`） |
+| `LookupActivity.kt` | 选词查词的底部小窗口（加载 `/translate?popup=1`） |
 | `Lookup.kt` | 选中文字的清理与查词网址（纯 Kotlin，有单元测试） |
 | `AppConfig.kt` | 服务器地址 |
 
@@ -32,7 +32,11 @@
 - 通知权限（Android 13+）只在登录后的第一个页面问一次。
 - 禁止备份（`allowBackup=false`）：登录 Cookie 不能进云备份。
 - 5xx 时显示错误面板（部署时服务器会重启）；网络恢复后自动重试。
-- **选词查词（#1955）**：在任意应用里选中文字，点选词菜单里的「Biangbiang」（`PROCESS_TEXT`），当前应用上方从底部弹出词典小窗口，可以直接加词。
+- **选词查词（#1955）**：在任意应用里选中文字，点选词菜单里的「Biangbiang」（`PROCESS_TEXT`），当前应用上方从底部弹出小窗口，可以直接加词。
+  - **小窗口是翻译页，不是词典（#1969）**：Daniel 要的是 Google 翻译那种小窗口：词和译文马上出现，词下面是「Heute / Morgen」。AI 词典从窗口里的「Wörterbuch」打开，返回键回到译文。界面在 `static/translate.html` 的 `popup=1` 模式，说明见 `dictionary.md`。
+  - 窗口高度跟着页面（`window.BiangSheet.fit(px)`，屏幕的 30 %–85 %）；登录页和词典页用 60 %。
+  - 第三个入口是 `ACTION_TRANSLATE`：系统在选词菜单里自己放的「Translate」。装了 Google 翻译时，系统可能先问用哪个应用（未在真机上验证）。
+  - **`PROCESS_TEXT` 项在别的应用的 WebView 里可能看不到**：Android 11 起，该应用要在 manifest 的 `<queries>` 里声明 `PROCESS_TEXT`。
   - 第二个入口是分享菜单（`SEND`）：有些应用用自带的选词菜单，不显示系统的 `PROCESS_TEXT` 项。Chrome 分享选中文字时附带的链接和引号会去掉。
   - 文字放在网址片段 `#q=…` 里，不放查询参数：选中的内容不进服务器访问日志。
   - `taskAffinity=""`：否则分享时会把 Biang 主窗口带到前面。

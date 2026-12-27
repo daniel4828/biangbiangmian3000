@@ -26,6 +26,8 @@ for action in PROCESS_TEXT SEND; do
   found=$(adb shell cmd package query-activities --brief -a "android.intent.action.$action" -t text/plain)
   grep "$PKG/" <<<"$found"
 done
+found=$(adb shell cmd package query-activities --brief -a android.intent.action.TRANSLATE)
+grep "$PKG/" <<<"$found"
 lookup_resumed() {
   local activities
   activities=$(adb shell dumpsys activity activities)

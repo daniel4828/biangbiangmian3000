@@ -63,6 +63,14 @@ function wordLang(word, boxLang) {
   return base(boxLang) || null;
 }
 
+// Answer of Google's translate_a/single -> {text, detected}.
+function parseGoogle(data) {
+  const parts = Array.isArray(data) && Array.isArray(data[0]) ? data[0] : [];
+  const text = parts.map(p => (Array.isArray(p) && typeof p[0] === 'string' ? p[0] : '')).join('');
+  if (!text.trim()) throw new Error('empty translation');
+  return { text, detected: typeof data[2] === 'string' ? data[2] : null };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { cutPoint, splitChunks, base, pickTarget, cleanWord, wordLang };
+  module.exports = { cutPoint, splitChunks, base, pickTarget, cleanWord, wordLang, parseGoogle };
 }

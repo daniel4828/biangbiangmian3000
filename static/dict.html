@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <script src="/static/nozoom.js"></script>
+<script>
+  // Android apps up to 1.16 open this page for selected text. They get the
+  // translate sheet too; its Wörterbuch button comes back with view=dict.
+  if (/[?&]popup=1/.test(location.search) && !/[?&]view=dict/.test(location.search)
+      && location.hash.startsWith('#q=')) location.replace('/translate?popup=1' + location.hash);
+</script>
 <title>Dictionary</title>
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/logo.svg">
@@ -454,7 +460,7 @@
   // No keyboard over the answer when the popup opens with a word.
   if (!popup || !preset) queryEl.focus();
   if (preset) {
-    history.replaceState(null, '', location.pathname + (popup ? '?popup=1' : ''));
+    history.replaceState(null, '', location.pathname + (popup ? '?popup=1&view=dict' : ''));
     queryEl.value = preset;
     lookup(preset);
   }
