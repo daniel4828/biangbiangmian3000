@@ -70,6 +70,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let script = UserDefaults.standard.string(forKey: "startScript"), !script.isEmpty {
             mainWindow.run("void (\(script))")
         }
+        // Für CI: -translateText "Hola"; erst wenn das Hauptfenster den Fokus schon hatte.
+        if let text = UserDefaults.standard.string(forKey: "translateText"), !text.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { translator.start(text: text, copy: false) }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

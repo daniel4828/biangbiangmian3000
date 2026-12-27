@@ -7,12 +7,16 @@ on:
     paths:
       - "mac/**"
       - "static/icons/app-icon.svg"
+      - "static/translate.html"
+      - "static/translate-core.js"
       - ".github/workflows/mac.yml"
   push:
     branches: [main]
     paths:
       - "mac/**"
       - "static/icons/app-icon.svg"
+      - "static/translate.html"
+      - "static/translate-core.js"
       - ".github/workflows/mac.yml"
 
 permissions:
@@ -91,6 +95,11 @@ jobs:
           stop
           kill "$server"; wait "$server" 2>/dev/null || true
           start; shot offline
+          stop
+          # 没有服务器时翻译窗口也必须马上打开（页面在应用里）
+          start -translateText "Mañana quiero aprender más español."; shot translate
+          stop
+          start
           serve; sleep 14; shot online
           stop
           kill "$server"

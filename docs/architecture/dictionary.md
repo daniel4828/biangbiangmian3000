@@ -77,3 +77,4 @@ Daniel 长期把 DeepSeek 聊天当中文词典用，再手工把结果复制进
 - 测试：`tests/test_translate.py`、`tests/translate_core.test.cjs`
 - 翻译窗口失去焦点就隐藏，同词典窗口（#1936）；菜单「Übersetzer öffnen」在 WebView 释放前（5 分钟）重新显示上次的内容
 - 划词图标（#1952）：Chromium / Electron 应用常把选区报告成空字符串，所以「空」不等于没选中：鼠标指针像在文字上就显示图标，点击时才用 ⌘C 读。诊断：`log show --predicate 'category == "selection"'`（不含文字内容）
+- 翻译页在 Mac 应用包里（#1965）：`bundle.sh` 复制 `static/translate.html` 和它引用的 js/css，`TranslatePage` 把它们嵌进页面，以 `<服务器>/translate` 为地址加载，所以窗口不等网络。🔴 改了这些文件，要在 Mac 上重新运行 `mac/install.sh` 才生效。直接请求 Google 时不用系统代理（WPAD 不回答时会卡住所有请求）
