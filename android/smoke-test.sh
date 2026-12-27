@@ -47,7 +47,9 @@ if lookup_resumed; then
 fi
 adb logcat -d > logcat.txt
 grep -E " Biang +:|chromium.*CONSOLE" logcat.txt | tail -20 || true
-if grep -A25 "FATAL EXCEPTION" logcat.txt; then exit 1; fi
+# Only crashes of this app count: `uiautomator dump` above sometimes crashes in its own process.
+grep -A25 "FATAL EXCEPTION" logcat.txt || true
+if grep -E "AndroidRuntime: Process: ${PKG//./\\.}[,:]" logcat.txt; then exit 1; fi
 adb shell pidof "$PKG"
 # Artifacts cannot be opened from cloud sessions, so a small picture goes into the log.
 echo "== start.png and lookup.png"
