@@ -15,6 +15,9 @@ enum GoogleTranslate {
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
         config.timeoutIntervalForResource = 8
+        // Ohne System-Proxy: Antwortet die automatische Proxy-Suche (WPAD) im WLAN nicht, hinge sonst jede
+        // Anfrage daran (#1965). Braucht ein Netz den Proxy, geht die Seite über den Server.
+        config.connectionProxyDictionary = [:]
         return URLSession(configuration: config)
     }()
 

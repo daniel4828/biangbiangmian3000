@@ -1,5 +1,6 @@
-// Übersetzungsfenster mit WKWebView, das <Server>/translate lädt (#1933). Die Seite übersetzt über den
-// Message-Handler "translate" direkt vom Mac aus.
+// Übersetzungsfenster mit WKWebView (#1933). Die Seite static/translate.html liegt im App-Bündel und läuft
+// unter der Adresse <Server>/translate, damit das Fenster nicht aufs Netz wartet (#1965). Sie übersetzt
+// über den Message-Handler "translate" direkt vom Mac aus.
 import AppKit
 import WebKit
 
@@ -19,6 +20,26 @@ enum TranslateSettings {
     static var selectionIcon: Bool { UserDefaults.standard.object(forKey: iconKey) as? Bool ?? true }
 }
 
+/// Die Seite aus dem App-Bündel (bundle.sh kopiert sie aus static/), Skripte und Stile eingebettet.
+enum TranslatePage {
+    /// nil ohne Bündel (z. B. .build/biangbiang-quick direkt gestartet): dann vom Server laden.
+    static let html: String? = {
+        guard let folder = Bundle.main.resourceURL?.appendingPathComponent("web"),
+              var page = try? String(contentsOf: folder.appendingPathComponent("translate.html"), encoding: .utf8)
+        else { return nil }
+        let pattern = #"<(script src|link rel="stylesheet" href)="/static/[^"]+">(</script>)?"#
+        while let range = page.range(of: pattern, options: .regularExpression) {
+            let tag = page[range]
+            guard let path = tag.split(separator: "\"").first(where: { $0.hasPrefix("/static/") }),
+                  let content = try? String(contentsOf: folder.appendingPathComponent(String(path.dropFirst(8))),
+                                            encoding: .utf8) else { return nil }
+            let name = tag.hasPrefix("<script") ? "script" : "style"
+            page.replaceSubrange(range, with: "<\(name)>\n\(content)\n</\(name)>")
+        }
+        return page
+    }()
+}
+
 @MainActor
 final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessageHandlerWithReply,
     WKNavigationDelegate, WKUIDelegate {
@@ -32,6 +53,8 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
     private var loadFailed = false
     /// Argumente für translateStart, solange die Seite noch nicht bereit ist.
     private var pending: [String: Any]?
+    /// Zuletzt geschickte Argumente: nach einer Anmeldung noch einmal schicken.
+    private var sent: [String: Any]?
     private var release: Task<Void, Never>?
     /// Eigenes setFrame zählt nicht als Verschieben durch den Nutzer.
     private var placing = false
@@ -175,12 +198,17 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
             view.loadHTMLString("<body style='font:14px -apple-system;padding:20px'>Ungültige Server-Adresse.</body>", baseURL: nil)
             return
         }
-        view.load(URLRequest(url: url))
+        if let html = TranslatePage.html {
+            view.loadHTMLString(html, baseURL: url)
+        } else {
+            view.load(URLRequest(url: url))
+        }
     }
 
     private func send() {
         guard let webView, let arguments = pending else { return }
         pending = nil
+        sent = arguments
         webView.callAsyncJavaScript("window.translateStart(p); return true", arguments: ["p": arguments],
                                     in: nil, in: .page, completionHandler: { [weak self] result in
             if case .failure(let error) = result { self?.showError(error.localizedDescription) }
@@ -208,6 +236,8 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
         case "/translate":
             ready = true
             send()
+        case "/login":
+            if pending == nil { pending = sent }
         case "/":
             // Nach der Anmeldung leitet der Server auf die ganze App weiter.
             load()

@@ -12,6 +12,12 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp .build/biangbiang-quick "$app/Contents/MacOS/biangbiang-quick"
 cp Support/Info.plist "$app/Contents/Info.plist"
+# Übersetzungsfenster: Seite samt eingebundener Dateien (TranslatePage in TranslatePanel.swift)
+mkdir "$app/Contents/Resources/web"
+cp ../static/translate.html "$app/Contents/Resources/web/"
+grep -oE '"/static/[^"]+\.(js|css)"' ../static/translate.html | tr -d '"' | while read -r file; do
+  cp "..$file" "$app/Contents/Resources/web/"
+done
 iconset="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$iconset"
 swift Support/make_icon.swift "$iconset/icon_512x512@2x.png" ../static/icons/app-icon.svg >/dev/null

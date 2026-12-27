@@ -119,3 +119,18 @@ def test_translate_page():
     r = client.get("/translate")
     assert r.status_code == 200
     assert "/static/translate-core.js" in r.text
+
+
+def test_page_can_be_embedded_in_the_mac_app():
+    """mac/bundle.sh copies the page's files flat and TranslatePage inlines them."""
+    import pathlib
+    import re
+    page = pathlib.Path("static/translate.html").read_text(encoding="utf-8")
+    files = re.findall(r'"/static/([^"]+\.(?:js|css))"', page)
+    embedded = re.findall(r'<(?:script src|link rel="stylesheet" href)="/static/([^"]+)">', page)
+    assert files and sorted(files) == sorted(embedded)
+    for name in files:
+        assert "/" not in name
+        text = pathlib.Path("static", name).read_text(encoding="utf-8")
+        assert "</script" not in text and "</style" not in text
+        assert "/static/" not in name and not re.search(r'<(?:script src|link rel="stylesheet" href)="/static/', text)
