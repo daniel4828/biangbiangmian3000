@@ -90,7 +90,6 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           BIANG_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           BIANG_KEY_ALIAS: biang
-          VERSION: ${{ github.run_number }}
         run: |
           set -euo pipefail
           draft=--draft
@@ -99,6 +98,10 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > "$BIANG_KEYSTORE"
             draft=
           fi
+          # Next free number. Releases also come from the Mac and the VPS, so the run number is not enough.
+          VERSION=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | sed -n 's/^android-v\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)
+          : "${VERSION:?}"
+          VERSION=$((VERSION + 1))
           (cd android && bash ./gradlew assembleRelease -PversionCode="$VERSION")
           out=android/app/build/outputs/apk/release
           if [ -z "$draft" ]; then
