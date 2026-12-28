@@ -218,6 +218,13 @@
     history.replaceState(null, '', location.pathname);
     submit();
   }
+
+  // Auto reload after a deploy (auto-update.js, #1984).
+  window.autoUpdatePage = {
+    ready: longAway => !input.value && !items.some(i => i.state === 'running')
+                       && (!items.length || longAway),
+  };
 </script>
+<script src="/static/auto-update.js"></script>
 </body>
 </html>

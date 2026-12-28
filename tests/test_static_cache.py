@@ -40,6 +40,27 @@ def test_index_conditional_get_returns_304():
     assert second.status_code == 304
 
 
+def test_index_has_stable_app_version_meta():
+    pattern = r'<meta name="app-version" content="([0-9a-f]{16})"></head>'
+    first = re.search(pattern, client.get("/").text)
+    second = re.search(pattern, client.get("/").text)
+    assert first and second
+    assert first.group(1) == second.group(1)
+
+
+def test_app_ready_header_on_200_and_304():
+    first = client.get("/")
+    assert first.headers["x-app-ready"] == "1"
+    second = client.get("/", headers={"If-None-Match": first.headers["etag"]})
+    assert second.status_code == 304
+    assert second.headers["x-app-ready"] == "1"
+
+
+def test_app_not_ready_when_page_differs_from_boot(monkeypatch):
+    monkeypatch.setitem(static_assets._BOOT_ETAGS, "index.html", '"old"')
+    assert client.get("/").headers["x-app-ready"] == "0"
+
+
 def test_hashed_static_is_immutable():
     h = static_assets.asset_hash("js/home.js")
     r = client.get(f"/static/js/home.js?v={h}")

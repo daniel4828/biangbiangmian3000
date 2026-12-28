@@ -1169,6 +1169,8 @@ function showView(name) {
   }
   // Mobile shell (T60): active tab, tab bar visibility.
   if (typeof shellOnViewChange === 'function') shellOnViewChange(name);
+  // Back home is a natural break to load a pending update (auto-update.js).
+  if (name === 'decks' && typeof window !== 'undefined') window.autoUpdateNow?.();
 }
 
 // Show the loading view. Pass useProgress=true for story/audio generation to show the progress bar.
