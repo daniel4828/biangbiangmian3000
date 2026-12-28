@@ -1,23 +1,8 @@
 name: Mac
 
+# Nur von Hand: Mac-Apps werden auf Daniels Mac gebaut (2026-12-27).
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    paths:
-      - "mac/**"
-      - "static/icons/app-icon.svg"
-      - "static/translate.html"
-      - "static/translate-core.js"
-      - ".github/workflows/mac.yml"
-  push:
-    branches: [main]
-    paths:
-      - "mac/**"
-      - "static/icons/app-icon.svg"
-      - "static/translate.html"
-      - "static/translate-core.js"
-      - ".github/workflows/mac.yml"
 
 permissions:
   contents: read
@@ -77,7 +62,7 @@ jobs:
             echo "::group::SHOT $1"; base64 -b 4000 -i "$RUNNER_TEMP/$1.jpg" | sed 's/^/B64 /'; echo "::endgroup::"
           }
           start() {
-            "$app/Contents/MacOS/biangbiang-quick" -serverURL http://127.0.0.1:8810 "$@" >> app.log 2>&1 & pid=$!
+            "$app/Contents/MacOS/biangbiang-quick" -mainWindow YES -serverURL http://127.0.0.1:8810 "$@" >> app.log 2>&1 & pid=$!
             sleep 12
             kill -0 "$pid"
           }

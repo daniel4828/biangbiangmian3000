@@ -11,6 +11,16 @@ private final class ErrorBox: NSBox {
     override func hitTest(_ point: NSPoint) -> NSView? { passesClicks ? nil : super.hitTest(point) }
 }
 
+/// Eigenes Hauptfenster; aus = nur Menüleiste, die Web-App öffnet im Browser.
+enum MainWindowSettings {
+    static let key = "mainWindow"
+
+    static var enabled: Bool {
+        get { UserDefaults.standard.bool(forKey: key) }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
+}
+
 @MainActor
 final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
     private static let zoomKey = "mainZoom"
@@ -69,6 +79,10 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     // MARK: Anzeigen und Laden
 
     func show() {
+        guard MainWindowSettings.enabled else {
+            NSWorkspace.shared.open(base)
+            return
+        }
         if webView == nil {
             makeWebView()
             loadRoot()
@@ -79,6 +93,8 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         if let webView, !errorShown { window.makeFirstResponder(webView) }
         onVisibilityChange?(true)
     }
+
+    func close() { window.close() }
 
     func reload() {
         guard let webView else { return }
@@ -98,7 +114,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     /// Führt JavaScript in der Web-App aus, notfalls nach dem Laden der Startseite.
     func run(_ script: String) {
         show()
-        guard let webView else { return }
+        guard MainWindowSettings.enabled, let webView else { return }
         let path = webView.url?.path
         let atRoot = path == "/" || path == ""
         if atRoot && !webView.isLoading && !errorShown {

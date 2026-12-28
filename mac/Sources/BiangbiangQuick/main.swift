@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let accessItem = NSMenuItem(title: "Für markierten Text: Bedienungshilfen erlauben…",
                                         action: #selector(allowAccess), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Beim Login starten", action: #selector(toggleLogin), keyEquivalent: "")
+    private let mainWindowItem = NSMenuItem(title: "Eigenes Hauptfenster", action: #selector(toggleMainWindow), keyEquivalent: "")
     private let newChatItem = NSMenuItem(title: "Beim Öffnen neuer Chat", action: #selector(toggleNewChat), keyEquivalent: "")
     private let countItem = NSMenuItem(title: "Fällige Karten anzeigen", action: #selector(toggleCount), keyEquivalent: "")
     private let remindItem = NSMenuItem(title: "An fällige Karten erinnern", action: #selector(toggleRemind), keyEquivalent: "")
@@ -65,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         mainWindow.onLoad = { [weak self] in self?.monitor?.refresh() }
         monitor.start()
-        if !asLoginItem { mainWindow.show() }
+        if !asLoginItem && MainWindowSettings.enabled { mainWindow.show() }
         // Für Tests und CI: -startScript "openStats()"
         if let script = UserDefaults.standard.string(forKey: "startScript"), !script.isEmpty {
             mainWindow.run("void (\(script))")
@@ -237,6 +238,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         loginItem.target = self
         menu.addItem(loginItem)
+        mainWindowItem.target = self
+        menu.addItem(mainWindowItem)
         newChatItem.target = self
         menu.addItem(newChatItem)
         countItem.target = self
@@ -257,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        mainWindowItem.state = MainWindowSettings.enabled ? .on : .off
         newChatItem.state = ChatSettings.newChatOnOpen ? .on : .off
         countItem.state = DueSettings.showCount ? .on : .off
         remindItem.state = DueSettings.remind ? .on : .off
@@ -315,6 +319,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaults.set(languages[second.indexOfSelectedItem].code, forKey: TranslateSettings.secondKey)
         defaults.set(icon.state == .on, forKey: TranslateSettings.iconKey)
         watcher?.update()
+    }
+
+    @objc private func toggleMainWindow() {
+        MainWindowSettings.enabled.toggle()
+        if !MainWindowSettings.enabled { mainWindow?.close() }
     }
 
     @objc private func toggleNewChat() { ChatSettings.newChatOnOpen.toggle() }
