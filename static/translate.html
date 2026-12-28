@@ -9,10 +9,10 @@
 <!-- Mac translate window (#1933): loaded by the native app's WKWebView. Like
      /quick this page deliberately does NOT load app.js. -->
 <style>
-  :root { color-scheme: light dark; --bg:#f4f5f7; --card:#fff; --fg:#1c1e21; --muted:#6b7075;
+  :root { color-scheme: light dark; --bg:#dcf0fd; --card:#fff; --fg:#1c1e21; --muted:#6b7075;
           --line:#d7d9dd; --accent:#c7871f; --ok:#1f7a44; --err:#a3232b; --bubble:#e9ecf1; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#16181c; --card:#232629; --fg:#e6e6e6; --muted:#9aa0a6;
+    :root { --bg:#14283a; --card:#232629; --fg:#e6e6e6; --muted:#9aa0a6;
             --line:#3a3d42; --ok:#6ed49b; --err:#ff9ba1; --bubble:#2f3338; }
   }
   * { box-sizing: border-box; }
@@ -40,6 +40,12 @@
     flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: .5rem .7rem; outline: none;
     white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text;
   }
+  .pinyin {
+    flex: none; min-height: 2.1rem; max-height: 35%; overflow-y: auto; padding: 0 .7rem .4rem;
+    font-size: .88rem; color: var(--muted); overflow-wrap: anywhere; white-space: pre-wrap;
+    -webkit-user-select: text; user-select: text;
+  }
+  .pinyin[hidden] { display: none; }
   #source:empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
   .pane .foot { flex: none; display: flex; align-items: center; gap: .2rem; padding: 0 .3rem .3rem .7rem; }
   .pane .foot .add { display: flex; align-items: center; gap: .2rem; min-width: 0; }
@@ -97,6 +103,7 @@
   body.popup .head .copy { min-width: 5.5rem; margin-right: -.5rem; text-align: right; }
   body.popup .head #speak { width: 44px; margin-right: -10px; padding: 0; place-items: center; }
   body.popup .box { max-height: 30vh; min-height: 2rem; padding: 0; font-size: 1.3rem; line-height: 1.4; }
+  body.popup .pinyin { max-height: 20vh; padding: 0 0 .4rem; font-size: 1rem; }
   body.popup .foot { min-height: 60px; padding: .5rem 0; }
   body.popup .foot:has(.add[hidden]) { display: none; }
   /* Keeps the place of the buttons until the language is known. */
@@ -132,10 +139,12 @@
 <div class="pane">
   <div class="box" contenteditable="plaintext-only" id="source" data-placeholder="Text eingeben…"
        role="textbox" aria-multiline="true" aria-label="Originaltext" autocapitalize="none" spellcheck="false"></div>
+  <div class="pinyin" id="source-pinyin" lang="zh-Latn" aria-label="Pinyin" hidden></div>
   <div class="foot"><div class="add" id="add-source" hidden></div><button type="button" id="copy-source" class="copy">Kopieren</button></div>
 </div>
 <div class="pane">
   <div class="box" id="target" aria-label="Übersetzung"></div>
+  <div class="pinyin" id="target-pinyin" lang="zh-Latn" aria-label="Pinyin" hidden></div>
   <div class="foot"><div class="add" id="add-target" hidden></div><button type="button" id="dict">Wörterbuch</button><button type="button" id="copy-target" class="copy">Kopieren</button></div>
 </div>
 <div id="adds"></div>
@@ -220,7 +229,8 @@
       try {
         const res = await native.postMessage({ type: 'translate', ...msg });
         if (res && typeof res.text === 'string' && res.text.trim()) return res;
-        console.warn('native translation returned no text');
+        // The Mac knows the language but could not translate: spares the server the guess.
+        if (res?.detected && source === 'auto') msg.source = res.detected;
       } catch (e) {
         console.warn('native translation failed', e);
       }
@@ -236,6 +246,40 @@
     if (!res || typeof res.text !== 'string' || !res.text.trim()) throw new Error('Übersetzung fehlgeschlagen');
     return res;
   }
+
+  // Pinyin under Chinese text (#1991). The line is reserved at once, the text
+  // follows from the server; without an answer it goes away again.
+  function showPinyin(id, text, lang) {
+    const el = document.getElementById(id);
+    if (el.dataset.text === text) return;
+    if (!isChinese(text, lang)) {
+      delete el.dataset.text;
+      el.hidden = true;
+      el.textContent = '';
+      return fitSheet();
+    }
+    el.dataset.text = text;
+    el.hidden = false;
+    el.textContent = '';
+    fitSheet();
+    api('POST', '/api/pinyin', { text: text.slice(0, MAX_CHARS) }).then(res => {
+      if (el.dataset.text !== text) return;
+      el.textContent = res.pinyin;
+      el.scrollTop = 0;
+      fitSheet();
+    }).catch(e => {
+      console.warn('pinyin failed', e.message);
+      if (el.dataset.text === text) showPinyin(id, '', null);
+    });
+  }
+
+  // Called by the native app before a text is there (shortcut pressed).
+  let warmedAt = 0;
+  window.translateWarm = () => {
+    if (Date.now() - warmedAt < 200000) return;
+    warmedAt = Date.now();
+    api('POST', '/api/dict/warm').catch(e => console.warn('warming failed', e.message));
+  };
 
   function updateLabels() {
     autoOption.textContent = fromEl.value === 'auto' && detected
@@ -261,6 +305,8 @@
     let text = sourceText();
     errEl.textContent = '';
     statusEl.textContent = '';
+    showPinyin('source-pinyin', text.trim(), fromEl.value === 'auto' ? null : fromEl.value);
+    showPinyin('target-pinyin', '', null);
     if (!text.trim()) {
       targetEl.textContent = '';
       toEl.value = actual = wanted;
@@ -319,6 +365,7 @@
     actual = target;
     toEl.value = listed(target) || wanted;
     targetEl.textContent = translation;
+    showPinyin('target-pinyin', translation.trim(), actual);
     updateLabels();
     if (copy) {
       try {

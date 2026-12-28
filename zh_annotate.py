@@ -119,6 +119,48 @@ def _is_new_word(word: str, hsk: dict[str, int], known: set[str],
     return True
 
 
+_PINYIN_PUNCT = str.maketrans("，、。！？；：（）【】《》", ",,.!?;:()[]«»")
+_PINYIN_SUBJECTS = {"我", "你", "您", "他", "她", "它", "我们", "你们", "他们", "她们", "大家", "就", "还", "也", "都", "总"}
+_PINYIN_OPENING = set("([«“‘")
+_PINYIN_CLOSING = set(",.!?;:)]»”’…%")
+
+
+def _reading(word: str, previous: str, following: str) -> str:
+    """pinyin_of(), except for single characters whose common reading as a word
+    of their own is not pypinyin's default."""
+    if word == "得":  # 你得去 / 跑得快
+        return "děi" if previous in _PINYIN_SUBJECTS else "de"
+    if word == "地":  # 慢慢地走 / 地很湿
+        return "de" if previous and _CJK_CHAR_RE.search(previous) else "dì"
+    if word == "长":  # 他长得高 / 路很长
+        return "zhǎng" if following in ("得", "了", "着") else "cháng"
+    return pinyin_of(word)
+
+
+def pinyin_text(text: str) -> str:
+    """Pinyin of a whole text (#1991), one group per word, line by line:
+    "今天很好。" -> "jīntiān hěn hǎo." Everything else stays as it is."""
+    import jieba
+
+    jieba.suggest_freq(("今天", "天气"), True)  # one word in jieba's dictionary
+    lines = []
+    for line in text.split("\n"):
+        out = ""
+        before = False  # the previous piece asks for a space after it
+        words = list(jieba.cut(line, HMM=False))  # HMM glues words together ("我用")
+        for i, word in enumerate(words):
+            chinese = bool(_CJK_CHAR_RE.search(word))
+            piece = (_reading(word, words[i - 1] if i else "", words[i + 1] if i + 1 < len(words) else "")
+                     if chinese else word.translate(_PINYIN_PUNCT))
+            if (out and (before or chinese) and not out[-1].isspace() and out[-1] not in _PINYIN_OPENING
+                    and not piece[:1].isspace() and piece[:1] not in _PINYIN_CLOSING):
+                out += " "
+            out += piece
+            before = chinese or piece != word
+        lines.append(out.strip())
+    return "\n".join(lines)
+
+
 def pinyin_of(text: str) -> str:
     """Toned pinyin for one word, syllables joined without spaces
     ("就业" -> "jiùyè"). Returns "" if pypinyin is unavailable."""

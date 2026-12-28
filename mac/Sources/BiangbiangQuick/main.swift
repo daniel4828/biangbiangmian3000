@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var opacityLabel: NSTextField?
     private let accessItem = NSMenuItem(title: "Für markierten Text: Bedienungshilfen erlauben…",
                                         action: #selector(allowAccess), keyEquivalent: "")
+    private let languagesItem = NSMenuItem(title: "Sprachen für schnelles Übersetzen laden…",
+                                           action: #selector(loadLanguages), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Beim Login starten", action: #selector(toggleLogin), keyEquivalent: "")
     private let mainWindowItem = NSMenuItem(title: "Eigenes Hauptfenster", action: #selector(toggleMainWindow), keyEquivalent: "")
     private let newChatItem = NSMenuItem(title: "Beim Öffnen neuer Chat", action: #selector(toggleNewChat), keyEquivalent: "")
@@ -66,6 +68,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         mainWindow.onLoad = { [weak self] in self?.monitor?.refresh() }
         monitor.start()
+        languagesItem.isHidden = true
+        ScreenOCR.prewarm()
+        translator.prepare()
         if !asLoginItem && MainWindowSettings.enabled { mainWindow.show() }
         // Für Tests und CI: -startScript "openStats()"
         if let script = UserDefaults.standard.string(forKey: "startScript"), !script.isEmpty {
@@ -155,6 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         guard !readingSelection else { return }
         readingSelection = true
+        translator?.prepare()
         Task {
             defer { readingSelection = false }
             var text: String?
@@ -173,6 +179,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// translate: übersetzen (und die Übersetzung kopieren), sonst nur den erkannten Text kopieren.
     private func recognizeRegion(translate: Bool) {
+        // Läuft, während der Nutzer den Bereich aufzieht.
+        ScreenOCR.prewarm()
+        if translate { translator?.prepare() }
         Task {
             do {
                 switch try await ScreenOCR.captureRegion() {
@@ -235,6 +244,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(withTitle: "Übersetzer öffnen", action: #selector(openTranslator), keyEquivalent: "").target = self
         accessItem.target = self
         menu.addItem(accessItem)
+        languagesItem.target = self
+        menu.addItem(languagesItem)
         menu.addItem(.separator())
         loginItem.target = self
         menu.addItem(loginItem)
@@ -265,6 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         countItem.state = DueSettings.showCount ? .on : .off
         remindItem.state = DueSettings.remind ? .on : .off
         accessItem.isHidden = SelectionWatcher.trusted
+        Task { languagesItem.isHidden = !(await LocalTranslate.missingLanguages()) }
     }
 
     // Erst nach dem Schließen des Menüs ausführen, damit der Fokus wieder bei der vorderen App liegt.
@@ -285,6 +297,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func allowAccess() { SelectionWatcher.requestPermission() }
+
+    /// Systemeinstellungen → Allgemein → Sprache & Region, dort „Übersetzungssprachen…“.
+    @objc private func loadLanguages() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
 
     @objc private func editTranslation() {
         NSApp.activate(ignoringOtherApps: true)
@@ -307,7 +326,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let icon = NSButton(checkboxWithTitle: "Symbol neben markiertem Text zeigen", target: nil, action: nil)
         icon.state = TranslateSettings.selectionIcon ? .on : .off
         stack.addArrangedSubview(icon)
-        stack.frame = NSRect(x: 0, y: 0, width: 260, height: 150)
+        let local = NSButton(checkboxWithTitle: "Auf dem Mac übersetzen", target: nil, action: nil)
+        local.state = LocalTranslate.enabled ? .on : .off
+        stack.addArrangedSubview(local)
+        stack.frame = NSRect(x: 0, y: 0, width: 260, height: 174)
         let alert = NSAlert()
         alert.messageText = "Übersetzung"
         alert.accessoryView = stack
@@ -318,6 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaults.set(languages[target.indexOfSelectedItem].code, forKey: TranslateSettings.targetKey)
         defaults.set(languages[second.indexOfSelectedItem].code, forKey: TranslateSettings.secondKey)
         defaults.set(icon.state == .on, forKey: TranslateSettings.iconKey)
+        defaults.set(local.state == .on, forKey: LocalTranslate.enabledKey)
         watcher?.update()
     }
 

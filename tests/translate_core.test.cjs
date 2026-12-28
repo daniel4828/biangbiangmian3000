@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { splitChunks, base, pickTarget, cleanWord, wordLang, parseGoogle } = require('../static/translate-core.js');
+const { splitChunks, base, pickTarget, cleanWord, wordLang, isChinese, parseGoogle } = require('../static/translate-core.js');
 
 const join = chunks => chunks.map(c => c.text + c.sep).join('');
 
@@ -59,4 +59,12 @@ test('parseGoogle joins the segments and keeps the detected language', () => {
   assert.equal(parseGoogle([[['Hallo', 'Hola']]]).detected, null);
   assert.throws(() => parseGoogle({ error: 1 }));
   assert.throws(() => parseGoogle([[]]));
+});
+
+test('Chinese text gets pinyin, Japanese does not', () => {
+  assert.equal(isChinese('今天', null), true);
+  assert.equal(isChinese('Heute 今天', 'de'), true);
+  assert.equal(isChinese('日本語です', null), false);
+  assert.equal(isChinese('日本', 'ja'), false);
+  assert.equal(isChinese('Hallo', 'zh'), false);
 });

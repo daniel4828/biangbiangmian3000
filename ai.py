@@ -262,7 +262,8 @@ def _extract_prompt(messages: list) -> str:
 # #1852: Wörterbuch soll so schnell wie möglich antworten -> Codex-Schnellstufe
 # (service tier "fast"/"priority", verbraucht mehr Abo-Kontingent) + niedrigste
 # Reasoning-Stufe des Modells (wie der API-Weg, _gpt_reasoning_effort).
-_CODEX_FAST_PURPOSES = frozenset({"dictionary", "dictionary_chat", "dictionary_components"})
+# translate_window (#1991): im Übersetzungsfenster wartet jemand auf die Antwort.
+_CODEX_FAST_PURPOSES = frozenset({"dictionary", "dictionary_chat", "dictionary_components", "translate_window"})
 
 
 def _codex_fast_kwargs(model: str, purpose: str, thinking: bool) -> dict:
