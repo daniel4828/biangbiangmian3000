@@ -9,8 +9,10 @@ import languages
 import verb_slots
 import web_auth
 import yaml
+import zh_annotate
 from yaml_fixer import fix_yaml_content
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from pypinyin import pinyin as _pinyin, Style
 from .utils import queue_mgr as _queue_mgr
 
@@ -761,3 +763,14 @@ def get_api_cost_call_details(call_id: int):
 def get_pinyin(text: str):
     syllables = [item[0] for item in _pinyin(text, style=Style.TONE)]
     return {"syllables": syllables}
+
+
+class PinyinRequest(BaseModel):
+    text: str = Field(max_length=20000)
+
+
+@router.post("/api/pinyin")
+def text_pinyin(body: PinyinRequest):
+    """Pinyin of a whole text for the translate window (#1991). POST, so the
+    text stays out of the access log."""
+    return {"pinyin": zh_annotate.pinyin_text(body.text)}

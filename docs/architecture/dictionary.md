@@ -69,13 +69,17 @@ Daniel 长期把 DeepSeek 聊天当中文词典用，再手工把结果复制进
 - 原生 → 页面：`window.translateStart({text, target, second, copy})`。`copy` 为 true 时只有这一次的译文自动复制；`text` 为空 = 清空并聚焦原文框
 - 页面 → 原生：`window.webkit.messageHandlers.translate`，**带回复**（`postMessage` 返回 Promise）：`{type:'translate', text, source, target}` → `{text, detected}` 或 reject（中文代码传 `zh-CN`，source 可为 `auto`）；`{type:'copy', text}` → true；`{type:'close'}`
 - 页面支持的语言：de en zh es fr it pt nl pl ru tr ar；原生设置里只能提供这些
+- **翻译顺序（#1991）**：macOS 离线翻译（`LocalTranslate.swift`，macOS 26+，语言已下载）→ Google（返回 429/403 后停 15 分钟）→ 服务器。2026-12-28 Google 对应用的请求也全部返回 429。服务器后备用 purpose `translate_window`（Codex 快速模式，约 1 秒；`translate_fallback` 约 3 秒），按快捷键时先调 `/api/dict/warm`
+- **文字识别预热（#1991）**：每次重新安装后 macOS 要重新编译 Vision 模型，小图和大图各约 27 秒，之后识别只要 0.03–0.3 秒。所以 `ScreenOCR.prewarm()` 在启动时和按快捷键时各跑一次小图和大图
+- **拼音（#1991）**：含汉字且不含假名的文字下面显示拼音，来自 `POST /api/pinyin`（`zh_annotate.pinyin_text`，按词分写）
+- **背景色（#1991）**：所有菜单栏应用的窗口用同一种浅天蓝（`app-standards/design.md`）；这里是 `translate.html` 和 `quick.html` 的 `--bg` 与 `Look.swift`
 - **为什么由 Mac 直接请求 Google**：Google 封机房 IP（#1140），服务器的 `/api/translate` 只在原生请求失败或没有原生时作后备
 - **第二语言规则**：原文已经是目标语言时改译成 `second`（默认 zh）；默认目标不变，下一段文本仍从默认目标开始
 - 长文本按换行切成 ≤4000 字符的块依次翻译，总上限 20000 字符
 - 框的语言是正在学的语言（`/api/langs`，设置里关掉的不算）时，框下直接有「Heute / Morgen」按钮，加整段文字（≤200 字符，#1961）
 - 选中文字弹出「Heute / Morgen」气泡，加词**仍只走 `addWordViaAi()`**（`/api/add-word-ai`，#643）；不是学习语言的词不能加
 - 测试：`tests/test_translate.py`、`tests/translate_core.test.cjs`
-- 翻译窗口失去焦点就隐藏，同词典窗口（#1936）；菜单「Übersetzer öffnen」在 WebView 释放前（5 分钟）重新显示上次的内容
+- 翻译窗口失去焦点就隐藏，同词典窗口（#1936）；菜单「Übersetzer öffnen」重新显示上次的内容；WebView 从启动起一直保留（#1991）
 - 划词图标（#1952）：Chromium / Electron 应用常把选区报告成空字符串，所以「空」不等于没选中：鼠标指针像在文字上就显示图标，点击时才用 ⌘C 读。诊断：`log show --predicate 'category == "selection"'`（不含文字内容）
 - 翻译页在 Mac 应用包里（#1965）：`bundle.sh` 复制 `static/translate.html` 和它引用的 js/css，`TranslatePage` 把它们嵌进页面，以 `<服务器>/translate` 为地址加载，所以窗口不等网络。🔴 改了这些文件，要在 Mac 上重新运行 `mac/install.sh` 才生效。直接请求 Google 时不用系统代理（WPAD 不回答时会卡住所有请求）
 - **Android 小窗口 `/translate?popup=1#q=…`（#1969）**：同一页面的紧凑模式。没有「Tauschen」；语言选择在各自文字上方；选中一部分文字时不弹气泡（会和 Android 自己的选词菜单重叠），而是下面的「Heute / Morgen」改为加选中的部分

@@ -1,6 +1,6 @@
 // Übersetzungsfenster mit WKWebView (#1933). Die Seite static/translate.html liegt im App-Bündel und läuft
 // unter der Adresse <Server>/translate, damit das Fenster nicht aufs Netz wartet (#1965). Sie übersetzt
-// über den Message-Handler "translate" direkt vom Mac aus.
+// über den Message-Handler "translate" direkt vom Mac aus: erst mit den Sprachen von macOS, dann über Google.
 import AppKit
 import WebKit
 
@@ -47,7 +47,7 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
     private static let defaultSize = NSSize(width: 420, height: 460)
 
     private let panel: KeyPanel
-    /// Erst beim ersten Öffnen erzeugt und nach 5 Minuten geschlossenem Fenster wieder freigegeben.
+    /// Bleibt nach dem Start geladen, damit das Fenster sofort übersetzt (#1991).
     private var webView: WKWebView?
     private var ready = false
     private var loadFailed = false
@@ -55,7 +55,6 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
     private var pending: [String: Any]?
     /// Zuletzt geschickte Argumente: nach einer Anmeldung noch einmal schicken.
     private var sent: [String: Any]?
-    private var release: Task<Void, Never>?
     /// Eigenes setFrame zählt nicht als Verschieben durch den Nutzer.
     private var placing = false
     private lazy var fader = PanelFader(panel)
@@ -73,11 +72,31 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none  // eingeblendet wird selbst, geschlossen sofort (#1951)
         panel.minSize = NSSize(width: 320, height: 300)
+        panel.backgroundColor = Look.sky
+        panel.titlebarAppearsTransparent = true
         panel.delegate = self
         panel.onCancel = { [weak self] in self?.hide() }
     }
 
     // MARK: Anzeigen
+
+    /// Lädt die Seite schon vor dem ersten Öffnen und wärmt die Übersetzung vor.
+    func prepare() {
+        LocalTranslate.prewarm()
+        if webView == nil || loadFailed {
+            load()
+        } else if ready {
+            warmServer()
+        }
+    }
+
+    /// Nur ohne geladene Sprachen: Dann übersetzt meist der Server, und der braucht kalt 4 s statt 1 s.
+    private func warmServer() {
+        Task { [weak self] in
+            guard await LocalTranslate.missingLanguages() || !LocalTranslate.enabled else { return }
+            _ = try? await self?.webView?.evaluateJavaScript("window.translateWarm && window.translateWarm(); true")
+        }
+    }
 
     /// Zeigt das Fenster und übersetzt den Text; leerer Text = leeres Fenster.
     func start(text: String, copy: Bool) {
@@ -103,7 +122,6 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
     }
 
     private func show() {
-        release?.cancel()
         if !panel.isVisible { place() }
         fader.show(animated: true) { panel.makeKeyAndOrderFront(nil) }
     }
@@ -127,15 +145,12 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
     func hide() {
         // Ohne Ausblenden: Der Tastaturfokus muss sofort zurück an die vordere App.
         fader.hide(animated: false, duration: 0)
-        scheduleRelease()
     }
 
     /// Klick in eine andere App: Fenster ausblenden wie beim Wörterbuch (#1936).
     func windowDidResignKey(_ notification: Notification) {
         if panel.isVisible { hide() }
     }
-
-    func windowWillClose(_ notification: Notification) { scheduleRelease() }
 
     func windowDidMove(_ notification: Notification) { saveFrame() }
 
@@ -147,14 +162,6 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
     }
 
     // MARK: Laden
-
-    private func scheduleRelease() {
-        release?.cancel()
-        release = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 300_000_000_000)
-            if !Task.isCancelled { self?.dropWebView() }
-        }
-    }
 
     private func dropWebView() {
         guard let webView else { return }
@@ -171,8 +178,7 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
     /// Nach „Neu laden“ oder neuer Server-Adresse.
     func reload() {
         dropWebView()
-        guard panel.isVisible else { return }
-        if pending == nil { pending = payload(text: "", copy: false) }  // Zielsprachen wieder setzen
+        if pending == nil, panel.isVisible { pending = payload(text: "", copy: false) }  // Zielsprachen wieder setzen
         load()
     }
 
@@ -236,6 +242,7 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
         case "/translate":
             ready = true
             send()
+            warmServer()
         case "/login":
             if pending == nil { pending = sent }
         case "/":
@@ -281,12 +288,28 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
         case "translate":
             guard let text = body["text"] as? String, let source = body["source"] as? String,
                   let target = body["target"] as? String else { return (nil, "Ungültige Nachricht") }
+            // Ist der Text schon in der Zielsprache, wählt die Seite die andere Sprache und fragt noch einmal.
+            let detected = source == "auto" ? LocalTranslate.detect(text) : source
+            if source == "auto", let detected, detected.prefix(2) == target.prefix(2) {
+                return (["text": text, "detected": detected], nil)
+            }
+            if let detected {
+                do {
+                    if let result = try await LocalTranslate.translate(text, source: detected, target: target) {
+                        return (["text": result, "detected": detected], nil)
+                    }
+                } catch {
+                    NSLog("Übersetzen auf dem Mac fehlgeschlagen: \(error)")
+                }
+            }
             do {
                 let result = try await GoogleTranslate.translate(text, source: source, target: target)
                 var reply: [String: Any] = ["text": result.text, "detected": NSNull()]
                 if let detected = result.detected { reply["detected"] = detected }
                 return (reply, nil)
             } catch {
+                // Ohne Text geht die Seite über den Server, mit der erkannten Sprache.
+                if let detected { return (["text": "", "detected": detected], nil) }
                 return (nil, error.localizedDescription)
             }
         case "copy":

@@ -63,6 +63,13 @@ function wordLang(word, boxLang) {
   return base(boxLang) || null;
 }
 
+// Does this text get pinyin? Kanji next to kana, or a text known to be
+// Japanese, does not.
+function isChinese(text, lang) {
+  return /\p{Script=Han}/u.test(text) && !/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)
+    && base(lang) !== 'ja';
+}
+
 // Answer of Google's translate_a/single -> {text, detected}.
 function parseGoogle(data) {
   const parts = Array.isArray(data) && Array.isArray(data[0]) ? data[0] : [];
@@ -72,5 +79,5 @@ function parseGoogle(data) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { cutPoint, splitChunks, base, pickTarget, cleanWord, wordLang, parseGoogle };
+  module.exports = { cutPoint, splitChunks, base, pickTarget, cleanWord, wordLang, isChinese, parseGoogle };
 }

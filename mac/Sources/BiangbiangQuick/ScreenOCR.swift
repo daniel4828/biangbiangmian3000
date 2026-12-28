@@ -61,6 +61,41 @@ enum ScreenOCR {
         return image
     }
 
+    @MainActor private static var warming = false
+
+    /// Lädt die Erkennungsmodelle. Nach jeder Installation übersetzt macOS sie neu, für kleine und große
+    /// Bilder getrennt je etwa 27 s; ohne Vorwärmen fiel das in die erste Aufnahme (#1991).
+    @MainActor
+    static func prewarm() {
+        guard !warming else { return }
+        warming = true
+        Task {
+            await Task.detached(priority: .userInitiated) {
+                for (width, height) in [(300, 60), (1200, 900)] {
+                    guard let image = sample(width: width, height: height) else { continue }
+                    do { _ = try recognize(image) } catch { NSLog("Texterkennung nicht vorgewärmt: \(error)") }
+                }
+            }.value
+            warming = false
+        }
+    }
+
+    /// Weißes Bild mit etwas Text: Ohne Text lädt Vision nur einen Teil der Modelle.
+    private static func sample(width: Int, height: Int) -> CGImage? {
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.setFillColor(.white)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let line = CTLineCreateWithAttributedString(NSAttributedString(
+            string: "今天天气很好 Hallo", attributes: [.font: NSFont.systemFont(ofSize: 26)]))
+        for y in stride(from: 20, to: height - 20, by: 60) {
+            context.textPosition = CGPoint(x: 12, y: y)
+            CTLineDraw(line, context)
+        }
+        return context.makeImage()
+    }
+
     /// Blockiert: nicht im Hauptthread der laufenden App aufrufen.
     static func recognize(_ image: CGImage) throws -> String {
         let request = VNRecognizeTextRequest()

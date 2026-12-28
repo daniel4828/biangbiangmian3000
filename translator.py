@@ -42,7 +42,7 @@ import account_context
 
 logger = logging.getLogger(__name__)
 
-_translators: dict[tuple[str, str], object] = {}
+_translators: dict[tuple[str, ...], object] = {}
 
 # One stalled connection must not hang the calling thread forever — a podcast
 # check once froze for 14h this way while holding its run lock (#565). urlopen
@@ -165,7 +165,7 @@ _LANG_NAMES = {"zh-CN": "Chinese", "zh": "Chinese", "de": "German",
                "auto": "automatically detected source-language"}
 
 
-def _deepseek(text: str, source: str, target: str) -> str:
+def _deepseek(text: str, source: str, target: str, purpose: str = "translate_fallback") -> str:
     """Last resort: the app's own AI account (#1144).
 
     Every transport above is somebody else's free tier, reachable only as long
@@ -208,12 +208,12 @@ def _deepseek(text: str, source: str, target: str) -> str:
     out: list[str | None] = [None] * len(lines)
     for offset in range(0, len(lines), _DEEPSEEK_LINES_PER_CALL):
         batch = lines[offset:offset + _DEEPSEEK_LINES_PER_CALL]
-        got = _deepseek_numbered(ai, batch, src, tgt)
+        got = _deepseek_numbered(ai, batch, src, tgt, purpose)
         missing = [i for i in range(len(batch)) if i not in got]
         if missing:
             # One more, narrower ask for just the lines that came back
             # wrong. A second miss on a line is a real failure below.
-            retry = _deepseek_numbered(ai, [batch[i] for i in missing], src, tgt)
+            retry = _deepseek_numbered(ai, [batch[i] for i in missing], src, tgt, purpose)
             for j, i in enumerate(missing):
                 if j in retry:
                     got[i] = retry[j]
@@ -240,7 +240,8 @@ _DEEPSEEK_LINES_PER_CALL = 40
 _NUMBERED_LINE_RE = re.compile(r"^\s*(\d+)(?:\t|[.:)）]\s*)(.*)$")
 
 
-def _deepseek_numbered(ai, batch: list[str], src: str, tgt: str) -> dict[int, str]:
+def _deepseek_numbered(ai, batch: list[str], src: str, tgt: str,
+                       purpose: str = "translate_fallback") -> dict[int, str]:
     """One numbered call; returns {0-based index: translation} for the lines
     the model answered with a usable number. Anything unparseable is simply
     absent — the caller decides what to do about gaps."""
@@ -254,7 +255,7 @@ def _deepseek_numbered(ai, batch: list[str], src: str, tgt: str) -> dict[int, st
         f"{numbered}"
     )
     out = ai._call_api(ai.DEFAULT_MODEL, [{"role": "user", "content": prompt}],
-                       4096, purpose="translate_fallback") or ""
+                       4096, purpose=purpose) or ""
     got: dict[int, str] = {}
     for raw in out.split("\n"):
         m = _NUMBERED_LINE_RE.match(raw)
@@ -374,9 +375,11 @@ class _WebTranslator:
     every half hour the list is walked from the top again; the cost of that
     is one failed request, and only when the free doors are still shut."""
 
-    def __init__(self, source: str, target: str):
+    def __init__(self, source: str, target: str, interactive: bool = False):
         self.source = source
         self.target = target
+        # #1991: a person is waiting, so the AI door uses the fast Codex tier.
+        self.interactive = interactive
         self.preferred: str | None = None
         self.preferred_until: float = 0.0
 
@@ -395,7 +398,10 @@ class _WebTranslator:
                 errors.append(f"{name}: skipped for {left}s after — {reason}")
                 continue
             try:
-                out = fn(text, self.source, self.target)
+                if self.interactive and fn is _deepseek:
+                    out = fn(text, self.source, self.target, purpose="translate_window")
+                else:
+                    out = fn(text, self.source, self.target)
             except Exception as e:
                 errors.append(f"{name}: {e}")
                 _cool_down_if_throttled(name, e)
@@ -432,18 +438,18 @@ def _translate_with_timeout(t, text: str) -> str:
         ex.shutdown(wait=False)
 
 
-def _load(source: str, target: str) -> object | None:
+def _load(source: str, target: str, interactive: bool = False) -> object | None:
     """Cached translator for this language pair. Kept as a factory returning
     None on failure because both public functions branch on that: translate_zh
     returns the original text, translate_strict raises."""
-    key = (source, target)
+    key = (source, target, "interactive") if interactive else (source, target)
     if key in _translators:
         return _translators[key]
     if not source or not target:
         logger.error("translator: missing language (source=%r, target=%r)", source, target)
         _translators[key] = None
         return None
-    _translators[key] = _WebTranslator(source, target)
+    _translators[key] = _WebTranslator(source, target, interactive)
     logger.info("translator: web translator ready (source=%s, target=%s)", source, target)
     return _translators[key]
 
@@ -524,7 +530,7 @@ def translate_detect(text: str, target: str, source: str = "auto") -> tuple[str,
                            source, target, e)
             _cool_down_if_throttled("google-json", e)
     if out is None:
-        t = _load(source, target)
+        t = _load(source, target, interactive=True)
         if t is None:
             raise RuntimeError(f"translator unavailable (source={source}, target={target})")
         out = _translate_with_timeout(t, text)

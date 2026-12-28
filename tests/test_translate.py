@@ -134,3 +134,25 @@ def test_page_can_be_embedded_in_the_mac_app():
         text = pathlib.Path("static", name).read_text(encoding="utf-8")
         assert "</script" not in text and "</style" not in text
         assert "/static/" not in name and not re.search(r'<(?:script src|link rel="stylesheet" href)="/static/', text)
+
+
+def test_window_uses_the_fast_ai_purpose(monkeypatch):
+    """Google refuses -> the AI answers on the fast Codex tier (#1991)."""
+    import ai
+    seen = []
+
+    def throttled(*args, **kwargs):
+        raise RuntimeError("429 Too Many Requests")
+
+    def fake_api(model, messages, max_tokens, purpose, thinking=False):
+        seen.append(purpose)
+        return "1\tHallo"
+
+    monkeypatch.setattr(translator, "_http", throttled)
+    monkeypatch.setattr("routes.utils.ai_disabled", lambda: False)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "x")
+    monkeypatch.setattr(ai, "_call_api", fake_api)
+    assert translator.translate_detect("hola", "de") == ("Hallo", None)
+    assert translator.translate_zh("你好", target="de") == "Hallo"
+    assert seen == ["translate_window", "translate_fallback"]
+    assert "translate_window" in ai._CODEX_FAST_PURPOSES

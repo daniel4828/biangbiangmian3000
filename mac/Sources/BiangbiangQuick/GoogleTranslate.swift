@@ -21,7 +21,12 @@ enum GoogleTranslate {
         return URLSession(configuration: config)
     }()
 
+    /// Nach „429“ fragt die App Google eine Weile nicht mehr: Die Antwort bliebe dieselbe (#1991).
+    @MainActor private static var blockedUntil = Date.distantPast
+
+    @MainActor
     static func translate(_ text: String, source: String, target: String) async throws -> (text: String, detected: String?) {
+        guard Date() > blockedUntil else { throw Failure(errorDescription: "Google lehnt Anfragen gerade ab") }
         func code(_ value: String) -> String { value == "zh" ? "zh-CN" : value }
         var components = URLComponents(string: "https://translate.googleapis.com/translate_a/single")
         components?.queryItems = [
@@ -42,6 +47,7 @@ enum GoogleTranslate {
 
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 429 || status == 403 { blockedUntil = Date().addingTimeInterval(900) }
         guard status == 200 else { throw Failure(errorDescription: "Google antwortet mit HTTP \(status)") }
         guard let root = try JSONSerialization.jsonObject(with: data) as? [Any], let segments = root.first as? [Any] else {
             throw Failure(errorDescription: "Unerwartete Antwort von Google")
