@@ -14,6 +14,7 @@ function setup() {
     var _sentenceAudioUrl = () => '/tts/u';
     var _updateListenCounters = () => {};
     var _getAudioEl = () => _sharedAudio;
+    var audioAwake = { ready: () => null };
   `, c);
   const src = require('./frontend_source.cjs').appSource();
   const stop = src.slice(src.indexOf('function _stopSharedPlayback'), src.indexOf('// Unlock the shared element'));

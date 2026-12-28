@@ -1042,6 +1042,8 @@ function _stopSharedPlayback() {
 // inside the gesture; retries on each pointerdown until one succeeds.
 function _unlockAudio() {
   const a = _getAudioEl();
+  // Never replace a sentence that is playing or loading: the next tap tries again.
+  if (_audioLoadingUrl || (!a.paused && a.src !== _SILENT_WAV)) return;
   try {
     a.src = _SILENT_WAV;
     // #1396：静音（muted）播放在 iOS 上不抢音频焦点，但仍算在手势内 play() 过，解锁照样生效
@@ -1111,6 +1113,7 @@ async function _startPlayback(startIdx) {
     await api('POST', `/api/preload-session/${storyDeckId}/${category}${_langQP('?')}`);
   } catch (_) {}
 
+  await audioAwake.ready();
   if (!_storyPlaying) return;
 
   _storyStoppedAt = -1;
@@ -1727,15 +1730,22 @@ function playSentence() {
   // gesture is silently rejected on iPhone (#590 → #606). The URL is
   // immutable-cached, so setting .src replays instantly once the mp3 is cached.
   const a = _getAudioEl();
-  a.src = url;
-  a.defaultPlaybackRate = _reviewTtsRate;   // 换 src 会触发 load，load 会把 playbackRate 重置成 defaultPlaybackRate
-  a.playbackRate = _reviewTtsRate;
   _setAudioLoading(true, url);
   const seq = _playSeq;  // _stopSharedPlayback() 已经加过一
   const clear = () => { if (seq === _playSeq) _setAudioLoading(false); };
-  a.onplaying = clear;
-  a.onerror = clear;
-  a.play().catch(clear);
+  const play = () => {
+    if (seq !== _playSeq) return;
+    a.src = url;
+    a.defaultPlaybackRate = _reviewTtsRate;   // 换 src 会触发 load，load 会把 playbackRate 重置成 defaultPlaybackRate
+    a.playbackRate = _reviewTtsRate;
+    a.onplaying = clear;
+    a.onerror = clear;
+    a.play().catch(clear);
+  };
+  // Headphones asleep: wait, or they swallow the start of the sentence.
+  const waking = audioAwake.ready();
+  if (waking) waking.then(play);
+  else play();
 }
 
 // ── Regenerate story ─────────────────────────────────────────────────────────

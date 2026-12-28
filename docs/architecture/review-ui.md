@@ -21,6 +21,13 @@
 - 同一句还在加载时再点喇叭会被忽略（`_audioLoadingUrl === url`），不会重启加载，也不增加听力计数。
 - 故事还在取（`playSentence` 延后调用）时，`loadCard()` 先开条，等取回后 `playSentence` 接手。`prefers-reduced-motion` 下条不动，只显示淡色静态条。
 
+## 音频开头不能被吞（#1987）
+
+- 最后一个声音结束几秒后，系统会让音频输出休眠；蓝牙耳机重新唤醒要一秒以上，这段时间的句子开头听不到。`static/js/audio-awake.js` 的 `audioAwake` 在复习视图里用一个听不见的音保持输出（增益不能是 0：Chromium 收到全零会停掉输出）。
+- 冷启动后 `playSentence()` 和整篇播放先等 `audioAwake.ready()`（最多约 1.5 秒，期间显示加载条）；已唤醒时返回 `null`，同步播放，不能改成总是 `await`（会丢掉用户手势）。
+- 离开复习、页面隐藏或 3 分钟没有朗读时停止。iOS 不启用，否则会一直压住其他应用的音乐。
+- `_unlockAudio()` 不得替换正在播放或加载的句子，否则一点屏幕朗读就断。
+
 ## 主界面主题（#1271）
 
 主界面顶栏的 `System / Light / Dark` 原生选择器在所有视图和手机上可用，默认跟随系统。`static/theme.js` 在样式表之前同步执行，把 `localStorage.theme` 的选择解析为根元素 `data-theme` 和 `color-scheme`，避免首次渲染闪白；只有选择 `System` 时才响应系统配色变化。存储不可用时仍允许当前页面切换。
