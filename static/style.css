@@ -6232,7 +6232,8 @@ table.fsrs-table td.ivl { font-weight: 700; }
 }
 .conj-form { color: var(--text); overflow-wrap: anywhere; }
 
-/* Collapsible tense list (#1340) */
+/* Collapsible tense list (#1340). The tenses are sub-headings of the Conjugation
+   bar: underlined plain text, no bar background, no capitals, no separator lines. */
 .conj-list {
   width: 100%;
   max-width: 460px;
@@ -6242,24 +6243,28 @@ table.fsrs-table td.ivl { font-weight: 700; }
   overflow: hidden;
   background: var(--bg);
 }
-.conj-tense + .conj-tense { border-top: 1px solid var(--border); }
 .conj-tense-head {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   cursor: pointer;
   list-style: none;
 }
 .conj-tense-head::-webkit-details-marker { display: none; }
-.conj-tense[open] > .conj-tense-head { background: var(--surface2, rgba(127,127,127,0.06)); }
 .conj-tense-title {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
   color: var(--text);
+  padding-bottom: 2px;
+  border-bottom: 2px solid var(--border);
   flex-shrink: 0;
+  transition: color var(--dur-hover), border-color var(--dur-hover);
+}
+.conj-tense[open] > .conj-tense-head .conj-tense-title { color: var(--primary); border-bottom-color: var(--primary); }
+@media (hover: hover) {
+  .conj-tense-head:hover .conj-tense-title { border-bottom-color: var(--primary); }
 }
 .conj-tense-preview {
   flex: 1;
@@ -6322,7 +6327,7 @@ table.fsrs-table td.ivl { font-weight: 700; }
 .conj-pat-tense td { font-weight: 600; background: var(--bg); color: var(--text); }
 .conj-st-new { color: var(--muted); }
 .conj-st-due { color: #ef4444; font-weight: 600; }
-.conj-tense-body { padding: 8px 12px 10px; }
+.conj-tense-body { padding: 4px 12px 14px; }
 .conj-pairs {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -8359,7 +8364,7 @@ body[data-view="ask"] main {
 .info-box .wa-word-card + .wa-word-card { margin-top: 14px; }
 /* The tense list fills the box edge to edge: no box inside a box. */
 .info-box > .section-label + div:has(> .conj-list) { padding: 0; }
-.info-box .conj-list { max-width: none; margin: 0; border: 0; border-radius: 0; background: none; }
+.info-box .conj-list { max-width: none; margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: none; }
 .info-box .conj-tense-head, .info-box .conj-tense-body { padding-left: 16px; padding-right: 16px; }
 /* Word box + sections are one card: the word sits directly on the card, no box of its own. */
 #review-vocab-panel { padding: 14px; }
@@ -8383,6 +8388,7 @@ body[data-view="ask"] main {
   #review-vocab-panel { padding: 10px; }
   .info-box > .section-label { padding-left: 12px; padding-right: 12px; }
   .info-box > .section-label + div { padding-left: 12px; padding-right: 12px; }
+  .info-box .conj-tense-head, .info-box .conj-tense-body { padding-left: 12px; padding-right: 12px; }
 }
 @media (pointer: coarse) {
   .info-box > .section-label { min-height: var(--tap-min); box-sizing: border-box; display: flex; align-items: center; }
