@@ -1119,6 +1119,7 @@ function showView(name) {
   if (document.body.classList.contains('wd-popup')) closeWordDetailPopup();
   _currentView = name;
   document.body.dataset.view = name;  // CSS hooks per view (mobile.css)
+  if (typeof audioAwake !== 'undefined') name === 'review' ? audioAwake.start() : audioAwake.stop();
   // T61: leaving review for anything but the loading screen ends the resumable session.
   if (name !== 'review' && name !== 'loading' && typeof _clearReviewPointer === 'function') _clearReviewPointer();
   if (name === 'decks') _multiLangSession = false;  // the 🌐 session ends back home (#1378)
