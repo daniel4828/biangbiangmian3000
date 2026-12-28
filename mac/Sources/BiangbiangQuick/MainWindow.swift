@@ -80,7 +80,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
 
     func show() {
         guard MainWindowSettings.enabled else {
-            NSWorkspace.shared.open(base)
+            openWebsite()
             return
         }
         if webView == nil {
@@ -306,6 +306,20 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         popup.webView.navigationDelegate = nil
         popup.webView.uiDelegate = nil
         popup.webView.stopLoading()
+    }
+
+    /// In der installierten Web-App (#1996), ohne sie im Browser.
+    private func openWebsite() {
+        let base = base
+        guard let app = installedWebApp(base: base) else {
+            NSWorkspace.shared.open(base)
+            return
+        }
+        NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            guard let error else { return }
+            NSLog("Web-App nicht geöffnet: \(error)")
+            NSWorkspace.shared.open(base)
+        }
     }
 
     // MARK: Navigation
