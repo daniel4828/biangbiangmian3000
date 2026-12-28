@@ -864,8 +864,14 @@ body.ra-fullscreen-open #error-banner {
   margin: 0 1px;
 }
 .listen-hint-sentence .hint-blank-target {
-  color: var(--blue-ink, #1d4ed8);   /* #1789: blau wie das Zielwort (#1783) */
-  font-weight: 700;
+  /* #1789: blau wie das Zielwort (#1783). #1979: 细蓝线和旁边的灰线分不清——
+     每个字一个淡蓝格子加粗底线。保持 inline（不是 inline-block），否则外语单词会在中间换行。 */
+  --blank-blue: var(--blue-ink, #1d4ed8);
+  color: transparent;
+  background: color-mix(in srgb, var(--blank-blue) 20%, transparent);
+  border-bottom: 4px solid var(--blank-blue);
+  border-radius: 4px 4px 2px 2px;
+  padding: 0 0.16em;
 }
 /* A masked word Daniel already has an entry for (#1077): the blanks stay
    blanks — the point is that he can look the word up, not that it is given
