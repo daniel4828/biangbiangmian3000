@@ -73,12 +73,15 @@ def versioned_html(name: str) -> tuple[str, str]:
     """(html with hashed asset URLs, ETag) for static/<name>.
 
     The asset hashes are re-checked on every call (a stat per asset, hashes
-    cached by mtime/size), so a changed script changes the page and its ETag."""
+    cached by mtime/size), so a changed script changes the page and its ETag.
+    A <meta name="app-version"> lets an open page notice that (auto-update.js)."""
     target = _resolve(name)
     if target is None:
         raise FileNotFoundError(f"static/{name}")
     raw = target.read_text(encoding="utf-8")
     html = rewrite_static_refs(raw)
+    version = hashlib.sha256(html.encode("utf-8")).hexdigest()[:16]
+    html = html.replace("</head>", f'<meta name="app-version" content="{version}"></head>', 1)
     etag = '"' + hashlib.sha256(html.encode("utf-8")).hexdigest()[:16] + '"'
     return html, etag
 
@@ -88,7 +91,12 @@ def html_response(request: Request, name: str, extra_headers: dict | None = None
     store the page but must revalidate each time; an unchanged page costs a
     304 without body."""
     html, etag = versioned_html(name)
-    headers = {"Cache-Control": "no-cache", "ETag": etag}
+    # deploy.sh pulls the files before it restarts the server: in between, the
+    # old backend serves new frontend files and a restart is imminent, so open
+    # pages must wait (X-App-Ready: 0). Also sent on 304, which updates the
+    # stored headers.
+    ready = "1" if _BOOT_ETAGS.get(name) == etag else "0"
+    headers = {"Cache-Control": "no-cache", "ETag": etag, "X-App-Ready": ready}
     if extra_headers:
         headers.update(extra_headers)
     if request.headers.get("if-none-match") == etag:
@@ -104,3 +112,7 @@ def immutable_ok(path: str, query_v: str | None) -> bool:
         return False
     h = asset_hash(path[len(prefix):])
     return h is not None and query_v == h
+
+
+# ETag of every page as this process was started with it.
+_BOOT_ETAGS: dict[str, str] = {p.name: versioned_html(p.name)[1] for p in STATIC_DIR.glob("*.html")}

@@ -464,6 +464,13 @@
     queryEl.value = preset;
     lookup(preset);
   }
+
+  // Auto reload after a deploy (auto-update.js, #1984).
+  window.autoUpdatePage = {
+    ready: longAway => !popup && !queryEl.value && !queryEl.disabled && !histSearch.value
+                       && (!resultEl.firstChild || longAway),
+  };
 </script>
+<script src="/static/auto-update.js"></script>
 </body>
 </html>

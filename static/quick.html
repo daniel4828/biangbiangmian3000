@@ -658,6 +658,36 @@
     if (document.visibilityState === 'visible') focusInput();
   });
   focusInput();
+
+  // Auto reload after a deploy (auto-update.js, #1984): only while the panel is
+  // hidden, because typing starts right on opening.
+  const RELOAD_KEY = 'quickReload';
+  window.autoUpdatePage = {
+    whenHidden: true,
+    ready: () => !busy && (!turns.length || chatId != null) && !msgsEl.querySelector('.run'),
+    beforeReload: () => sessionStorage.setItem(RELOAD_KEY,
+      JSON.stringify({ chatId, lang, draft: inputEl.value, previousChat })),
+  };
+  (async () => {
+    let saved;
+    try {
+      const raw = sessionStorage.getItem(RELOAD_KEY);
+      if (!raw) return;
+      sessionStorage.removeItem(RELOAD_KEY);
+      saved = JSON.parse(raw);
+    } catch (e) {
+      console.warn('quick panel state not restored', e);
+      return;
+    }
+    if (!saved) return;
+    previousChat = saved.previousChat || null;
+    if (saved.chatId != null) await restoreChat(saved.chatId);
+    // After restoreChat, which switches to the chat's own language.
+    if (saved.lang) window.quickSetLang(saved.lang);
+    if (saved.draft && !inputEl.value) inputEl.value = saved.draft;
+    autosize();
+  })();
 </script>
+<script src="/static/auto-update.js"></script>
 </body>
 </html>
