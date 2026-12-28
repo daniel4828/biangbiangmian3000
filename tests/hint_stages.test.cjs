@@ -156,6 +156,9 @@ test('HSK 6 renders screenshot combinations as blanks and keeps target hidden', 
  loadTargetParts(source,c); vm.runInContext(source.slice(source.indexOf('// The new words of the sentence'),source.indexOf('// ── Render sentence (with target word highlighted)')),c);
  c._renderListenHint(8);
  assert.equal(el.innerHTML.replace(/<[^>]*>/g,''),'_______。');
+ // #1979: one field for the whole target word, one dash per character
+ assert.equal(el.innerHTML.split('hint-target-run').length-1,1);
+ assert.equal(el.innerHTML.split('hint-blank-target').length-1,2);
 });
 
 // #1254: previous-word hint must never be empty when segmentation glues it to the target

@@ -3896,7 +3896,13 @@ function _renderListenHint(level) {
   for (let i = 0; i < zh.length; i++) {
     const ch = zh[i];
     if (targetPositions.has(i)) {
-      html += `<span class="hint-blank hint-blank-target">_</span>`;
+      // One soft field per run of target characters, one dash per character (#1979).
+      let len = 1;
+      while (targetPositions.has(i + len)) len++;
+      html += '<span class="hint-target-run">' +
+              '<span class="hint-blank hint-blank-target">_</span>'.repeat(len) +
+              '</span>';
+      i += len - 1;
     } else if (wordAt.has(i)) {
       const { len, key } = wordAt.get(i);
       html += `<span class="hint-blank-word known-word" data-gloss-key="${_escHtml(key)}">` +
