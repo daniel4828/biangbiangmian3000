@@ -1,6 +1,6 @@
 # Biangbiang（Mac 应用）
 
-主窗口里是整个网页版；菜单栏里还有词典悬浮面板（服务器的 `/quick` 页面）、划词翻译和截图 OCR（翻译窗口是 `/translate` 页面，打包在应用里：改了它要重新安装）。原生部分只是外壳：新功能先做在网页和服务端，不在 Swift 里重写复习逻辑（#1947）。
+菜单栏里有词典悬浮面板（服务器的 `/quick` 页面）、划词翻译和截图 OCR（翻译窗口是 `/translate` 页面，打包在应用里：改了它要重新安装）。原生部分只是外壳：新功能先做在网页和服务端，不在 Swift 里重写复习逻辑（#1947）。
 
 ## 安装和更新
 
@@ -11,6 +11,8 @@ bash mac/install.sh
 编译、安装到 `/Applications/Biangbiang.app`、签名并启动；旧的「Biangbiang Quick」会被替换，设置和登录保留（包名没变）。钥匙串里有「Apple Development」或「Developer ID Application」证书时用它签名，系统权限在更新后保留；否则用 ad-hoc 签名，脚本会重置权限，每次更新后要重新授权。
 
 ## 主窗口
+
+默认关闭（Daniel 2026-12-28：改回用网页版）：应用只在菜单栏里，「Biangbiang öffnen」和提醒在浏览器里打开网页版。菜单「Eigenes Hauptfenster」可以重新打开主窗口，以下内容只在打开时适用。
 
 - 关掉窗口（⌘W）后应用留在菜单栏，Dock 图标消失；⌘Q 才完全退出。开机自启时不打开窗口。
 - 标题栏颜色跟随网页主题。不要设 `window.appearance`：会让网页的「System」主题失效。
@@ -29,7 +31,7 @@ bash mac/install.sh
 
 ## 测试
 
-`swift test --package-path mac`（需要 Xcode）。CI（`.github/workflows/mac.yml`）另外用 `Vorschau/demo.yaml` 的虚构卡片启动应用并截图。手动试：`mac/.build/biangbiang-quick -serverURL http://127.0.0.1:8000 -startScript "openStats()"`。
+`swift test --package-path mac`（需要 Xcode）。手动启动的 `.github/workflows/mac.yml` 另外用 `Vorschau/demo.yaml` 的虚构卡片启动应用并截图。手动试：`mac/.build/biangbiang-quick -mainWindow YES -serverURL http://127.0.0.1:8000 -startScript "openStats()"`。
 
 ## 全局快捷键
 
