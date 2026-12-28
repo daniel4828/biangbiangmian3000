@@ -12,7 +12,7 @@ bash mac/install.sh
 
 ## 主窗口
 
-默认关闭（Daniel 2026-12-28：改回用网页版）：应用只在菜单栏里，「Biangbiang öffnen」和提醒在浏览器里打开网页版。菜单「Eigenes Hauptfenster」可以重新打开主窗口，以下内容只在打开时适用。
+默认关闭（Daniel 2026-12-28：改回用网页版）：应用只在菜单栏里，「Biangbiang öffnen」和提醒打开已安装的网页应用（例如 Vivaldi 里的；没有安装时用浏览器）。菜单「Eigenes Hauptfenster」可以重新打开主窗口，以下内容只在打开时适用。
 
 - 关掉窗口（⌘W）后应用留在菜单栏，Dock 图标消失；⌘Q 才完全退出。开机自启时不打开窗口。
 - 标题栏颜色跟随网页主题。不要设 `window.appearance`：会让网页的「System」主题失效。
