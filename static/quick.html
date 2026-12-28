@@ -10,10 +10,10 @@
      this page deliberately does NOT load app.js. -->
 <link rel="stylesheet" href="/static/dict-result.css">
 <style>
-  :root { color-scheme: light dark; --bg:#dcf0fd; --card:#fff; --fg:#1c1e21; --muted:#6b7075;
+  :root { color-scheme: light dark; --bg:#f4f5f7; --card:#fff; --fg:#1c1e21; --muted:#6b7075;
           --line:#d7d9dd; --accent:#c7871f; --ok:#1f7a44; --err:#a3232b; --bubble:#e9ecf1; --alpha: 100%; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#14283a; --card:#232629; --fg:#e6e6e6; --muted:#9aa0a6;
+    :root { --bg:#16181c; --card:#232629; --fg:#e6e6e6; --muted:#9aa0a6;
             --line:#3a3d42; --ok:#6ed49b; --err:#ff9ba1; --bubble:#2f3338; }
   }
   * { box-sizing: border-box; }
@@ -26,7 +26,7 @@
     background: color-mix(in srgb, var(--bg) var(--alpha), transparent); color: var(--fg); overflow: hidden;
   }
   #main {
-    height: 100%;
+    background: color-mix(in srgb, var(--card) var(--alpha), transparent); border-radius: 14px; padding: 12px; height: 100%;
     display: flex; flex-direction: column;
   }
   .top { display: flex; align-items: center; gap: .4rem; margin-bottom: .6rem; flex: none; }
@@ -35,7 +35,7 @@
   #langs, button#new, button#hist, button#addw {
     flex: none; height: 1.9rem; padding: 0 .7rem; font: inherit; font-size: .82rem;
     font-weight: 600; line-height: 1; white-space: nowrap;
-    color: var(--muted); background: color-mix(in srgb, var(--card) var(--alpha), transparent); border: 1px solid var(--line);
+    color: var(--muted); background: color-mix(in srgb, var(--bg) var(--alpha), transparent); border: 1px solid var(--line);
     border-radius: 8px; cursor: pointer;
   }
   #langs { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -61,7 +61,7 @@
   textarea#input {
     display: block; width: 100%; padding: .55rem .7rem; font: inherit; font-size: 1rem;
     color: inherit; resize: none; overflow-y: auto; line-height: 1.4;
-    border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--card) var(--alpha), transparent);
+    border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--bg) var(--alpha), transparent);
   }
   textarea#input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
   textarea#input { flex: none; }
@@ -84,7 +84,7 @@
   #suggest .sact .lbl { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
   #suggest .sact button {
     flex: none; height: 1.6rem; padding: 0 .55rem; font: inherit; font-size: .78rem; font-weight: 600;
-    color: var(--muted); background: var(--card); border: 1px solid var(--line);
+    color: var(--muted); background: var(--bg); border: 1px solid var(--line);
     border-radius: 8px; cursor: pointer; white-space: nowrap;
   }
   #suggest .sact button:hover { border-color: var(--accent); color: var(--accent); }

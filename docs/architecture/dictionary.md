@@ -72,7 +72,6 @@ Daniel 长期把 DeepSeek 聊天当中文词典用，再手工把结果复制进
 - **翻译顺序（#1991）**：macOS 离线翻译（`LocalTranslate.swift`，macOS 26+，语言已下载）→ Google（返回 429/403 后停 15 分钟）→ 服务器。2026-12-28 Google 对应用的请求也全部返回 429。服务器后备用 purpose `translate_window`（Codex 快速模式，约 1 秒；`translate_fallback` 约 3 秒），按快捷键时先调 `/api/dict/warm`
 - **文字识别预热（#1991）**：每次重新安装后 macOS 要重新编译 Vision 模型，小图和大图各约 27 秒，之后识别只要 0.03–0.3 秒。所以 `ScreenOCR.prewarm()` 在启动时和按快捷键时各跑一次小图和大图
 - **拼音（#1991）**：含汉字且不含假名的文字下面显示拼音，来自 `POST /api/pinyin`（`zh_annotate.pinyin_text`，按词分写）
-- **背景色（#1991）**：所有菜单栏应用的窗口用同一种浅天蓝（`app-standards/design.md`）；这里是 `translate.html` 和 `quick.html` 的 `--bg` 与 `Look.swift`
 - **为什么由 Mac 直接请求 Google**：Google 封机房 IP（#1140），服务器的 `/api/translate` 只在原生请求失败或没有原生时作后备
 - **第二语言规则**：原文已经是目标语言时改译成 `second`（默认 zh）；默认目标不变，下一段文本仍从默认目标开始
 - 长文本按换行切成 ≤4000 字符的块依次翻译，总上限 20000 字符

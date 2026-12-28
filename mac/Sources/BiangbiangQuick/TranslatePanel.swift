@@ -72,8 +72,6 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none  // eingeblendet wird selbst, geschlossen sofort (#1951)
         panel.minSize = NSSize(width: 320, height: 300)
-        panel.backgroundColor = Look.sky
-        panel.titlebarAppearsTransparent = true
         panel.delegate = self
         panel.onCancel = { [weak self] in self?.hide() }
     }
