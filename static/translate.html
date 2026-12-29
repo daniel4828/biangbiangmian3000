@@ -55,11 +55,18 @@
   .pane .foot { flex: none; display: flex; align-items: center; gap: .2rem; padding: 0 .3rem .3rem .7rem; }
   .pane .foot .add { display: flex; align-items: center; gap: .2rem; min-width: 0; }
   .pane .foot .add[hidden] { display: none; }
-  .pane .foot .add span { font-size: .75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  /* Wide enough for „Hinzufügen:“: the label changes when the translation
+     arrives and the day buttons must not move. */
+  .pane .foot .add .lang { flex: 0 1 auto; min-width: 5.2em; display: flex; gap: .2rem; overflow: hidden; }
+  .pane .foot .add span {
+    font-size: .75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   .pane .foot .add button { min-width: 0; padding: 0 .5rem; border-color: var(--line); }
   .pane .foot .add button:hover { border-color: var(--accent); color: var(--accent); }
   .pane .foot > button { height: 1.6rem; background: none; border-color: transparent; }
   .pane .foot .add button { height: 1.5rem; font-size: .75rem; background: none; }
+  .pane .foot .add .lang button { padding: 0 .4rem; }
+  .pane .foot .add .lang button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
   .pane .foot .copy { margin-left: auto; }
   .pane .foot button:hover { border-color: var(--line); }
   #adds { flex: none; max-height: 6rem; overflow-y: auto; font-size: .85rem; overflow-wrap: anywhere; }
@@ -84,7 +91,7 @@
   #bubble[hidden] { display: none; }
   #bubble .note { color: var(--muted); }
   #bubble button { height: 1.6rem; padding: 0 .55rem; font-size: .78rem; }
-  #bubble button:hover { border-color: var(--accent); color: var(--accent); }
+  #bubble button:hover, #bubble button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
   /* ?popup=1: the Android sheet for selected text. As high as its content; the
      native sheet follows (BiangSheet.fit). */
@@ -128,13 +135,17 @@
   body.popup.waiting #add-source { display: flex; }
   body.popup.waiting .foot:has(#add-source) { display: flex; }
   body.popup .foot .add { flex: 1; gap: .5rem; }
-  body.popup .foot .add span { max-width: 40%; margin-right: .25rem; font-size: .85rem; white-space: nowrap; }
+  body.popup .foot .add span { font-size: .85rem; white-space: nowrap; }
   body.popup .foot .add button {
     flex: 1; height: 44px; padding: 0 1rem; font-size: .95rem; color: var(--fg);
     background: var(--bg); border: 0; border-radius: 12px;
   }
   body.popup .pane + .pane .foot .add button { background: var(--card); }
   body.popup .foot .add button:active { color: var(--accent); }
+  body.popup .foot .add .lang { flex: none; width: 92px; gap: .25rem; }
+  body.popup .foot .add .lang:has(.note) { width: auto; min-width: 92px; max-width: 40%; }
+  body.popup .foot .add .lang button { padding: 0; color: var(--muted); }
+  body.popup .foot .add .lang button[aria-pressed="true"] { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   /* Language picker: takes the place of the translation inside the sheet. */
   #picker { display: none; }
   body.popup.picking > :not(#picker) { display: none !important; }
@@ -345,10 +356,10 @@
   }
 
   async function run({ copy = false } = {}) {
+    errEl.textContent = '';
     invalidate();
     const my = seq;
     let text = sourceText();
-    errEl.textContent = '';
     statusEl.textContent = '';
     showPinyin('source-pinyin', text.trim(), fromEl.value === 'auto' ? null : fromEl.value);
     showPinyin('target-pinyin', '', null);
@@ -500,8 +511,12 @@
   // --- selection bubble: add the selected word to today's / tomorrow's list ---
   // Languages the user is learning now (switched-off ones are left out).
   let learnLangs = ['zh', 'es', 'fr'];
+  try { learnLangs = JSON.parse(localStorage.getItem('translateLearnLangs')) || learnLangs; } catch (e) { /* storage unavailable */ }
   api('GET', '/api/langs').then(l => {
-    if (Array.isArray(l) && l.length) learnLangs = l;
+    if (Array.isArray(l) && l.length) {
+      learnLangs = l;
+      try { localStorage.setItem('translateLearnLangs', JSON.stringify(l)); } catch (e) { /* storage unavailable */ }
+    }
     updateAddButtons();
   }).catch(() => { /* keep the defaults */ });
 
@@ -515,6 +530,31 @@
     });
   }
 
+  // Language to add a word in. Before the translation (or without a detected
+  // language) `options` holds the possible ones.
+  function addChoice(word, boxLang) {
+    const lang = word && wordLang(word, boxLang);
+    if (lang) return { lang: learnLangs.includes(lang) ? lang : null, options: [] };
+    const options = word ? candidateLangs(word, learnLangs) : [];
+    return { lang: options.includes(addLang) ? addLang : options[0] || null, options };
+  }
+
+  // What stands before the day buttons: a choice, the guessed language or the text.
+  function addLabel(options, current, text, onPick, part) {
+    if (options.length === 1) return [note(part || langName(options[0]))];
+    if (!options.length) return [note(text)];
+    return options.map(code => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = code.toUpperCase();
+      button.title = langName(code);
+      button.setAttribute('aria-label', langName(code));
+      button.setAttribute('aria-pressed', String(code === current));
+      button.addEventListener('click', () => { addLang = code; onPick(); });
+      return button;
+    });
+  }
+
   // Under each box in a language being learned: add its whole text (#1961).
   // A part of it goes through the selection bubble below.
   function updateAddButtons() {
@@ -523,10 +563,27 @@
     for (const [id, text, boxLang] of [['add-source', sourceText(), from], ['add-target', translation, actual]]) {
       const el = document.getElementById(id);
       const part = popup && picked?.box === id ? picked.word : '';
-      const word = translation ? part || cleanWord(text) : '';
-      const lang = word && wordLang(word, boxLang);
-      el.hidden = !(lang && learnLangs.includes(lang));
-      el.replaceChildren(...(el.hidden ? [] : [note(!popup ? 'Hinzufügen:' : part || 'Hinzufügen'), ...dayButtons(word, lang)]));
+      // The source box offers its words before the translation arrived (#1999).
+      const word = id === 'add-target' && !translation ? '' : part || cleanWord(text);
+      const { lang, options } = addChoice(word, boxLang);
+      el.hidden = !lang;
+      if (el.hidden) {
+        el.replaceChildren();
+        delete el.dataset.key;
+        continue;
+      }
+      const label = addLabel(options, lang, !popup ? 'Hinzufügen:' : part || 'Hinzufügen', updateAddButtons, part);
+      const key = `${lang}:${word}`;
+      if (el.dataset.key === key) {
+        // Keep the day buttons: replacing one while it is pressed loses the tap.
+        el.querySelector('.lang').replaceChildren(...label);
+      } else {
+        el.dataset.key = key;
+        const langEl = document.createElement('div');
+        langEl.className = 'lang';
+        langEl.append(...label);
+        el.replaceChildren(langEl, ...dayButtons(word, lang));
+      }
     }
     speakEl.hidden = !(popup && translation && learnLangs.includes(wordLang(sourceText(), from))
       && sourceText().trim().length <= 200);
@@ -539,6 +596,7 @@
   // The sheet marks a part of the text by the buttons of its box instead of a
   // bubble, which would collide with Android's own selection menu.
   let picked = null;  // {box: 'add-source' | 'add-target', word}
+  let addLang = null;  // chosen while several languages are possible
   function pickPart(box, word) {
     const next = box && word ? { box: box === sourceEl ? 'add-source' : 'add-target', word } : null;
     if (next?.box === picked?.box && next?.word === picked?.word) return;
@@ -594,14 +652,15 @@
     if (popup) return pickPart(box, word);
     if (!word) return hideBubble();
     const boxLang = box === targetEl ? actual : (fromEl.value === 'auto' ? detected : fromEl.value);
-    const lang = wordLang(word, boxLang);
+    const { lang, options } = addChoice(word, boxLang);
+    const known = wordLang(word, boxLang);
 
-    if (!lang) {
+    if (lang) {
+      bubbleEl.replaceChildren(...addLabel(options, lang, 'Hinzufügen:', showBubble), ...dayButtons(word, lang));
+    } else if (!known) {
       bubbleEl.replaceChildren(note('Sprache unbekannt – bitte oben wählen'));
-    } else if (!learnLangs.includes(lang)) {
-      bubbleEl.replaceChildren(note(`${langName(lang)} ist keine Lernsprache`));
     } else {
-      bubbleEl.replaceChildren(note('Hinzufügen:'), ...dayButtons(word, lang));
+      bubbleEl.replaceChildren(note(`${langName(known)} ist keine Lernsprache`));
     }
 
     const rect = range.getBoundingClientRect();
@@ -621,8 +680,11 @@
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(() => { if (!mouseDown) showBubble(); }, popup ? 350 : 150);
   }
-  // preventDefault keeps the selection while a bubble button is pressed.
+  // preventDefault keeps the selection while a bubble or language button is pressed.
   bubbleEl.addEventListener('mousedown', e => e.preventDefault());
+  document.getElementById('add-source').addEventListener('mousedown', e => {
+    if (e.target.closest('.lang button')) e.preventDefault();
+  });
   document.addEventListener('mousedown', e => {
     if (bubbleEl.contains(e.target)) return;
     mouseDown = true;
