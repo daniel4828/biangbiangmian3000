@@ -85,3 +85,24 @@ test('leech frequency default does not overwrite later general sorts', () => {
   c._browseCardStatus='all'; c._syncSortOptions();
   assert.equal(c._browseSort,'newest');
 });
+
+test('non-Chinese browse sorts by the word itself instead of pinyin/hanzi', () => {
+  const options = {pinyin:{}, alpha:{}};
+  const c = vm.createContext({_browseSort:'hanzi-desc', DEFAULT_BROWSE_SORT:'newest',
+    _browseCardStatus:'all', _browseMode:'notes', activeLang:()=> 'es',
+    document:{querySelector:()=>null,getElementById:()=>({}),
+      querySelectorAll:s=>s.includes('pinyin')?[options.pinyin]:s.includes('alpha')?[options.alpha]:[]}});
+  vm.runInContext(source.slice(source.indexOf('function _sortWords('),source.indexOf('function onBrowseSort(')),c);
+  vm.runInContext(source.slice(source.indexOf('function _hasFrequencyRanks('),source.indexOf('function _leafDeckIds(')),c);
+  c._syncSortOptions();
+  assert.equal(c._browseSort,'alpha-desc');
+  assert.equal(options.pinyin.hidden,true);
+  assert.equal(options.alpha.hidden,false);
+  c._browseSort='alpha-asc';
+  const words=[{word_zh:'zorro'},{word_zh:'árbol'},{word_zh:'Casa'}];
+  assert.deepEqual(Array.from(c._sortWords(words),w=>w.word_zh),['árbol','Casa','zorro']);
+  c.activeLang=()=> 'zh'; c._syncSortOptions();
+  assert.equal(c._browseSort,'pinyin-asc');
+  assert.equal(options.pinyin.hidden,false);
+  assert.equal(options.alpha.hidden,true);
+});
