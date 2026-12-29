@@ -491,7 +491,7 @@ async function _renderSetupVoice() {
     try { _ttsVoices = await api('GET', '/api/tts-voices'); } catch (_) { box.innerHTML = ''; return; }
   }
   const lang = setupLang();
-  const langs = lang === 'multi' ? Object.keys(_ttsVoices.langs) : [lang];
+  const langs = lang === 'multi' ? _availableLangs : [lang];
   const names = { zh: 'Chinesisch', es: 'Spanisch', fr: 'Französisch' };
   box.innerHTML = langs.filter(l => _ttsVoices.langs[l]).map(l => {
     const cfg = _ttsVoices.langs[l];

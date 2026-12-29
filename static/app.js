@@ -192,7 +192,10 @@ function orderCatElements(container, lang, elFor) {
 // as long as more than one language is in use every request needs lang —
 // otherwise French cards would leak into the Chinese queue after disabling
 // French (#1252). Not the same as the tab bar, which uses _availableLangs.
-function _langScoped() { return _langsInUse.length > 1; }
+// An account that only learns one non-Chinese language needs it too: without
+// lang the server (and setupLang()) fall back to the root deck 'All', which is
+// 'zh' in the database — a Spanish-only account got Chinese voices.
+function _langScoped() { return _langsInUse.length > 1 || _langsInUse[0] !== 'zh'; }
 // Query-string fragment for the active tab's lang — empty when only one
 // language is in use, so pure-Chinese installs send no lang param at all
 // (byte-identical to pre-#436 requests). Use `?${_langQ()}` when the URL has
