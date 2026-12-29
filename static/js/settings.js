@@ -938,6 +938,25 @@ function _langEnabledRowHtml(lang) {
     </label>${isZh ? '<p class="keymap-hint settings-row-hint">Chinese cannot be switched off.</p>' : ''}`;
 }
 
+function wordsOnlyEnabled(lang) {
+  try { return localStorage.getItem('wordsOnly:' + lang) === '1'; }
+  catch { return false; }
+}
+
+// A multilingual story would include every participating language.
+function wordsOnlySession(multi, lang = activeLang()) {
+  return multi ? _availableLangs.some(wordsOnlyEnabled) : wordsOnlyEnabled(lang);
+}
+
+function setWordsOnly(lang, input) {
+  try {
+    localStorage.setItem('wordsOnly:' + lang, input.checked ? '1' : '0');
+  } catch (e) {
+    input.checked = !input.checked;
+    showError('Could not save review mode: ' + e.message);
+  }
+}
+
 // One page per language (#1761): everything that is set for that language only.
 function _langPageHtml(lang) {
   const dailyHint = 'If fewer cards are due, words from Leeches and the ★ List are added, most common first. Cards already added stay when you switch this off.';
@@ -945,6 +964,12 @@ function _langPageHtml(lang) {
     <div class="keymap-panel">
       <h2 class="keymap-heading">Language ${_scopeTag('account')}</h2>
       ${_langEnabledRowHtml(lang)}
+      <label class="keymap-row keymap-row-toggle">
+        <span class="keymap-label">Always review words only ${_scopeTag('device')}</span>
+        <span class="switch-wrap"><input type="checkbox" class="settings-switch"
+          ${wordsOnlyEnabled(lang) ? 'checked' : ''} onchange="setWordsOnly('${lang}', this)"></span>
+      </label>
+      <p class="keymap-hint settings-row-hint">Skip stories and sentences for ${SETTINGS_LANGS[lang].name}. This also applies to All when it includes this language.</p>
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Voice ${_scopeTag('language')}</h2>

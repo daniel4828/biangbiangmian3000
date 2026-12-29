@@ -412,7 +412,7 @@ function buildCategoryButtons(deck) {
       const c = leaf.counts || { new: 0, learning: 0, review: 0 };
       const allSusp = !!leaf.all_suspended;
       const rr = _leavesRR([leaf]);
-      return _catPillGroup(leaf.id, cat, label, safeName, c, allSusp, leaf.no_story, rr);
+      return _catPillGroup(leaf.id, cat, label, safeName, c, allSusp, leaf.no_story || wordsOnlyEnabled(deck.lang), rr);
     }
     const c = aggregateCounts(deck, cat);
     const hasCards = getDeepCategoryLeaves(deck).some(l => l.category === cat);
@@ -420,7 +420,7 @@ function buildCategoryButtons(deck) {
     const leaves = getDeepCategoryLeaves(deck).filter(l => l.category === cat);
     const allSusp = leaves.length > 0 && leaves.every(l => !!l.all_suspended);
     const rr = _leavesRR(leaves);
-    return _catPillGroup(deck.id, cat, label, safeName, c, allSusp, deck.no_story, rr);
+    return _catPillGroup(deck.id, cat, label, safeName, c, allSusp, deck.no_story || wordsOnlyEnabled(deck.lang), rr);
   }).join('');
 }
 
@@ -856,7 +856,7 @@ function _homeLanguageRows(allDeck, regularDecks) {
       <div class="tree-row tree-parent" data-row tabindex="0" aria-label="All" onclick="_rowClick(event, () => ${allClick})">
         <span class="tree-name-wrap">
           <span class="tree-name" title="Every due card of every language, one story">All</span>
-          ${!_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();${multi ? `regenerateStoryMulti(${allDeck.id})` : `regenerateStoryLang('${groups[0]?.lang || 'zh'}')`}" title="Regenerate story" aria-label="Regenerate story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
+          ${!_offlineMode && !wordsOnlySession(multi, groups[0]?.lang) ? `<button class="deck-regen-btn" onclick="event.stopPropagation();${multi ? `regenerateStoryMulti(${allDeck.id})` : `regenerateStoryLang('${groups[0]?.lang || 'zh'}')`}" title="Regenerate story" aria-label="Regenerate story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
         </span>
         <span class="deck-counts"><span class="n-new">${allCounts.new}</span>${lrnHtml(allCounts)}<span class="n-rev">${allCounts.review}</span></span>
         ${allRRBadge}
@@ -885,7 +885,7 @@ function _homeLanguageRows(allDeck, regularDecks) {
         <span class="tree-toggle" data-row role="button" tabindex="0" aria-expanded="${open}" aria-label="Decks" onclick="toggleHomeLang('${g.lang}')">${uiIcon(open ? 'chevron-down' : 'chevron-right', 14)}</span>
         <span class="tree-name-wrap">
           <span class="tree-name" style="font-weight:600">${label}</span>
-          ${!_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryLang('${g.lang}')" title="Regenerate ${label} story" aria-label="Regenerate ${label} story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
+          ${!_offlineMode && !wordsOnlyEnabled(g.lang) ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryLang('${g.lang}')" title="Regenerate ${label} story" aria-label="Regenerate ${label} story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
         </span>
         <span class="deck-counts"><span class="n-new">${c.new}</span>${lrnHtml(c)}<span class="n-rev">${c.review}</span></span>
         ${groups.length === 1 ? allRRBadge : ''}
@@ -957,7 +957,7 @@ function renderDeckRows(decks, depth, sortMode) {
         <span class="tree-name-wrap">
           <span class="tree-name">${deck.name}</span>
           ${deck.lang === 'fr' ? `<span class="deck-lang-chip" title="French deck">FR</span>` : ''}
-          ${!deck.no_story && !_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryFromList(${deck.id})" title="Regenerate story" aria-label="Regenerate story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
+          ${!deck.no_story && !wordsOnlyEnabled(deck.lang) && !_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryFromList(${deck.id})" title="Regenerate story" aria-label="Regenerate story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
         </span>
         ${deckCounts}
         ${rrBadge}

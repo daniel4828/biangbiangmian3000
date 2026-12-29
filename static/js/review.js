@@ -111,7 +111,9 @@ async function startReview(id, cat, name, noStory = false, quick = false, multi 
   _multiLangSession = !!multi;
   _existingSentencesSession = false;
   navPush('review');
+  quick = quick || wordsOnlySession(multi);
   quickMode = quick;
+  if (quick) story = null;
   // Single-category session (#1651): a cancelled mixed setup leaves rootDeckId
   // set, which turned this category's story into a whole-deck 'unified' one.
   rootDeckId = null;
@@ -156,6 +158,11 @@ async function startReview(id, cat, name, noStory = false, quick = false, multi 
         if (choice === null) {
           showView('decks');
           return;
+        }
+        if (choice === 'words') {
+          quickMode = true;
+          story = null;
+          return _doStartReview(null, 2);
         }
         if (choice === 'existing') {
           _existingSentencesSession = true;
@@ -558,6 +565,7 @@ function startReviewMixedSingle(id, name, noStory = false) {
 // sentences, false = explicitly a new story (the All modal already asked).
 async function startReviewMixed(id, name, noStory = false, quick = false, existing = null) {
   navPush('review');
+  quick = quick || wordsOnlySession(_multiLangSession);
   _existingSentencesSession = existing === true && !noStory && !quick;
   quickMode  = quick;
   rootDeckId = id;
@@ -617,6 +625,10 @@ async function startReviewMixed(id, name, noStory = false, quick = false, existi
           rootDeckId = null;
           showView('decks');
           return;
+        }
+        if (choice === 'words') {
+          quickMode = true;
+          return _doStartReviewMixed(null, 2, null, null, 50, 'story', true);
         }
         if (choice === 'existing') {
           _existingSentencesSession = true;
@@ -719,6 +731,7 @@ function _ankiDayKey(now = new Date()) {
 }
 
 function openAllStartChoice(multi, id, lang) {
+  if (wordsOnlySession(multi, lang)) return multi ? startReviewMulti(id) : startReviewLang(lang);
   _allStartArgs = { multi, id, lang };
   if (allStartRememberEnabled()) {
     try {
@@ -743,6 +756,15 @@ function closeAllStartChoice() {
   document.getElementById('all-start-modal-overlay').style.display = 'none';
   document.getElementById('all-start-modal').style.display = 'none';
 }
+function startAllWordsOnly() {
+  const a = _allStartArgs;
+  closeAllStartChoice();
+  if (!a) return;
+  _multiLangSession = a.multi;
+  if (!a.multi) _setLangQuiet(a.lang);
+  return startReviewMixed(a.id, a.multi ? 'All' : _LANG_TAB_LABELS[a.lang] || a.lang, false, true);
+}
+
 function confirmAllStart(existing) {
   const a = _allStartArgs;
   closeAllStartChoice();
@@ -845,6 +867,7 @@ async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPc
 
 // ── Unfinished-deck start modal (scope + story choice) ───────────────────────
 function openUnfinishedModal() {
+  document.getElementById('unfinished-story-options').hidden = wordsOnlyEnabled(activeLang());
   // Pre-select the persisted scope and last story mode
   document.querySelector(`input[name="unf-scope"][value="${_unfinishedScope}"]`).checked = true;
   document.querySelector(`input[name="unf-story"][value="${_unfinishedStoryMode}"]`).checked = true;
@@ -871,6 +894,7 @@ async function startReviewUnfinished() {
   _multiLangSession = false;
   _existingSentencesSession = false;
   navPush('review');
+  quickMode = wordsOnlyEnabled(activeLang());
   deckName = 'Unfinished cards';
   story    = null;
   _sessionReviewedCount = 0;
@@ -906,6 +930,11 @@ async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, gram
       return;
     }
     category = todayData.card.category;
+    if (quickMode) {
+      showView('review');
+      loadCard(todayData.card, todayData.counts);
+      return;
+    }
     const firstDeckId = todayData.card.deck_id;
     // Load the first card's deck story (generate only when story mode = "new")
     try {
@@ -1047,7 +1076,7 @@ function loadCard(c, counts) {
   // A card that was rated Again carries a freshly regenerated sentence (again_sentence) —
   // prefer it so the reappearing card shows something new instead of the old story sentence.
   // Otherwise look it up in the story; if no match, leave null and renderSentence() shows just the word.
-  sentence = card.again_sentence
+  sentence = quickMode ? null : card.again_sentence
     || story?.sentences?.find(s => s.word_ids?.includes(card.word_id))
     || null;
 
@@ -4719,7 +4748,7 @@ function _warmPeekedCard(next) {
   _preFetched.clear();
   if (!next) return;
   _prefetchJson(`/api/word/${next.word_id}`);
-  const known = next.again_sentence
+  const known = quickMode ? null : next.again_sentence
     || story?.sentences?.find(s => s.word_ids?.includes(next.word_id))
     || null;
   const warm = s => _warmAudio(_ttsUrl(s?.sentence_zh || next.word_zh,
@@ -5048,9 +5077,9 @@ async function resumeReviewIfInterrupted() {
   rootDeckId = p.rootDeckId || null;
   unfinishedMode = !!p.unfinishedMode;
   if (p.unfinishedScope) _unfinishedScope = p.unfinishedScope;
-  quickMode = !!p.quick;
+  quickMode = !!p.quick || wordsOnlySession(p.multi, p.lang);
   _multiLangSession = !!p.multi;
-  _existingSentencesSession = !!p.existing;
+  _existingSentencesSession = !quickMode && !!p.existing;
   if (!p.multi) _setLangQuiet(p.lang);
   story = null;
   try {

@@ -6,6 +6,7 @@ const vm = require('node:vm');
 function render(langs) {
   const c = {
     _availableLangs: langs,
+    wordsOnlyEnabled: () => false, wordsOnlySession: () => false,
     _retentionData: {all: {total: 10, correct: 9}},
     _HOME_LANG_LABELS: {zh: '中文', es: 'Español'},
     _LANG_TAB_LABELS: {zh: '中文', es: 'Español'},

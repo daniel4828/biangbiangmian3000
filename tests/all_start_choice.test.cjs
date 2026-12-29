@@ -8,6 +8,7 @@ function setup(saved = {}) {
   const confirmed = [];
   const el = () => ({style: {set display(v) { shown.push(v); }}});
   const c = {
+    wordsOnlySession: () => false,
     localStorage: {getItem: k => saved[k] ?? null, setItem: (k, v) => saved[k] = String(v),
                    removeItem: k => { delete saved[k]; }},
     document: {getElementById: el, addEventListener() {}, removeEventListener() {}},

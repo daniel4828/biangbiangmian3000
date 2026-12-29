@@ -209,6 +209,8 @@ function updateSetupMode() {
   // Non-vocab modes restore Model/HSK unconditionally; grammar follows the deck's
   // language (Chinese-only, same rule as _applySetupLangRestrictions).
   const isVocab = mode === 'vocab';
+  const wordsButton = document.getElementById('setup-words-btn');
+  if (wordsButton) wordsButton.style.display = isVocab ? 'none' : '';
   const modelLabel = document.getElementById('setup-model-label');
   const hskLabel = document.getElementById('setup-hsk-label');
   const grammarLabel = document.getElementById('setup-grammar-label');
@@ -811,6 +813,33 @@ function _getSelectedChapterIds() {
     .map(cb => parseInt(cb.value));
 }
 
+// The shortcut leaves the saved story mode and model untouched.
+function startSetupWordsOnly() {
+  _closeSetupModal();
+  _currentStoryMode = 'vocab';
+  quickMode = true;
+  story = null;
+  if (_setupIsDeckListRegen) {
+    if (_deckListRegenCategory === 'unified') {
+      // Parent-row ↺ targets a whole deck → words-only mixed (all-category) review.
+      rootDeckId = _deckListRegenId;
+      deckId = _deckListRegenId;
+      _doStartReviewMixed(null, 2, null, null, 50, 'story', true);
+    } else {
+      // Mode-pill ↺ (#857) targets one category → words-only single-category
+      // review, same path startReview() uses for quick mode.
+      rootDeckId = null;
+      deckId = _deckListRegenId;
+      category = _deckListRegenCategory;
+      _doStartReview(null, 2);
+    }
+  } else if (_setupIsMixed || rootDeckId) {
+    _doStartReviewMixed(null, 2, null, null, 50, 'story', true);
+  } else {
+    _doStartReview(null, 2);
+  }
+}
+
 function confirmStorySetup() {
   const topic       = document.getElementById('setup-topic').value.trim() || null;
   const maxHsk      = parseInt(document.getElementById('setup-hsk-slider').value, 10);
@@ -855,34 +884,8 @@ function confirmStorySetup() {
     else localStorage.removeItem('setupBatch:' + mode);
   }
   _currentStoryMode = mode;
+  if (mode === 'vocab') return startSetupWordsOnly();
   _closeSetupModal();
-  // Words-only mode (issue #547): no story to generate — start a quick words-only
-  // session directly, the same quick path the review fallback uses. Handled before
-  // the story-generation dispatch below so every entry point behaves consistently.
-  if (mode === 'vocab') {
-    quickMode = true;
-    story = null;
-    if (_setupIsDeckListRegen) {
-      if (_deckListRegenCategory === 'unified') {
-        // Parent-row ↺ targets a whole deck → words-only mixed (all-category) review.
-        rootDeckId = _deckListRegenId;
-        deckId = _deckListRegenId;
-        _doStartReviewMixed(null, 2, null, null, 50, 'story', true);
-      } else {
-        // Mode-pill ↺ (#857) targets one category → words-only single-category
-        // review, same path startReview() uses for quick mode.
-        rootDeckId = null;
-        deckId = _deckListRegenId;
-        category = _deckListRegenCategory;
-        _doStartReview(null, 2);
-      }
-    } else if (_setupIsMixed || rootDeckId) {
-      _doStartReviewMixed(null, 2, null, null, 50, 'story', true);
-    } else {
-      _doStartReview(null, 2);
-    }
-    return;
-  }
   if (_setupIsDeckListRegen) {
     _doRegenStoryForDeckList(_deckListRegenId, topic, maxHsk, model, grammarFocus, grammarPct, mode, chapterIds, articles, episodeIds);
   } else if (_setupIsRegen) {
