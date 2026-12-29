@@ -53,7 +53,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let translator = TranslatePanelController()
         self.translator = translator
         let watcher = SelectionWatcher()
-        watcher.onText = { [weak translator] text in translator?.start(text: text, copy: false) }
+        watcher.onText = { [weak translator] text, action in
+            switch action {
+            case .translate: translator?.start(text: text, copy: false)
+            case .today: translator?.add(text: text, day: "today")
+            case .tomorrow: translator?.add(text: text, day: "tomorrow")
+            }
+        }
         watcher.update()
         self.watcher = watcher
         registerHotKeys()
@@ -326,10 +332,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let icon = NSButton(checkboxWithTitle: "Symbol neben markiertem Text zeigen", target: nil, action: nil)
         icon.state = TranslateSettings.selectionIcon ? .on : .off
         stack.addArrangedSubview(icon)
+        let add = NSButton(checkboxWithTitle: "Dort auch T und T+1 zeigen", target: nil, action: nil)
+        add.state = TranslateSettings.selectionAdd ? .on : .off
+        stack.addArrangedSubview(add)
         let local = NSButton(checkboxWithTitle: "Auf dem Mac übersetzen", target: nil, action: nil)
         local.state = LocalTranslate.enabled ? .on : .off
         stack.addArrangedSubview(local)
-        stack.frame = NSRect(x: 0, y: 0, width: 260, height: 174)
+        stack.frame = NSRect(x: 0, y: 0, width: 260, height: 198)
         let alert = NSAlert()
         alert.messageText = "Übersetzung"
         alert.accessoryView = stack
@@ -340,6 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaults.set(languages[target.indexOfSelectedItem].code, forKey: TranslateSettings.targetKey)
         defaults.set(languages[second.indexOfSelectedItem].code, forKey: TranslateSettings.secondKey)
         defaults.set(icon.state == .on, forKey: TranslateSettings.iconKey)
+        defaults.set(add.state == .on, forKey: TranslateSettings.addKey)
         defaults.set(local.state == .on, forKey: LocalTranslate.enabledKey)
         watcher?.update()
     }

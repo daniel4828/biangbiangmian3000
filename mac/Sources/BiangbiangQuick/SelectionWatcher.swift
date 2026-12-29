@@ -14,11 +14,45 @@ private final class IconPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-private final class IconView: NSVisualEffectView {
+/// Ein Knopf der Leiste neben der Markierung; hellt sich unter der Maus auf.
+private final class SegmentView: NSView {
     var onClick: (() -> Void)?
+    var hovered = false { didSet { paint() } }
+
+    init(frame: NSRect, label: String) {
+        super.init(frame: frame)
+        wantsLayer = true
+        toolTip = label
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(label)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) wird nicht benutzt") }
+
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) { onClick?() }
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false }
+
+    override func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return true
+    }
+
+    private func paint() {
+        var color: CGColor?
+        if hovered {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                color = NSColor.labelColor.withAlphaComponent(0.1).cgColor
+            }
+        }
+        layer?.backgroundColor = color
+    }
 }
 
 @MainActor
@@ -29,10 +63,16 @@ final class SelectionWatcher {
         case unknown
     }
 
+    enum Action { case translate, today, tomorrow }
+
+    /// Höhe der Leiste und Breite des Symbols.
     private static let iconSize: CGFloat = 26
 
-    /// Wird mit dem markierten Text aufgerufen, wenn das Symbol angeklickt wurde.
-    var onText: (@MainActor (String) -> Void)?
+    /// Wird mit dem markierten Text aufgerufen, wenn das Symbol, T oder T+1 angeklickt wurde.
+    var onText: (@MainActor (String, Action) -> Void)?
+
+    /// Symbol, T, T+1.
+    private var segments: [SegmentView] = []
 
     private var mouseMonitor: Any?
     private var dismissMonitor: Any?
@@ -199,25 +239,53 @@ final class SelectionWatcher {
         panel.isOpaque = false
         panel.hasShadow = true
 
-        let view = IconView(frame: frame)
+        let view = NSVisualEffectView(frame: frame)
         view.material = .menu
         view.state = .active
         view.wantsLayer = true
         view.layer?.cornerRadius = 7
         view.layer?.masksToBounds = true
-        view.onClick = { [weak self] in self?.clicked() }
+
+        let symbol = SegmentView(frame: frame, label: "Übersetzen")
         let image = NSImageView(frame: frame.insetBy(dx: 4, dy: 4))
         image.image = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: "Übersetzen")
-        view.addSubview(image)
+        symbol.addSubview(image)
+
+        let today = SegmentView(frame: NSRect(x: symbol.frame.maxX, y: 0, width: 26, height: Self.iconSize),
+                                label: "Zu heute hinzufügen")
+        addText("T", to: today)
+        let tomorrow = SegmentView(frame: NSRect(x: today.frame.maxX, y: 0, width: 34, height: Self.iconSize),
+                                   label: "Zu morgen hinzufügen")
+        addText("T+1", to: tomorrow)
+
+        segments = [symbol, today, tomorrow]
+        for (segment, action) in zip(segments, [Action.translate, .today, .tomorrow]) {
+            segment.onClick = { [weak self] in self?.clicked(action) }
+            view.addSubview(segment)
+        }
         panel.contentView = view
         return panel
+    }
+
+    private func addText(_ text: String, to segment: SegmentView) {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 12, weight: .semibold)
+        label.sizeToFit()
+        label.setFrameOrigin(NSPoint(x: ((segment.bounds.width - label.frame.width) / 2).rounded(),
+                                     y: ((segment.bounds.height - label.frame.height) / 2).rounded()))
+        segment.addSubview(label)
     }
 
     private func showIcon(at point: NSPoint, text: String?) {
         hideIcon()
         let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
-        let x = min(max(point.x + 8, visible.minX), visible.maxX - Self.iconSize)
+        let panel = icon  // baut beim ersten Mal auch die Segmente
+        let withAdd = TranslateSettings.selectionAdd
+        for segment in segments.dropFirst() { segment.isHidden = !withAdd }
+        let width = withAdd ? segments.last?.frame.maxX ?? Self.iconSize : Self.iconSize
+        panel.setContentSize(NSSize(width: width, height: Self.iconSize))
+        let x = min(max(point.x + 8, visible.minX), visible.maxX - width)
         // Rechts unter dem Mauszeiger; nur am unteren Bildschirmrand darüber.
         let below = point.y - 8 - Self.iconSize
         let y = min(below >= visible.minY ? below : point.y + 8, visible.maxY - Self.iconSize)
@@ -244,8 +312,9 @@ final class SelectionWatcher {
         guard let layer = icon.contentView?.layer else { return }
         let scale: CGFloat = 0.8
         // Verschiebung so, dass die Ecke stehen bleibt, egal wo der Ankerpunkt der Ebene liegt.
-        let shift = -(1 - scale) * Self.iconSize
-        var start = CATransform3DMakeTranslation(shift * layer.anchorPoint.x, shift * layer.anchorPoint.y, 0)
+        let shiftX = -(1 - scale) * icon.frame.width
+        let shiftY = -(1 - scale) * Self.iconSize
+        var start = CATransform3DMakeTranslation(shiftX * layer.anchorPoint.x, shiftY * layer.anchorPoint.y, 0)
         start = CATransform3DScale(start, scale, scale, 1)
         Motion.enter(layer, from: start, in: icon)
     }
@@ -256,16 +325,18 @@ final class SelectionWatcher {
         timeout?.cancel()
         if let monitor = dismissMonitor { NSEvent.removeMonitor(monitor) }
         dismissMonitor = nil
+        // mouseExited kommt beim Ausblenden nicht unbedingt.
+        for segment in segments { segment.hovered = false }
         fader.hide(animated: true, duration: 0.12)
     }
 
-    private func clicked() {
+    private func clicked(_ action: Action) {
         let known = iconText
         hideIcon()
         Task { [weak self] in
             var text = known
             if text == nil { text = await Self.copySelection() }
-            if let text { self?.onText?(text) } else { Toast.show("Kein Text markiert") }
+            if let text { self?.onText?(text, action) } else { Toast.show("Kein Text markiert") }
         }
     }
 }

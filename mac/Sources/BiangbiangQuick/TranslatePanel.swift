@@ -9,6 +9,7 @@ enum TranslateSettings {
     static let targetKey = "translateTarget"
     static let secondKey = "translateSecond"
     static let iconKey = "selectionIcon"
+    static let addKey = "selectionAdd"
     static let languages: [(code: String, name: String)] = [
         ("de", "Deutsch"), ("en", "Englisch"), ("zh", "Chinesisch"), ("es", "Spanisch"),
         ("fr", "Französisch"), ("it", "Italienisch"), ("pt", "Portugiesisch"), ("nl", "Niederländisch"),
@@ -18,6 +19,8 @@ enum TranslateSettings {
     static var target: String { UserDefaults.standard.string(forKey: targetKey) ?? "de" }
     static var second: String { UserDefaults.standard.string(forKey: secondKey) ?? "zh" }
     static var selectionIcon: Bool { UserDefaults.standard.object(forKey: iconKey) as? Bool ?? true }
+    /// T und T+1 neben dem Symbol.
+    static var selectionAdd: Bool { UserDefaults.standard.object(forKey: addKey) as? Bool ?? true }
 }
 
 /// Die Seite aus dem App-Bündel (bundle.sh kopiert sie aus static/), Skripte und Stile eingebettet.
@@ -55,6 +58,8 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
     private var pending: [String: Any]?
     /// Zuletzt geschickte Argumente: nach einer Anmeldung noch einmal schicken.
     private var sent: [String: Any]?
+    /// Wort von T / T+1, solange die Seite noch nicht bereit ist.
+    private var pendingAdd: (text: String, day: String)?
     /// Eigenes setFrame zählt nicht als Verschieben durch den Nutzer.
     private var placing = false
     private lazy var fader = PanelFader(panel)
@@ -113,6 +118,18 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
         guard ready, let webView else { return start(text: "", copy: false) }
         show()
         panel.makeFirstResponder(webView)
+    }
+
+    /// Fügt das Wort hinzu, ohne das Fenster zu zeigen; `day` ist "today" oder "tomorrow".
+    func add(text: String, day: String) {
+        pendingAdd = (text: text, day: day)
+        if webView == nil || loadFailed {
+            load()
+        } else if ready {
+            sendAdd()
+        } else if webView?.url?.path == "/login" {
+            show()
+        }
     }
 
     private func payload(text: String, copy: Bool) -> [String: Any] {
@@ -219,9 +236,29 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
         })
     }
 
+    private func sendAdd() {
+        guard let webView, let add = pendingAdd else { return }
+        pendingAdd = nil
+        webView.callAsyncJavaScript("return await window.translateAdd(p)",
+                                    arguments: ["p": ["text": add.text, "day": add.day]],
+                                    in: nil, in: .page, completionHandler: { [weak self] result in
+            switch result {
+            case .success(let value):
+                // false: Sprache unklar, dann mit dem Text ins Fenster.
+                if value as? Bool == false { self?.start(text: add.text, copy: false) }
+            case .failure(let error):
+                Toast.show("Hinzufügen fehlgeschlagen", detail: error.localizedDescription)
+            }
+        })
+    }
+
     private func showError(_ text: String) {
         ready = false
         loadFailed = true
+        if pendingAdd != nil {
+            pendingAdd = nil
+            Toast.show("Hinzufügen fehlgeschlagen", detail: text)
+        }
         let message = text
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
@@ -240,9 +277,11 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
         case "/translate":
             ready = true
             send()
+            sendAdd()
             warmServer()
         case "/login":
             if pending == nil { pending = sent }
+            if pendingAdd != nil { show() }
         case "/":
             // Nach der Anmeldung leitet der Server auf die ganze App weiter.
             load()
@@ -320,6 +359,22 @@ final class TranslatePanelController: NSObject, NSWindowDelegate, WKScriptMessag
         case "close":
             hide()
             return (true, nil)
+        case "toast":
+            guard let title = body["title"] as? String else { return (nil, "Ungültige Nachricht") }
+            Toast.show(title, detail: body["detail"] as? String)
+            return (true, nil)
+        case "detect":
+            guard let text = body["text"] as? String, let langs = body["langs"] as? [String] else {
+                return (nil, "Ungültige Nachricht")
+            }
+            let language: Any = LocalTranslate.detect(text, among: langs).map { $0 as Any } ?? NSNull()
+            return (language, nil)
+        case "show":
+            // true nur, wenn das Fenster vorher zu war: Dann schließt die Seite es wieder.
+            let hidden = !panel.isVisible
+            show()
+            if let webView { panel.makeFirstResponder(webView) }
+            return (hidden, nil)
         default:
             return (nil, "Unbekannte Nachricht: \(type)")
         }

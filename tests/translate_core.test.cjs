@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { splitChunks, base, pickTarget, cleanWord, wordLang, candidateLangs, isChinese, parseGoogle } = require('../static/translate-core.js');
+const { splitChunks, base, pickTarget, cleanWord, wordLang, candidateLangs, certainLang, isChinese, parseGoogle } = require('../static/translate-core.js');
 
 const join = chunks => chunks.map(c => c.text + c.sep).join('');
 
@@ -63,6 +63,14 @@ test('candidateLangs', () => {
   assert.deepEqual(candidateLangs('привет', all), []);
   assert.deepEqual(candidateLangs('123', all), []);
   assert.deepEqual(candidateLangs('où', ['es', 'fr']), ['fr']);
+});
+
+test('certainLang only answers when the letters prove the language', () => {
+  assert.equal(certainLang('你好', ['zh', 'es', 'fr']), 'zh');
+  assert.equal(certainLang('reprimió', ['zh', 'es']), 'es');
+  assert.equal(certainLang('casa', ['zh', 'es']), null);
+  assert.equal(certainLang('Straße', ['zh', 'es', 'fr']), null);
+  assert.equal(certainLang('où', ['zh', 'es']), null);
 });
 
 test('parseGoogle joins the segments and keeps the detected language', () => {

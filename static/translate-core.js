@@ -74,6 +74,12 @@ function candidateLangs(text, learnLangs) {
   return latin;
 }
 
+// The learning language the letters alone prove; null when they fit several languages.
+function certainLang(text, learnLangs) {
+  const found = candidateLangs(text, ['zh', 'es', 'fr']);
+  return found.length === 1 && learnLangs.includes(found[0]) ? found[0] : null;
+}
+
 // Does this text get pinyin? Kanji next to kana, or a text known to be
 // Japanese, does not.
 function isChinese(text, lang) {
@@ -90,5 +96,5 @@ function parseGoogle(data) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { cutPoint, splitChunks, base, pickTarget, cleanWord, wordLang, candidateLangs, isChinese, parseGoogle };
+  module.exports = { cutPoint, splitChunks, base, pickTarget, cleanWord, wordLang, candidateLangs, certainLang, isChinese, parseGoogle };
 }
