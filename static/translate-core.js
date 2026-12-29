@@ -63,6 +63,17 @@ function wordLang(word, boxLang) {
   return base(boxLang) || null;
 }
 
+// Learning languages a text may be in while its language is still unknown.
+function candidateLangs(text, learnLangs) {
+  if (!/\p{L}/u.test(text)) return [];
+  if (/\p{Script=Han}/u.test(text)) return learnLangs.filter(l => l === 'zh');
+  const latin = learnLangs.filter(l => l !== 'zh');
+  if (/[äöß]/i.test(text) || /[^\p{Script=Latin}\P{L}]/u.test(text)) return [];
+  if (/[ñáíóú¿¡]/i.test(text)) return latin.filter(l => l === 'es');
+  if (/[àâçèêëîïôœùû]/i.test(text)) return latin.filter(l => l === 'fr');
+  return latin;
+}
+
 // Does this text get pinyin? Kanji next to kana, or a text known to be
 // Japanese, does not.
 function isChinese(text, lang) {
@@ -79,5 +90,5 @@ function parseGoogle(data) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { cutPoint, splitChunks, base, pickTarget, cleanWord, wordLang, isChinese, parseGoogle };
+  module.exports = { cutPoint, splitChunks, base, pickTarget, cleanWord, wordLang, candidateLangs, isChinese, parseGoogle };
 }
