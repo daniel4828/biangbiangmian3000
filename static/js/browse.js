@@ -70,6 +70,8 @@ function _sortWords(words) {
     case 'pinyin-desc': sorted.sort((a, b) => (b.pinyin || '').localeCompare(a.pinyin || '', 'en', locale)); break;
     case 'hanzi-asc':   sorted.sort((a, b) => (a.word_zh || '').localeCompare(b.word_zh || '', 'zh')); break;
     case 'hanzi-desc':  sorted.sort((a, b) => (b.word_zh || '').localeCompare(a.word_zh || '', 'zh')); break;
+    case 'alpha-asc':   sorted.sort((a, b) => (a.word_zh || '').localeCompare(b.word_zh || '', activeLang(), locale)); break;
+    case 'alpha-desc':  sorted.sort((a, b) => (b.word_zh || '').localeCompare(a.word_zh || '', activeLang(), locale)); break;
     case 'newest':      sorted.sort((a, b) => b.id - a.id); break;
     case 'leeched-desc': case 'leeched-asc': {
       // Sort key = the latest leeched_at across a word's cards (a word has up
@@ -117,6 +119,13 @@ function _syncSortOptions() {
   const showFrequency = ['saved', 'leech'].includes(_browseCardStatus) && _hasFrequencyRanks(activeLang()) && _browseMode !== 'hanzi';
   document.querySelectorAll('#browse-sort option[value="frequency"]').forEach(o => o.hidden = !showFrequency);
   if (!showFrequency && _browseSort === 'frequency') _browseSort = DEFAULT_BROWSE_SORT;
+  // Pinyin/Hanzi only make sense for Chinese; every other language sorts by
+  // the word itself. A chosen direction survives the language switch.
+  const zh = activeLang() === 'zh';
+  document.querySelectorAll('#browse-sort option[value^="pinyin-"], #browse-sort option[value^="hanzi-"]').forEach(o => o.hidden = !zh);
+  document.querySelectorAll('#browse-sort option[value^="alpha-"]').forEach(o => o.hidden = zh);
+  if (!zh) _browseSort = _browseSort.replace(/^(pinyin|hanzi)-/, 'alpha-');
+  else _browseSort = _browseSort.replace(/^alpha-/, 'pinyin-');
   const showLeeched = _browseCardStatus === 'leech';
   const showStarred = _browseCardStatus === 'starred';
   const showFlagged = _browseCardStatus === 'flagged';

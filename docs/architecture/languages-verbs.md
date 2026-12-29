@@ -165,3 +165,7 @@ Daniel 2026-11-02 定的：有变位槽位的动词卡复习时打**两个分**�
   - **一轮结束后自动关闭**：七个时态都引入过之后（`tense_focus.sync_form_cards()` 发现设置里的全部时态都在 `es_form_intro_released`——有序列表，按引入顺序追加——且今天的时态不是最后一个），今日时态自动关闭、恢复全部标记卡，回到模式调度器（聚焦模式会绕过它）；想再来一轮要在设置页重新打开并清空 `es_form_intro_released`
   - **为什么不在每个到期查询里过滤**：到期/计数/队列/统计约十条查询，每条都加一个条件迟早漏一条；`suspended` 本来就被所有地方遵守
   - **同步点**：`ensure_daily_targets`（lang 为 es 或多语言时）**先暂停、再补每日目标**，任何一次取队列都会经过它（每个 Anki 日换时态时自动生效）；`PUT /api/es/tense-focus`、`POST .../step`、`POST /api/es/irregular-form-cards` 带 activate 时立即同步并失效内存队列。`tense_focus.sync_form_cards()`：聚焦开启但 `current()` 失败时什么都不做，避免一次抖动把全部卡恢复
+
+## Browse 排序按语言（#2006）
+
+Pinyin / Hanzi 排序只给中文；其他语言显示 A→Z / Z→A（按单词本身，用该语言的 collation）。切换语言时保留升降序方向（`_syncSortOptions`）。
