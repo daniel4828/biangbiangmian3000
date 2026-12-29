@@ -82,7 +82,7 @@ Daniel 长期把 DeepSeek 聊天当中文词典用，再手工把结果复制进
 - 翻译窗口失去焦点就隐藏，同词典窗口（#1936）；菜单「Übersetzer öffnen」重新显示上次的内容；WebView 从启动起一直保留（#1991）
 - 划词图标（#1952）：Chromium / Electron 应用常把选区报告成空字符串，所以「空」不等于没选中：鼠标指针像在文字上就显示图标，点击时才用 ⌘C 读。诊断：`log show --predicate 'category == "selection"'`（不含文字内容）
 - 翻译页在 Mac 应用包里（#1965）：`bundle.sh` 复制 `static/translate.html` 和它引用的 js/css，`TranslatePage` 把它们嵌进页面，以 `<服务器>/translate` 为地址加载，所以窗口不等网络。🔴 改了这些文件，要在 Mac 上重新运行 `mac/install.sh` 才生效。直接请求 Google 时不用系统代理（WPAD 不回答时会卡住所有请求）
-- **Android 小窗口 `/translate?popup=1#q=…`（#1969）**：同一页面的紧凑模式。没有「Tauschen」；语言选择在各自文字上方；选中一部分文字时不弹气泡（会和 Android 自己的选词菜单重叠），而是下面的「Heute / Morgen」改为加选中的部分
+- **Android 小窗口 `/translate?popup=1#q=…`（#1969）**：同一页面的紧凑模式。没有「Tauschen」；语言选择在各自文字上方；选中一部分文字时不弹气泡（会和 Android 自己的选词菜单重叠），而是下面的「Heute / Morgen」改为加选中的部分。语言列表在小窗口里面展开（代替译文，右上角 ✕ 关闭），不用原生 `<select>` 弹窗：Android 会把它画成几乎全屏的对话框
   - 由手机上的页面直接请求 Google（原因同上，不带 Cookie 和 referrer），失败才走 `/api/translate`
   - 原文是德语时译成 `localStorage.translatePopupSecond`（默认 zh；在窗口里选别的目标语言时记住）
   - 旧版 Android 应用（≤ 1.16）仍打开 `/dict?popup=1#q=…`，`dict.html` 把它转到这里；`view=dict` 表示真的要词典
