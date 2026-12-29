@@ -1238,6 +1238,7 @@
   </div>
   <div class="edit-card-actions">
     <button class="edit-cancel-btn" onclick="cancelStorySetup()">Cancel</button>
+    <button class="edit-cancel-btn" id="setup-words-btn" onclick="startSetupWordsOnly()">Words only</button>
     <button class="edit-save-btn" id="setup-generate-btn" onclick="confirmStorySetup()">Generate</button>
   </div>
 </div>
@@ -1249,6 +1250,9 @@
     <span class="edit-modal-title">All</span>
     <button class="edit-modal-close" onclick="closeAllStartChoice()">✕</button>
   </div>
+  <button class="all-start-option" onclick="startAllWordsOnly()">
+    <b>Words only</b><small>No story or sentences</small>
+  </button>
   <button class="all-start-option" onclick="confirmAllStart(false)">
     <b>New story</b><small>One story for all due cards (today's, if already generated)</small>
   </button>
@@ -1268,6 +1272,9 @@
   <button class="all-start-option" id="story-choice-existing">
     <b>Use today's sentences</b><small>Only part of the story: cards without one show another sentence or just the word. No AI.</small>
   </button>
+  <button class="all-start-option" onclick="_storyChoiceFinish('words')">
+    <b>Words only</b><small>No story or sentences</small>
+  </button>
   <button class="all-start-option" id="story-choice-new">
     <b>New story</b><small id="story-choice-new-sub"></small>
   </button>
@@ -1286,7 +1293,7 @@
       <label class="unf-radio"><input type="radio" name="unf-scope" value="unfinished"><span>Only unfinished <small>(learning / relearn due now)</small></span></label>
       <label class="unf-radio"><input type="radio" name="unf-scope" value="all"><span>All due today <small>(includes new &amp; review)</small></span></label>
     </div>
-    <div class="unf-group">
+    <div class="unf-group" id="unfinished-story-options">
       <div class="unf-group-label">Story</div>
       <label class="unf-radio"><input type="radio" name="unf-story" value="existing"><span>Use existing story <small>(just the word if a card has none)</small></span></label>
       <label class="unf-radio"><input type="radio" name="unf-story" value="new"><span>Generate a new story</span></label>
