@@ -81,6 +81,7 @@ Daniel 长期把 DeepSeek 聊天当中文词典用，再手工把结果复制进
 - 测试：`tests/test_translate.py`、`tests/translate_core.test.cjs`
 - 翻译窗口失去焦点就隐藏，同词典窗口（#1936）；菜单「Übersetzer öffnen」重新显示上次的内容；WebView 从启动起一直保留（#1991）
 - 划词图标（#1952）：Chromium / Electron 应用常把选区报告成空字符串，所以「空」不等于没选中：鼠标指针像在文字上就显示图标，点击时才用 ⌘C 读。诊断：`log show --predicate 'category == "selection"'`（不含文字内容）
+- 图标旁的 T / T+1（#2002）：点一下直接加到今天 / 明天，不开窗口，用 Toast 反馈。原生调 `window.translateAdd({text, day})`；页面发 `{type:'toast', title, detail?}`、`{type:'detect', text, langs}` → 语言代码或 null（候选语言加 de、en 一起比）、`{type:'show'}` → 窗口原先是否隐藏（「已在词库」确认框要能看见，答完再关）。语言不明或不是学习语言时 `translateAdd` 返回 false，原生改为带着文字打开翻译窗口。开关：「Übersetzung…」里的「Dort auch T und T+1 zeigen」（默认开）
 - 翻译页在 Mac 应用包里（#1965）：`bundle.sh` 复制 `static/translate.html` 和它引用的 js/css，`TranslatePage` 把它们嵌进页面，以 `<服务器>/translate` 为地址加载，所以窗口不等网络。🔴 改了这些文件，要在 Mac 上重新运行 `mac/install.sh` 才生效。直接请求 Google 时不用系统代理（WPAD 不回答时会卡住所有请求）
 - **Android 小窗口 `/translate?popup=1#q=…`（#1969）**：同一页面的紧凑模式。没有「Tauschen」；语言选择在各自文字上方；选中一部分文字时不弹气泡（会和 Android 自己的选词菜单重叠），而是下面的「Heute / Morgen」改为加选中的部分。语言列表在小窗口里面展开（代替译文，右上角 ✕ 关闭），不用原生 `<select>` 弹窗：Android 会把它画成几乎全屏的对话框
   - 由手机上的页面直接请求 Google（原因同上，不带 Cookie 和 referrer），失败才走 `/api/translate`

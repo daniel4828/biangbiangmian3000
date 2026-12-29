@@ -215,6 +215,19 @@
   const errEl = document.getElementById('err');
   const bubbleEl = document.getElementById('bubble');
 
+  // A word added from the selection icon may need this dialog while the window is hidden.
+  let quickAdds = 0;
+  const confirmInPage = window.confirmExistingWord;
+  window.confirmExistingWord = async (...args) => {
+    const opened = quickAdds > 0 && await bridge()?.postMessage({ type: 'show' })
+      .catch(e => { console.warn('show failed', e); return false; });
+    try {
+      return await confirmInPage(...args);
+    } finally {
+      if (opened) bridge()?.postMessage({ type: 'close' }).catch(e => console.warn('close failed', e));
+    }
+  };
+
   // Compact mode for the Android sheet: /translate?popup=1#q=<text>. The text is
   // in the fragment so that it never reaches the server's access log.
   const popup = new URLSearchParams(location.search).get('popup') === '1';
@@ -613,9 +626,9 @@
   }
 
   const adding = new Set();  // a second click must not generate the entry twice
-  function addWord(word, day, lang) {
+  function addWord(word, day, lang, onEnd) {
     const key = `${lang}:${word}`;
-    if (adding.has(key)) return;
+    if (adding.has(key)) { onEnd?.('run', `${word}: läuft schon`); return; }
     adding.add(key);
     const mark = DAY_LABELS[day];
     const line = document.createElement('div');
@@ -630,8 +643,38 @@
       else if (state === 'idle') { line.className = 'run'; line.textContent = `${word}: abgebrochen`; }
       line.dataset.finished = '1';
       adding.delete(key);
+      onEnd?.(line.className, line.textContent);
     }, lang);
   }
+
+  // T / T+1 beside the selection icon on the Mac (#2002): adds without opening the
+  // window. false = language unclear, the native app opens the window instead.
+  window.translateAdd = async ({ text, day } = {}) => {
+    const native = bridge();
+    const toast = title => native?.postMessage({ type: 'toast', title }).catch(e => console.warn('toast failed', e));
+    const word = cleanWord(text);
+    if (!word) {
+      toast(String(text || '').trim().length > 200 ? 'Text ist zu lang' : 'Kein Wort markiert');
+      return true;
+    }
+    let lang = certainLang(word, learnLangs);
+    const options = lang ? [] : candidateLangs(word, learnLangs);
+    if (options.length) {
+      // German and English compete, or every German word would pass as Spanish.
+      const guess = await native?.postMessage({ type: 'detect', text: word, langs: [...options, 'de', 'en'] })
+        .catch(e => { console.warn('detect failed', e); return null; });
+      if (options.includes(guess)) lang = guess;
+    }
+    if (!lang) return false;
+    toast(`${DAY_LABELS[day]}: ${word}`);
+    quickAdds++;
+    try {
+      await new Promise(resolve => addWord(word, day, lang, (state, line) => { toast(line); resolve(); }));
+    } finally {
+      quickAdds--;
+    }
+    return true;
+  };
 
   function note(text) {
     const span = document.createElement('span');

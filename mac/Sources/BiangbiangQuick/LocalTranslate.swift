@@ -16,9 +16,18 @@ enum LocalTranslate {
         let han = text.range(of: #"\p{Han}"#, options: .regularExpression) != nil
         let kana = text.range(of: #"[\p{Hiragana}\p{Katakana}]"#, options: .regularExpression) != nil
         if han && !kana { return "zh-CN" }
+        return best(text, among: [.japanese] + TranslateSettings.languages.filter { $0.code != "zh" }
+            .map { NLLanguage($0.code) })
+    }
+
+    /// Sprache unter den genannten, nil wenn unsicher.
+    static func detect(_ text: String, among codes: [String]) -> String? {
+        best(text, among: codes.map { NLLanguage($0) })
+    }
+
+    private static func best(_ text: String, among languages: [NLLanguage]) -> String? {
         let recognizer = NLLanguageRecognizer()
-        recognizer.languageConstraints = [.japanese] + TranslateSettings.languages.filter { $0.code != "zh" }
-            .map { NLLanguage($0.code) }
+        recognizer.languageConstraints = languages
         recognizer.processString(text)
         guard let (language, confidence) = recognizer.languageHypotheses(withMaximum: 1).first, confidence > 0.5 else {
             return nil
