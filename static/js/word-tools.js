@@ -279,7 +279,16 @@ function _makeWordsTappable(root, glossText) {
   if (originalText && originalText.trim()) {
     _fetchAllWords(originalText, _wordTableLang).then(words => {
       if (!root.isConnected) return;   // page moved on while this was in flight
+      if (root.textContent !== originalText && !glossText) return;
+      // Pinyin may have arrived first. Match whole words before splitting
+      // their text into individual characters again.
+      const annotated = root.querySelector?.('[data-py]');
+      if (annotated) {
+        root.querySelectorAll('[data-py]').forEach(el => el.replaceWith(el.textContent));
+        root.normalize();
+      }
       _wrapAllWordGlosses(root, words);
+      if (annotated) _annotatePinyin(root, pinyinCache[originalText]);
     });
   }
 }
@@ -462,6 +471,7 @@ function _openWordActions(idx, anchor) {
     <div class="word-actions-head">
       <span class="word-actions-word">${_escHtml(word)}</span>
       ${w.pinyin ? `<span class="word-actions-pinyin">${_escHtml(w.pinyin)}</span>` : ''}
+      <button type="button" class="pronounce"></button>
       <button class="word-actions-close" aria-label="Close">✕</button>
     </div>
     ${_wordGrammarHtml(w, word)}
@@ -473,6 +483,7 @@ function _openWordActions(idx, anchor) {
     </div>`;
   document.body.appendChild(box);
 
+  _bindPronunciation(box.querySelector('.pronounce'), anchor.textContent.trim() || w.word || w.word_zh, _wordTableLang);
   box.querySelector('.word-actions-close').onclick = closeWordActions;
   const addBtn = box.querySelector('#word-actions-add');
   const knownBtn = box.querySelector('#word-actions-known');
@@ -521,6 +532,7 @@ function _openKnownWordActions(key, anchor) {
     <div class="word-actions-head">
       <span class="word-actions-word">${_escHtml(w.word || '')}</span>
       ${w.pinyin ? `<span class="word-actions-pinyin">${_escHtml(w.pinyin)}</span>` : ''}
+      <button type="button" class="pronounce"></button>
       <button class="word-actions-close" aria-label="Close">✕</button>
     </div>
     ${_wordGrammarHtml(w, w.word || '')}
@@ -534,6 +546,7 @@ function _openKnownWordActions(key, anchor) {
     </div>`;
   document.body.appendChild(box);
 
+  _bindPronunciation(box.querySelector('.pronounce'), anchor.textContent.trim() || w.word || w.word_zh, _wordTableLang);
   box.querySelector('.word-actions-close').onclick = closeWordActions;
   if (!w.word_id) {
     const addBtn = box.querySelector('#word-actions-add');

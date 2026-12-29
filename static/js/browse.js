@@ -1345,6 +1345,8 @@ function renderWordDetail(word) {
   if (regenAllBtn) regenAllBtn.onclick = () => word.id && regenAllFields(word.id);
   _setHeadword(document.getElementById('wd-hanzi'), document.getElementById('wd-form-tag'),
     word, word.article);
+  _bindPronunciation(document.getElementById('wd-pronounce'),
+    formCardParts(word)?.word || word.word_zh, word.lang || activeLang());
   document.getElementById('wd-pinyin').textContent = word.pinyin || '';
   document.getElementById('wd-def').textContent = word.definition ? `🇬🇧 ${word.definition}` : '';
   const posEl = document.getElementById('wd-pos');

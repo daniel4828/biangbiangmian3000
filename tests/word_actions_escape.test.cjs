@@ -20,7 +20,7 @@ function setup() {
     body: { appendChild(node) { nodes.set(node.id, node); } },
   };
   const word = {word: '促销', definition_de: 'Werbung'};
-  const ctx = vm.createContext({document, _pageOpen: true,
+  const ctx = vm.createContext({document, _pageOpen: true, _wordTableLang: 'zh', _bindPronunciation() {},
     _wordTableWords: [word], _glossWordIndex: new Map([['word', word]]),
     _escHtml: s => s, _placeWordActions() {}, setTimeout() {},
     motionRemove: el => el?.remove(),
@@ -56,7 +56,7 @@ function setup() {
 for (const opener of ['_openWordActions', '_openKnownWordActions']) {
   test(`${opener}: Escape closes popup before the page, and removes its listener`, () => {
     const {ctx, nodes, press} = setup();
-    ctx[opener](opener === '_openWordActions' ? 0 : 'word', {});
+    ctx[opener](opener === '_openWordActions' ? 0 : 'word', {textContent: '促销'});
     const event = press('Escape');
     assert.equal(nodes.has('word-actions'), false);
     assert.equal(ctx._pageOpen, true);
@@ -68,12 +68,12 @@ for (const opener of ['_openWordActions', '_openKnownWordActions']) {
 
 test('non-Escape leaves popup open; closing and reopening keeps Escape working', () => {
   const {ctx, nodes, press} = setup();
-  ctx._openWordActions(0, {});
+  ctx._openWordActions(0, {textContent: '促销'});
   ctx._key = () => '';
   press('x');
   assert.equal(nodes.has('word-actions'), true);
   ctx.closeWordActions();
-  ctx._openKnownWordActions('word', {});
+  ctx._openKnownWordActions('word', {textContent: '促销'});
   press('Escape');
   assert.equal(nodes.has('word-actions'), false);
   assert.equal(ctx._pageOpen, true);
