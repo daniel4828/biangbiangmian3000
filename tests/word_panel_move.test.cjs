@@ -14,7 +14,7 @@ test('a word with word_id gets both day buttons; clicking moves it by id', () =>
     getElementById: () => null,
     createElement: () => ({
       querySelector(sel) {
-        if (!buttons.has(sel)) buttons.set(sel, { classList: { toggle() {} }, isConnected: true });
+        if (!buttons.has(sel)) buttons.set(sel, { setAttribute() {}, classList: { toggle() {} }, isConnected: true });
         return buttons.get(sel);
       },
     }),
@@ -22,19 +22,23 @@ test('a word with word_id gets both day buttons; clicking moves it by id', () =>
   };
   const word = { word: '促销', word_id: 42 };
   const ctx = vm.createContext({
+    _wordTableLang: 'zh',
+    _playReviewAudio: (url, count) => calls.push([url, count]),
     document, _glossWordIndex: new Map([['促销', word]]),
     _escHtml: s => s, _placeWordActions() {}, setTimeout() {},
     motionRemove: el => el?.remove(),
     moveWordToDay: (id, day) => calls.push([id, day]),
     _addWordFromDict: () => assert.fail('must not add by headword'),
   });
-  for (const name of ['_wordGrammarHtml', '_tapDayButtonsHtml', '_bindTapDayButtons',
+  for (const name of ['_ttsUrl', '_bindPronunciation', '_wordGrammarHtml', '_tapDayButtonsHtml', '_bindTapDayButtons',
     '_setWordBtns', '_openKnownWordActions', '_wordActionsOutside', '_wordActionsEscape', 'closeWordActions']) {
     const start = source.indexOf(`function ${name}(`);
     const end = source.indexOf('\n}', start) + 2;
     vm.runInContext(source.slice(start, end), ctx);
   }
-  ctx._openKnownWordActions('促销', {});
+  ctx._openKnownWordActions('促销', {textContent: '促销'});
+  buttons.get('.pronounce').onclick({stopPropagation() {}});
+  assert.deepEqual(calls.splice(0), [['/api/tts-file?text=' + encodeURIComponent('促销') + '&lang=zh', false]]);
   assert.match(box.innerHTML, /id="word-actions-detail"/);
   assert.match(box.innerHTML, /id="word-actions-today"/);
   assert.match(box.innerHTML, /id="word-actions-tomorrow"/);

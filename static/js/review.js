@@ -1504,7 +1504,6 @@ function revealAnswer() {
   const _pinyinText = sentence?.sentence_zh || card?.word_zh;
   const _pinyinOn = currentCardLang() === 'zh' && !!_pinyinText;
   document.getElementById('pinyin-row').classList.toggle('pinyin-revealed', _pinyinOn && _alwaysPinyin);
-  if (_pinyinOn) _loadPinyinRow(_pinyinText);
 
   const isSentenceNote = card.note_type === 'sentence';
 
@@ -1597,6 +1596,10 @@ function revealAnswer() {
     setWordTable([], currentCardLang());
     _makeWordsTappable(document.getElementById('sentence-back'));
   }
+
+  const answer = document.getElementById(isCreating ? 'correct-answer-text' : 'sentence-back');
+  document.getElementById('pinyin-row').answer = answer;
+  if (_pinyinOn) _loadPinyinRow(_pinyinText);
 
   // Sentence notes have no story — hide story button; show German/French translation
   const _sentFrEl = document.getElementById('sentence-fr');
@@ -1697,6 +1700,8 @@ function revealAnswer() {
     _setHeadword(wordZhEl, formTagEl, card,
       wordDetails?.id === card.word_id ? wordDetails.article : null);
   }
+  _bindPronunciation(document.getElementById('review-pronounce'),
+    formCardParts(card)?.word || card.word_zh, currentCardLang());
   const wordPinEl = document.getElementById('word-pin');
   wordPinEl.textContent = isSentenceNote ? '' : (card.pinyin || '');
   wordPinEl.style.display = isSentenceNote ? 'none' : '';
@@ -5200,18 +5205,33 @@ async function _loadPinyinRow(text) {
   }
   // A late answer must not overwrite the row of the next card.
   if (text !== (sentence?.sentence_zh || card?.word_zh)) return;
-  const syllables = pinyinCache[text];
-  const chars = [...text];
-  const wordStart = text.indexOf(card.word_zh);
-  const wordEnd = wordStart + [...card.word_zh].length;
-  row.innerHTML = chars.map((_ch, i) => {
-    const py = syllables[i] || '';
-    const isTarget = wordStart >= 0 && i >= wordStart && i < wordEnd;
-    return `<span class="py-char${isTarget ? ' py-target' : ''}">`+
-             `<span class="py-syl">${py}</span>`+
-           `</span>`;
-  }).join('');
+  const root = row.answer;
+  if (!root || root.textContent !== text || row.dataset.loadedFor === text) return;
+  _annotatePinyin(root, pinyinCache[text]);
   row.dataset.loadedFor = text;
+}
+
+// Keep the original text selectable and leave word-level tap handlers intact.
+function _annotatePinyin(root, syllables) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  let i = 0;
+  for (const node of nodes) {
+    const fragment = document.createDocumentFragment();
+    for (const ch of node.nodeValue) {
+      const py = syllables[i++];
+      if (!py || !/\p{Script=Han}/u.test(ch) || py === ch) {
+        fragment.append(ch);
+        continue;
+      }
+      const span = document.createElement('span');
+      span.dataset.py = py;
+      span.textContent = ch;
+      fragment.append(span);
+    }
+    node.replaceWith(fragment);
+  }
 }
 
 async function togglePinyin() {

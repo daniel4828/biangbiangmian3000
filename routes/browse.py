@@ -761,7 +761,7 @@ def get_api_cost_call_details(call_id: int):
 
 @router.get("/api/pinyin")
 def get_pinyin(text: str):
-    syllables = [item[0] for item in _pinyin(text, style=Style.TONE)]
+    syllables = [item[0] for item in _pinyin(text, style=Style.TONE, errors=list)]
     return {"syllables": syllables}
 
 

@@ -9,9 +9,18 @@ function setup({saved, lang = 'zh', back = 'flex'} = {}) {
     contains: k => classes.has(k),
     toggle(k, on = !classes.has(k)) {on ? classes.add(k) : classes.delete(k);},
   }};
+  row.answer = {textContent: '你好', chars: []};
   const storage = saved === undefined ? {} : {alwaysPinyin: saved};
   const ctx = {
-    document: {getElementById: id => id === 'pinyin-row' ? row : {style: {display: back}}},
+    NodeFilter: {SHOW_TEXT: 4},
+    document: {
+      createTreeWalker(root) {
+        const node = {nodeValue: root.textContent, replaceWith(frag) { root.chars = frag; }};
+        return {nextNode() { return !this.currentNode && (this.currentNode = node); }};
+      },
+      createDocumentFragment() { return Object.assign([], {append(ch) { this.push(ch); }}); },
+      createElement() { return {dataset: {}}; },
+      getElementById: id => id === 'pinyin-row' ? row : {style: {display: back}}},
     localStorage: {getItem: k => storage[k], setItem: (k, v) => storage[k] = v},
     api: async () => ({syllables: ['nǐ', 'hǎo']}),
     currentCardLang: () => lang,
@@ -30,7 +39,8 @@ test('the pinyin choice is remembered in both directions', async () => {
   await ctx.togglePinyin();
   assert.equal(storage.alwaysPinyin, '1');
   assert.equal(row.classList.contains('pinyin-revealed'), true);
-  assert.match(row.innerHTML, /nǐ/);
+  assert.deepEqual(row.answer.chars.map(c => [c.textContent, c.dataset.py]),
+    [['你', 'nǐ'], ['好', 'hǎo']]);
   await ctx.togglePinyin();
   assert.equal(storage.alwaysPinyin, '0');
   assert.equal(row.classList.contains('pinyin-revealed'), false);
@@ -52,5 +62,5 @@ test('a late answer does not fill the row of the next card', async () => {
   ctx.card = {word_zh: '再见'};
   answer({syllables: ['nǐ', 'hǎo']});
   await loading;
-  assert.equal(row.innerHTML, '');
+  assert.equal(row.answer.chars.length, 0);
 });

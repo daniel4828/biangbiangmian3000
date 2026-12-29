@@ -1717,13 +1717,29 @@ function _setAudioLoading(on, url = null) {
   if (el) el.classList.toggle('audio-loading', !!on);
 }
 
+function _bindPronunciation(button, word, lang) {
+  button.hidden = !word;
+  button.textContent = '🔊';
+  button.title = 'Listen: ' + word;
+  button.setAttribute('aria-label', button.title);
+  button.onclick = event => {
+    event.stopPropagation();
+    _playReviewAudio(_ttsUrl(word, lang), false);
+  };
+}
+
 function playSentence() {
-  const url = _sentenceAudioUrl();
+  _playReviewAudio(_sentenceAudioUrl(), true);
+}
+
+function _playReviewAudio(url, countSentence) {
   if (!url) return;
   // 同一句还在加载：再点一次不要重启加载
   if (_sharedAudio && _audioLoadingUrl === url) return;
-  _listenCount++;
-  _updateListenCounters();
+  if (countSentence) {
+    _listenCount++;
+    _updateListenCounters();
+  }
   _stopSharedPlayback();
   // Play through the shared, gesture-unlocked element so autoplay (listening
   // front, reveal) works on iOS too — a fresh Audio() created outside a user
