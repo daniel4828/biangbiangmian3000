@@ -38,14 +38,16 @@ def test_header_holds_the_search_box_and_no_stray_add_button():
         assert "header-add-btn" not in _static(name), f"stray header-add-btn in {name}"
 
 
-def test_add_word_modal_survives_the_swap():
-    """＋ moved, it did not disappear: the deck list's nav row and ⌘A still
-    open the add-word modal, and the panel keeps a direct add row because the
-    header ＋ was the only add-word entry point on a phone (#829/#958)."""
+def test_add_buttons_are_gone_but_the_modal_stays():
+    """The legacy Add buttons (tab bar, side menu) are gone; ⌘A and onboarding
+    still open the add-word modal, and the panel keeps its direct add row."""
     app_js = _static("app.js")
+    index = _static("index.html")
     assert "function toggleAddWordModal()" in app_js
     assert "function submitAddWord()" in app_js
-    assert 'onclick="openAddWordModal()"' in app_js  # nav row on the deck list
+    assert 'onclick="openAddWordModal()"' not in app_js
+    assert 'data-tab="add"' not in index
+    assert 'data-tab="dict"' in index
     assert "function headerSearchAdd(" in app_js
 
 

@@ -136,7 +136,7 @@ removed in #1758（按钮 `#gloss-toggle-btn`、Option 键、左滑、`/api/tran
 - **整行可点**：`<div data-row tabindex="0" onclick=…>`，Enter / 空格由 `loader.js` 统一处理；行内按钮自己 `stopPropagation`。开关行用 `<label class="keymap-row keymap-row-toggle">`。首页牌组行点空白处等于点名字（`_rowClick`）。
 - **加载时用骨架**，标记与真实行相同（`.sk-row`、`.sk-line`；设置页用 `_settingsSkeleton(n)`），150 ms 后才出现。图表先占好高度。
 - **按钮文字变化时先 `holdWidth(btn)`**，宽度不跳。
-- **桌面侧边菜单**：普通文字行，只有 Add word 强调，当前页 `aria-current`。z-index 90，低于所有弹窗（≥97）；≥1100px 的复习三栏会随菜单缩窄。
+- **桌面侧边菜单**：普通文字行，没有强调项（旧的 Add 按钮已删除，手机底部标签栏换成 Dictionary → `/dict`），当前页 `aria-current`。z-index 90，低于所有弹窗（≥97）；≥1100px 的复习三栏会随菜单缩窄。
 - 说明文字只写标签看不出来的内容，不写「自动保存」这类话。
 
 ## 动效规范（#1951）
