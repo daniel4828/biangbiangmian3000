@@ -1499,10 +1499,12 @@ function revealAnswer() {
   _setReviewRateVisible(true);
   _updateListenCounters();
 
-  // Pre-load pinyin in background (shown blurred until p is pressed).
-  // Pinyin is a Chinese-only concept — pypinyin garbles French text.
+  // Load pinyin in the background; shown right away if it was on for the last
+  // card, else on 拼音 / p. Chinese only — pypinyin garbles French text.
   const _pinyinText = sentence?.sentence_zh || card?.word_zh;
-  if (_pinyinText && currentCardLang() === 'zh') _loadPinyinRow(_pinyinText);
+  const _pinyinOn = currentCardLang() === 'zh' && !!_pinyinText;
+  document.getElementById('pinyin-row').classList.toggle('pinyin-revealed', _pinyinOn && _alwaysPinyin);
+  if (_pinyinOn) _loadPinyinRow(_pinyinText);
 
   const isSentenceNote = card.note_type === 'sentence';
 
@@ -5181,6 +5183,10 @@ async function undoReview() {
 // ── Pinyin toggle ────────────────────────────────────────────────────────────
 let pinyinCache = {};
 
+// Like the translation toggle (#1844): the last choice made with the 拼音 button
+// (or p) sticks for the following cards.
+let _alwaysPinyin = localStorage.getItem('alwaysPinyin') === '1';
+
 async function _loadPinyinRow(text) {
   const row = document.getElementById('pinyin-row');
   if (!text || row.dataset.loadedFor === text) return;
@@ -5192,6 +5198,8 @@ async function _loadPinyinRow(text) {
       return;
     }
   }
+  // A late answer must not overwrite the row of the next card.
+  if (text !== (sentence?.sentence_zh || card?.word_zh)) return;
   const syllables = pinyinCache[text];
   const chars = [...text];
   const wordStart = text.indexOf(card.word_zh);
@@ -5210,10 +5218,13 @@ async function togglePinyin() {
   if (currentCardLang() !== 'zh') return; // no-op for non-Chinese decks
   const row = document.getElementById('pinyin-row');
   const text = sentence?.sentence_zh || card?.word_zh;
-  if (!text) return;
-  await _loadPinyinRow(text);
-  row.classList.toggle('pinyin-revealed');
+  // Back side only: on the front the row is invisible and must not be switched.
+  if (!text || document.getElementById('side-back').style.display !== 'flex') return;
+  _alwaysPinyin = !row.classList.contains('pinyin-revealed');
+  localStorage.setItem('alwaysPinyin', _alwaysPinyin ? '1' : '0');
+  row.classList.toggle('pinyin-revealed', _alwaysPinyin);
   _syncCardToggleBar();
+  await _loadPinyinRow(text);
 }
 
 // ── Back-side tap toggle bar (#535) ───────────────────────────────────────────

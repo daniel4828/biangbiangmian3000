@@ -103,6 +103,8 @@ removed in #1758（按钮 `#gloss-toggle-btn`、Option 键、左滑、`/api/tran
 
 翻译按钮（翻译图标，正面和背面，快捷键 t/u）记住最后一次选择（`alwaysTranslation` localStorage）：点开 → 以后的卡一直显示翻译；再点关 → 以后的卡一直不显示。原来单独的 👀「常驻」按钮已于 #1844 删除。没有翻译时不显示按钮。
 
+拼音按钮（`拼音`，只在中文卡背面，快捷键 p）同样记住最后一次选择（`alwaysPinyin` localStorage，#2008）：点开 → 以后的卡一直显示拼音，再点关 → 一直不显示。正面按 p 不起作用。
+
 ## 设置页结构（#1761）
 
 - **Languages 页**（`static/js/settings.js`）：顶层只有一个 `languages` 页，里面列出 Chinese / Spanish / French，每种语言一个子页 `lang-zh` / `lang-es` / `lang-fr`（`pages` 里带 `parent: 'languages'`；设置首页的列表跳过带 `parent` 的页，子页的返回按钮回到父页；搜索仍遍历所有页）。每个子页的面板顺序：Language（开关，中文不可关）、Voice、Daily card target、Card priority per word、Hint stages，然后是语言专属内容——中文：Kontextsummary；西语：Tense of the day + 动词面板；法语：动词面板。`_langPageHtml(lang)` 生成。
