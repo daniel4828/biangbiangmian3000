@@ -10,7 +10,7 @@ const _SHELL_TAB_FOR_VIEW = {
   settings: 'me',
   ask: 'ask',
 };
-const _SHELL_TAB_LABEL = { learn: 'Learn', words: 'Words', add: 'Add', ask: 'Ask', progress: 'Progress', me: 'Me' };
+const _SHELL_TAB_LABEL = { learn: 'Learn', words: 'Words', dict: 'Dictionary', ask: 'Ask', progress: 'Progress', me: 'Me' };
 
 const _shellNarrowMq = window.matchMedia('(max-width: 999.98px)');
 let _shellView = 'decks';
@@ -120,12 +120,12 @@ function shellOpenTab(tab) {
       document.querySelector('main').scrollTo(0, 0);
     } else goHome();
   } else if (tab === 'words') openBrowse({ status: 'all' });
-  else if (tab === 'add') openAddWordModal();
+  else if (tab === 'dict') location.href = '/dict';
   else if (tab === 'ask') openAsk();  // every tap starts a new chat (#1763)
   else if (tab === 'progress') openStats();
   else if (tab === 'me') openSettings();
   else throw new Error(`Unknown tab: ${tab}`);
-  if (tab !== 'add') _shellAnnounce(_SHELL_TAB_LABEL[tab]);
+  _shellAnnounce(_SHELL_TAB_LABEL[tab]);
 }
 
 // ── More sheet ───────────────────────────────────────────────────────────────

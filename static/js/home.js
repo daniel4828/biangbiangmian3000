@@ -428,8 +428,7 @@ function buildCategoryButtons(deck) {
 // left menu — always visible on wide screens, a drawer on phones (☰ or swipe
 // from the left edge to the right; swipe left or tap outside to close).
 const _SIDE_MENU_ITEMS = `
-<button class="nav-btn" onclick="openAddWordModal()" title="⌘A">＋ Add word</button>
-      <a class="nav-btn" href="/dict">Dictionary</a>
+<a class="nav-btn" href="/dict">Dictionary</a>
       <button class="nav-btn" data-view="ask" onclick="openAsk()">Ask</button>
       <button class="nav-btn" onclick="openRandomWords()">Random words</button>
       <button class="nav-btn" data-view="browse" onclick="openBrowse()" title="Shortcut: B">Browse cards</button>

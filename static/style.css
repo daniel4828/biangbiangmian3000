@@ -8138,7 +8138,6 @@ body #mini-player { bottom: calc(var(--search-bar-h) + max(8px, env(safe-area-in
 #side-menu .nav-btn:hover, #side-menu .nav-btn[aria-current="page"] {
   background: var(--hover-bg); box-shadow: none; transform: none; color: var(--text);
 }
-#side-menu .nav-btn:first-child { font-weight: 600; color: var(--primary); }
 #side-menu-backdrop {
   position: fixed; inset: 0; z-index: 89; background: rgba(0,0,0,.35);
   opacity: 0; pointer-events: none; transition: opacity .22s;
