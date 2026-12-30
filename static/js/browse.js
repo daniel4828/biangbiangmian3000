@@ -1421,7 +1421,7 @@ function renderWordDetail(word) {
   // Shared sections (notes, conjugation, word analysis, examples)
   renderConjugationSection(document.getElementById('wd-conjugation-section'), word);
   renderInflectionSection(document.getElementById('wd-inflection-section'), word);
-  renderNotesSection(document.getElementById('wd-notes-section'), word.notes, word.id);
+  renderNotesSection(document.getElementById('wd-notes-section'), word.notes, word.id, word.lang);
   renderWordAnalysis(document.getElementById('wd-word-analysis-section'), word, word.id);
   renderEtymologySection(document.getElementById('wd-etymology-section'), word, word.id);
   renderVocabDetail(document.getElementById('wd-examples-section'), word.examples, word.id, word.lang || activeLang());

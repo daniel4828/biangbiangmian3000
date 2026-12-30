@@ -324,10 +324,12 @@ function _fetchAllWords(text, lang) {
   const promise = api('POST', '/api/new-words', { text, lang, mode: 'all' })
     .then(r => {
       const words = r.words || [];
+      _allWordsErrors.delete(key);
       _allWordsResolved.set(key, words);
       return words;
     })
     .catch(() => {
+      _allWordsCache.delete(key);
       _allWordsErrors.add(key);
       _allWordsResolved.set(key, []);
       return [];
@@ -365,6 +367,8 @@ let _glossWordIndex = new Map();
 
 // Secondary views can coexist with a review card in another language.
 function enableSentenceLookup(root, lang) {
+  // Immediate fallback while glosses load, or if the batch request fails.
+  bindWordTranslation(root, () => lang);
   const load = async () => {
     const text = root.textContent;
     if (!text.trim()) return;

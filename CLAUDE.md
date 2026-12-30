@@ -2,10 +2,6 @@
 
 > 🔴 **全局规则（`~/.codex/AGENTS.md`）照常适用，这里不重复。本文件只放项目专属规则。**
 
-## iPhone 代码冻结（Daniel，2026-12-15）
-
-`ios/` 不加新功能、不重构，只在 Daniel 明确要求时做最小的修复。Web、Android 和 Mac 菜单栏应用继续开发，见 R17 和 `~/Documents/app-standards/android.md`。
-
 > **所有 AI 代理（dàilǐ - agent）和开发者必须遵守（zūnshǒu - comply with）以下规则。这些是固定规则，不是建议。**
 
 ## 🔴 进行中：多用户发布（#1748）
@@ -167,7 +163,7 @@
 
 ### 登录与认证
 
-- **登录是 HTML 表单 + 长期签名 Cookie（#666）**，不是 HTTP Basic Auth：iOS 钥匙串只保存**表单**登录，原生 Basic 弹窗它一律不存也不自动填，Daniel 每次进都要手打密码。`GET/POST /login`（`static/login.html`，两个输入框必须带 `autocomplete="username"` / `current-password`，这正是钥匙串识别的前提）→ 校验通过下发 `anki_session` Cookie（HMAC 签名，含过期时间戳，有效期一年，HttpOnly/SameSite=Lax，HTTPS 下 Secure）。签名密钥由 `AUTH_USERNAME`+`AUTH_PASSWORD` 派生 —— 改密码即自动作废全部旧会话，无需存密钥
+- **登录是 HTML 表单 + 长期签名 Cookie（#666）**，不是 HTTP Basic Auth：手机的密码管理器只保存**表单**登录，原生 Basic 弹窗它一律不存也不自动填，Daniel 每次进都要手打密码。`GET/POST /login`（`static/login.html`，两个输入框必须带 `autocomplete="username"` / `current-password`，这正是钥匙串识别的前提）→ 校验通过下发 `anki_session` Cookie（HMAC 签名，含过期时间戳，有效期一年，HttpOnly/SameSite=Lax，HTTPS 下 Secure）。签名密钥由 `AUTH_USERNAME`+`AUTH_PASSWORD` 派生 —— 改密码即自动作废全部旧会话，无需存密钥
 - **Basic Auth 保留作回退**（curl/脚本），中间件顺序是 Cookie → Basic → 拒绝
 - **未认证时 `/api/*` 必须返回 401 JSON，不能重定向**：给 `fetch()` 一个 200 的 HTML 登录页会让所有前端请求"成功"拿到垃圾。页面路径才 303 跳 `/login`；`app.js` 的 `api()` 收到 401 自动跳登录页
 - Caddy 反代后应用自己收到的是明文 HTTP，Cookie 的 `secure` 标志按 `X-Forwarded-Proto` 判断
@@ -249,3 +245,7 @@ decks → stories → story_sentences → entries（外键）
 ### Dictionary 列表导入
 独立 /dict 底部的 Add words（static/js/word-list.js）支持每行一个词或句子，最多 30 行、4000 字符。Settings → Languages 的 native_language 按账户保存（de 默认，另支持 en）。/api/word-list/preview 通过 ai.dictionary_drafts 补齐双语文本，仅返回草稿。/api/word-list/save 在同一事务内按用户确认的文本建词和卡片，跳过同语言已有词条，不重置进度。★ 全部暂停，今天和明天使用每日分类牌组。与单词生成不同，列表不额外生成完整词典资料。测试见 tests/test_word_list.py。
 中文卡片背面可用 Pinyin 按钮或 P 键切换，也可在 Settings → Languages → Chinese 设置。设备保留最后选择；无法对齐时显示独立拼音行。
+中文组句正面在翻译旁提供独立的 Pinyin 开关（bankPinyin），只标注给出的汉字与打乱的词块，保留目标空格。
+
+### 点词翻译
+shared.js 的 bindWordTranslation 用 Intl.Segmenter 和点击位置定位单词，保留选区和 Markdown。/translate 按当前翻译方向或反向查询，词典例句、说明、笔记和词源按词条语言译成德语。句子释义未加载或失败时也能点词，失败的请求不再永久缓存。
