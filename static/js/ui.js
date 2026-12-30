@@ -1,4 +1,5 @@
 const COMMON_DE = {
+  "No learning languages available.": "Keine Lernsprachen verfügbar.",
   "← App": "← Zur App",
   "Dictionary answers": "Wörterbuchergebnisse",
   "Dictionary query": "Suchanfrage",
