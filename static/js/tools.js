@@ -101,8 +101,8 @@ function renderCostModal(data) {
   const fmtCost = n => (n === null || n === undefined) ? '?' : '$' + n.toFixed(4);
 
   let html = `<div class="cost-total">
-    <span>Total spent <b>${fmt(data.total_cost)}</b></span>
-    <span>Last 30 days <b>${fmt(data.total_cost_30d)}</b></span>
+    <span>${uiText("Total spent")} <b>${fmt(data.total_cost)}</b></span>
+    <span>${uiText("Last 30 days")} <b>${fmt(data.total_cost_30d)}</b></span>
   </div>`;
 
   for (const b of data.balances || []) {
@@ -117,7 +117,7 @@ function renderCostModal(data) {
       }
       value = `<span style="color:var(--muted)">${text}</span>`;
     } else if (b.balance == null) {
-      value = `<span style="color:var(--muted)">unavailable</span>`;
+      value = `<span style="color:var(--muted)">${uiText("unavailable")}</span>`;
     } else {
       const symbol = b.currency === 'CNY' ? '¥' : (b.currency === 'USD' ? '$' : (b.currency + ' '));
       value = `${symbol}${b.balance}`;
@@ -131,7 +131,7 @@ function renderCostModal(data) {
   }
 
   if (!data.actions.length) {
-    html += '<div class="cost-empty">No API calls logged yet.</div>';
+    html += `<div class="cost-empty">${uiText("No API calls logged yet.")}</div>`;
   } else {
     html += '<table class="cost-table cost-actions-table"><tbody>';
     data.actions.forEach((a, idx) => {
@@ -139,7 +139,7 @@ function renderCostModal(data) {
       // Legacy actions (#537) are reconstructed from time-adjacency, not a real
       // action_id — flag them so the grouping reads as approximate, not exact.
       const approxTag = a.approx
-        ? ` <span class="cost-approx-tag" title="Grouped by timing — these calls predate per-action tracking, so the grouping is approximate.">≈ grouped</span>`
+        ? ` <span class="cost-approx-tag" title="${uiText("Grouped by timing — these calls predate per-action tracking, so the grouping is approximate.")}">${uiText("≈ grouped")}</span>`
         : '';
       html += `<tr class="cost-action-row" onclick="toggleCostAction(${idx})">
         <td class="cost-action-arrow" id="cost-action-arrow-${idx}">&#9656;</td>
@@ -152,8 +152,8 @@ function renderCostModal(data) {
         <td colspan="5">
           <table class="cost-table cost-calls-table">
             <thead><tr>
-              <th>Time</th><th>Model</th><th>Purpose</th><th>Tokens in / out</th>
-              <th style="text-align:right">Cost</th><th></th>
+              <th>${uiText("Time")}</th><th>${uiText("Model")}</th><th>${uiText("Purpose")}</th><th>${uiText("Tokens in / out")}</th>
+              <th style="text-align:right">${uiText("Cost")}</th><th></th>
             </tr></thead>
             <tbody>`;
       for (const c of a.calls) {
@@ -163,7 +163,7 @@ function renderCostModal(data) {
         const promptBtn = (c.has_prompt
           ? `<button class="cost-prompt-btn" onclick="event.stopPropagation(); showCostPrompt(${c.id}, 'prompt')">Prompt</button>`
           : '') + (c.has_response
-          ? ` <button class="cost-prompt-btn" onclick="event.stopPropagation(); showCostPrompt(${c.id}, 'response')">Response</button>`
+          ? ` <button class="cost-prompt-btn" onclick="event.stopPropagation(); showCostPrompt(${c.id}, 'response')">${uiText("Response")}</button>`
           : '');
         html += `<tr>
           <td>${_fmtCostTime(c.called_at)}</td>
@@ -208,7 +208,7 @@ function _openPromptOverlay(title) {
           <span id="cost-prompt-title">Prompt</span>
           <button class="cost-prompt-close" onclick="closeCostPrompt()">&times;</button>
         </div>
-        <pre class="cost-prompt-body" id="cost-prompt-body">Loading…</pre>
+        <pre class="cost-prompt-body" id="cost-prompt-body">${uiText("Loading…")}</pre>
       </div>`;
     overlay.addEventListener('click', e => { if (e.target === overlay) closeCostPrompt(); });
     document.body.appendChild(overlay);
@@ -216,7 +216,7 @@ function _openPromptOverlay(title) {
   overlay.style.display = 'flex';
   document.getElementById('cost-prompt-title').textContent = title;
   const body = document.getElementById('cost-prompt-body');
-  body.textContent = 'Loading…';
+  body.textContent = uiText('Loading…');
   return body;
 }
 
@@ -274,7 +274,7 @@ async function openPromptEditor() {
       <div class="prompt-editor-box">
         <div class="prompt-editor-header">
           <div class="prompt-editor-header-titles">
-            <span id="prompt-editor-title">Prompt template</span>
+            <span id="prompt-editor-title">${uiText("Prompt template")}</span>
             <span id="prompt-editor-subtitle"></span>
           </div>
           <button class="prompt-editor-close" onclick="closePromptEditor()">&times;</button>
@@ -286,8 +286,8 @@ async function openPromptEditor() {
               <select id="prompt-preset-select" class="edit-input" onchange="onPromptPresetChange()"></select>
             </div>
             <div class="prompt-editor-field">
-              <label class="prompt-editor-label">New version name</label>
-              <input id="prompt-preset-name" class="edit-input" placeholder="Name for new version">
+              <label class="prompt-editor-label">${uiText("New version name")}</label>
+              <input id="prompt-preset-name" class="edit-input" placeholder="${uiText("Name for new version")}">
             </div>
           </div>
           <div id="prompt-editor-vars" class="prompt-editor-vars"></div>
@@ -295,11 +295,11 @@ async function openPromptEditor() {
           <div id="prompt-editor-error" class="prompt-editor-error" style="display:none"></div>
         </div>
         <div class="prompt-editor-footer">
-          <button class="prompt-editor-ghost" onclick="resetPromptTemplate()">Reset to default</button>
-          <button class="prompt-editor-ghost prompt-editor-danger" onclick="deletePromptPreset()">Delete</button>
+          <button class="prompt-editor-ghost" onclick="resetPromptTemplate()">${uiText("Reset to default")}</button>
+          <button class="prompt-editor-ghost prompt-editor-danger" onclick="deletePromptPreset()">${uiText("Delete")}</button>
           <span style="flex:1"></span>
-          <button class="prompt-editor-secondary" onclick="savePromptPresetAsNew()">Save as new</button>
-          <button class="edit-save-btn" title="Save (⌘S)" onclick="savePromptTemplate()">Save</button>
+          <button class="prompt-editor-secondary" onclick="savePromptPresetAsNew()">${uiText("Save as new")}</button>
+          <button class="edit-save-btn" title="${uiText("Save (⌘S)")}" onclick="savePromptTemplate()">${uiText("Save")}</button>
         </div>
       </div>`;
     overlay.addEventListener('click', e => { if (e.target === overlay) closePromptEditor(); });
@@ -350,7 +350,7 @@ function _insertPromptPlaceholder(text) {
 function _setPromptEditorHeader(mode, activeName) {
   const title = document.getElementById('prompt-editor-title');
   const subtitle = document.getElementById('prompt-editor-subtitle');
-  title.textContent = 'Prompt template';
+  title.textContent = uiText('Prompt template');
   const badge = document.createElement('span');
   badge.className = 'prompt-editor-mode';
   badge.textContent = mode;
@@ -368,7 +368,7 @@ async function loadPromptEditor() {
   const select = document.getElementById('prompt-preset-select');
   document.getElementById('prompt-preset-name').value = '';
   _promptEditorError('');
-  title.textContent = 'Loading…';
+  title.textContent = uiText('Loading…');
   subtitle.textContent = '';
   ta.value = '';
   try {
@@ -380,7 +380,7 @@ async function loadPromptEditor() {
     const varsBox = document.getElementById('prompt-editor-vars');
     varsBox.innerHTML = '';
     const label = document.createElement('span');
-    label.textContent = 'Placeholders:';
+    label.textContent = uiText('Placeholders:');
     varsBox.appendChild(label);
     data.variables.forEach(v => {
       const chip = document.createElement('code');
@@ -403,7 +403,7 @@ async function loadPromptEditor() {
     const active = data.presets.find(p => p.is_active);
     _setPromptEditorHeader(mode, active ? active.name : null);
   } catch (e) {
-    title.textContent = 'Failed to load template';
+    title.textContent = uiText('Failed to load template');
     ta.value = e.message;
   }
 }
@@ -550,8 +550,8 @@ function _setCategoryOrderUI(order) {
     li.dataset.cat = cat;
     li.innerHTML = `<span class="cat-order-label">${CAT_LABELS[cat] || cat}</span>
       <span class="cat-order-btns">
-        <button type="button" aria-label="Move up" onclick="_moveCatOrder(this,-1)" ${i === 0 ? 'disabled' : ''}>${uiIcon('chevron-up', 18)}</button>
-        <button type="button" aria-label="Move down" onclick="_moveCatOrder(this,1)"  ${i === order.length - 1 ? 'disabled' : ''}>${uiIcon('chevron-down', 18)}</button>
+        <button type="button" aria-label="${uiText("Move up")}" onclick="_moveCatOrder(this,-1)" ${i === 0 ? 'disabled' : ''}>${uiIcon('chevron-up', 18)}</button>
+        <button type="button" aria-label="${uiText("Move down")}" onclick="_moveCatOrder(this,1)"  ${i === order.length - 1 ? 'disabled' : ''}>${uiIcon('chevron-down', 18)}</button>
       </span>`;
     list.appendChild(li);
   });
@@ -963,7 +963,7 @@ function _presetRowHtml(value, name, usage, selected, isDefault, handler = 'choo
       <span class="preset-name">${_escHtml(name)}</span>
       <span class="preset-usage">${_escHtml(usage)}</span>
     </span>
-    ${isDefault ? '<span class="preset-tag">Default</span>' : ''}
+    ${isDefault ? `<span class="preset-tag">${uiText("Default")}</span>` : ''}
     <span class="preset-check">${selected ? uiIcon('check', 18) : ''}</span>
   </button>`;
 }
@@ -1671,7 +1671,7 @@ function _renderApplyOthers() {
       <span class="preset-name">${_escHtml(t.name)}</span>
       <span class="preset-usage">${_escHtml(t.usage)}</span>
     </span>
-    ${t.isDefault ? '<span class="preset-tag">Default</span>' : ''}
+    ${t.isDefault ? `<span class="preset-tag">${uiText("Default")}</span>` : ''}
     <span class="apply-others-check">${uiIcon('check', 14)}</span>
   </label>`).join('');
   _updateApplyOthersCount();
@@ -1964,7 +1964,7 @@ async function setDefaultPreset() {
     await api('POST', `/api/decks/${optDeckId}/preset/set-default`);
     allPresets = await api('GET', '/api/presets');
     const btn = document.getElementById('btn-set-default');
-    btn.textContent = 'Default preset';
+    btn.textContent = uiText('Default preset');
     btn.disabled = true;
   } catch (e) {
     showError('Failed: ' + e.message);

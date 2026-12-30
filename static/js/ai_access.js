@@ -25,14 +25,14 @@ function _aiaErr(text) {
 
 function _aiaWaiting(rows) {
   if (!_aia.err) return _settingsSkeleton(rows);
-  return `${_aiaErr(_aia.err)}<button type="button" class="acct-btn" onclick="_loadAiAccessPage()">Retry</button>`;
+  return `${_aiaErr(_aia.err)}<button type="button" class="acct-btn" onclick="_loadAiAccessPage()">${uiText("Retry")}</button>`;
 }
 
 // ── Codex subscription ──
 function _aiaCodexHtml() {
   const d = _aia.data;
   if (!d) return _aiaWaiting(2);
-  if (!d.codex.installed) return '<div class="keymap-label">Codex is not installed on this server.</div>';
+  if (!d.codex.installed) return `<div class="keymap-label">${uiText("Codex is not installed on this server.")}</div>`;
   const check = _aia.checks.codex;
   const status = _aia.checking.codex ? 'Checking…'
     : !check ? '' : check.state === 'ok' ? 'Works' : check.detail;
@@ -40,11 +40,11 @@ function _aiaCodexHtml() {
     : _aia.loginMsg.error ? _aiaErr(_aia.loginMsg.text)
     : `<div class="keymap-label" role="status">${_escHtml(_aia.loginMsg.text)}</div>`;
   const hint = typeof _gptBackend !== 'undefined' && _gptBackend === 'api'
-    ? '<div class="keymap-hint">GPT currently runs over the paid API. Switch it above to use the subscription.</div>' : '';
+    ? `<div class="keymap-hint">${uiText("GPT currently runs over the paid API. Switch it above to use the subscription.")}</div>` : '';
   return `<div class="keymap-label" role="status">${_escHtml(status)}</div>
     ${msg}${_aiaErr(_aia.loginErr)}
     ${_aiaActive() ? _aiaLoginHtml() : `<div class="people-actions">
-      <button type="button" class="acct-btn" ${_aia.checking.codex ? 'disabled' : ''} onclick="aiaCheck('codex')">Check again</button>
+      <button type="button" class="acct-btn" ${_aia.checking.codex ? 'disabled' : ''} onclick="aiaCheck('codex')">${uiText("Check again")}</button>
       <button type="button" class="acct-btn" ${_aia.loginBusy ? 'disabled' : ''} onclick="aiaStartLogin()">${check && check.state === 'missing' ? 'Sign in' : 'Sign in again'}</button>
     </div>`}
     ${hint}`;
@@ -52,18 +52,18 @@ function _aiaCodexHtml() {
 
 function _aiaLoginHtml() {
   const l = _aia.login;
-  const cancel = `<button type="button" class="acct-btn" ${_aia.loginBusy ? 'disabled' : ''} onclick="aiaCancelLogin()">Cancel</button>`;
+  const cancel = `<button type="button" class="acct-btn" ${_aia.loginBusy ? 'disabled' : ''} onclick="aiaCancelLogin()">${uiText("Cancel")}</button>`;
   if (l.state !== 'waiting') {
-    return `<div class="keymap-hint">Starting the sign-in…</div><div class="people-actions">${cancel}</div>`;
+    return `<div class="keymap-hint">${uiText("Starting the sign-in…")}</div><div class="people-actions">${cancel}</div>`;
   }
-  return `<div class="keymap-hint">Open the OpenAI page, sign in and enter this code.</div>
-    <a class="acct-btn aia-open" href="${_escAttr(l.url)}" target="_blank" rel="noopener">Open the OpenAI page</a>
+  return `<div class="keymap-hint">${uiText("Open the OpenAI page, sign in and enter this code.")}</div>
+    <a class="acct-btn aia-open" href="${_escAttr(l.url)}" target="_blank" rel="noopener">${uiText("Open the OpenAI page")}</a>
     <div class="aia-code" id="aia-code">${_escHtml(l.code)}</div>
     <div class="people-actions">
-      <button type="button" class="acct-btn" onclick="aiaCopyCode()">Copy code</button>
+      <button type="button" class="acct-btn" onclick="aiaCopyCode()">${uiText("Copy code")}</button>
       ${cancel}
     </div>
-    <div class="keymap-hint">Waiting for you to finish. The code is valid for 15 minutes.</div>`;
+    <div class="keymap-hint">${uiText("Waiting for you to finish. The code is valid for 15 minutes.")}</div>`;
 }
 
 function _aiaRenderCodex() {
@@ -206,8 +206,8 @@ function _aiaKeyFormHtml(k) {
       autocapitalize="none" spellcheck="false" aria-label="${_escAttr(k.label)} API key"
       value="${_escAttr(f.value)}" oninput="_aiaKeyInput('${_escAttr(k.id)}', this.value)">
     <div class="people-actions">
-      <button type="submit" class="acct-btn" ${dis}>Save</button>
-      <button type="button" class="acct-btn" ${dis} onclick="aiaCloseKey('${_escAttr(k.id)}')">Cancel</button>
+      <button type="submit" class="acct-btn" ${dis}>${uiText("Save")}</button>
+      <button type="button" class="acct-btn" ${dis} onclick="aiaCloseKey('${_escAttr(k.id)}')">${uiText("Cancel")}</button>
     </div>
     <a class="aia-link" href="${_escAttr(k.console_url)}" target="_blank" rel="noopener">Create a key at ${_escHtml(k.label)}</a>
     ${_aiaErr(f.err)}
@@ -222,7 +222,7 @@ function _aiaKeyRowHtml(k) {
     </div>
     <div class="people-actions">
       ${k.configured ? `<button type="button" class="acct-btn" id="aia-key-check-${id}" ${_aia.checking[k.id] ? 'disabled' : ''}
-        onclick="aiaCheck('${id}')">Check</button>` : ''}
+        onclick="aiaCheck('${id}')">${uiText("Check")}</button>` : ''}
       <button type="button" class="acct-btn" onclick="aiaOpenKey('${id}')">${k.configured ? 'Replace' : 'Add'}</button>
     </div>
     ${_aiaKeyFormHtml(k)}`;
@@ -291,7 +291,7 @@ function _aiAccessPage() {
   return { title: 'AI access', icon: '', desc: 'Codex sign-in and API keys', html: `
     ${_canSeeGptModels() ? `<div class="keymap-panel">
       <h2 class="keymap-heading">GPT models ${_scopeTag('account')}</h2>
-      <p class="keymap-hint">API: paid per token. Codex subscription: your ChatGPT plan, falls back to the API if it fails.</p>
+      <p class="keymap-hint">${uiText("API: paid per token. Codex subscription: your ChatGPT plan, falls back to the API if it fails.")}</p>
       <div id="ai-backend-body">${_settingsSkeleton(1)}</div>
     </div>` : ''}
     <div class="keymap-panel">
@@ -300,7 +300,7 @@ function _aiAccessPage() {
     </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">API keys ${_scopeTag('account')}</h2>
-      <p class="keymap-hint">Keys are tested before they are saved. Only the last four characters are shown.</p>
+      <p class="keymap-hint">${uiText("Keys are tested before they are saved. Only the last four characters are shown.")}</p>
       <div id="aia-keys-body">${_aiaKeysHtml()}</div>
     </div>` };
 }

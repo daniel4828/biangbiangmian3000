@@ -16,6 +16,7 @@ function load(extra = {}) {
     createElement: () => ({ querySelectorAll: () => [] }),
   };
   const ctx = vm.createContext({
+    uiText: text => text,
     window: { BBM_ACCOUNT: { id: 'a1', username: 'boss', is_owner: true, is_admin: true } },
     document, console,
     api: () => new Promise(() => {}),

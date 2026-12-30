@@ -142,6 +142,8 @@
 
 ## 项目简介与技术栈
 
+网页界面语言（#2029）按账户保存在 app_settings.ui_language，未设置时为德语。设置 → Darstellung → App-Sprache 可切换英语。GET/PUT /api/ui-language 独立于学习和翻译语言。static/js/ui.js 提供 uiText 和静态页面翻译，动态控件只翻译固定文案，不能翻译用户内容。牌组结束和等待时间由 static/app.js 的 _DONE_TEXT 按界面语言呈现。
+
 英语（`en`）是独立的学习语言，牌组根目录为 English。沿用 CEFR 级别和拉丁字母注释器，例句导入字段为 `en` 和 `german`。词典将英语作为目标语言，德语作为释义语言。默认英式发音，可切换美式；无专用词频库、变位表或语法性别。
 
 供个人使用的间隔重复（jiàngé chóngfù - Spaced Repetition）系统，为一位用户（Daniel，中文 HSK 4–5，法语 B1）打造。它用 AI 驱动的复习体验取代 Anki：每天根据到期词汇生成上下文故事。

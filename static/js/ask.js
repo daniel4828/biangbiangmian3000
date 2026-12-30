@@ -108,7 +108,7 @@ function _askRenderSuggest(q, words) {
     row.addEventListener('click', () => openWordDetail(w.id));
     return row;
   });
-  if (!rows.length) rows.push(_askMk('div', 'ask-snone', 'Not in your vocabulary'));
+  if (!rows.length) rows.push(_askMk('div', 'ask-snone', uiText('Not in your vocabulary')));
   const act = _askMk('div', 'ask-sact');
   act.append(_askMk('span', 'lbl', `Add “${q}”:`));
   for (const day of ['list', 'today', 'tomorrow']) {
@@ -154,9 +154,9 @@ function _askAddWordStatus(container, word, wlang, day = 'list') {
   container.append(line);
   addWordViaAi(word, day, (state, text) => {
     if (state === 'running') { line.className = 'run'; line.textContent = `${mark} ${word} … ${text || ''}`; }
-    else if (state === 'done') { line.className = 'ok'; line.textContent = `✓ ${word} added${text ? ' — ' + text : ''}`; }
+    else if (state === 'done') { line.className = 'ok'; line.textContent = `✓ ${word} ${uiText('added')}${text ? ' — ' + text : ''}`; }
     else if (state === 'error') { line.className = 'err'; line.textContent = `✕ ${word}: ${text}`; }
-    else if (state === 'idle') { line.className = 'run'; line.textContent = `${word}: cancelled`; }
+    else if (state === 'idle') { line.className = 'run'; line.textContent = `${word}: ${uiText('cancelled')}`; }
     _askScrollToNewest();
   }, wlang);
 }
@@ -192,7 +192,7 @@ async function _askSaveChat(chat) {
     const res = await api('PUT', '/api/quick-chats', { id: chat.id, lang: chat.lang, turns: chat.turns });
     chat.id = res.id;
   } catch (e) {
-    _askEl('ask-err').textContent = 'History not saved: ' + (e.message || e);
+    _askEl('ask-err').textContent = uiText('History not saved:') + ' ' + (e.message || e);
   }
 }
 
@@ -219,16 +219,16 @@ async function _askOpenHistory() {
     if (!_askHistoryOpen) return;
     const items = res.items || [];
     if (!items.length) {
-      hist.replaceChildren(_askMk('div', 'ask-empty-line', 'No chats yet'));
+      hist.replaceChildren(_askMk('div', 'ask-empty-line', uiText('No chats yet')));
       return;
     }
     hist.replaceChildren(...items.map(it => {
       const row = _askMk('div', 'ask-hist-row');
-      row.append(_askMk('span', 't', it.title || '(untitled)'),
+      row.append(_askMk('span', 't', it.title || uiText('(untitled)')),
                  _askMk('span', 'm', `${_ASK_LANG_LABELS[it.lang] || it.lang} · ${(it.updated_at || '').slice(5, 16)}`));
       const del = _askMk('button', 'del', '✕');
       del.type = 'button';
-      del.setAttribute('aria-label', 'Delete chat');
+      del.setAttribute('aria-label', uiText('Delete chat'));
       del.onclick = async e => {
         e.stopPropagation();
         try {
@@ -236,9 +236,9 @@ async function _askOpenHistory() {
           await collapseRow(row);
           row.remove();
           if (it.id === _askChat.id) _askChat.id = null;
-          if (!hist.children.length) hist.replaceChildren(_askMk('div', 'ask-empty-line', 'No chats yet'));
+          if (!hist.children.length) hist.replaceChildren(_askMk('div', 'ask-empty-line', uiText('No chats yet')));
         } catch (err) {
-          _askEl('ask-err').textContent = err.message || 'Error';
+          _askEl('ask-err').textContent = err.message || uiText('Error');
         }
       };
       row.append(del);
@@ -277,7 +277,7 @@ async function _askRestoreChat(id) {
     _askAutosize();
     autoFocus(_askEl('ask-input'));
   } catch (e) {
-    _askEl('ask-err').textContent = e.message || 'Error';
+    _askEl('ask-err').textContent = e.message || uiText('Error');
   }
 }
 
@@ -350,8 +350,8 @@ async function _askSend() {
       _askAnchor = null;
       userMsg.remove();
       pending.remove();
-      const error = e.message || 'Error';
-      _askEl('ask-err').textContent = hasDraft ? `${error}\nNot sent: ${text}` : error;
+      const error = e.message || uiText('Error');
+      _askEl('ask-err').textContent = hasDraft ? `${error}\n${uiText('Not sent:')} ${text}` : error;
     }
   } finally {
     chat.busy = false;

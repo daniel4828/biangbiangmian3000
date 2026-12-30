@@ -14,6 +14,7 @@ function load(account, extra = {}) {
   });
   const calls = [];
   const ctx = vm.createContext({
+    uiText: text => text,
     window: { BBM_ACCOUNT: account }, console, localStorage: { getItem: () => null, setItem() {} },
     document: {
       addEventListener() {}, getElementById: el,

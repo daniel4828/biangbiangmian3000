@@ -18,6 +18,7 @@ function load(account, extra = {}) {
   };
   const timers = [];
   const ctx = vm.createContext({
+    uiText: text => text,
     window: { BBM_ACCOUNT: account }, document, console,
     crypto: require('node:crypto').webcrypto,
     api: () => new Promise(() => {}),

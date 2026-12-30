@@ -770,7 +770,7 @@ function _fmtIval(days) {
 // Shared SVG renderer, one-axis timeline: x = real time, dots = reviews coloured by state, hollow circle = today
 function _cardGraphHtml(card) {
   const pts = (card?.points || []).slice();
-  if (!pts.length) return '<div class="cgraph-empty">No reviews yet.</div>';
+  if (!pts.length) return `<div class="cgraph-empty">${uiText("No reviews yet.")}</div>`;
 
   const W = 340, H = 36, BY = 18, PL = 8, PR = 8;
   const t = s => new Date(s.replace(' ', 'T')).getTime();
@@ -795,16 +795,16 @@ function _cardGraphHtml(card) {
   svg += pts.map(p => {
     const color = _CGRAPH_COLOR[p.state] || 'var(--muted)';
     const day = p.at.slice(0, 10);
-    const tip = `${day} · interval ${_fmtIval(p.gap)} · ${_CGRAPH_RATING[p.rating] || ''} · ${_CGRAPH_LABEL[p.state] || p.state}`;
+    const tip = `${day} · ${uiText('interval')} ${_fmtIval(p.gap)} · ${uiText(_CGRAPH_RATING[p.rating] || '')} · ${uiText(_CGRAPH_LABEL[p.state] || p.state)}`;
     return `<circle cx="${x(p).toFixed(1)}" cy="${BY}" r="5"
               fill="${color}" stroke="${color}" stroke-width="1.5"><title>${tip}</title></circle>`;
   }).join('');
   // Today: hollow circle on top
   svg += `<circle cx="${todayX.toFixed(1)}" cy="${BY}" r="5.5"
-            fill="var(--card)" stroke="var(--accent)" stroke-width="2"><title>Today</title></circle>`;
+            fill="var(--card)" stroke="var(--accent)" stroke-width="2"><title>${uiText("Today")}</title></circle>`;
 
   const legend = Object.keys(_CGRAPH_LABEL).map(k =>
-    `<span class="evo-leg"><span class="hcal-leg-sw" style="background:${_CGRAPH_COLOR[k]}"></span>${_CGRAPH_LABEL[k]}</span>`).join('');
+    `<span class="evo-leg"><span class="hcal-leg-sw" style="background:${_CGRAPH_COLOR[k]}"></span>${uiText(_CGRAPH_LABEL[k])}</span>`).join('');
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const fmtD = s => { const [m, d] = s.slice(5, 10).split('-'); return `${MONTHS[+m - 1]} ${+d}`; };
 
@@ -821,7 +821,7 @@ function _cardGraphHtml(card) {
       lastX = px;
     }
   }
-  labels.push({ text: 'Today', px: todayX, cls: ' cgraph-xlabel-today' });
+  labels.push({ text: uiText('Today'), px: todayX, cls: ' cgraph-xlabel-today' });
   const xlabels = labels.map(({ text, px, cls }) => {
     const pct = Math.min(100, Math.max(0, px / W * 100));
     const edge = pct > 90 ? ' cgraph-xlabel-r' : pct < 10 ? ' cgraph-xlabel-l' : '';
@@ -849,7 +849,7 @@ function _wdLoadCardTile(cards) {
   const withId = (cards || []).filter(c => c.id);
   if (!withId.length) { el.innerHTML = ''; return; }
   _wdCat = withId[0].category;
-  el.innerHTML = '<div class="hcal-loading">Loading schedule…</div>';
+  el.innerHTML = `<div class="hcal-loading">${uiText("Loading schedule…")}</div>`;
   Promise.all([
     api('GET', `/api/cards/${withId[0].id}/timeline`),
     api('GET', `/api/cards/${withId[0].id}/calendar`),
@@ -873,7 +873,7 @@ function _wdRenderCardTile() {
   const cards = _wdTlData.cards || [];
   const card = cards.find(c => c.category === _wdCat) || cards[0];
   el.innerHTML = `
-    <div class="section-label">Schedule</div>
+    <div class="section-label">${uiText("Schedule")}</div>
     <div class="wd-card-tile">
       <div class="card-tile-head">
         <div class="hcal-seg">${catBtns}</div>
@@ -924,7 +924,7 @@ function _updateAvgTimeBadge() {
   if (_sessionRatedCount === 0) { el.style.display = 'none'; return; }
   const avgS = Math.round(_sessionTotalMs / _sessionRatedCount / 1000);
   const label = avgS < 60 ? `${avgS}s` : `${Math.floor(avgS / 60)}m${avgS % 60}s`;
-  el.innerHTML = `<span class="hs-label">avg</span><span class="hs-val">${label}</span>`;
+  el.innerHTML = `<span class="hs-label">${uiText("avg")}</span><span class="hs-val">${label}</span>`;
   el.style.display = '';
 }
 
@@ -945,7 +945,7 @@ function _updateStoryInfoRow() {
     } else if (story.topic) {
       parts.push(story.topic);
     }
-    row.innerHTML = `<span class="story-info-label">${parts.join('  ·  ')}</span><button class="story-regen-btn" onclick="event.stopPropagation();regenerateStory()" title="Regenerate story">↺</button>`;
+    row.innerHTML = `<span class="story-info-label">${parts.join('  ·  ')}</span><button class="story-regen-btn" onclick="event.stopPropagation();regenerateStory()" title="${uiText("Regenerate story")}">↺</button>`;
     row.style.display = 'flex';
   } else {
     row.style.display = 'none';
@@ -1005,7 +1005,7 @@ function closePromptModal() {
 // existing caller relies on — overridden only by callers confirming a
 // non-destructive action (e.g. "start a long download?") where a red
 // "Delete" button would say the wrong thing.
-function showConfirm(message, confirmLabel = 'Delete', color = '#e53e3e') {
+function showConfirm(message, confirmLabel = uiText('Delete'), color = '#e53e3e') {
   return new Promise(resolve => {
     _promptResolve = resolve;
     document.getElementById('prompt-modal-title').textContent = message;
@@ -1132,13 +1132,13 @@ function showView(name) {
   _updateBackBtn();
   document.getElementById('header-title').textContent =
     name === 'review'       ? deckName :
-    name === 'browse'       ? 'Browse' :
-    name === 'word-detail'  ? 'Word Detail' :
-    name === 'hanzi-detail' ? 'Hanzi Detail' :
-    name === 'stats'        ? 'Stats' :
-    name === 'settings'     ? 'Settings' :
-    name === 'ask'          ? 'Ask' :
-    name === 'archive'      ? 'Archive' : 'biangbiangmian3000';
+    name === 'browse'       ? uiText('Browse') :
+    name === 'word-detail'  ? uiText('Word Detail') :
+    name === 'hanzi-detail' ? uiText('Hanzi Detail') :
+    name === 'stats'        ? uiText('Stats') :
+    name === 'settings'     ? uiText('Settings') :
+    name === 'ask'          ? uiText('Ask') :
+    name === 'archive'      ? uiText('Archive') : 'biangbiangmian3000';
   if (name === 'decks') quickMode = false;
   // #1055 replaced the header ＋ with the search box, which needs no per-view
   // handling: it shows in every view, offline included — searching the local
@@ -1162,7 +1162,7 @@ function showView(name) {
 // Show the loading view. Pass useProgress=true for story/audio generation to show the progress bar.
 function setLoading(msg, useProgress = false, contextToken = null) {
   _loadingContextToken = contextToken;
-  document.getElementById('loading-msg').textContent = msg || 'Loading…';
+  document.getElementById('loading-msg').textContent = msg || uiText('Loading…');
   const wrap = document.getElementById('loading-progress-wrap');
   const bar  = document.getElementById('loading-progress-bar');
   const sub  = document.getElementById('loading-sub');
@@ -1209,7 +1209,7 @@ function _loadingStepsInit(keys) {
     icon.className = 'ls-icon';
     const label = document.createElement('span');
     label.className = 'ls-label';
-    label.textContent = _LOADING_STEP_LABELS[key] || key;
+    label.textContent = uiText(_LOADING_STEP_LABELS[key] || key);
     const detail = document.createElement('span');
     detail.className = 'ls-detail';
     li.append(icon, label, detail);
@@ -1296,7 +1296,7 @@ function _renderLoadingSources() {
   if (!shown.length) { el.style.display = 'none'; return; }
   const label = document.createElement('div');
   label.className = 'loading-sources-label';
-  label.textContent = 'Material — tap to read it while you wait:';
+  label.textContent = uiText('Material — tap to read it while you wait:');
   el.appendChild(label);
   for (const src of shown) {
     const btn = document.createElement('button');
@@ -1466,7 +1466,7 @@ function _showLoadingSuccess(msg) {
   const subEl = document.getElementById('loading-sub');
   const spinner = document.getElementById('loading-spinner');
   if (bar)    { bar.style.width = '100%'; bar.className = 'success'; }
-  if (msgEl)  msgEl.textContent = msg || 'Done!';
+  if (msgEl)  msgEl.textContent = msg || uiText('Done!');
   if (subEl)  { subEl.textContent = ''; subEl.className = ''; }
   if (spinner) spinner.style.visibility = 'hidden';
 }
@@ -1477,7 +1477,7 @@ function _showLoadingError(headline, detail) {
   const subEl = document.getElementById('loading-sub');
   const spinner = document.getElementById('loading-spinner');
   if (bar)    { bar.className = 'error'; }
-  if (msgEl)  msgEl.textContent = headline || 'Failed';
+  if (msgEl)  msgEl.textContent = headline || uiText('Failed');
   if (subEl)  { subEl.textContent = detail || ''; subEl.className = detail ? 'error' : ''; }
   if (spinner) spinner.style.visibility = 'hidden';
 }
@@ -1524,8 +1524,8 @@ function _renderOfflineBanner() {
   const close = document.createElement('button');
   close.id = 'offline-banner-close';
   close.type = 'button';
-  close.title = 'Hide until next browser session';
-  close.setAttribute('aria-label', 'Dismiss offline notice');
+  close.title = uiText('Hide until next browser session');
+  close.setAttribute('aria-label', uiText('Dismiss offline notice'));
   close.textContent = '×';
   close.onclick = () => {
     sessionStorage.setItem('offlineBannerDismissed', '1');
@@ -1621,7 +1621,7 @@ function _renderTasks(tasks) {
       const cancel = document.createElement('button');
       cancel.className = 'task-cancel-btn';
       cancel.textContent = '✕';
-      cancel.title = 'Cancel this task';
+      cancel.title = uiText('Cancel this task');
       cancel.onclick = (e) => { e.stopPropagation(); _cancelTask(t.id, cancel, row); };
       head.appendChild(cancel);
     }
@@ -1658,7 +1658,7 @@ async function _cancelTask(taskId, btn, row) {
     // what the server-side 400/404 is there to prevent.
     btn.disabled = false;
     row.classList.remove('task-row-cancelling');
-    showError('Could not cancel: ' + e.message);
+    showError(uiText('Could not cancel:') + ' ' + e.message);
   }
 }
 
@@ -1724,7 +1724,7 @@ function closeSyncPopup() {
 async function startSync(mode = 'sync') {
   document.getElementById('sync-run-btn').disabled = true;
   document.getElementById('sync-force-btn').style.display = 'none';
-  document.getElementById('sync-status').textContent = 'Starting…';
+  document.getElementById('sync-status').textContent = uiText('Starting…');
   try {
     await api('POST', `/api/sync/start?mode=${mode}`);
   } catch (e) {
@@ -1741,7 +1741,7 @@ async function forcePull() {
   const ok = await showConfirm(
     'Throw away this local database and download the server\'s copy?\n\n' +
     'Any reviews done here that were never synced will be lost.',
-    'Discard and re-download');
+    uiText('Discard and re-download'));
   if (ok) startSync('pull');
 }
 
@@ -1763,7 +1763,7 @@ async function _pollSyncProgress() {
   const btn = document.getElementById('sync-run-btn');
 
   if (p.running) {
-    status.textContent = 'Syncing…';
+    status.textContent = uiText('Syncing…');
     btn.disabled = true;
     _syncPollTimer = setTimeout(_pollSyncProgress, 1000);
     return;
@@ -1774,7 +1774,7 @@ async function _pollSyncProgress() {
     status.textContent = '✅ Done — reloading…';
     setTimeout(() => location.reload(), 1200);
   } else if (p.ok === false) {
-    status.textContent = `❌ ${p.error || 'Sync failed'}`;
+    status.textContent = `❌ ${p.error || uiText('Sync failed')}`;
     // A refused merge is the one failure the user can resolve from here.
     const refused = p.lines.some(l => l.includes('sync token'));
     document.getElementById('sync-force-btn').style.display = refused ? '' : 'none';

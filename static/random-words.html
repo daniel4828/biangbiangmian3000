@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <script src="/static/nozoom.js"></script>
-<title>今日随机词</title>
+<title>Random words</title>
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/logo.svg">
 <style>
@@ -74,13 +74,16 @@
 </style>
 </head>
 <body>
+
   <header>
-    <h1>今日随机词</h1>
-    <button id="refresh-btn" onclick="load()">换一批</button>
+    <h1>Random words</h1>
+    <button id="refresh-btn" onclick="load()">Refresh</button>
   </header>
   <div id="status" role="status" style="display:none"></div>
   <div id="list"></div>
 
+<script src="/static/js/ui.js"></script>
+<script src="/static/js/standalone-language.js"></script>
 <script>
   const listEl = document.getElementById('list');
   const statusEl = document.getElementById('status');
@@ -110,7 +113,7 @@
       if (!words.length) {
         listEl.innerHTML = '';
         statusEl.style.display = 'block';
-        statusEl.textContent = '词库里还没有词。';
+        statusEl.textContent = uiText('No words yet.');
         return;
       }
       listEl.innerHTML = words.map(w => `
@@ -126,7 +129,7 @@
     } catch (e) {
       listEl.innerHTML = '';
       statusEl.style.display = 'block';
-      statusEl.textContent = '加载失败：' + e.message;
+      statusEl.textContent = uiText('Loading failed') + ': ' + e.message;
     } finally {
       listEl.removeAttribute('aria-busy');
     }

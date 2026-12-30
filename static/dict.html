@@ -254,6 +254,8 @@
 </dialog>
 
 <script src="/static/shared.js"></script>
+<script src="/static/js/ui.js"></script>
+<script src="/static/js/standalone-language.js"></script>
 <script src="/static/js/motion.js"></script>
 <script>
   // Standalone dictionary page (#746). Daniel already uses DeepSeek as an
@@ -290,9 +292,10 @@
     es: 'German / English / Spanish word, phrase or sentence…',
   };
 
+  standaloneReady.then(() => setLang(lang));
   function setLang(l) {
     lang = l;
-    queryEl.title = PLACEHOLDERS[l] || l;
+    queryEl.title = uiText(PLACEHOLDERS[l] || l);
     for (const b of document.getElementById('langs').children) {
       b.classList.toggle('active', b.dataset.lang === l);
       b.setAttribute('aria-pressed', String(b.dataset.lang === l));
@@ -339,7 +342,7 @@
   }
 
   function setStatus(text, isError) {
-    statusEl.textContent = text || '';
+    statusEl.textContent = uiText(text) || '';
     statusEl.classList.toggle('error', !!isError);
   }
 
@@ -495,7 +498,7 @@
         ev.stopPropagation();
         if (!del.classList.contains('armed')) {
           del.classList.add('armed');
-          del.textContent = 'Delete';
+          del.textContent = uiText('Delete');
           del.focus();  // Safari does not focus a clicked button, so blur would never fire
           return;
         }

@@ -16,6 +16,7 @@ function load(account) {
     createElement: () => ({ querySelectorAll: () => [] }),
   };
   const ctx = vm.createContext({
+    uiText: text => text,
     window: { BBM_ACCOUNT: account }, document, console,
     crypto: require('node:crypto').webcrypto,  // People page suggests a password
     api: () => new Promise(() => {}),  // never answers: loaders stay on their skeletons
@@ -121,4 +122,18 @@ test('interface language loads before rendering and reloads only on successful s
   select.value = 'de';
   await ctx.changeUiLanguage(select);
   assert.equal(reloads, 1);
+});
+
+test('German settings show the language switch and keep the English option recognizable', () => {
+  const ctx = load(null);
+  for (const name of ['index-de.js', 'settings-de.js', 'review-de.js', 'ui.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../static/js', name), 'utf8'), ctx);
+  }
+  vm.runInContext('renderSettings()', ctx);
+  const pages = vm.runInContext('_settingsPages', ctx);
+  assert.equal(pages.appearance.title, 'Darstellung');
+  assert.match(pages.appearance.html, /App-Sprache/);
+  assert.match(pages.appearance.html, /lang="de" selected>Deutsch/);
+  assert.match(pages.appearance.html, />English<\/option>/);
+  assert.match(pages['lang-es'].html, /Spanisch/);
 });

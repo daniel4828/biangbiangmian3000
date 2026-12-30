@@ -17,6 +17,8 @@ function load(account, extra = {}) {
     createElement: () => ({ querySelectorAll: () => [] }),
   };
   const ctx = vm.createContext({
+    uiText: text => text,
+    crypto: require("node:crypto").webcrypto,
     window: { BBM_ACCOUNT: account }, document, console,
     api: () => new Promise(() => {}),
     KEYMAP_SCOPE_GROUPS: [], KEYMAP_ACTIONS: [], KEYMAP_DEFAULTS: {}, _keymap: {},

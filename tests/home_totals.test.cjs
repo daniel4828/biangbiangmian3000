@@ -11,9 +11,9 @@ const body = name => {
 };
 
 test('All sessions are titled All', () => {
-  assert.match(body('startReviewMulti'), /startReviewMixed\(id, 'All'\)/);
-  assert.match(body('startReviewMultiCat'), /startReview\(id, cat, 'All',/);
-  assert.match(body('confirmAllStart'), /startReviewMixed\(a\.id, 'All',/);
+  assert.match(body('startReviewMulti'), /startReviewMixed\(id, uiText\('All'\)\)/);
+  assert.match(body('startReviewMultiCat'), /startReview\(id, cat, uiText\('All'\),/);
+  assert.match(body('confirmAllStart'), /startReviewMixed\(a\.id, uiText\('All'\),/);
 });
 
 test('home rows use the server totals', () => {

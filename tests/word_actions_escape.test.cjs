@@ -20,7 +20,7 @@ function setup() {
     body: { appendChild(node) { nodes.set(node.id, node); } },
   };
   const word = {word: '促销', definition_de: 'Werbung'};
-  const ctx = vm.createContext({document, _pageOpen: true, _wordTableLang: 'zh', _bindPronunciation() {},
+  const ctx = vm.createContext({uiText: text => text, document, _pageOpen: true, _wordTableLang: 'zh', _bindPronunciation() {},
     _wordTableWords: [word], _glossWordIndex: new Map([['word', word]]),
     _escHtml: s => s, _placeWordActions() {}, setTimeout() {},
     motionRemove: el => el?.remove(),

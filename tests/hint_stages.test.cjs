@@ -9,6 +9,7 @@ function loadTargetParts(source, context) {
 }
 function setup(saved = {}, lang = 'zh') {
  const context = {localStorage: {getItem: k => saved[k] ?? null, setItem: (k,v) => saved[k] = String(v)}, currentCardLang: () => lang, activeLang: () => lang};
+  context.uiText = text => text;
  vm.createContext(context);
  const source = require('./frontend_source.cjs').appSource();
  vm.runInContext(source.slice(source.indexOf('const _HINT_MIN'), source.indexOf('// The new words of the sentence')), context);

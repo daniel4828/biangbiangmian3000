@@ -9,6 +9,7 @@ const STATIC = path.join(__dirname, '../static');
 
 function loadOnboarding() {
   const ctx = vm.createContext({
+    uiText: text => text,
     window: {}, console: { error() {}, warn() {}, log() {} },
     api: async () => ({}),
   });
@@ -27,6 +28,7 @@ function loadSettings(account, extra = {}) {
     createElement: () => ({ querySelectorAll: () => [] }),
   };
   const ctx = vm.createContext({
+    uiText: text => text,
     window: { BBM_ACCOUNT: account }, document, console,
     api: () => new Promise(() => {}),
     KEYMAP_SCOPE_GROUPS: [], KEYMAP_ACTIONS: [], KEYMAP_DEFAULTS: {}, _keymap: {},

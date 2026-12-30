@@ -100,11 +100,11 @@ function wordTableHtml(emptyHint) {
       <td class="word-zh">${_escHtml(w.word || w.word_zh || '')}</td>
       <td class="word-pinyin">${_escHtml(w.pinyin || '')}</td>
       <td>${_escHtml(w.definition_de || w.definition || '')}</td>
-      <td><button id="word-table-add-${idx}" class="word-table-btn" onclick="doWordTableAdd(${idx})" title="Add to the ★ List">★ List</button></td>
-      <td><button id="word-table-known-${idx}" class="word-table-btn" onclick="doWordTableKnown(${idx})" title="I already know this word — stop flagging it">✓ Known</button></td>
+      <td><button id="word-table-add-${idx}" class="word-table-btn" onclick="doWordTableAdd(${idx})" title="${uiText("Add to the ★ List")}">${uiText("★ List")}</button></td>
+      <td><button id="word-table-known-${idx}" class="word-table-btn" onclick="doWordTableKnown(${idx})" title="${uiText("I already know this word — stop flagging it")}">${uiText("✓ Known")}</button></td>
     </tr>`).join('');
   if (!rows) return `<p class="keymap-hint">${_escHtml(emptyHint)}</p>`;
-  return `<div class="word-table-wrap"><table class="cost-table cost-table-compact"><thead><tr><th>Word</th><th>Pinyin</th><th>German</th><th>Save</th><th>Known</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="word-table-wrap"><table class="cost-table cost-table-compact"><thead><tr><th>${uiText("Word")}</th><th>Pinyin</th><th>${uiText("German")}</th><th>${uiText("Save")}</th><th>${uiText("Known")}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 
@@ -494,14 +494,14 @@ function _openWordActions(idx, anchor) {
       <span class="word-actions-word">${_escHtml(word)}</span>
       ${w.pinyin ? `<span class="word-actions-pinyin">${_escHtml(w.pinyin)}</span>` : ''}
       <button type="button" class="pronounce"></button>
-      <button class="word-actions-close" aria-label="Close">✕</button>
+      <button class="word-actions-close" aria-label="${uiText("Close")}">✕</button>
     </div>
     ${_wordGrammarHtml(w, word)}
     ${glossHtml}
     <div class="word-actions-buttons">
-      <button class="word-table-btn" id="word-actions-add">★ List</button>
+      <button class="word-table-btn" id="word-actions-add">${uiText("★ List")}</button>
       ${_tapDayButtonsHtml()}
-      <button class="word-table-btn" id="word-actions-known">✓ Known</button>
+      <button class="word-table-btn" id="word-actions-known">${uiText("✓ Known")}</button>
     </div>`;
   document.body.appendChild(box);
 
@@ -555,16 +555,16 @@ function _openKnownWordActions(key, anchor) {
       <span class="word-actions-word">${_escHtml(w.word || '')}</span>
       ${w.pinyin ? `<span class="word-actions-pinyin">${_escHtml(w.pinyin)}</span>` : ''}
       <button type="button" class="pronounce"></button>
-      <button class="word-actions-close" aria-label="Close">✕</button>
+      <button class="word-actions-close" aria-label="${uiText("Close")}">✕</button>
     </div>
     ${_wordGrammarHtml(w, w.word || '')}
     ${glossHtml}
     <div class="word-actions-buttons">${w.word_id
       ? `<button class="word-table-btn" id="word-actions-detail">📖 Details</button>
          ${_tapDayButtonsHtml()}`
-      : `<button class="word-table-btn" id="word-actions-add">★ List</button>
+      : `<button class="word-table-btn" id="word-actions-add">${uiText("★ List")}</button>
          ${_tapDayButtonsHtml()}
-         <button class="word-table-btn" id="word-actions-generate">✨ Generate entry</button>`}
+         <button class="word-table-btn" id="word-actions-generate">${uiText("✨ Generate entry")}</button>`}
     </div>`;
   document.body.appendChild(box);
 
@@ -601,8 +601,8 @@ function _openKnownWordActions(key, anchor) {
 // tomorrow's Daily deck, like the dictionary's buttons — the same one add
 // pipeline (#643), only the `day` differs from ★ List.
 function _tapDayButtonsHtml() {
-  return `<button class="word-table-btn word-actions-day" id="word-actions-today" title="Add to today's deck">T</button>
-      <button class="word-table-btn word-actions-day" id="word-actions-tomorrow" title="Add to tomorrow's deck">T+1</button>`;
+  return `<button class="word-table-btn word-actions-day" id="word-actions-today" title="${uiText("Add to today's deck")}">T</button>
+      <button class="word-table-btn word-actions-day" id="word-actions-tomorrow" title="${uiText("Add to tomorrow's deck")}">T+1</button>`;
 }
 
 function _bindTapDayButtons(box, w) {

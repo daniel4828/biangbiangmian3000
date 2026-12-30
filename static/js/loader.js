@@ -44,7 +44,7 @@ function viewLoaderShow(viewName, label) {
       '<div class="vl-label"></div>' +
       '<div class="vl-bar" style="display:none"><div class="vl-bar-fill"></div></div>' +
       '<div class="vl-sub"></div>' +
-      '<button class="vl-retry" style="display:none">Retry</button>';
+      `<button class="vl-retry" style="display:none">${uiText("Retry")}</button>`;
     view.appendChild(el);
   }
   view.classList.add('view-loading-on');

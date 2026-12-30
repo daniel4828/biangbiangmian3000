@@ -22,6 +22,7 @@ function render(langs, decks) {
     _allMultiCatPills: () => '',
     renderDeckRows: (rows, depth) => rows.map(d => `[${depth}:${d.name}]`).join(''),
   };
+  c.uiText = text => text;
   vm.createContext(c);
   const src = require('./frontend_source.cjs').appSource();
   vm.runInContext(src.slice(src.indexOf('function _homeLanguageRows'), src.indexOf('function toggleDeckSort')), c);

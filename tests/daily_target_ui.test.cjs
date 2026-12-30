@@ -6,7 +6,7 @@ const source = require('./frontend_source.cjs').appSource();
 
 test('Chinese leech list defaults to frequency and permits timestamp sort', () => {
   const option = {};
-  const c = vm.createContext({_browseSort:'newest', DEFAULT_BROWSE_SORT:'newest',
+  const c = vm.createContext({uiText: text => text, _browseSort:'newest', DEFAULT_BROWSE_SORT:'newest',
     _browseCardStatus:'leech', _browseMode:'notes', activeLang:()=> 'zh',
     document:{querySelector:()=>null,querySelectorAll:s=>s.includes('frequency')?[option]:[],getElementById:()=>({})}});
   vm.runInContext(source.slice(source.indexOf('function _hasFrequencyRanks('),source.indexOf('function _leafDeckIds(')),c);
@@ -18,7 +18,7 @@ test('Chinese leech list defaults to frequency and permits timestamp sort', () =
 });
 
 function settings(api) {
-  const c=vm.createContext({api, renderSettings(){}, showError(){}});
+  const c=vm.createContext({_settingsText: text => text, api, renderSettings(){}, showError(){}});
   vm.runInContext(source.slice(source.indexOf('// ── Daily card target'),source.indexOf('// ── Languages on/off')),c);
   return c;
 }
@@ -41,7 +41,7 @@ test('failed save restores prior target value', async () => {
 });
 
 test('leech row keeps Unleech and adds restart with frequency rank', () => {
-  const c=vm.createContext({_browseSelected:new Set(), _browseCardStatus:'leech',
+  const c=vm.createContext({uiText: text => text, _browseSelected:new Set(), _browseCardStatus:'leech',
     activeLang:()=> 'zh', _wordStatus:()=> 'leech', uiIcon:()=> ''});
   vm.runInContext(source.slice(source.indexOf('function _hasFrequencyRanks('),source.indexOf('function _syncSortOptions(')),c);
   vm.runInContext(source.slice(source.indexOf('function _wordRow('),source.indexOf('// Clear the leech flag')),c);
@@ -53,7 +53,7 @@ test('leech row keeps Unleech and adds restart with frequency rank', () => {
 
 test('restart calls the leech-only endpoint and refreshes browse and counts', async () => {
   const calls=[];
-  const c=vm.createContext({api:async(method,path,body)=>{
+  const c=vm.createContext({uiText: text => text, api:async(method,path,body)=>{
     calls.push([method,path,body]); return [];
   },_langQP:()=>'', _browseReload:async()=>calls.push('browse'),
   _flattenDecks:d=>d,_renderBrowseDeckSelect(){},renderDecks:()=>calls.push('decks'),
@@ -67,7 +67,7 @@ test('restart calls the leech-only endpoint and refreshes browse and counts', as
 });
 
 test('leech frequency default does not overwrite later general sorts', () => {
-  const c = vm.createContext({_browseSort:'newest', DEFAULT_BROWSE_SORT:'newest',
+  const c = vm.createContext({uiText: text => text, _browseSort:'newest', DEFAULT_BROWSE_SORT:'newest',
     _browseCardStatus:'leech', _browseMode:'notes', activeLang:()=> 'zh',
     document:{querySelector:()=>null,querySelectorAll:()=>[],getElementById:()=>({})}});
   vm.runInContext(source.slice(source.indexOf('function _hasFrequencyRanks('),source.indexOf('function _leafDeckIds(')),c);
@@ -88,7 +88,7 @@ test('leech frequency default does not overwrite later general sorts', () => {
 
 test('non-Chinese browse sorts by the word itself instead of pinyin/hanzi', () => {
   const options = {pinyin:{}, alpha:{}};
-  const c = vm.createContext({_browseSort:'hanzi-desc', DEFAULT_BROWSE_SORT:'newest',
+  const c = vm.createContext({uiText: text => text, _browseSort:'hanzi-desc', DEFAULT_BROWSE_SORT:'newest',
     _browseCardStatus:'all', _browseMode:'notes', activeLang:()=> 'es',
     document:{querySelector:()=>null,getElementById:()=>({}),
       querySelectorAll:s=>s.includes('pinyin')?[options.pinyin]:s.includes('alpha')?[options.alpha]:[]}});

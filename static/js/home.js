@@ -38,7 +38,7 @@ function _homeSkeletonHtml() {
     <div class="cat-pills-row">${pill.repeat(3)}</div>
   </div></div>`;
   return `<div class="home-toolbar"><span class="deck-sort-btn deck-sort-icon sk-hidden">${uiIcon('sort', 16)}</span></div>
-    <div class="tree-card filtered-tree-card" aria-busy="true"><span class="shell-sr" role="status">Loading decks…</span>${row.repeat(3)}</div>`;
+    <div class="tree-card filtered-tree-card" aria-busy="true"><span class="shell-sr" role="status">${uiText("Loading decks…")}</span>${row.repeat(3)}</div>`;
 }
 
 // Shows the cached list (stale) or, with no cache, the logo and a skeleton where
@@ -73,7 +73,7 @@ async function loadDecks({ keepView = false } = {}) {
   // Already on the home screen (e.g. back from a review): refresh in place.
   const onHome = document.getElementById('view-decks')?.style.display === 'block';
   if (!keepView && !onHome) {
-    if (!showHomeFromCache()) setLoading('Loading decks…');
+    if (!showHomeFromCache()) setLoading(uiText('Loading decks…'));
   } else if (!keepView) {
     document.getElementById('view-decks').classList.add('home-stale');
   }
@@ -122,7 +122,7 @@ async function loadDecks({ keepView = false } = {}) {
     // A background refresh failing is not worth an error screen — the user
     // never asked for it, and the banner already reports the word's outcome.
     if (keepView) { console.warn('background deck refresh failed', e); return; }
-    showError('Could not load decks: ' + e.message);
+    showError(uiText('Could not load decks:') + ' ' + e.message);
     showView('decks');
   }
 }
@@ -255,7 +255,7 @@ function _calcDeckRR(deck) {
 
 // Build tooltip text for a deck's RR
 function _rrTooltip(rr) {
-  const lines = [`Today's retention: ${_formatRR(rr.overall)} (${rr.total ?? 0} reviews)`];
+  const lines = [`${uiText("Today's retention:")} ${_formatRR(rr.overall)} (${rr.total ?? 0} ${uiText('reviews')})`];
   const LABELS = { reading: 'R', listening: 'L', creating: 'C' };
   for (const [cat, val] of Object.entries(rr.by_category)) {
     lines.push(`${LABELS[cat] ?? cat}: ${_formatRR(val)}`);
@@ -281,7 +281,7 @@ function _updateReviewRRBadge(deckOrId) {
     const tone = rr.overall === null ? '' : rr.overall >= 0.9 ? ' rr-high' : rr.overall >= 0.8 ? ' rr-mid' : ' rr-low';
     badge.innerHTML = `<span class="hs-label">RR</span><span class="hs-val${tone}">${_formatRR(rr.overall)}</span>`;
     badge.className = 'review-rr-badge' + (rr.overall === null ? ' rr-no-data' : '');
-    badge.title = rr.overall === null ? 'No reviews yet today' : _rrTooltip(rr);
+    badge.title = rr.overall === null ? uiText('No reviews yet today') : _rrTooltip(rr);
     badge.style.display = '';
   }
   // Per-category spans
@@ -338,7 +338,7 @@ function lrnHtml(c) {
   // One inline wrapper, so a flex row's gap never lands between the number and
   // its subscript (#1794: they sat apart in the All / language rows).
   return `<span class="n-lrn-wrap"><span class="n-lrn">${c?.learning || 0}</span>`
-       + `<sub class="n-soon${soon ? '' : ' n-soon-zero'}" title="${soon} in a learning step, not due yet">${soon}</sub></span>`;
+       + `<sub class="n-soon${soon ? '' : ' n-soon-zero'}" title="${soon} ${uiText('in a learning step, not due yet')}">${soon}</sub></span>`;
 }
 
 // Same split for the review-screen counters (fixed elements, so the ⏳ badge is
@@ -353,7 +353,7 @@ function setLrnCounter(numId, soonId, c, animate = false) {
     // Always shown, 0 included, so the layout never jumps (#1789).
     rollNumber(soonEl, soon, animate);
     soonEl.classList.toggle('n-soon-zero', !soon);
-    soonEl.title = `${soon} in a learning step, not due yet`;
+    soonEl.title = `${soon} ${uiText('in a learning step, not due yet')}`;
   }
 }
 
@@ -393,7 +393,7 @@ function _catPillGroup(id, cat, label, safeName, c, allSusp, noStory, rr) {
   const regenBtn = (!noStory && !_offlineMode)
     ? `<button class="cat-pill-regen" onclick="event.stopPropagation();regenerateStoryFromList(${id},'${cat}')" title="Regenerate ${label} story" aria-label="Regenerate ${label} story">${uiIcon('rotate-ccw', 13)}</button>`
     : '';
-  return `<span class="cat-pill-wrap"><button class="${pillClass}" onclick="event.stopPropagation();startReview(${id},'${cat}','${safeName}',${!!noStory})"><span class="cat-pill-label">${label}</span><span class="cat-pill-counts">${countHtml(c)}</span>${_catRRSpan(rr)}</button><button class="cat-pill-gear" onclick="event.stopPropagation();openOptions(${id},'${cat}')" title="Options" aria-label="Options">${uiIcon('gear', 15)}</button>${regenBtn}</span>`;
+  return `<span class="cat-pill-wrap"><button class="${pillClass}" onclick="event.stopPropagation();startReview(${id},'${cat}','${safeName}',${!!noStory})"><span class="cat-pill-label">${label}</span><span class="cat-pill-counts">${countHtml(c)}</span>${_catRRSpan(rr)}</button><button class="cat-pill-gear" onclick="event.stopPropagation();openOptions(${id},'${cat}')" title="${uiText("Options")}" aria-label="${uiText("Options")}">${uiIcon('gear', 15)}</button>${regenBtn}</span>`;
 }
 
 // Build 3 inline pills (L/R/C) for any deck. Uses direct cat leaves if present, else aggregates.
@@ -428,35 +428,35 @@ function buildCategoryButtons(deck) {
 // left menu — always visible on wide screens, a drawer on phones (☰ or swipe
 // from the left edge to the right; swipe left or tap outside to close).
 const _SIDE_MENU_ITEMS = `
-<a class="nav-btn" href="/dict">Dictionary</a>
-      <button class="nav-btn" data-view="ask" onclick="openAsk()">Ask</button>
-      <button class="nav-btn" onclick="openRandomWords()">Random words</button>
-      <button class="nav-btn" data-view="browse" onclick="openBrowse()" title="Shortcut: B">Browse cards</button>
-      <button class="nav-btn" data-view="stats" onclick="openStats()">Stats</button>
-      <button class="nav-btn" data-view="archive" onclick="openArchive()">Archive</button>
-      <button class="nav-btn" data-view="settings" onclick="openSettings()">Settings</button>
-      <button class="nav-btn" onclick="openCostModal()">API costs</button>
-      <button class="nav-btn" onclick="openImportModal()" title="Shortcut: ⌘I">Import</button>
-      <button class="nav-btn" onclick="openQuickAddCard()" title="Shortcut: A">Add card</button>
-      <button class="nav-btn" onclick="createDeck()">New deck</button>
-      <button class="nav-btn" onclick="openTrash()">Trash</button>`;
+<a class="nav-btn" href="/dict">${uiText("Dictionary")}</a>
+      <button class="nav-btn" data-view="ask" onclick="openAsk()">${uiText("Ask")}</button>
+      <button class="nav-btn" onclick="openRandomWords()">${uiText("Random words")}</button>
+      <button class="nav-btn" data-view="browse" onclick="openBrowse()" title="${uiText("Shortcut: B")}">${uiText("Browse cards")}</button>
+      <button class="nav-btn" data-view="stats" onclick="openStats()">${uiText("Stats")}</button>
+      <button class="nav-btn" data-view="archive" onclick="openArchive()">${uiText("Archive")}</button>
+      <button class="nav-btn" data-view="settings" onclick="openSettings()">${uiText("Settings")}</button>
+      <button class="nav-btn" onclick="openCostModal()">${uiText("API costs")}</button>
+      <button class="nav-btn" onclick="openImportModal()" title="Shortcut: ⌘I">${uiText("Import")}</button>
+      <button class="nav-btn" onclick="openQuickAddCard()" title="${uiText("Shortcut: A")}">${uiText("Add card")}</button>
+      <button class="nav-btn" onclick="createDeck()">${uiText("New deck")}</button>
+      <button class="nav-btn" onclick="openTrash()">${uiText("Trash")}</button>`;
 
 // T42: Account and Sign out exist in multi-user mode only. window.BBM_ACCOUNT
 // is set at boot (account.js) before the menu is built.
 function _sideMenuItems() {
   if (!window.BBM_ACCOUNT) return _SIDE_MENU_ITEMS;
   const usage = window.BBM_ACCOUNT.is_admin ? `
-      <button class="nav-btn" onclick="openSettings(); openSettingsPage('usage')">AI usage</button>` : '';
+      <button class="nav-btn" onclick="openSettings(); openSettingsPage('usage')">${uiText("AI usage")}</button>` : '';
   return _SIDE_MENU_ITEMS + usage + `
-      <button class="nav-btn" onclick="openSettings(); openSettingsPage('account')">Account</button>
-      <button class="nav-btn" onclick="logout()">Sign out</button>`;
+      <button class="nav-btn" onclick="openSettings(); openSettingsPage('account')">${uiText("Account")}</button>
+      <button class="nav-btn" onclick="logout()">${uiText("Sign out")}</button>`;
 }
 
 function _ensureSideMenu() {
   if (document.getElementById('side-menu')) return;
   const nav = document.createElement('nav');
   nav.id = 'side-menu';
-  nav.setAttribute('aria-label', 'Menu');
+  nav.setAttribute('aria-label', uiText('Menu'));
   nav.innerHTML = '<div class="side-menu-items">' + _sideMenuItems() + '</div>';
   nav.addEventListener('click', e => { if (e.target.closest('.nav-btn')) closeSideMenu(); });
   const backdrop = document.createElement('div');
@@ -597,8 +597,8 @@ function _initSearchComposerToggle() {
   const tab = document.createElement('button');
   tab.id = 'hs-edge-tab';
   tab.type = 'button';
-  tab.setAttribute('aria-label', 'Show search');
-  tab.title = 'Show search';
+  tab.setAttribute('aria-label', uiText('Show search'));
+  tab.title = uiText('Show search');
   tab.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
   tab.onclick = () => {
     // #1839: in review on touch screens the composer is folded away on its own
@@ -702,7 +702,7 @@ function renderDecks(decks) {
       filteredHtml += `
         <div class="home-group">
         <div class="filtered-row unfinished-entry" data-row role="button" tabindex="0" onclick="openUnfinishedModal()">
-          <span class="filtered-name">${vd.name}</span>
+          <span class="filtered-name">${uiText(vd.name)}</span>
           <span class="filtered-count">${total}</span>
         </div>
         </div>`;
@@ -714,7 +714,7 @@ function renderDecks(decks) {
     filteredHtml += _homeLanguageRows(allDeck, regularDecks);
   }
   const deckSortMode = localStorage.getItem('deckSortMode') || 'name';
-  const sortLabel = deckSortMode === 'due' ? 'Sort: Due ↓' : deckSortMode === 'name-desc' ? 'Sort: Z→A' : 'Sort: A→Z';
+  const sortLabel = deckSortMode === 'due' ? uiText('Sort: Due ↓') : deckSortMode === 'name-desc' ? uiText('Sort: Z→A') : uiText('Sort: A→Z');
   const sortToolbar = `<div class="home-toolbar"><button class="deck-sort-btn deck-sort-icon" onclick="toggleDeckSort()" title="${sortLabel}" aria-label="${sortLabel}">${uiIcon('sort', 16)}</button></div>`;
   let filteredSection = '';
   if (filteredHtml) {
@@ -844,7 +844,7 @@ function _homeLanguageRows(allDeck, regularDecks) {
   const allRRData = _retentionData?.all;
   const allRRVal = allRRData?.total > 0 ? allRRData.correct / allRRData.total : null;
   const allRRBadge = allRRVal !== null
-    ? `<span class="deck-rr-badge" title="Today's retention: ${_formatRR(allRRVal)} (${allRRData.total} reviews)">${_formatRR(allRRVal)}</span>`
+    ? `<span class="deck-rr-badge" title="${uiText("Today's retention:")} ${_formatRR(allRRVal)} (${allRRData.total} ${uiText('reviews')})">${_formatRR(allRRVal)}</span>`
     : '';
   // #1723: All asks first — new story, or reuse already generated sentences.
   const allClick = `openAllStartChoice(${multi}, ${allDeck.id}, '${groups[0]?.lang || 'zh'}')`;
@@ -853,10 +853,10 @@ function _homeLanguageRows(allDeck, regularDecks) {
   if (groups.length !== 1) {
     html += `
       <div class="home-group home-group-all">
-      <div class="tree-row tree-parent" data-row tabindex="0" aria-label="All" onclick="_rowClick(event, () => ${allClick})">
+      <div class="tree-row tree-parent" data-row tabindex="0" aria-label="${uiText("All")}" onclick="_rowClick(event, () => ${allClick})">
         <span class="tree-name-wrap">
-          <span class="tree-name" title="Every due card of every language, one story">All</span>
-          ${!_offlineMode && !wordsOnlySession(multi, groups[0]?.lang) ? `<button class="deck-regen-btn" onclick="event.stopPropagation();${multi ? `regenerateStoryMulti(${allDeck.id})` : `regenerateStoryLang('${groups[0]?.lang || 'zh'}')`}" title="Regenerate story" aria-label="Regenerate story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
+          <span class="tree-name" title="${uiText("Every due card of every language, one story")}">${uiText("All")}</span>
+          ${!_offlineMode && !wordsOnlySession(multi, groups[0]?.lang) ? `<button class="deck-regen-btn" onclick="event.stopPropagation();${multi ? `regenerateStoryMulti(${allDeck.id})` : `regenerateStoryLang('${groups[0]?.lang || 'zh'}')`}" title="${uiText("Regenerate story")}" aria-label="${uiText("Regenerate story")}">${uiIcon('rotate-ccw', 16)}</button>` : ''}
         </span>
         <span class="deck-counts"><span class="n-new">${allCounts.new}</span>${lrnHtml(allCounts)}<span class="n-rev">${allCounts.review}</span></span>
         ${allRRBadge}
@@ -882,7 +882,7 @@ function _homeLanguageRows(allDeck, regularDecks) {
     const label = _HOME_LANG_LABELS[g.lang] || _LANG_TAB_LABELS[g.lang] || g.lang;
     let groupHtml = `
       <div class="tree-row tree-parent home-lang-row" data-lang="${g.lang}" data-row tabindex="0" aria-label="${label}" onclick="_rowClick(event, () => startReviewLang('${g.lang}'))">
-        <span class="tree-toggle" data-row role="button" tabindex="0" aria-expanded="${open}" aria-label="Decks" onclick="toggleHomeLang('${g.lang}')">${uiIcon(open ? 'chevron-down' : 'chevron-right', 14)}</span>
+        <span class="tree-toggle" data-row role="button" tabindex="0" aria-expanded="${open}" aria-label="${uiText("Decks")}" onclick="toggleHomeLang('${g.lang}')">${uiIcon(open ? 'chevron-down' : 'chevron-right', 14)}</span>
         <span class="tree-name-wrap">
           <span class="tree-name" style="font-weight:600">${label}</span>
           ${!_offlineMode && !wordsOnlyEnabled(g.lang) ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryLang('${g.lang}')" title="Regenerate ${label} story" aria-label="Regenerate ${label} story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
@@ -959,17 +959,17 @@ function renderDeckRows(decks, depth, sortMode) {
       : '';
     const row = `
       <div class="tree-row tree-parent" data-deck-id="${deck.id}" style="padding-left:${16 + indent}px" data-row tabindex="0" aria-label="${String(deck.name).replace(/"/g, '&quot;')}" onclick="_rowClick(event, () => startReviewMixedSingle(${deck.id},'${safeName}',${!!deck.no_story}))">
-        <span class="tree-toggle"${toggleIcon ? ' data-row role="button" tabindex="0" aria-label="Show or hide decks"' : ''} onclick="toggleDeck(${deck.id})">${toggleIcon}</span>
+        <span class="tree-toggle"${toggleIcon ? ` data-row role="button" tabindex="0" aria-label="${uiText("Show or hide decks")}"` : ''} onclick="toggleDeck(${deck.id})">${toggleIcon}</span>
         <span class="tree-name-wrap">
           <span class="tree-name">${deck.name}</span>
-          ${deck.lang === 'fr' ? `<span class="deck-lang-chip" title="French deck">FR</span>` : ''}
-          ${deck.lang === 'en' ? `<span class="deck-lang-chip" title="English deck">EN</span>` : ''}
-          ${!deck.no_story && !wordsOnlyEnabled(deck.lang) && !_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryFromList(${deck.id})" title="Regenerate story" aria-label="Regenerate story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
+          ${deck.lang === 'fr' ? `<span class="deck-lang-chip" title="${uiText("French deck")}">FR</span>` : ''}
+          ${deck.lang === 'en' ? `<span class="deck-lang-chip" title="${uiText("English deck")}">EN</span>` : ''}
+          ${!deck.no_story && !wordsOnlyEnabled(deck.lang) && !_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryFromList(${deck.id})" title="${uiText("Regenerate story")}" aria-label="${uiText("Regenerate story")}">${uiIcon('rotate-ccw', 16)}</button>` : ''}
         </span>
         ${deckCounts}
         ${rrBadge}
         <div class="deck-menu-wrap">
-          <button class="gear-btn" onclick="event.stopPropagation();toggleDeckMenu(event,${deck.id},'${safeName}',${!!deck.filtered},${!!deck.deck_all_suspended})" title="Deck options" aria-label="Deck options">${uiIcon('gear', 18)}</button>
+          <button class="gear-btn" onclick="event.stopPropagation();toggleDeckMenu(event,${deck.id},'${safeName}',${!!deck.filtered},${!!deck.deck_all_suspended})" title="${uiText("Deck options")}" aria-label="${uiText("Deck options")}">${uiIcon('gear', 18)}</button>
         </div>
         <div class="cat-pills-row">${buildCategoryButtons(deck)}</div>
       </div>`;
@@ -992,7 +992,7 @@ async function toggleDeckAllSuspension(deckId) {
     // reload repaints the tree with every language's decks in it (#915).
     await loadDecks({ keepView: true });
   } catch (e) {
-    showError('Could not toggle suspension: ' + e.message);
+    showError(uiText('Could not toggle suspension:') + ' ' + e.message);
   }
 }
 
@@ -1028,7 +1028,7 @@ async function toggleMixNew(deckId) {
       if (scrollEl) scrollEl.scrollTop = scrollY;
     }
   } catch (e) {
-    showError('Failed to toggle mix setting: ' + e.message);
+    showError(uiText('Failed to toggle mix setting:') + ' ' + e.message);
   }
 }
 
@@ -1041,17 +1041,17 @@ function toggleDeckMenu(e, id, safeName, filtered = false, allSuspended = false)
   menu.className = 'deck-dropdown';
   if (filtered) {
     menu.innerHTML = `
-      <button onclick="closeDeckMenu();openBrowseForDeck(${id})">Browse</button>
-      <button onclick="closeDeckMenu();openOptions(${id})">Options</button>
-      <button onclick="closeDeckMenu();clearDeckCards(${id},'${safeName}')">Clear all cards</button>
+      <button onclick="closeDeckMenu();openBrowseForDeck(${id})">${uiText("Browse")}</button>
+      <button onclick="closeDeckMenu();openOptions(${id})">${uiText("Options")}</button>
+      <button onclick="closeDeckMenu();clearDeckCards(${id},'${safeName}')">${uiText("Clear all cards")}</button>
     `;
   } else {
     menu.innerHTML = `
-      <button onclick="closeDeckMenu();openBrowseForDeck(${id})">Browse</button>
-      <button onclick="closeDeckMenu();renameDeck(${id},'${safeName}')">Rename</button>
-      <button onclick="closeDeckMenu();openOptions(${id})">Options</button>
-      <button onclick="closeDeckMenu();toggleDeckAllSuspension(${id})">${allSuspended ? 'Unsuspend all cards' : 'Suspend all cards'}</button>
-      <button onclick="closeDeckMenu();deleteDeck(${id},'${safeName}')">Delete</button>
+      <button onclick="closeDeckMenu();openBrowseForDeck(${id})">${uiText("Browse")}</button>
+      <button onclick="closeDeckMenu();renameDeck(${id},'${safeName}')">${uiText("Rename")}</button>
+      <button onclick="closeDeckMenu();openOptions(${id})">${uiText("Options")}</button>
+      <button onclick="closeDeckMenu();toggleDeckAllSuspension(${id})">${allSuspended ? uiText('Unsuspend all cards') : uiText('Suspend all cards')}</button>
+      <button onclick="closeDeckMenu();deleteDeck(${id},'${safeName}')">${uiText("Delete")}</button>
     `;
   }
   document.body.appendChild(menu);
@@ -1071,14 +1071,16 @@ function closeDeckMenu() {
 }
 
 async function deleteDeck(id, name) {
-  const confirmed = await showConfirm(`Delete deck "${name}" and all its cards? This cannot be undone.`);
+  const confirmed = await showConfirm((typeof uiLanguage === 'function' && uiLanguage() === 'de'
+      ? `Stapel „${name}“ und alle zugehörigen Karten löschen? Das lässt sich nicht rückgängig machen.`
+      : `Delete deck "${name}" and all its cards? This cannot be undone.`));
   if (!confirmed) return;
   try {
     await api('DELETE', `/api/decks/${id}`);
     await _collapseDeckRows(id);
     loadDecks();
   } catch (e) {
-    showError('Delete failed: ' + e.message);
+    showError(uiText('Delete failed:') + ' ' + e.message);
   }
 }
 
@@ -1092,31 +1094,33 @@ function _collapseDeckRows(id) {
 }
 
 async function clearDeckCards(id, name) {
-  const confirmed = await showConfirm(`Delete all notes in "${name}"? This cannot be undone.`);
+  const confirmed = await showConfirm((typeof uiLanguage === 'function' && uiLanguage() === 'de'
+      ? `Alle Notizen in „${name}“ löschen? Das lässt sich nicht rückgängig machen.`
+      : `Delete all notes in "${name}"? This cannot be undone.`));
   if (!confirmed) return;
   try {
     await api('DELETE', `/api/decks/${id}/cards`);
     loadDecks();
   } catch (e) {
-    showError('Clear failed: ' + e.message);
+    showError(uiText('Clear failed:') + ' ' + e.message);
   }
 }
 
 async function renameDeck(id, currentName) {
-  const name = await showPrompt('Rename deck', currentName);
+  const name = await showPrompt(uiText('Rename deck'), currentName);
   if (!name || name === currentName) return;
   try {
     await api('PUT', `/api/decks/${id}`, { name });
     loadDecks();
   } catch (e) {
-    showError('Rename failed: ' + e.message);
+    showError(uiText('Rename failed:') + ' ' + e.message);
   }
 }
 
 async function createDeck() {
-  const path = await showPrompt('New deck (use :: to nest)', '', 'Continue');
+  const path = await showPrompt(uiText('New deck (use :: to nest)'), '', uiText('Continue'));
   if (!path || !path.trim()) return;
-  let lang = await showPrompt('Language: zh (Chinese), es (Spanish), fr (French) or en (English)', activeLang(), 'Create deck');
+  let lang = await showPrompt(uiText('Language: zh (Chinese), es (Spanish), fr (French) or en (English)'), activeLang(), uiText('Create deck'));
   if (lang === null) return; // user cancelled
   lang = lang.trim().toLowerCase() || 'zh';
   if (!['zh', 'es', 'fr', 'en'].includes(lang)) {
@@ -1127,13 +1131,13 @@ async function createDeck() {
     await api('POST', `/api/decks?name=${encodeURIComponent(path.trim())}&lang=${encodeURIComponent(lang)}`);
     loadDecks();
   } catch (e) {
-    showError('Create deck failed: ' + e.message);
+    showError(uiText('Create deck failed:') + ' ' + e.message);
   }
 }
 
 async function openQuickAddCard() {
   const defaultDeck = (document.getElementById('import-deck-path')?.value || '').trim();
-  const deckPath = await showPrompt('Deck path for new card (use :: to nest)', defaultDeck, 'Continue');
+  const deckPath = await showPrompt(uiText('Deck path for new card (use :: to nest)'), defaultDeck, uiText('Continue'));
   if (!deckPath || !deckPath.trim()) return;
 
   const yamlTemplate = [
@@ -1147,5 +1151,5 @@ async function openQuickAddCard() {
     '  zh-CN: ',
   ].join('\n');
 
-  openYamlEdit('Add card', yamlTemplate, deckPath.trim(), -1);
+  openYamlEdit(uiText('Add card'), yamlTemplate, deckPath.trim(), -1);
 }

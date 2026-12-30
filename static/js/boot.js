@@ -38,6 +38,7 @@ function _autoUpdateReady(longAway) {
 (async () => {
 await initAccountState();
 await initUiLanguage();
+localizeShell();
 // #1826: service worker (static + audio cache), fire-and-forget: never blocks boot.
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(e => console.warn('service worker not registered', e));
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

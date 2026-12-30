@@ -6,6 +6,7 @@ function setup(saved = {}) {
   const c = {localStorage: {getItem: k => saved[k] ?? null, setItem: (k, v) => saved[k] = String(v)},
     currentCardLang: () => 'zh', document: {getElementById: () => null},
     _sharedAudio: null};
+  c.uiText = text => text;
   vm.createContext(c);
   vm.runInContext('var RATE_MIN = 0.5, RATE_MAX = 2;', c);
   const src = require('./frontend_source.cjs').appSource();

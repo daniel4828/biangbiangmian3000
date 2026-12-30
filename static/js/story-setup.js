@@ -9,7 +9,7 @@ function _setupHelp(control, name, explanation) {
   button.type = 'button';
   button.className = 'setup-info';
   button.textContent = 'ⓘ';
-  button.setAttribute('aria-label', 'About ' + name);
+  button.setAttribute('aria-label', uiText('About') + ' ' + uiText(name));
   button.setAttribute('aria-expanded', 'false');
   const help = document.createElement('span');
   help.className = 'setup-help';
@@ -27,8 +27,10 @@ function _setupHelp(control, name, explanation) {
 
 function _setupCount(sentenceCount) {
   const label = document.getElementById('setup-count-label');
-  label.textContent = sentenceCount == null ? 'Sentence estimate unavailable.'
-    : `Estimated length: ${sentenceCount} sentence${sentenceCount !== 1 ? 's' : ''}.`;
+  label.textContent = sentenceCount == null ? uiText('Sentence estimate unavailable.')
+    : (typeof uiLanguage === 'function' && uiLanguage() === 'de'
+      ? `Geschätzte Länge: ${sentenceCount} ${sentenceCount === 1 ? 'Satz' : 'Sätze'}.`
+      : `Estimated length: ${sentenceCount} sentence${sentenceCount !== 1 ? 's' : ''}.`);
   label.dataset.storyText = label.textContent;
 }
 
@@ -54,7 +56,7 @@ function _openStoryErrorModal(errorData) {
   if (errorData.has_history) {
     histBtn.disabled = false;
     histBtn.style.opacity = '';
-    histNote.textContent = 'Saved sentences may not include all current words';
+    histNote.textContent = uiText('Saved sentences may not include all current words');
     histNote.style.display = '';
   } else {
     histBtn.disabled = true;
@@ -101,8 +103,8 @@ async function _resolveStory(storyData, resolvedeckId, resolveCat, topic, maxHsk
     catch (_) { return null; }
   }
   // retry with new model — not counted toward the 2-attempt limit
-  setLoading('Generating your story…', true);
-  setLoadingStep(10, null, 'Sending request to AI…');
+  setLoading(uiText('Generating your story…'), true);
+  setLoadingStep(10, null, uiText('Sending request to AI…'));
   _startFakeProgress(10, 55, 45000);
   _startStoryProgressPoll(resolvedeckId, resolveCat);
   let newData;
@@ -135,7 +137,9 @@ function openStorySetup(sentenceCount, { isMixed = false, isUnfinished = false, 
   _setupCount(sentenceCount);
   const warn = document.getElementById('setup-learning-warning');
   if (learningCount > 0) {
-    warn.textContent = `${learningCount} card${learningCount !== 1 ? 's' : ''} still in the Again queue. Generating now may cause a mismatch between story order and review order.`;
+    warn.textContent = (typeof uiLanguage === 'function' && uiLanguage() === 'de'
+      ? `Noch ${learningCount} ${learningCount === 1 ? 'Karte' : 'Karten'} in der Warteschlange „Nochmal“. Wenn du jetzt eine Geschichte erstellst, kann die Reihenfolge von der Wiederholung abweichen.`
+      : `${learningCount} card${learningCount !== 1 ? 's' : ''} still in the Again queue. Generating now may cause a mismatch between story order and review order.`);
     warn.style.display = 'block';
   } else {
     warn.style.display = 'none';
@@ -216,21 +220,21 @@ function _applySetupLangRestrictions() {
   if (!_advancedStorySetup()) {
     for (const opt of [...modeSelect.options]) {
       if (!['story', 'vocab'].includes(opt.value)) opt.remove();
-      else opt.textContent = opt.value === 'story' ? 'Story' : 'Words only';
+      else opt.textContent = opt.value === 'story' ? uiText('Story') : uiText('Words only');
     }
     if (!modeSelect.value) modeSelect.value = 'story';
   }
-  _setupHelp(modeSelect, 'content mode', 'Story puts your words in context. Words only starts review without generating sentences.');
-  _setupHelp(document.getElementById('setup-topic'), 'topic', 'Choose what the story is about, or leave this blank for a surprise.');
-  _setupHelp(document.getElementById('setup-hsk-slider'), 'difficulty', 'Sets the level of the surrounding vocabulary. Your review words stay the same.');
-  _setupHelp(document.getElementById('setup-grammar'), 'grammar', 'Enter a pattern to practise. The percentage is the share of sentences that should use it. Leave the pattern blank for no preference.');
+  _setupHelp(modeSelect, 'content mode', uiText('Story puts your words in context. Words only starts review without generating sentences.'));
+  _setupHelp(document.getElementById('setup-topic'), 'topic', uiText('Choose what the story is about, or leave this blank for a surprise.'));
+  _setupHelp(document.getElementById('setup-hsk-slider'), 'difficulty', uiText('Sets the level of the surrounding vocabulary. Your review words stay the same.'));
+  _setupHelp(document.getElementById('setup-grammar'), 'grammar', uiText('Enter a pattern to practise. The percentage is the share of sentences that should use it. Leave the pattern blank for no preference.'));
   // Difficulty slider label follows the deck's level system (#596)
   const hskLabelText = document.getElementById('setup-hsk-label-text');
-  if (hskLabelText) hskLabelText.textContent = !_advancedStorySetup() ? 'Difficulty' : lang === 'zh'
-    ? 'Max HSK level for background vocabulary'
+  if (hskLabelText) hskLabelText.textContent = !_advancedStorySetup() ? uiText('Difficulty') : lang === 'zh'
+    ? uiText('Max HSK level for background vocabulary')
     : lang === 'multi'
-      ? 'Max level for background vocabulary (HSK · CEFR)'
-      : 'Max CEFR level for background vocabulary';
+      ? uiText('Max level for background vocabulary (HSK · CEFR)')
+      : uiText('Max CEFR level for background vocabulary');
 }
 
 function togglePriceTable(e) {
@@ -291,37 +295,37 @@ function updateSetupMode() {
     countLabel.textContent = countLabel.dataset.storyText;
 
   if (mode === 'qa') {
-    topicLabel.childNodes[0].textContent = 'Question ';
-    topicInput.placeholder = 'e.g. How was life in ancient China?';
-    btn.textContent = 'Generate answer';
+    topicLabel.childNodes[0].textContent = uiText('Question') + ' ';
+    topicInput.placeholder = uiText('e.g. How was life in ancient China?');
+    btn.textContent = uiText('Generate answer');
     topicLabel.style.display = '';
     kahnemanSection.style.display = 'none';
   } else if (mode === 'expository') {
-    topicLabel.childNodes[0].textContent = 'Topic ';
-    topicInput.placeholder = 'e.g. The Second World War';
-    btn.textContent = 'Generate text';
+    topicLabel.childNodes[0].textContent = uiText('Topic') + ' ';
+    topicInput.placeholder = uiText('e.g. The Second World War');
+    btn.textContent = uiText('Generate text');
     topicLabel.style.display = '';
     kahnemanSection.style.display = 'none';
   } else if (mode === 'kahneman') {
     topicLabel.style.display = 'none';
     kahnemanSection.style.display = 'block';
-    btn.textContent = 'Generate Kahneman';
+    btn.textContent = uiText('Generate Kahneman');
     _loadKahnemanChapters();
   } else if (mode === 'paste') {
     topicLabel.style.display = 'none';
     kahnemanSection.style.display = 'none';
     pasteSection.style.display = 'block';
-    btn.textContent = 'Generate summary';
+    btn.textContent = uiText('Generate summary');
     if (!document.getElementById('setup-paste-blocks').children.length) addPasteBlock();
   } else if (mode === 'vocab') {
     topicLabel.style.display = 'none';
     kahnemanSection.style.display = 'none';
-    btn.textContent = 'Start (words only)';
-    if (countLabel) countLabel.textContent = 'Review the due words directly — no story is generated.';
+    btn.textContent = uiText('Start (words only)');
+    if (countLabel) countLabel.textContent = uiText('Review the due words directly — no story is generated.');
   } else {
-    topicLabel.childNodes[0].textContent = 'Topic ';
-    topicInput.placeholder = 'e.g. a day at a coffee shop';
-    btn.textContent = 'Generate story';
+    topicLabel.childNodes[0].textContent = uiText('Topic') + ' ';
+    topicInput.placeholder = uiText('e.g. a day at a coffee shop');
+    btn.textContent = uiText('Generate story');
     topicLabel.style.display = '';
     kahnemanSection.style.display = 'none';
   }
@@ -414,11 +418,11 @@ function addPasteBlock() {
   block.style.cssText = 'border:1px solid var(--border,#ddd);border-radius:6px;padding:8px;margin-bottom:8px';
   block.innerHTML = `
     <div style="display:flex;gap:8px;margin-bottom:6px;align-items:center">
-      <input class="edit-input paste-block-title" type="text" placeholder="Title (optional)" style="flex:1;min-width:0;box-sizing:border-box">
+      <input class="edit-input paste-block-title" type="text" placeholder="${uiText("Title (optional)")}" style="flex:1;min-width:0;box-sizing:border-box">
       <input class="edit-input paste-block-url" type="url" placeholder="URL (optional)" style="flex:1;min-width:0;box-sizing:border-box">
       <button class="edit-cancel-btn" style="padding:4px 10px;font-size:12px;flex-shrink:0" onclick="document.getElementById('${id}').remove()">✕</button>
     </div>
-    <textarea class="edit-input paste-block-text" rows="5" placeholder="Paste content here…" style="display:block;width:100%;box-sizing:border-box;resize:vertical"></textarea>`;
+    <textarea class="edit-input paste-block-text" rows="5" placeholder="${uiText("Paste content here…")}" style="display:block;width:100%;box-sizing:border-box;resize:vertical"></textarea>`;
   container.appendChild(block);
 }
 
@@ -782,7 +786,7 @@ async function _loadKahnemanChapters() {
   try {
     const data = await api('GET', '/api/kahneman/chapters');
     if (!data.available || !data.chapters.length) {
-      loading.textContent = 'No chapters found.';
+      loading.textContent = uiText('No chapters found.');
       return;
     }
     _kahnemanChapters = data.chapters;
@@ -790,7 +794,7 @@ async function _loadKahnemanChapters() {
     container.style.display = 'block';
     _renderKahnemanChapters();
   } catch (e) {
-    loading.textContent = 'Failed to load chapters.';
+    loading.textContent = uiText('Failed to load chapters.');
   }
 }
 
@@ -926,7 +930,7 @@ function confirmStorySetup() {
     : [];
   // Paste needs at least one non-empty text (#396).
   if (mode === 'paste' && !articles.length) {
-    showError('Paste mode needs at least one text — paste some content first.');
+    showError(uiText('Paste mode needs at least one text — paste some content first.'));
     return;
   }
   // Words per AI call (issue #563 podcast-only, #574 all modes): empty input
@@ -1027,7 +1031,7 @@ function openStoryModal() {
         ${s.sentence_fr ? `<div class="story-fr">🇫🇷 ${s.sentence_fr}</div>` : ''}
         ${s.sentence_de ? `<div class="story-de">🇩🇪 ${s.sentence_de}</div>` : ''}
       </div>
-      <button class="story-play-btn" onclick="storyJumpTo(${s.position})" title="Play">${uiIcon('play', 14)}</button>
+      <button class="story-play-btn" onclick="storyJumpTo(${s.position})" title="${uiText("Play")}">${uiIcon('play', 14)}</button>
     </div>`);
   }
   document.getElementById('story-modal-body').innerHTML = parts.join('');
@@ -1038,7 +1042,7 @@ function openStoryModal() {
   document.querySelectorAll('#story-modal-body [data-url]').forEach(el => {
     el.onclick = (ev) => { if (ev.target.closest('.gloss-word')) return; ev.stopPropagation(); window.open(el.dataset.url, '_blank', 'noopener'); };
   });
-  document.getElementById('story-modal-title').textContent = story.topic || 'Full story';
+  document.getElementById('story-modal-title').textContent = story.topic || uiText('Full story');
   if (_storyPlaying && _currentPlayIdx >= 0) updateStoryHighlight(_currentPlayIdx);
   document.getElementById('story-modal-overlay').style.display = 'block';
   document.getElementById('story-modal').style.display = 'flex';
@@ -1166,7 +1170,7 @@ async function _startPlayback(startIdx) {
   const btn = document.getElementById('story-play-all-btn');
 
   holdWidth(btn);
-  btn.textContent = 'Loading audio…';
+  btn.textContent = uiText('Loading audio…');
   const storyDeckId = rootDeckId || deckId;
   try {
     await api('POST', `/api/preload-session/${storyDeckId}/${category}${_langQP('?')}`);
@@ -1247,7 +1251,7 @@ function _openEditModal(wordObj) {
   wordInput.value = parts ? parts.word : (wordObj.word_zh || '');
   wordInput.lang = editLang;
   document.getElementById('edit-word-zh-title').textContent =
-    editLang === 'zh' ? 'Hanzi' : ({ es: 'Spanish', fr: 'French', en: 'English' }[editLang] || 'Word');
+    editLang === 'zh' ? 'Hanzi' : ({ es: uiText('Spanish'), fr: uiText('French'), en: uiText('English') }[editLang] || uiText('Word'));
   document.querySelectorAll('#edit-modal [data-zh-only]')
     .forEach(el => { el.style.display = editLang === 'zh' ? '' : 'none'; });
   document.getElementById('edit-definition-fr-label').style.display = editLang === 'fr' ? 'none' : '';
@@ -1284,7 +1288,7 @@ function _openEditModal(wordObj) {
   menuWrap.style.display = _editFromWord ? 'none' : 'inline-block';
   if (!_editFromWord && card) {
     const isSuspended = card.state === 'suspended';
-    document.getElementById('edit-suspend-btn').textContent = isSuspended ? 'Unsuspend' : 'Suspend';
+    document.getElementById('edit-suspend-btn').textContent = isSuspended ? uiText('Unsuspend') : uiText('Suspend');
   }
   document.getElementById('edit-card-menu').style.display = 'none';
   document.getElementById('edit-modal-overlay').style.display = 'block';
@@ -1354,7 +1358,7 @@ async function reviewCardAction(action) {
     if (unfinishedMode || rootDeckId) category = nextData.card.category;
     loadCard(nextData.card, nextData.counts);
   } catch (e) {
-    showError(`Action failed: ${e.message}`);
+    showError(`${uiText('Action failed:')} ${e.message}`);
   }
 }
 
@@ -1393,7 +1397,7 @@ async function editModalCardAction(action) {
     if (unfinishedMode || rootDeckId) category = nextData.card.category;
     loadCard(nextData.card, nextData.counts);
   } catch (e) {
-    showError(`Action failed: ${e.message}`);
+    showError(`${uiText('Action failed:')} ${e.message}`);
   }
 }
 
@@ -1453,7 +1457,7 @@ async function saveEditCard() {
       renderEtymologySection();
     }
   } catch (e) {
-    showError('Save failed: ' + e.message);
+    showError(uiText('Save failed:') + ' ' + e.message);
   }
 }
 
@@ -1477,7 +1481,7 @@ async function enrichCard() {
     }
   } catch (e) {
     badge.textContent = card.hsk_level ? `HSK ${card.hsk_level}` : 'HSK -';
-    showError('AI enrich failed: ' + e.message);
+    showError(uiText('AI enrich failed:') + ' ' + e.message);
   } finally {
     badge.disabled = false;
   }
@@ -1534,7 +1538,7 @@ function _updateReviewRateStar() {
   if (!btn) return;
   const isSaved = _reviewTtsRate === _reviewTtsRateDefault();
   const lang = String(_reviewRateLang()).toUpperCase();
-  btn.innerHTML = `${uiIcon(isSaved ? 'pin-fill' : 'pin', 14)} ${isSaved ? 'Default' : 'Save as default'} (${lang})`;
+  btn.innerHTML = `${uiIcon(isSaved ? 'pin-fill' : 'pin', 14)} ${isSaved ? uiText('Default') : uiText('Save as default')} (${lang})`;
   btn.classList.toggle('saved', isSaved);
 }
 
@@ -1546,7 +1550,7 @@ function _syncReviewRateUI() {
     document.getElementById('dock-rate-value').textContent = `${_reviewTtsRate}×`;
     const pin = document.getElementById('dock-rate-pin');
     const saved = _reviewTtsRate === _reviewTtsRateDefault();
-    const label = saved ? 'Default' : 'Save as default';
+    const label = saved ? uiText('Default') : uiText('Save as default');
     pin.title = `${label} (${_reviewRateLang().toUpperCase()})`;
     pin.setAttribute('aria-label', pin.title);
     pin.classList.toggle('saved', saved);
@@ -1584,7 +1588,7 @@ function _rrpBuild() {
   el.id = 'review-rate-picker';
   el.className = 'rrp';
   el.setAttribute('role', 'dialog');
-  el.setAttribute('aria-label', 'Playback speed');
+  el.setAttribute('aria-label', uiText('Playback speed'));
   let ticks = '';
   for (let i = 0; i <= _rrpSteps(); i++) {
     const v = RATE_MIN + i * REVIEW_RATE_STEP;
@@ -1594,7 +1598,7 @@ function _rrpBuild() {
   el.innerHTML = `
     <div class="rrp-value" aria-live="polite"></div>
     <div class="rrp-scale"><span class="rrp-pointer" aria-hidden="true"></span>
-      <div class="rrp-ruler" tabindex="0" role="slider" aria-label="Playback speed"
+      <div class="rrp-ruler" tabindex="0" role="slider" aria-label="${uiText("Playback speed")}"
            aria-valuemin="${RATE_MIN}" aria-valuemax="${RATE_MAX}"><div class="rrp-track">${ticks}</div></div>
     </div>
     <div class="rrp-presets">${_RRP_PRESETS.map(v =>
@@ -1795,7 +1799,7 @@ function _setAudioLoading(on, url = null) {
 function _bindPronunciation(button, word, lang) {
   button.hidden = !word;
   button.textContent = '🔊';
-  button.title = 'Listen: ' + word;
+  button.title = uiText('Listen:') + ' ' + word;
   button.setAttribute('aria-label', button.title);
   button.onclick = event => {
     event.stopPropagation();
@@ -1857,8 +1861,8 @@ async function regenerateStory() {
 }
 
 async function _doRegenerateStory(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null) {
-  setLoading('Regenerating story…', true);
-  setLoadingStep(10, null, 'Sending request to AI…');
+  setLoading(uiText('Regenerating story…'), true);
+  setLoadingStep(10, null, uiText('Sending request to AI…'));
   _startFakeProgress(10, 55, 45000);
   const storyDeckId = rootDeckId || deckId;
   const storyCategory = rootDeckId ? 'unified' : category;
@@ -1880,10 +1884,10 @@ async function _doRegenerateStory(topic, maxHsk, model, grammarFocus, grammarPct
     } catch (e) {
       _stopFakeProgress(); _stopStoryProgressPoll();
       _clearRegenBgState();
-      if (_regenBgRequested) { _hideRegenBgBanner(); showError('Regenerate failed: ' + e.message); return; }
-      _showLoadingError('AI request failed', e.message);
+      if (_regenBgRequested) { _hideRegenBgBanner(); showError(uiText('Regenerate failed:') + ' ' + e.message); return; }
+      _showLoadingError(uiText('AI request failed'), e.message);
       await new Promise(r => setTimeout(r, 2500));
-      showError('Regenerate failed: ' + e.message);
+      showError(uiText('Regenerate failed:') + ' ' + e.message);
       showView('review');
       return;
     }
@@ -1907,19 +1911,19 @@ async function _doRegenerateStory(topic, maxHsk, model, grammarFocus, grammarPct
 
     _hideLoadingBgButton();
     _clearRegenBgState();
-    setLoadingStep(65, null, 'Story received, processing…');
+    setLoadingStep(65, null, uiText('Story received, processing…'));
     story = await _resolveStory(storyData, storyDeckId, storyCategory, topic, maxHsk, grammarFocus, grammarPct, mode);
     sentence = story?.sentences?.find(s => s.word_ids?.includes(card.word_id)) || null;
     _updateStoryInfoRow();
 
     const sentenceCount = story?.sentences?.length ?? 0;
-    setLoadingStep(70, 'Story ready!',
-      sentenceCount > 0 ? `Generating audio — 0 / ${sentenceCount} sentences…` : 'Loading audio…');
+    setLoadingStep(70, uiText('Story ready!'),
+      sentenceCount > 0 ? `${uiText('Generating audio')} — 0 / ${sentenceCount} ${uiText('sentences…')}` : uiText('Loading audio…'));
     await _preloadWithProgress(storyDeckId, storyCategory, (done, total) => {
       const pct = 70 + Math.round((done / total) * 28);
-      setLoadingStep(pct, null, `Generating audio — ${done} / ${total} sentences…`);
+      setLoadingStep(pct, null, `${uiText('Generating audio')} — ${done} / ${total} ${uiText('sentences…')}`);
     });
-    _showLoadingSuccess('Story regenerated!');
+    _showLoadingSuccess(uiText('Story regenerated!'));
     await new Promise(r => setTimeout(r, 500));
     showView('review');
     showFront();
@@ -1927,10 +1931,10 @@ async function _doRegenerateStory(topic, maxHsk, model, grammarFocus, grammarPct
     _stopFakeProgress(); _stopStoryProgressPoll();
     const wasBg = _regenBgRequested;
     _clearRegenBgState();
-    if (wasBg) { _hideRegenBgBanner(); showError('Regenerate failed: ' + e.message); return; }
-    _showLoadingError('Regenerate failed', e.message);
+    if (wasBg) { _hideRegenBgBanner(); showError(uiText('Regenerate failed:') + ' ' + e.message); return; }
+    _showLoadingError(uiText('Regenerate failed'), e.message);
     await new Promise(r => setTimeout(r, 2500));
-    showError('Regenerate failed: ' + e.message);
+    showError(uiText('Regenerate failed:') + ' ' + e.message);
     showView('review');
   }
 }
@@ -2042,6 +2046,6 @@ async function _doRegenStoryForDeckList(deckId, topic, maxHsk, model, grammarFoc
       banner.onclick = null;
       banner.style.display = 'none';
     }
-    showError('Regenerate failed: ' + e.message);
+    showError(uiText('Regenerate failed:') + ' ' + e.message);
   }
 }

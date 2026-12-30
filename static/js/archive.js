@@ -52,7 +52,7 @@ function _archiveShell(body) {
     `<button class="arch-tab${_archiveState.tab === t.key ? ' arch-tab-on' : ''}"
              onclick="openArchive('${t.key}')">${t.label}</button>`).join('');
   return `<div class="arch-head">
-      <div class="arch-title"><h2>Archive</h2></div>
+      <div class="arch-title"><h2>${uiText("Archive")}</h2></div>
       <div class="arch-tabs">${tabs}</div>
     </div>${body}`;
 }
@@ -65,7 +65,7 @@ function _archiveSkeleton(tab) {
     : `<div class="arch-row-title">${bar(40)}</div><div class="ss-meta">${bar(60)}</div>`;
   const row = `<div class="bw-row arch-row sk-row"><div class="ss-main">${inner}</div></div>`;
   return `<div class="browse-section-label">${bar(20)}</div>` +
-    `<div class="bw-list" aria-busy="true"><span class="shell-sr" role="status">Loading…</span>${row.repeat(6)}</div>`;
+    `<div class="bw-list" aria-busy="true"><span class="shell-sr" role="status">${uiText("Loading…")}</span>${row.repeat(6)}</div>`;
 }
 
 function _renderArchive() {
@@ -94,7 +94,7 @@ function _renderArchive() {
 
 // ── Stories tab ──────────────────────────────────────────────────────────────
 function _archiveStoriesHtml(stories) {
-  if (!stories.length) return '<div class="browse-empty">No stories generated yet.</div>';
+  if (!stories.length) return `<div class="browse-empty">${uiText("No stories generated yet.")}</div>`;
   let html = '', lastDay = null;
   for (const s of stories) {
     if (s.date !== lastDay) { html += `<div class="browse-section-label">${_escHtml(s.date)}</div>`; lastDay = s.date; }
@@ -137,13 +137,13 @@ function closeArchiveStory() {
 
 function _archiveStoryHtml() {
   const st = _archiveState.story;
-  const back = `<button class="btn-secondary arch-back" onclick="closeArchiveStory()">← Stories</button>`;
-  if (!st) return `${back}<div class="browse-empty">Loading…</div>`;
+  const back = `<button class="btn-secondary arch-back" onclick="closeArchiveStory()">${uiText("← Stories")}</button>`;
+  if (!st) return `${back}<div class="browse-empty">${uiText("Loading…")}</div>`;
   const meta = [st.date, st.deck_name, st.category, st.mode, st.model, st.topic]
     .filter(Boolean).map(x => `<span>${_escHtml(String(x))}</span>`).join('<span class="ss-dot">·</span>');
   const prompt = st.has_prompt
-    ? `<button class="ss-prompt-btn" onclick="showStoryPrompt(${st.id})">Show prompt</button>`
-    : `<button class="ss-prompt-btn" disabled title="No prompt stored for this story">Show prompt</button>`;
+    ? `<button class="ss-prompt-btn" onclick="showStoryPrompt(${st.id})">${uiText("Show prompt")}</button>`
+    : `<button class="ss-prompt-btn" disabled title="${uiText("No prompt stored for this story")}">${uiText("Show prompt")}</button>`;
   const rows = (st.sentences || []).map(s => {
     const trans = s.sentence_de || s.sentence_fr || s.sentence_en || '';
     // The target words are what makes an archived story worth reading back:
@@ -162,12 +162,12 @@ function _archiveStoryHtml() {
       <div class="ss-meta">${meta}</div>
       <div class="arch-story-actions">${prompt}</div>
     </div>
-    <div class="arch-sentences">${rows || '<div class="browse-empty">This story has no sentences.</div>'}</div>`;
+    <div class="arch-sentences">${rows || `<div class="browse-empty">${uiText("This story has no sentences.")}</div>`}</div>`;
 }
 
 // ── Sessions tab ─────────────────────────────────────────────────────────────
 function _archiveSessionsHtml(sessions) {
-  if (!sessions.length) return '<div class="browse-empty">No reviews logged yet.</div>';
+  if (!sessions.length) return `<div class="browse-empty">${uiText("No reviews logged yet.")}</div>`;
   let html = '', lastDay = null;
   for (const s of sessions) {
     const day = _fmtDay(s.started_at);
@@ -203,7 +203,7 @@ function _archiveSessionsHtml(sessions) {
         return `<button class="arch-word" title="${_RATING_LABEL[w.rating]}"
                  onclick="event.stopPropagation();openWordDetail(${w.word_id})">${_escHtml(w.word_zh)}${rating}</button>`;
       }).join('');
-      html += `<div class="arch-session-words">${words || '<span class="arch-sub">No words recorded.</span>'}</div>`;
+      html += `<div class="arch-session-words">${words || `<span class="arch-sub">${uiText("No words recorded.")}</span>`}</div>`;
     }
   }
   return `<div class="bw-list">${html}</div>`;

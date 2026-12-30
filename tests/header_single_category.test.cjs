@@ -18,6 +18,7 @@ function render(cat, single) {
     setAttribute: (k, v) => { attrs[k] = v; },
   };
   const context = {document: {getElementById: id => (id === 'cnt-session-cat' ? el : null)}};
+  context.uiText = text => text;
   vm.createContext(context);
   vm.runInContext(extractFn('_renderSessionCat'), context);
   context._renderSessionCat(cat, single);
@@ -40,6 +41,7 @@ test('mixed session hides the symbol', () => {
 
 test('a missing element is not an error', () => {
   const context = {document: {getElementById: () => null}};
+  context.uiText = text => text;
   vm.createContext(context);
   vm.runInContext(extractFn('_renderSessionCat'), context);
   context._renderSessionCat('creating', true);

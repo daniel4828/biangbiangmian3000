@@ -17,13 +17,13 @@
     all.checked = !!preview && count === preview.cards.length;
     all.indeterminate = count > 0 && !all.checked;
     next.disabled = busy || (preview ? !count : !input.value.trim());
-    next.textContent = preview ? 'Add (' + count + ')' : 'Analyze with AI';
+    next.textContent = preview ? uiText('Add') + ' (' + count + ')' : uiText('Analyze with AI');
   }
 
   function render() {
     const native = preview.native === 'de' ? 'Deutsch' : 'English';
     el('hint').textContent = LANG_LABELS[target.value] + ' → ' + native +
-      ' · Edit either side before adding. Existing entries will be skipped.';
+      ' · ' + uiText('Edit either side before adding. Existing entries will be skipped.');
     el('cards').replaceChildren(...preview.cards.map((card, i) => {
       const row = document.createElement('article');
       const label = document.createElement('label');
@@ -82,7 +82,7 @@
     if (busy) return;
     busy = true;
     refresh();
-    status.textContent = preview ? 'Saving…' : 'Analyzing…';
+    status.textContent = uiText(preview ? 'Saving…' : 'Analyzing…');
     try {
       if (!preview) {
         preview = await api('POST', '/api/word-list/preview', {lang: target.value, text: input.value});
@@ -91,12 +91,14 @@
       } else {
         const cards = selected();
         if (cards.some(c => !c.target.trim() || !c.translation.trim())) {
-          throw new Error('Fill in both sides of each selected card.');
+          throw new Error(uiText('Fill in both sides of each selected card.'));
         }
         const result = await api('POST', '/api/word-list/save', {
           lang: target.value, native: preview.native, day: el('day').value, cards
         });
-        status.textContent = result.added + ' added to ' + el('day').selectedOptions[0].text +
+        status.textContent = uiLanguage() === 'de'
+          ? `${result.added} hinzugefügt (${el('day').selectedOptions[0].text}) · ${result.skipped} Duplikate übersprungen`
+          : result.added + ' added to ' + el('day').selectedOptions[0].text +
           ' · ' + result.skipped + ' duplicates skipped';
         preview = null;
         input.value = '';

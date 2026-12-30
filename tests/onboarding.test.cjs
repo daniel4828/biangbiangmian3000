@@ -11,6 +11,7 @@ const STATIC = path.join(__dirname, '../static');
 function load() {
   const calls = [];
   const ctx = vm.createContext({
+    uiText: text => text,
     window: {},
     console: { error() {}, warn() {}, log() {} },
     api: async (method, url, body) => { calls.push([method, url, body]); return {}; },

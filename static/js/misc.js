@@ -170,7 +170,7 @@ function _importRenderTable() {
   const tbody = document.getElementById('import-table-body');
   const globalDeck = document.getElementById('import-deck-path').value.trim();
 
-  const deckOptHtml = `<option value="">— default —</option>` +
+  const deckOptHtml = `<option value="">${uiText("— default —")}</option>` +
     _importDeckOptions.map(p => `<option value="${_ea(p)}">${p}</option>`).join('');
 
   tbody.innerHTML = _previewEntries.map((e, idx) => {
@@ -209,21 +209,21 @@ function _importRenderTable() {
       const moveCats = cfg.move_categories || null; // null = all
       const catChecked = (cat) => (!moveCats || moveCats.includes(cat)) ? 'checked' : '';
       const catCheckboxes = `<span style="margin-left:4px;font-size:11px">
-          <label title="Listening"><input type="checkbox" ${catChecked('listening')}
+          <label title="${uiText("Listening")}"><input type="checkbox" ${catChecked('listening')}
             onchange="importToggleDupMoveCat(${_ea(JSON.stringify(e.simplified))}, 'listening', this.checked)">L</label>
-          <label title="Reading"><input type="checkbox" ${catChecked('reading')}
+          <label title="${uiText("Reading")}"><input type="checkbox" ${catChecked('reading')}
             onchange="importToggleDupMoveCat(${_ea(JSON.stringify(e.simplified))}, 'reading', this.checked)">R</label>
-          <label title="Creating"><input type="checkbox" ${catChecked('creating')}
+          <label title="${uiText("Creating")}"><input type="checkbox" ${catChecked('creating')}
             onchange="importToggleDupMoveCat(${_ea(JSON.stringify(e.simplified))}, 'creating', this.checked)">C</label>
         </span>`;
       const moveOpts = dupAction === 'move' ? `
         <input list="import-deck-datalist" class="dup-move-target" value="${_ea(moveTarget)}"
-          placeholder="deck path"
+          placeholder="${uiText("deck path")}"
           oninput="importSetDupMoveTarget(${_ea(JSON.stringify(e.simplified))}, this.value)"
           style="width:120px;font-size:11px;margin-left:4px">
         ${catCheckboxes}` :
         dupAction === 'move_import' ? `
-        <span style="margin-left:4px;font-size:11px;color:var(--clr-muted,#888)">→ import deck</span>
+        <span style="margin-left:4px;font-size:11px;color:var(--clr-muted,#888)">${uiText("→ import deck")}</span>
         ${catCheckboxes}` : '';
       const currentDecksHtml = (e.current_decks && e.current_decks.length)
         ? `<span style="font-size:10px;color:var(--clr-muted,#888);margin-right:4px" title="Currently in: ${_ea(e.current_decks.join(', '))}">📂 ${_ea(e.current_decks.join(', '))}</span>`
@@ -232,10 +232,10 @@ function _importRenderTable() {
         <div style="display:flex;align-items:center;flex-wrap:wrap;gap:2px">
           ${currentDecksHtml}
           <select style="font-size:11px" onchange="importSetDupAction(${_ea(JSON.stringify(e.simplified))}, this.value)">
-            <option value="skip"${dupAction==='skip'?' selected':''}>Skip</option>
-            <option value="reset"${dupAction==='reset'?' selected':''}>Reset progress</option>
-            <option value="move_import"${dupAction==='move_import'?' selected':''}>Move to import deck</option>
-            <option value="move"${dupAction==='move'?' selected':''}>Move to deck…</option>
+            <option value="skip"${dupAction==='skip'?' selected':''}>${uiText("Skip")}</option>
+            <option value="reset"${dupAction==='reset'?' selected':''}>${uiText("Reset progress")}</option>
+            <option value="move_import"${dupAction==='move_import'?' selected':''}>${uiText("Move to import deck")}</option>
+            <option value="move"${dupAction==='move'?' selected':''}>${uiText("Move to deck…")}</option>
           </select>
           ${moveOpts}
         </div>
@@ -267,7 +267,7 @@ function _importRenderTable() {
       <td style="font-weight:500" title="${_ea(e.simplified)}">${e.simplified.length > 6 ? e.simplified.slice(0,4) + '…' : e.simplified}
         ${e.raw_yaml ? `<button class="edit-cancel-btn" style="font-size:10px;padding:1px 5px;margin-left:4px"
           data-word="${_ea(e.simplified)}" data-yaml="${_ea(e.raw_yaml)}" data-deck="" data-idx="${idx}"
-          onclick="openYamlEditFromBtn(this)">Edit</button>` : ''}
+          onclick="openYamlEditFromBtn(this)">${uiText("Edit")}</button>` : ''}
       </td>
       <td style="color:var(--clr-muted,#888);font-size:11px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${_ea(e.english || '')}">${e.english || ''}</td>
       ${midCols}
@@ -477,7 +477,7 @@ function onImportFileChange() {
   const btn = document.getElementById('import-submit-btn');
   btn.onclick = doImport;
   btn.disabled = false;
-  btn.textContent = 'Import';
+  btn.textContent = uiText('Import');
   document.getElementById('import-deck-b-path').value = '';
   document.getElementById('deck-b-new-badge').style.display = 'none';
 
@@ -496,7 +496,7 @@ async function previewImport(yamlContent) {
   const btn = document.getElementById('import-preview-btn');
   btn.disabled = true;
   holdWidth(btn);
-  btn.textContent = 'Loading…';
+  btn.textContent = uiText('Loading…');
 
   const form = new FormData();
   if (yamlContent) {
@@ -513,12 +513,12 @@ async function previewImport(yamlContent) {
     if (data.error) {
       const resultEl = document.getElementById('import-result');
       const d = data.error_detail || {};
-      let msg = '<strong style="color:#e74c3c">YAML parse error</strong>';
+      let msg = `<strong style="color:#e74c3c">${uiText("YAML parse error")}</strong>`;
       if (d.line) msg += ` at line ${d.line}${d.column ? `, column ${d.column}` : ''}`;
       msg += '<br>';
       const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
       if (d.problem) msg += `<br><strong>Problem:</strong> ${esc(d.problem)}`;
-      if (d.context) msg += `<br><strong>Context:</strong> ${esc(d.context)}`;
+      if (d.context) msg += `<br><strong>${uiText("Context:")}</strong> ${esc(d.context)}`;
       if (d.tip)     msg += `<br><br><span style="color:#f39c12">${esc(d.tip)}</span>`;
       if (!d.problem && !d.context) msg += `<br>${esc(data.error)}`;
       resultEl.innerHTML = `<div style="font-family:monospace;font-size:12px;background:rgba(231,76,60,.08);border-radius:4px;padding:10px;line-height:1.7">${msg}</div>`;
@@ -526,11 +526,11 @@ async function previewImport(yamlContent) {
       // Show "Try Again" button — no deck picker needed yet
       document.getElementById('import-deck-section').style.display = 'none';
       const submitBtn = document.getElementById('import-submit-btn');
-      submitBtn.textContent = 'Try Again';
+      submitBtn.textContent = uiText('Try Again');
       submitBtn.onclick = openImportModal;
       submitBtn.style.display = '';
       btn.disabled = false;
-      btn.textContent = 'Preview';
+      btn.textContent = uiText('Preview');
       return;
     }
 
@@ -594,15 +594,15 @@ async function previewImport(yamlContent) {
     // Auto-select today's daily deck as the target, unless the user already chose one.
     if (!document.getElementById('import-deck-path').value.trim()) selectDailyDeck();
     const submitBtn = document.getElementById('import-submit-btn');
-    submitBtn.textContent = 'Import';
+    submitBtn.textContent = uiText('Import');
     submitBtn.onclick = doImport;
     submitBtn.style.display = '';
     if (!yamlContent) btn.style.display = 'none';
-    else { btn.disabled = false; btn.textContent = 'Preview'; }
+    else { btn.disabled = false; btn.textContent = uiText('Preview'); }
   } catch (e) {
     showError('Preview failed: ' + e.message);
     btn.disabled = false;
-    btn.textContent = 'Preview';
+    btn.textContent = uiText('Preview');
   }
 }
 
@@ -619,7 +619,7 @@ async function doImport() {
   const btn = document.getElementById('import-submit-btn');
   btn.disabled = true;
   holdWidth(btn);
-  btn.textContent = 'Importing…';
+  btn.textContent = uiText('Importing…');
   resultEl.style.display = 'none';
 
   const form = new FormData();
@@ -659,7 +659,7 @@ async function doImport() {
         `<div style="color:#e74c3c;background:rgba(231,76,60,.08);border-radius:4px;padding:8px;font-family:monospace;font-size:12px">${errLines.replace(/</g,'&lt;').replace(/\n/g,'<br>')}</div>`;
       resultEl.style.display = 'block';
       btn.disabled = false;
-      btn.textContent = 'Import';
+      btn.textContent = uiText('Import');
     } else {
       const banner = document.getElementById('error-banner');
       banner.textContent = parts.join(' · ');
@@ -672,7 +672,7 @@ async function doImport() {
     resultEl.style.display = 'block';
     resultEl.innerHTML = `<span style="color:#e74c3c">Error: ${e.message}</span>`;
     btn.disabled = false;
-    btn.textContent = 'Import';
+    btn.textContent = uiText('Import');
   }
 }
 
@@ -696,7 +696,7 @@ function _showImportPollingSpinner(resultEl) {
   resultEl.style.display = 'block';
   resultEl.innerHTML = '<div style="display:flex;align-items:center;gap:10px;padding:4px 0">'
     + '<div class="spinner" style="width:18px;height:18px;border-width:2px;margin:0"></div>'
-    + '<span>Importing…</span></div>';
+    + `<span>${uiText("Importing…")}</span></div>`;
 }
 
 async function _doUploadImport() {
@@ -710,7 +710,7 @@ async function _doUploadImport() {
   const btn = document.getElementById('import-submit-btn');
   btn.disabled = true;
   holdWidth(btn);
-  btn.textContent = 'Importing…';
+  btn.textContent = uiText('Importing…');
 
   const cardConfigsMap = {};
   _previewEntries.forEach(e => {
@@ -773,7 +773,7 @@ async function _doUploadImport() {
     resultEl.style.display = 'block';
     resultEl.innerHTML = `<span style="color:#e74c3c">Error: ${e.message}</span>`;
     btn.disabled = false;
-    btn.textContent = 'Import';
+    btn.textContent = uiText('Import');
   }
 }
 
@@ -806,8 +806,8 @@ function _renderConflictModal() {
         <div class="cf-field">
           <div class="cf-field-label">
             ${_CF_FIELD_LABELS[f]}
-            <span id="cf-badge-${idx}-${f}" class="cf-edited-badge" style="${isEdited ? '' : 'display:none'}">edited</span>
-            ${isDiff && !isEdited ? `<span class="cf-diff-badge">differs</span>` : ''}
+            <span id="cf-badge-${idx}-${f}" class="cf-edited-badge" style="${isEdited ? '' : 'display:none'}">${uiText("edited")}</span>
+            ${isDiff && !isEdited ? `<span class="cf-diff-badge">${uiText("differs")}</span>` : ''}
           </div>
           <div class="cf-field-compare">
             <span class="cf-compare-val ${sel === 'keep' && !isEdited ? 'cf-active' : ''}"
@@ -829,9 +829,9 @@ function _renderConflictModal() {
           <span class="cf-word">${c.simplified}</span>
           <div class="cf-version-btns">
             <button class="cf-version-btn ${sel === 'keep' ? 'cf-version-selected' : ''}"
-              onclick="conflictSelectVersion(${idx},'keep')">✓ Existing</button>
+              onclick="conflictSelectVersion(${idx},'keep')">${uiText("✓ Existing")}</button>
             <button class="cf-version-btn ${sel === 'update' ? 'cf-version-selected' : ''}"
-              onclick="conflictSelectVersion(${idx},'update')">✓ Incoming</button>
+              onclick="conflictSelectVersion(${idx},'update')">${uiText("✓ Incoming")}</button>
           </div>
         </div>
         ${Object.keys(_CF_FIELD_LABELS).map(renderField).join('')}
@@ -914,7 +914,7 @@ function _renderTrash() {
   let html = '';
 
   if (decks.length) {
-    html += '<div class="trash-section-header">Decks</div>';
+    html += `<div class="trash-section-header">${uiText("Decks")}</div>`;
     for (const d of decks) {
       const expanded = _trashExpandedDecks.has(d.id);
       const hasCards = d.cards && d.cards.length > 0;
@@ -931,14 +931,14 @@ function _renderTrash() {
       html += `<div class="trash-row${hasCards ? ' trash-row-toggle' : ''}" data-trash-deck="${d.id}"${hasCards ? ` onclick="toggleTrashDeck(${d.id})"` : ''}>
         ${main}
         <div class="trash-row-actions">
-          <button class="trash-restore-btn" onclick="event.stopPropagation();restoreDeck(${d.id})">Restore</button>
-          <button class="trash-purge-btn" onclick="event.stopPropagation();purgeDeck(${d.id})">Delete</button>
+          <button class="trash-restore-btn" onclick="event.stopPropagation();restoreDeck(${d.id})">${uiText("Restore")}</button>
+          <button class="trash-purge-btn" onclick="event.stopPropagation();purgeDeck(${d.id})">${uiText("Delete")}</button>
         </div>
       </div>`;
       if (expanded && hasCards) {
         html += `<div class="trash-deck-cards">
           <div class="trash-deck-cards-header">
-            <button class="trash-purge-btn trash-purge-all-cards-btn" onclick="purgeAllCardsFromDeck(${d.id}, ${d.cards.length})">Delete all cards</button>
+            <button class="trash-purge-btn trash-purge-all-cards-btn" onclick="purgeAllCardsFromDeck(${d.id}, ${d.cards.length})">${uiText("Delete all cards")}</button>
           </div>`;
         for (const c of d.cards) {
           html += `<div class="trash-card-row" data-trash-card="${c.id}">
@@ -946,7 +946,7 @@ function _renderTrash() {
               <span class="trash-name">${c.word_zh}</span>
               <span class="trash-meta">${c.category} · ${c.state}</span>
             </div>
-            <button class="trash-purge-btn" onclick="purgeCardFromDeck(${d.id}, ${c.id})">Delete</button>
+            <button class="trash-purge-btn" onclick="purgeCardFromDeck(${d.id}, ${c.id})">${uiText("Delete")}</button>
           </div>`;
         }
         html += '</div>';
@@ -955,20 +955,20 @@ function _renderTrash() {
   }
 
   if (cards.length) {
-    html += '<div class="trash-section-header">Cards</div>';
+    html += `<div class="trash-section-header">${uiText("Cards")}</div>`;
     html += cards.map(c => `<div class="trash-row" data-trash-card="${c.id}">
       <div class="trash-row-info">
         <span class="trash-name">${c.word_zh}</span>
         <span class="trash-meta">${c.category} · ${c.deck_path} · ${_trashDaysLeft(c.deleted_at)}d left</span>
       </div>
       <div class="trash-row-actions">
-        <button class="trash-restore-btn" onclick="restoreCard(${c.id})">Restore</button>
-        <button class="trash-purge-btn" onclick="purgeCard(${c.id})">Delete</button>
+        <button class="trash-restore-btn" onclick="restoreCard(${c.id})">${uiText("Restore")}</button>
+        <button class="trash-purge-btn" onclick="purgeCard(${c.id})">${uiText("Delete")}</button>
       </div>
     </div>`).join('');
   }
 
-  body.innerHTML = html || '<div class="trash-empty">Trash is empty</div>';
+  body.innerHTML = html || `<div class="trash-empty">${uiText("Trash is empty")}</div>`;
 }
 
 async function _refreshTrash() {
@@ -985,7 +985,7 @@ async function openTrash() {
   document.getElementById('trash-modal-overlay').style.display = '';
   document.getElementById('trash-modal').style.display = '';
   document.getElementById('trash-modal-body').innerHTML =
-    '<div class="sk-list" aria-busy="true" aria-label="Loading">'
+    `<div class="sk-list" aria-busy="true" aria-label="${uiText("Loading")}">`
     + ('<div class="trash-row sk-row"><div class="trash-row-info">'
       + '<span class="sk-line sk-w40"></span><span class="sk-line sk-w60"></span></div></div>').repeat(3)
     + '</div>';
@@ -1075,10 +1075,10 @@ function openYamlEdit(wordZh, rawYaml, deckPath, entryIdx) {
   const importBtn = document.getElementById('yaml-edit-import-btn');
   importBtn.disabled = false;
   if (_yamlEditEntryIdx >= 0) {
-    importBtn.textContent = 'Save';
+    importBtn.textContent = uiText('Save');
     importBtn.onclick = saveYamlEdit;
   } else {
-    importBtn.textContent = 'Import';
+    importBtn.textContent = uiText('Import');
     importBtn.onclick = importYamlEntry;
   }
   document.getElementById('yaml-edit-overlay').style.display = 'block';
@@ -1110,7 +1110,7 @@ async function checkYamlEntry() {
   const btn = document.getElementById('yaml-edit-check-btn');
   btn.disabled = true;
   holdWidth(btn);
-  btn.textContent = 'Checking…';
+  btn.textContent = uiText('Checking…');
 
   try {
     const blob = new Blob([`- ${yamlText.replace(/\n/g, '\n  ')}`], { type: 'application/x-yaml' });
@@ -1123,20 +1123,20 @@ async function checkYamlEntry() {
     if (data.error) {
       feedbackEl.innerHTML = `<span style="color:#e74c3c">YAML error: ${data.error}</span>`;
     } else if (!data.entries.length) {
-      feedbackEl.innerHTML = `<span style="color:#e74c3c">No entry found — check the YAML structure.</span>`;
+      feedbackEl.innerHTML = `<span style="color:#e74c3c">${uiText("No entry found — check the YAML structure.")}</span>`;
     } else {
       const e = data.entries[0];
       const color = STATUS_COLOR[e.status] || '#888';
       feedbackEl.innerHTML = `<span style="color:${color}">${STATUS_ICON[e.status]} ${e.simplified}</span>`
         + (e.reason ? ` <span style="color:#e74c3c;font-size:12px">${e.reason}</span>` : '')
-        + (e.status === 'ok' ? ` <span style="color:var(--clr-muted,#888);font-size:12px">— ready to import</span>` : '');
+        + (e.status === 'ok' ? ` <span style="color:var(--clr-muted,#888);font-size:12px">${uiText("— ready to import")}</span>` : '');
     }
   } catch (err) {
     feedbackEl.style.display = 'block';
     feedbackEl.innerHTML = `<span style="color:#e74c3c">Check failed: ${err.message}</span>`;
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Check';
+    btn.textContent = uiText('Check');
   }
 }
 
@@ -1147,13 +1147,13 @@ async function importYamlEntry() {
 
   if (!_yamlEditDeckPath) {
     feedbackEl.style.display = 'block';
-    feedbackEl.innerHTML = `<span style="color:#e74c3c">No target deck — go back and set one.</span>`;
+    feedbackEl.innerHTML = `<span style="color:#e74c3c">${uiText("No target deck — go back and set one.")}</span>`;
     return;
   }
 
   btn.disabled = true;
   holdWidth(btn);
-  btn.textContent = 'Importing…';
+  btn.textContent = uiText('Importing…');
 
   try {
     // Wrap the entry dict as a YAML list item
@@ -1167,31 +1167,31 @@ async function importYamlEntry() {
     feedbackEl.style.display = 'block';
     feedbackEl.innerHTML = '<div style="display:flex;align-items:center;gap:8px">'
       + '<div class="spinner" style="width:16px;height:16px;border-width:2px;margin:0"></div>'
-      + '<span>Importing…</span></div>';
+      + `<span>${uiText("Importing…")}</span></div>`;
     const data = await _pollImportJob(job_id);
 
     feedbackEl.style.display = 'block';
     if (data.imported > 0) {
-      feedbackEl.innerHTML = `<span style="color:${STATUS_COLOR.ok}">Imported successfully.</span>`;
-      btn.textContent = 'Done';
+      feedbackEl.innerHTML = `<span style="color:${STATUS_COLOR.ok}">${uiText("Imported successfully.")}</span>`;
+      btn.textContent = uiText('Done');
       btn.onclick = closeYamlEdit;
       btn.disabled = false;
       loadDecks();
     } else if (data.skipped_duplicate > 0) {
-      feedbackEl.innerHTML = `<span style="color:#e67e22">Already in deck — nothing imported.</span>`;
+      feedbackEl.innerHTML = `<span style="color:#e67e22">${uiText("Already in deck — nothing imported.")}</span>`;
       btn.disabled = false;
-      btn.textContent = 'Import';
+      btn.textContent = uiText('Import');
     } else {
       const reason = data.skipped_entries?.[0]?.reason || 'unknown reason';
       feedbackEl.innerHTML = `<span style="color:#e74c3c">Still invalid: ${reason}</span>`;
       btn.disabled = false;
-      btn.textContent = 'Import';
+      btn.textContent = uiText('Import');
     }
   } catch (err) {
     feedbackEl.style.display = 'block';
     feedbackEl.innerHTML = `<span style="color:#e74c3c">Import failed: ${err.message}</span>`;
     btn.disabled = false;
-    btn.textContent = 'Import';
+    btn.textContent = uiText('Import');
   }
 }
 
@@ -1273,15 +1273,15 @@ function _fsrsParam(k, v, title) {
 function renderFsrsInspector() {
   const body = document.getElementById('fsrs-insp-body');
   if (!body) return;
-  if (!card) { body.innerHTML = '<div class="fsrs-note">No card is being reviewed.</div>'; return; }
+  if (!card) { body.innerHTML = `<div class="fsrs-note">${uiText("No card is being reviewed.")}</div>`; return; }
   const f = card.fsrs;
-  if (!f) { body.innerHTML = '<div class="fsrs-note">This card has no FSRS data.</div>'; return; }
+  if (!f) { body.innerHTML = `<div class="fsrs-note">${uiText("This card has no FSRS data.")}</div>`; return; }
 
   const word = card.word_zh ? `「${card.word_zh}」` : '';
   const S = f.stability, D = f.difficulty, R = f.retrievability;
   let html = '';
 
-  if (!f.enabled) html += `<div class="fsrs-note">FSRS is not enabled for this deck (still using legacy SM-2).</div>`;
+  if (!f.enabled) html += `<div class="fsrs-note">${uiText("FSRS is not enabled for this deck (still using legacy SM-2).")}</div>`;
 
   html += `<div class="fsrs-section-label">Current parameters ${word} · ${f.state}</div>`;
   html += '<div class="fsrs-params">';
@@ -1290,18 +1290,18 @@ function renderFsrsInspector() {
   html += _fsrsParam('Elapsed', f.elapsed_days + ' d', 'Days since the last review');
   html += _fsrsParam('Desired R', Math.round(f.desired_retention * 100) + '%', 'Target recall rate; determines all intervals');
   if (R != null) {
-    html += `<div class="fsrs-param full"><span class="k">Retrievability</span><span class="v">${(R * 100).toFixed(1)}%</span></div>`;
+    html += `<div class="fsrs-param full"><span class="k">${uiText("Retrievability")}</span><span class="v">${(R * 100).toFixed(1)}%</span></div>`;
     html += `<div class="fsrs-param full" style="background:transparent;padding:0"><div class="fsrs-bar"><i style="width:${Math.round(R * 100)}%"></i></div></div>`;
   }
   html += '</div>';
 
   if (f.ratings && Object.keys(f.ratings).length) {
-    html += `<div class="fsrs-section-label">What each rating does</div>`;
-    html += '<table class="fsrs-table"><thead><tr><th>Rating</th><th>New S</th><th>New D</th><th>Next interval</th></tr></thead><tbody>';
+    html += `<div class="fsrs-section-label">${uiText("What each rating does")}</div>`;
+    html += `<table class="fsrs-table"><thead><tr><th>${uiText("Rating")}</th><th>${uiText("New S")}</th><th>${uiText("New D")}</th><th>${uiText("Next interval")}</th></tr></thead><tbody>`;
     [1, 2, 3, 4].forEach(r => {
       const e = f.ratings[String(r)];
       if (!e) return;
-      const note = r === 1 ? ' <span style="color:var(--muted);font-weight:400">(enters relearning first)</span>' : '';
+      const note = r === 1 ? ` <span style="color:var(--muted);font-weight:400">${uiText("(enters relearning first)")}</span>` : '';
       html += `<tr class="r-row-${r}"><td class="rate-cell">${_RATING_NAMES[r]}</td><td>${e.stability}</td><td>${e.difficulty}</td><td class="ivl">${_fsrsFmtIvl(e.interval)}${note}</td></tr>`;
     });
     html += '</tbody></table>';
@@ -1309,14 +1309,14 @@ function renderFsrsInspector() {
     html += `<div class="fsrs-note">This card is still in the learning/relearning phase; button intervals are set by minute-level steps and it has not yet entered the FSRS memory model.</div>`;
   }
 
-  html += `<details class="fsrs-formulas"><summary class="fsrs-section-label">Formulas</summary><div class="fsrs-formula">
-    <b>1. Retrievability</b> R = (1 + 19/81 · t/S)<sup>−0.5</sup>, t=${f.elapsed_days}, S=${S != null ? S.toFixed(1) : '—'} → R=${R != null ? (R * 100).toFixed(1) + '%' : '—'}<br>
-    <b>2. Correct →</b> stability grows, <code>the longer you wait (lower R) and the lower the difficulty, the bigger the boost</code>; Hard is discounted, Easy gets a bonus.<br>
-    <b>3. Wrong (Again) →</b> stability drops gently (not halved), difficulty rises.<br>
-    <b>4. Next interval</b> = the number of days for R to decay to the target ${Math.round(f.desired_retention * 100)}% ≈ the new S.<br>
-    <b>5. Difficulty</b> reverts toward the mean every time → never gets permanently stuck (no ease hell).
+  html += `<details class="fsrs-formulas"><summary class="fsrs-section-label">${uiText("Formulas")}</summary><div class="fsrs-formula">
+    <b>${uiText("1. Retrievability")}</b> R = (1 + 19/81 · t/S)<sup>−0.5</sup>, t=${f.elapsed_days}, S=${S != null ? S.toFixed(1) : '—'} → R=${R != null ? (R * 100).toFixed(1) + '%' : '—'}<br>
+    <b>${uiText("2. Correct →")}</b> ${uiText("stability grows,")} <code>${uiText("the longer you wait (lower R) and the lower the difficulty, the bigger the boost")}</code>${uiText("; Hard is discounted, Easy gets a bonus.")}<br>
+    <b>${uiText("3. Wrong (Again) →")}</b> ${uiText("stability drops gently (not halved), difficulty rises.")}<br>
+    <b>${uiText("4. Next interval")}</b> = the number of days for R to decay to the target ${Math.round(f.desired_retention * 100)}% ≈ the new S.<br>
+    <b>${uiText("5. Difficulty")}</b> reverts toward the mean every time → never gets permanently stuck (no ease hell).
   </div></details>`;
-  html += `<div class="fsrs-note">Intervals are forced monotonic: Again < Hard ≤ Good < Easy.</div>`;
+  html += `<div class="fsrs-note">${uiText("Intervals are forced monotonic: Again")} < Hard ≤ Good < Easy.</div>`;
 
   body.innerHTML = html;
 }
@@ -1764,7 +1764,7 @@ function _wdRenderDropdown(suggestions, query) {
   let html = suggestions.map((s, i) =>
     `<div class="deck-picker-option" data-idx="${i}" onclick="wdPickerSelect('${s.path.replace(/'/g, "\\'")}',${s.id})">${_deckPathHtml(s.path)}</div>`
   ).join('');
-  if (!html && !isNew) html = '<div class="deck-picker-empty">No existing decks</div>';
+  if (!html && !isNew) html = `<div class="deck-picker-empty">${uiText("No existing decks")}</div>`;
   if (isNew && query) {
     html += `<div class="deck-picker-create" onclick="wdPickerSelect('${query.replace(/'/g, "\\'")}',null)">+ Create ${_deckPathHtml(query)}</div>`;
   }
@@ -1880,7 +1880,7 @@ function _renderDeckDropdown(suggestions, query) {
     `<div class="deck-picker-option" data-idx="${i}" onclick="deckPickerSelect('${s.replace(/'/g, "\\'")}')">${_deckPathHtml(s)}</div>`
   ).join('');
 
-  if (!html && !isNew) html = '<div class="deck-picker-empty">No existing decks</div>';
+  if (!html && !isNew) html = `<div class="deck-picker-empty">${uiText("No existing decks")}</div>`;
 
   if (isNew && query) {
     html += `<div class="deck-picker-create" onclick="deckPickerSelect('${query.replace(/'/g, "\\'")}')">+ Create ${_deckPathHtml(query)}</div>`;
@@ -1978,7 +1978,7 @@ function _renderDeckBDropdown(suggestions, query) {
   let html = suggestions.map((s, i) =>
     `<div class="deck-picker-option" data-idx="${i}" onclick="deckBPickerSelect('${s.replace(/'/g, "\\'")}')">${_deckPathHtml(s)}</div>`
   ).join('');
-  if (!html && !isNew) html = '<div class="deck-picker-empty">No existing decks</div>';
+  if (!html && !isNew) html = `<div class="deck-picker-empty">${uiText("No existing decks")}</div>`;
   if (isNew && query) {
     html += `<div class="deck-picker-create" onclick="deckBPickerSelect('${query.replace(/'/g, "\\'")}')">+ Create ${_deckPathHtml(query)}</div>`;
   }

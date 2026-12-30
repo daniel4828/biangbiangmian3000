@@ -110,7 +110,7 @@ function _usageKey() {
 
 // ── Panels ──
 function _usageWaiting() {
-  return _usage.err ? '<div class="keymap-label">Not loaded.</div>' : _settingsSkeleton(3);
+  return _usage.err ? `<div class="keymap-label">${uiText("Not loaded.")}</div>` : _settingsSkeleton(3);
 }
 
 // Data for the chosen range and person; the old answer is not shown as the new one.
@@ -121,7 +121,7 @@ function _usageFiltered() {
 function _usageErrorHtml() {
   if (!_usage.err) return '';
   return `<div class="people-err" role="alert">${_escHtml(_usage.err)}</div>
-    <button type="button" class="acct-btn" onclick="_loadUsagePage()">Retry</button>`;
+    <button type="button" class="acct-btn" onclick="_loadUsagePage()">${uiText("Retry")}</button>`;
 }
 
 // Segments of the stacked bar, in % of the whole limit. Their sum never
@@ -156,9 +156,9 @@ function _usagePlanHtml() {
   const data = _usage.data;
   if (!data) return _usageWaiting();
   const p = data.plan || {};
-  if (!p.available) return '<div class="keymap-label">Codex subscription is not connected. GPT models run over the paid API.</div>';
+  if (!p.available) return `<div class="keymap-label">${uiText("Codex subscription is not connected. GPT models run over the paid API.")}</div>`;
   if (!p.known || p.used_pct === null || p.used_pct === undefined) {
-    return '<div class="keymap-label">No reading yet. It appears after the next AI request.</div>';
+    return `<div class="keymap-label">${uiText("No reading yet. It appears after the next AI request.")}</div>`;
   }
   const now = _usageServerNow();
   const lines = [];
@@ -197,13 +197,13 @@ function _usageRangeHtml() {
       onclick="setUsageRange(this.dataset.range)">${v === 'window' ? windowName[0].toUpperCase() + windowName.slice(1) : label}</button>`).join('');
   const only = _usage.account === null ? ''
     : `<button type="button" class="usage-chip usage-only" onclick="setUsageAccount(null)">Only ${_escHtml(_usageName(_usage.account))} ✕</button>`;
-  return `<div class="usage-chips" role="group" aria-label="Time range">${chips}</div>
+  return `<div class="usage-chips" role="group" aria-label="${uiText("Time range")}">${chips}</div>
     ${only ? `<div class="usage-chips">${only}</div>` : ''}
     <div class="keymap-hint">% = share of one ${windowName}</div>`;
 }
 
 function _usageTodayHtml(a) {
-  if (a.is_owner) return '<div class="keymap-hint usage-sub">No limit</div>';
+  if (a.is_owner) return `<div class="keymap-hint usage-sub">${uiText("No limit")}</div>`;
   const t = a.today || {};
   const allowed = t.codex_allowed_pct === null || t.codex_allowed_pct === undefined ? null : Number(t.codex_allowed_pct);
   const pct = Number(t.codex_pct) || 0;
@@ -224,18 +224,18 @@ function _usagePeopleHtml() {
   const data = _usageFiltered();
   if (!data) return _usageWaiting();
   const accounts = data.accounts || [];
-  if (!accounts.length) return '<div class="keymap-label">No accounts.</div>';
+  if (!accounts.length) return `<div class="keymap-label">${uiText("No accounts.")}</div>`;
   const isOwner = !!(window.BBM_ACCOUNT && window.BBM_ACCOUNT.is_owner);
   return accounts.map(a => {
     const id = String(a.id);
-    const badges = a.disabled ? '<span class="people-badge">Disabled</span>' : '';
+    const badges = a.disabled ? `<span class="people-badge">${uiText("Disabled")}</span>` : '';
     const sub = [a.is_owner ? 'Owner' : '', _usageRouteText(a.backend)].filter(Boolean).join(' · ');
     const active = _usage.account === id;
     const limits = isOwner && !a.is_owner
       ? `<button type="button" class="acct-btn" data-id="${_escAttr(id)}" aria-expanded="${_usage.edit === id}"
           onclick="editUsageLimits(this.dataset.id)">Limits</button>` : '';
     const body = a.error
-      ? '<div class="people-err" role="alert">Could not read this account\'s data</div>'
+      ? `<div class="people-err" role="alert">${uiText("Could not read this account's data")}</div>`
       : _usageMetrics(a.totals || {}) + _usageTodayHtml(a);
     return `<div class="usage-person">
       <div class="usage-name">${_escHtml(a.display_name || a.username)}${badges}</div>
@@ -291,11 +291,11 @@ function _usageEditorHtml() {
   }).join('');
   const dis = _usage.saving ? 'disabled' : '';
   return `<div class="usage-editor">${inputs}
-    <div class="keymap-hint usage-sub">Empty = default (the grey number).</div>
+    <div class="keymap-hint usage-sub">${uiText("Empty = default (the grey number).")}</div>
     ${_usage.editErr ? `<div class="people-err" role="alert">${_escHtml(_usage.editErr)}</div>` : ''}
     <div class="usage-actions">
-      <button type="button" class="acct-btn" ${dis} onclick="saveUsageLimits()">Save</button>
-      <button type="button" class="acct-btn" ${dis} onclick="cancelUsageLimits()">Cancel</button>
+      <button type="button" class="acct-btn" ${dis} onclick="saveUsageLimits()">${uiText("Save")}</button>
+      <button type="button" class="acct-btn" ${dis} onclick="cancelUsageLimits()">${uiText("Cancel")}</button>
     </div></div>`;
 }
 
@@ -310,8 +310,8 @@ function _usageDefaultHtml() {
     return `<div class="usage-default-row"><span>${f.label}</span><b>${value === null ? '–' : _usageNum(value)}${isSet ? '' : ' (built-in)'}</b></div>`;
   }).join('');
   const change = window.BBM_ACCOUNT && window.BBM_ACCOUNT.is_owner
-    ? `<button type="button" class="acct-btn" data-id="default" onclick="editUsageLimits(this.dataset.id)">Change</button>`
-    : '<div class="keymap-hint usage-sub">Only the owner can change limits.</div>';
+    ? `<button type="button" class="acct-btn" data-id="default" onclick="editUsageLimits(this.dataset.id)">${uiText("Change")}</button>`
+    : `<div class="keymap-hint usage-sub">${uiText("Only the owner can change limits.")}</div>`;
   return rows + change;
 }
 
@@ -387,7 +387,7 @@ function _usageByActionHtml() {
   const data = _usageFiltered();
   if (!data) return _usageWaiting();
   const rows = data.by_action || [];
-  if (!rows.length) return '<div class="keymap-label">No AI use in this period.</div>';
+  if (!rows.length) return `<div class="keymap-label">${uiText("No AI use in this period.")}</div>`;
   const field = rows.some(r => Number(r.codex_pct) > 0) ? 'codex_pct' : 'cost_usd';
   const max = Math.max(0, ...rows.map(r => Number(r[field]) || 0));
   return rows.map(r => {
@@ -404,7 +404,7 @@ function _usageByModelHtml() {
   const data = _usageFiltered();
   if (!data) return _usageWaiting();
   const rows = data.by_model || [];
-  if (!rows.length) return '<div class="keymap-label">No AI use in this period.</div>';
+  if (!rows.length) return `<div class="keymap-label">${uiText("No AI use in this period.")}</div>`;
   return rows.map(r => `<div class="usage-row">
       <div class="usage-name">${_escHtml(_prettyModel(String(r.model || 'unknown')))} <span class="usage-count">${_usageRouteText(r.backend)}</span></div>
       ${_usageMetrics(r)}
@@ -430,7 +430,7 @@ function _usageLatestHtml() {
   const data = _usageFiltered();
   if (!data) return _usageWaiting();
   const list = data.actions || [];
-  if (!list.length) return '<div class="keymap-label">No AI use in this period.</div>';
+  if (!list.length) return `<div class="keymap-label">${uiText("No AI use in this period.")}</div>`;
   const showName = _usage.account === null && (data.accounts || []).length > 1;
   const rows = list.map(a => {
     const key = `${a.account_id}|${a.started_at}|${a.label}|${a.input_tokens}|${a.output_tokens}`;

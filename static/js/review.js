@@ -70,6 +70,9 @@ const KNOWLEDGE_CHAT_MODELS = [
 // Label above the creating-card input, named after the card's own language.
 function _creatingInputLabel(isSentence, lang) {
   const name = { zh: 'Chinese', es: 'Spanish', fr: 'French', en: 'English' }[lang] || 'the target language';
+  if (typeof uiLanguage === 'function' && uiLanguage() === 'de') {
+    return isSentence ? `Deine Übersetzung auf ${uiText(name)}` : `Schreibe das Wort auf ${uiText(name)}`;
+  }
   return isSentence ? `Your translation in ${name}` : `Write the word in ${name}`;
 }
 let _deckOpenBusyCount = 0;
@@ -192,7 +195,7 @@ function _showLoadingBgButton() {
   const b = document.getElementById('loading-bg-btn');
   if (b) b.style.display = 'block';
   const c = document.getElementById('loading-cancel-btn');
-  if (c) { c.style.display = 'block'; c.disabled = false; c.textContent = 'Cancel ✕'; }
+  if (c) { c.style.display = 'block'; c.disabled = false; c.textContent = uiText('Cancel ✕'); }
 }
 function _hideLoadingBgButton() {
   const b = document.getElementById('loading-bg-btn');
@@ -209,7 +212,7 @@ async function _cancelStoryGeneration() {
   if (!_bgActiveResume) return;
   const ctx = _bgActiveResume;
   const btn = document.getElementById('loading-cancel-btn');
-  if (btn) { btn.disabled = true; holdWidth(btn); btn.textContent = 'Cancelling…'; }
+  if (btn) { btn.disabled = true; holdWidth(btn); btn.textContent = uiText('Cancelling…'); }
   // Stop our own polling first so the in-flight _pollBackgroundStory resolves
   // to _BG_LEFT and its caller returns instead of racing us to showView().
   _bgLeaveRequested = true;
@@ -227,7 +230,7 @@ async function _cancelStoryGeneration() {
     // The generation may well have finished a second ago — either way the user
     // asked to leave, so leaving is the honest response. Say what happened
     // rather than pretending the cancel went through.
-    showNotice('Could not reach the server to cancel — generation may still be running.');
+    showNotice(uiText('Could not reach the server to cancel — generation may still be running.'));
   }
   _hideLoadingBgButton();
   // A regenerate was started from inside a review session, so that is where
@@ -297,7 +300,7 @@ function _showRegenBgBanner() {
   const banner = document.getElementById('bg-story-banner');
   if (!banner) return;
   banner.classList.add('bg-banner-progress');
-  banner.textContent = '⏳ Regenerating story in the background — keep reviewing…';
+  banner.textContent = uiText('⏳ Regenerating story in the background — keep reviewing…');
   banner.onclick = null;
   banner.style.display = 'block';
 }
@@ -335,7 +338,7 @@ function _ensureBgStoryPoller() {
 function _showStoryReadyBanner(ctx) {
   const el = document.getElementById('bg-story-banner');
   if (!el) return;
-  el.textContent = `📖 Story ready — ${ctx.deckName} · click to review`;
+  el.textContent = `📖 ${uiText('Story ready')} — ${ctx.deckName} · ${uiText('click to review')}`;
   el.style.display = 'block';
   el.onclick = () => { el.style.display = 'none'; _resumeBackgroundReview(ctx); };
 }
@@ -366,7 +369,7 @@ function _resumeBackgroundReview(ctx) {
 
 async function _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null) {
   if (quickMode) {
-    setLoading('Loading audio…', true);
+    setLoading(uiText('Loading audio…'), true);
     try {
       const todayData = await api('GET', `/api/today/${deckId}/${category}${_langQP('?')}`);
       if (!todayData.card) { showView('done'); return; }
@@ -376,15 +379,15 @@ async function _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mo
       showView('review');
       loadCard(todayData.card, todayData.counts);
     } catch (e) {
-      showError('Failed to start session: ' + e.message);
+      showError(uiText('Failed to start session:') + ' ' + e.message);
       showView('decks');
     }
     return;
   }
-  setLoading('Generating story…', true);
+  setLoading(uiText('Generating story…'), true);
   _loadingStepsInit(['cards', 'write', 'translate', 'audio']);
   _loadingStepSet('cards', 'active');
-  setLoadingStep(10, null, 'Sending request to AI…');
+  setLoadingStep(10, null, uiText('Sending request to AI…'));
   _startFakeProgress(10, 55, 45000);
   try {
     const storyDeckId = rootDeckId || deckId;
@@ -422,7 +425,7 @@ async function _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mo
 
     _hideLoadingBgButton();
     _stopFakeProgress(); _stopStoryProgressPoll();
-    setLoadingStep(65, null, 'Story received, processing…');
+    setLoadingStep(65, null, uiText('Story received, processing…'));
     story = await _resolveStory(storyData, storyDeckId, storyCategory, topic, maxHsk, grammarFocus, grammarPct, mode);
 
     if (!todayData.card) {
@@ -431,17 +434,17 @@ async function _doStartReview(topic, maxHsk, model, grammarFocus, grammarPct, mo
     }
 
     const sentenceCount = story?.sentences?.length ?? 0;
-    setLoadingStep(70, 'Story ready!',
-      sentenceCount > 0 ? `Generating audio — 0 / ${sentenceCount} sentences…` : 'Loading audio…');
+    setLoadingStep(70, uiText('Story ready!'),
+      sentenceCount > 0 ? `${uiText('Generating audio')} — 0 / ${sentenceCount} ${uiText('sentences…')}` : uiText('Loading audio…'));
     _loadingStepSet('audio', 'active', sentenceCount ? `0 / ${sentenceCount}` : '');
     await _preloadWithProgress(deckId, category, (done, total) => {
       const pct = 70 + Math.round((done / total) * 28);
-      setLoadingStep(pct, null, `Generating audio — ${done} / ${total} sentences…`);
+      setLoadingStep(pct, null, `${uiText('Generating audio')} — ${done} / ${total} ${uiText('sentences…')}`);
       _loadingStepSet('audio', 'active', `${done} / ${total}`);
     }, _AUDIO_START_AFTER);
     _loadingStepSet('audio', 'done');
 
-    _showLoadingSuccess('Ready!');
+    _showLoadingSuccess(uiText('Ready!'));
     await new Promise(r => setTimeout(r, 300));
     showView('review');
     loadCard(todayData.card, todayData.counts);
@@ -463,14 +466,14 @@ async function _startQuickFallback(reason) {
   sentence = null;
   // Shown on the banner above the review view. If the fallback itself fails below,
   // showError() overwrites this same element, so no contradictory message lingers.
-  showNotice('Story unavailable — words-only mode.');
+  showNotice(uiText('Story unavailable — words-only mode.'));
   try {
     if (rootDeckId) {
       // Mixed (all-category) session — reuse its own words-only path.
       await _doStartReviewMixed(null, 2, null, null, 50, 'story', true);
       return;
     }
-    setLoading('Loading words…', true);
+    setLoading(uiText('Loading words…'), true);
     const todayData = await api('GET', `/api/today/${deckId}/${category}${_langQP('?')}`);
     if (!todayData.card) { showView('done'); return; }
     try {
@@ -479,9 +482,9 @@ async function _startQuickFallback(reason) {
     showView('review');
     loadCard(todayData.card, todayData.counts);
   } catch (e) {
-    _showLoadingError('Failed to load session', e.message);
+    _showLoadingError(uiText('Failed to load session'), e.message);
     await new Promise(r => setTimeout(r, 2000));
-    showError('Failed to start session: ' + e.message);
+    showError(uiText('Failed to start session:') + ' ' + e.message);
     showView('decks');
   }
 }
@@ -532,7 +535,7 @@ function _storyParams(topic, maxHsk, model, grammarFocus, grammarPct, mode, chap
 // NOT reset the flag; every other entry point does (see _multiLangSession).
 function startReviewMulti(id) {
   _multiLangSession = true;
-  return startReviewMixed(id, 'All');
+  return startReviewMixed(id, uiText('All'));
 }
 
 // ↺ on the home language rows / All row: regenerate the mixed story of the
@@ -550,7 +553,7 @@ function regenerateStoryMulti(id) {
 // L/R/C pills on the All row with several languages (#1728): one category,
 // all languages (🌐 session).
 function startReviewMultiCat(id, cat, quick = false) {
-  return startReview(id, cat, 'All', false, quick, true);
+  return startReview(id, cat, uiText('All'), false, quick, true);
 }
 
 // Home-list entry for the normal "All"/deck rows: always a single-language session.
@@ -647,7 +650,7 @@ async function startReviewMixed(id, name, noStory = false, quick = false, existi
 // All → "Use existing sentences" (#1723): no AI. Every due card gets the
 // newest sentence ever generated for its word (today's first, else older).
 async function _doStartReviewExisting(todayData) {
-  setLoading('Loading sentences…');
+  setLoading(uiText('Loading sentences…'));
   try {
     story = await api('GET', `/api/story/${rootDeckId}/unified/existing${_langQP('?')}`);
     category = todayData.card.category;
@@ -655,7 +658,7 @@ async function _doStartReviewExisting(todayData) {
     showView('review');
     loadCard(todayData.card, todayData.counts);
   } catch (e) {
-    showError('Failed to start session: ' + e.message);
+    showError(uiText('Failed to start session:') + ' ' + e.message);
     rootDeckId = null;
     showView('decks');
   }
@@ -663,7 +666,7 @@ async function _doStartReviewExisting(todayData) {
 
 // Single deck/category variant of the above (#1817): "Use today's sentences".
 async function _doStartReviewExistingCat() {
-  setLoading('Loading sentences…');
+  setLoading(uiText('Loading sentences…'));
   try {
     const todayData = await api('GET', `/api/today/${deckId}/${category}${_langQP('?')}`);
     if (!todayData.card) { showView('done'); return; }
@@ -672,7 +675,7 @@ async function _doStartReviewExistingCat() {
     showView('review');
     loadCard(todayData.card, todayData.counts);
   } catch (e) {
-    showError('Failed to start session: ' + e.message);
+    showError(uiText('Failed to start session:') + ' ' + e.message);
     showView('decks');
   }
 }
@@ -700,8 +703,12 @@ function _askStoryChoice(title, todaySentences, total) {
     _storyChoiceResolve = resolve;
     document.getElementById('story-choice-title').textContent = title;
     document.getElementById('story-choice-info').textContent =
-      `${todaySentences} of ${total} words already have a sentence from today.`;
-    document.getElementById('story-choice-new-sub').textContent = `One story for all ${total} words.`;
+      (typeof uiLanguage === 'function' && uiLanguage() === 'de'
+      ? `Für ${todaySentences} von ${total} Wörtern gibt es bereits einen Satz von heute.`
+      : `${todaySentences} of ${total} words already have a sentence from today.`);
+    document.getElementById('story-choice-new-sub').textContent = (typeof uiLanguage === 'function' && uiLanguage() === 'de'
+      ? `Eine Geschichte für alle ${total} Wörter.`
+      : `One story for all ${total} words.`);
     document.getElementById('story-choice-existing').onclick = () => _storyChoiceFinish('existing');
     document.getElementById('story-choice-new').onclick = () => _storyChoiceFinish('new');
     document.getElementById('story-choice-modal-overlay').style.display = 'block';
@@ -763,7 +770,7 @@ function startAllWordsOnly() {
   if (!a) return;
   _multiLangSession = a.multi;
   if (!a.multi) _setLangQuiet(a.lang);
-  return startReviewMixed(a.id, a.multi ? 'All' : _LANG_TAB_LABELS[a.lang] || a.lang, false, true);
+  return startReviewMixed(a.id, a.multi ? uiText('All') : _LANG_TAB_LABELS[a.lang] || a.lang, false, true);
 }
 
 function confirmAllStart(existing) {
@@ -777,7 +784,7 @@ function confirmAllStart(existing) {
   }
   if (a.multi) {
     _multiLangSession = true;
-    return startReviewMixed(a.id, 'All', false, false, !!existing);
+    return startReviewMixed(a.id, uiText('All'), false, false, !!existing);
   }
   _multiLangSession = false;
   _setLangQuiet(a.lang);
@@ -785,11 +792,11 @@ function confirmAllStart(existing) {
 }
 
 async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', noStory = false, chapterIds = null, articles = null, episodeIds = null) {
-  setLoading(noStory ? 'Loading…' : 'Generating stories…', !noStory);
+  setLoading(noStory ? uiText('Loading…') : uiText('Generating stories…'), !noStory);
   if (!noStory) {
     _loadingStepsInit(['cards', 'write', 'translate', 'audio']);
     _loadingStepSet('cards', 'active');
-    setLoadingStep(10, null, 'Sending request to AI…');
+    setLoadingStep(10, null, uiText('Sending request to AI…'));
     _startFakeProgress(10, 55, 45000);
     _startStoryProgressPoll(rootDeckId, 'unified');
   }
@@ -837,16 +844,16 @@ async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPc
 
     if (!noStory) {
       const sentenceCount = story?.sentences?.length ?? 0;
-      setLoadingStep(70, 'Story ready!',
-        sentenceCount > 0 ? `Generating audio — 0 / ${sentenceCount} sentences…` : 'Loading audio…');
+      setLoadingStep(70, uiText('Story ready!'),
+        sentenceCount > 0 ? `${uiText('Generating audio')} — 0 / ${sentenceCount} ${uiText('sentences…')}` : uiText('Loading audio…'));
       _loadingStepSet('audio', 'active', sentenceCount ? `0 / ${sentenceCount}` : '');
       await _preloadWithProgress(rootDeckId, 'unified', (done, total) => {
         const pct = 70 + Math.round((done / total) * 28);
-        setLoadingStep(pct, null, `Generating audio — ${done} / ${total} sentences…`);
+        setLoadingStep(pct, null, `${uiText('Generating audio')} — ${done} / ${total} ${uiText('sentences…')}`);
         _loadingStepSet('audio', 'active', `${done} / ${total}`);
       }, _AUDIO_START_AFTER);
       _loadingStepSet('audio', 'done');
-      _showLoadingSuccess('Ready!');
+      _showLoadingSuccess(uiText('Ready!'));
       await new Promise(r => setTimeout(r, 300));
     } else {
       try {
@@ -858,9 +865,9 @@ async function _doStartReviewMixed(topic, maxHsk, model, grammarFocus, grammarPc
   } catch (e) {
     _stopFakeProgress(); _stopStoryProgressPoll();
     _hideLoadingBgButton(); _bgActiveResume = null;
-    _showLoadingError('Failed to load session', e.message);
+    _showLoadingError(uiText('Failed to load session'), e.message);
     await new Promise(r => setTimeout(r, 2500));
-    showError('Failed to start session: ' + e.message);
+    showError(uiText('Failed to start session:') + ' ' + e.message);
     rootDeckId = null;
     showView('decks');
   }
@@ -896,7 +903,7 @@ async function startReviewUnfinished() {
   _existingSentencesSession = false;
   navPush('review');
   quickMode = wordsOnlyEnabled(activeLang());
-  deckName = 'Unfinished cards';
+  deckName = uiText('Unfinished cards');
   story    = null;
   _sessionReviewedCount = 0;
   _sessionTotalMs = 0;
@@ -910,14 +917,14 @@ async function startReviewUnfinished() {
     }
     await _doStartReviewUnfinished(null, 3, null);
   } catch (e) {
-    showError('Failed to start session: ' + e.message);
+    showError(uiText('Failed to start session:') + ' ' + e.message);
     showView('decks');
   }
 }
 
 async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, grammarPct, mode = 'story', chapterIds = null, articles = null, episodeIds = null) {
   unfinishedMode = true;
-  setLoading('Loading cards…');
+  setLoading(uiText('Loading cards…'));
   // In "existing" story mode, never trigger generation — fetch cached stories only.
   const noGen = _unfinishedStoryMode === 'existing';
   try {
@@ -957,7 +964,7 @@ async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, gram
     showView('review');
     loadCard(todayData.card, todayData.counts);
   } catch (e) {
-    showError('Failed to start session: ' + e.message);
+    showError(uiText('Failed to start session:') + ' ' + e.message);
     unfinishedMode = false;
     showView('decks');
   }
@@ -967,7 +974,7 @@ async function _doStartReviewUnfinished(topic, maxHsk, model, grammarFocus, gram
 function _renderSessionCat(cat, single) {
   const el = document.getElementById('cnt-session-cat');
   if (!el) return;
-  const info = {reading: ['读', 'Reading'], listening: ['听', 'Listening'], creating: ['创', 'Creating']}[cat];
+  const info = {reading: ['读', uiText('Reading')], listening: ['听', uiText('Listening')], creating: ['创', uiText('Creating')]}[cat];
   if (!single || !info) {
     el.style.display = 'none';
     return;
@@ -1057,13 +1064,13 @@ function loadCard(c, counts) {
 
   // Set interval labels on rating buttons (e.g. "1m", "10m", "4d")
   const iv = card.intervals || {};
-  const _ratingNames = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' };
+  const _ratingNames = { 1: uiText('Again'), 2: uiText('Hard'), 3: uiText('Good'), 4: uiText('Easy') };
   [1, 2, 3, 4].forEach(r => {
     const ivEl = document.getElementById(`int-${r}`);
     ivEl.textContent = iv[r] || '';
     // T61: the accessible name carries the interval ("Good, next in 3d").
     const rb = ivEl.closest('.r-btn');
-    if (rb) rb.setAttribute('aria-label', iv[r] ? `${_ratingNames[r]}, next in ${iv[r]}` : _ratingNames[r]);
+    if (rb) rb.setAttribute('aria-label', iv[r] ? `${_ratingNames[r]}, ${uiText('next in')} ${iv[r]}` : _ratingNames[r]);
   });
 
   // Pre-fill the "note for next time" left on this card last time (if any)
@@ -1190,7 +1197,7 @@ function loadCard(c, counts) {
   _updateStoryInfoRow();
 
   // Update card type badge (note type only — category shown by circles)
-  const noteLabel = { vocabulary: 'Word', sentence: 'Sentence', chengyu: '成语', expression: '表达' }[card.note_type] || card.note_type;
+  const noteLabel = { vocabulary: uiText('Word'), sentence: uiText('Sentence'), chengyu: '成语', expression: '表达' }[card.note_type] || card.note_type;
   document.getElementById('card-type-badge').textContent = noteLabel;
 
   // Story-mode badge: the mode name now lives in the story-info-row next to the
@@ -1242,7 +1249,7 @@ function loadCard(c, counts) {
   closeStoryModal();
   document.getElementById('review-card-menu').style.display = 'none';
   const reviewSuspendBtn = document.getElementById('review-suspend-btn');
-  if (reviewSuspendBtn) reviewSuspendBtn.textContent = (c.state === 'suspended') ? 'Unsuspend (⌘S)' : 'Suspend (⌘S)';
+  if (reviewSuspendBtn) reviewSuspendBtn.textContent = (c.state === 'suspended') ? uiText('Unsuspend (⌘S)') : uiText('Suspend (⌘S)');
 
   // Preload full word details for the back side (local DB — near-instant)
   _getJsonPrefetched(`/api/word/${c.word_id}`)
@@ -1442,7 +1449,7 @@ function showFront() {
         : (formCardHint(card) || card.definition_de || card.definition || '');
       document.getElementById('sentence-en-front').textContent = prompt;
       document.getElementById('creating-input-label').textContent = _creatingInputLabel(isSentence, currentCardLang());
-      document.getElementById('creating-input').placeholder = 'Type here…';
+      document.getElementById('creating-input').placeholder = uiText('Type here…');
       const inp = document.getElementById('creating-input');
       inp.value = '';
       userInput = '';
@@ -1461,7 +1468,7 @@ function showFront() {
   }
 
   // Rename reveal button for creating
-  document.getElementById('reveal-btn').textContent = isCreating ? 'Check Answer' : 'Show Answer';
+  document.getElementById('reveal-btn').textContent = isCreating ? uiText('Check Answer') : uiText('Show Answer');
   _hsLayout();  // #1866: never carry a stale keyboard offset to a new card
 }
 
@@ -1792,8 +1799,8 @@ function revealAnswer() {
 const SECTION_DEFAULTS = { examples: 'closed', notes: 'peek', analysis: 'open', conjugation: 'open', inflection: 'closed' };
 const SECTION_STATES = ['open', 'peek', 'closed'];
 const SECTION_SETTING_LABELS = [
-  ['examples', 'Examples'], ['notes', 'Notes'], ['analysis', 'Word analysis / Etymology'],
-  ['conjugation', 'Conjugation'], ['inflection', 'Inflection'],
+  ['examples', uiText('Examples')], ['notes', uiText('Notes')], ['analysis', uiText('Word analysis / Etymology')],
+  ['conjugation', uiText('Conjugation')], ['inflection', uiText('Inflection')],
 ];
 // No ▶ here: iOS renders U+25B6 as a blue emoji tile.
 const SECTION_ARROWS = { open: '▾', peek: '▹', closed: '▸' };
@@ -1967,7 +1974,7 @@ function renderCardKindTag() {
   if (!el) return;
   if (!card) { el.style.display = 'none'; return; }
   const LETTERS = { listening: 'L', creating: 'C', reading: 'R' };
-  const NAMES = { listening: 'Listening card', creating: 'Creating card', reading: 'Reading card' };
+  const NAMES = { listening: uiText('Listening card'), creating: uiText('Creating card'), reading: uiText('Reading card') };
   const letter = LETTERS[card.category];
   if (!letter) { el.style.display = 'none'; return; }
   const c = (wordDetails?.cards || []).find(c => c.category === card.category && !c.deleted_at);
@@ -1991,7 +1998,7 @@ async function toggleReviewCat(cardId) {
     if (wordDetails) wordDetails.cards = updated;
     renderCardKindTag();
   } catch (e) {
-    showError('Failed: ' + e.message);
+    showError(uiText('Failed:') + ' ' + e.message);
   }
 }
 
@@ -2020,7 +2027,7 @@ function regenAllFields(wordId) {
 
 function regenAllFieldsFromReview() {
   const wordId = _getActiveWordId();
-  if (!wordId) return showError('No active word');
+  if (!wordId) return showError(uiText('No active word'));
   regenFields(wordId, _allRegenFields(wordDetails), 'review-regen-all');
 }
 
@@ -2035,7 +2042,7 @@ async function regenFields(wordId, fields, containerId) {
   const oldLabel = btn?.textContent;
   if (btn) {
     btn.disabled = true;
-    if (!isIcon) { holdWidth(btn); btn.textContent = allBtnId ? '⏳ Generating…' : '…'; }
+    if (!isIcon) { holdWidth(btn); btn.textContent = allBtnId ? uiText('⏳ Generating…') : '…'; }
     btn.classList.add('regen-busy');
   }
   try {
@@ -2043,7 +2050,7 @@ async function regenFields(wordId, fields, containerId) {
     _regenState = { wordId, fields, containerId };
     _showRegenPreviewModal(preview);
   } catch (e) {
-    showError('Regeneration failed: ' + e.message);
+    showError(uiText('Regeneration failed:') + ' ' + e.message);
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -2071,9 +2078,9 @@ function _showRegenPreviewModal(previewData) {
     const esc = s => (s || '').replace(/"/g, '&quot;');
     let defHtml = '';
     if (fields.includes('pos'))
-      defHtml += `<div class="regen-def-row"><label>POS</label><input type="text" id="regen-pos" value="${esc(result.pos)}" placeholder="n. / v. / adj."></div>`;
+      defHtml += `<div class="regen-def-row"><label>${uiText("POS")}</label><input type="text" id="regen-pos" value="${esc(result.pos)}" placeholder="n. / v. / adj."></div>`;
     if (fields.includes('definition'))
-      defHtml += `<div class="regen-def-row"><label>EN</label><input type="text" id="regen-def" value="${esc(result.definition)}" placeholder="English definition"></div>`;
+      defHtml += `<div class="regen-def-row"><label>EN</label><input type="text" id="regen-def" value="${esc(result.definition)}" placeholder="${uiText("English definition")}"></div>`;
     if (fields.includes('definition_zh'))
       defHtml += `<div class="regen-def-row"><label>ZH</label><input type="text" id="regen-def-zh" value="${esc(result.definition_zh)}" placeholder="中文释义"></div>`;
     if (fields.includes('definition_de'))
@@ -2086,14 +2093,14 @@ function _showRegenPreviewModal(previewData) {
   if (fields.includes('notes')) {
     const text = (result.notes || '').replace(/"/g, '&quot;');
     bodyHtml += `<div>
-      <div class="regen-section-label">Notes</div>
+      <div class="regen-section-label">${uiText("Notes")}</div>
       <textarea id="regen-notes-text" class="regen-notes-textarea">${result.notes || ''}</textarea>
     </div>`;
   }
 
   if (fields.includes('entry_etymology')) {
     bodyHtml += `<div>
-      <div class="regen-section-label">Etymology</div>
+      <div class="regen-section-label">${uiText("Etymology")}</div>
       <textarea id="regen-entry-etym-text" class="regen-notes-textarea">${result.entry_etymology || ''}</textarea>
     </div>`;
   }
@@ -2105,15 +2112,15 @@ function _showRegenPreviewModal(previewData) {
     for (const f of result.conjugations) (byParadigm[f.paradigm] ||= []).push(f.slot ? `${f.slot}: ${f.form}` : f.form);
     const rows = Object.entries(byParadigm).map(([p, cells]) =>
       `<div><b>${_escHtml(p)}</b> — ${_escHtml(cells.join(' · '))}</div>`).join('');
-    bodyHtml += `<div><div class="regen-section-label">Conjugation / Forms</div><div style="font-size:13px;line-height:1.5">${rows}</div></div>`;
+    bodyHtml += `<div><div class="regen-section-label">${uiText("Conjugation / Forms")}</div><div style="font-size:13px;line-height:1.5">${rows}</div></div>`;
   }
 
   if (fields.includes('examples')) {
     const exRows = (result.examples || []).map((ex, i) => _regenExampleRowHtml(ex, i)).join('');
     bodyHtml += `<div>
-      <div class="regen-section-label">Examples</div>
+      <div class="regen-section-label">${uiText("Examples")}</div>
       <div class="regen-example-labels">
-        <span>ZH</span><span>Pinyin</span><span>English</span><span>DE</span><span></span>
+        <span>ZH</span><span>Pinyin</span><span>${uiText("English")}</span><span>DE</span><span></span>
       </div>
       <div id="regen-examples-list">${exRows}</div>
       <button class="regen-add-btn" onclick="_addRegenExample()">+ Add example</button>
@@ -2131,12 +2138,12 @@ function _showRegenPreviewModal(previewData) {
         inner += `<input type="text" class="regen-meanings-input" data-field="other_meanings" placeholder="Bedeutungen (kommagetrennt)" value="${meanVal.replace(/"/g, '&quot;')}">`;
       }
       if (wantEtym) {
-        inner += `<textarea class="regen-etym-textarea" data-field="etymology" placeholder="Etymology…">${c.etymology || ''}</textarea>`;
+        inner += `<textarea class="regen-etym-textarea" data-field="etymology" placeholder="${uiText("Etymology…")}">${c.etymology || ''}</textarea>`;
       }
       if (wantComp) {
         const cpRows = (c.compounds || []).map(cp => _regenCompoundRowHtml(cp)).join('');
         inner += `<div class="regen-compound-labels">
-          <span>Simplified</span><span>Pinyin</span><span>Meaning</span><span></span>
+          <span>${uiText("Simplified")}</span><span>Pinyin</span><span>${uiText("Meaning")}</span><span></span>
         </div>
         <div class="regen-compounds-list">${cpRows}</div>
         <button class="regen-add-btn" onclick="_addRegenCompound(this)">+ Add compound</button>`;
@@ -2144,22 +2151,22 @@ function _showRegenPreviewModal(previewData) {
       return `<div class="regen-char-group" data-char-id="${c.char_id || ''}" data-char="${charEsc}">${inner}</div>`;
     }).join('');
     bodyHtml += `<div>
-      <div class="regen-section-label">Characters</div>
+      <div class="regen-section-label">${uiText("Characters")}</div>
       <div id="regen-chars-list">${charSections}</div>
     </div>`;
   }
 
   overlay.innerHTML = `<div class="regen-preview-modal" onclick="event.stopPropagation()">
     <div class="regen-preview-header">
-      <span>AI Preview</span>
+      <span>${uiText("AI Preview")}</span>
       <button onclick="_closeRegenPreviewModal()">×</button>
     </div>
     <div class="regen-preview-body">${bodyHtml}</div>
     <div id="regen-modal-error" style="display:none;color:var(--red-ink, #b91c1c);background:var(--red-bg, #fef2f2);border:1px solid var(--red-line, #fecaca);border-radius:6px;padding:8px 12px;margin:8px 16px;font-size:13px"></div>
     <div class="regen-preview-footer">
-      <button class="regen-btn regen-btn-regenerate" id="regen-btn-regen" onclick="_rerunRegen()">Regenerate</button>
-      <button class="regen-btn regen-btn-reject" onclick="_closeRegenPreviewModal()">Discard</button>
-      <button class="regen-btn regen-btn-apply" id="regen-btn-apply" onclick="_applyRegenResult()">Apply</button>
+      <button class="regen-btn regen-btn-regenerate" id="regen-btn-regen" onclick="_rerunRegen()">${uiText("Regenerate")}</button>
+      <button class="regen-btn regen-btn-reject" onclick="_closeRegenPreviewModal()">${uiText("Discard")}</button>
+      <button class="regen-btn regen-btn-apply" id="regen-btn-apply" onclick="_applyRegenResult()">${uiText("Apply")}</button>
     </div>
   </div>`;
   document.body.appendChild(overlay);
@@ -2170,7 +2177,7 @@ function _regenExampleRowHtml(ex, idx) {
   return `<div class="regen-example-row">
     <input type="text" data-field="zh" value="${esc(ex.zh)}" placeholder="中文">
     <input type="text" data-field="pinyin" value="${esc(ex.pinyin)}" placeholder="pīnyīn">
-    <input type="text" data-field="english" value="${esc(ex.english)}" placeholder="English">
+    <input type="text" data-field="english" value="${esc(ex.english)}" placeholder="${uiText("English")}">
     <input type="text" data-field="de" value="${esc(ex.de)}" placeholder="Deutsch">
     <button class="regen-row-del" onclick="this.closest('.regen-example-row').remove()">−</button>
   </div>`;
@@ -2323,8 +2330,8 @@ async function _applyRegenResult() {
     }
   } catch (e) {
     const modalErr = document.getElementById('regen-modal-error');
-    if (modalErr) { modalErr.textContent = 'Apply failed: ' + e.message; modalErr.style.display = 'block'; }
-    else showError('Apply failed: ' + e.message);
+    if (modalErr) { modalErr.textContent = uiText('Apply failed:') + ' ' + e.message; modalErr.style.display = 'block'; }
+    else showError(uiText('Apply failed:') + ' ' + e.message);
     if (applyBtn) applyBtn.disabled = false;
     if (regenBtn) regenBtn.disabled = false;
   }
@@ -2342,8 +2349,8 @@ async function _rerunRegen() {
     _regenState = { wordId, fields, containerId };
     _showRegenPreviewModal(preview);
   } catch (e) {
-    showError('Regeneration failed: ' + e.message);
-    if (regenBtn) { regenBtn.disabled = false; regenBtn.textContent = 'Regenerate'; }
+    showError(uiText('Regeneration failed:') + ' ' + e.message);
+    if (regenBtn) { regenBtn.disabled = false; regenBtn.textContent = uiText('Regenerate'); }
     if (applyBtn) applyBtn.disabled = false;
   }
 }
@@ -2353,7 +2360,7 @@ function renderVocabDetail(container, examples, wordId, lang) {
   const items = examples ?? wordDetails?.examples ?? [];
   const wid = wordId ?? _getActiveWordId();
   const bodyId = el.id + '-body';
-  const regenBtn = wid ? `<button class="field-regen-btn" onclick="event.stopPropagation();regenFields(${wid},['examples'],'${el.id}')" title="Regenerate examples">↺</button>` : '';
+  const regenBtn = wid ? `<button class="field-regen-btn" onclick="event.stopPropagation();regenFields(${wid},['examples'],'${el.id}')" title="${uiText("Regenerate examples")}">↺</button>` : '';
   const html = items.length > 0
     ? items.map(ex => {
         let h = `<div class="example-item">`;
@@ -2367,7 +2374,7 @@ function renderVocabDetail(container, examples, wordId, lang) {
   const init = _sectionInit('examples');
   el.innerHTML =
     `<div class="section-label section-label-row section-toggle" onclick="toggleSection('${bodyId}')">` +
-      `<span><span id="${bodyId}-arrow">${init.arrow}</span> Examples</span>${regenBtn}</div>` +
+      `<span><span id="${bodyId}-arrow">${init.arrow}</span> ${uiText("Examples")}</span>${regenBtn}</div>` +
     `<div id="${bodyId}" ${init.attrs}>${html}</div>`;
   if (lang) el.dataset.lang = lang;
   el.querySelectorAll('.example-zh').forEach(node =>
@@ -2379,14 +2386,14 @@ function renderNotesSection(container, notes, wordId, lang) {
   const text = notes ?? card?.notes;
   const wid = wordId ?? _getActiveWordId();
   const bodyId = el.id + '-body';
-  const regenBtn = wid ? `<button class="field-regen-btn" onclick="event.stopPropagation();regenFields(${wid},['notes'],'${el.id}')" title="Regenerate notes">↺</button>` : '';
+  const regenBtn = wid ? `<button class="field-regen-btn" onclick="event.stopPropagation();regenFields(${wid},['notes'],'${el.id}')" title="${uiText("Regenerate notes")}">↺</button>` : '';
   const bodyContent = text
     ? `<div class="notes-body" lang="de">${renderMarkdown(text)}</div>`
     : `<div class="section-empty">—</div>`;
   const init = _sectionInit('notes');
   el.innerHTML =
     `<div class="section-label section-label-row section-toggle" onclick="toggleSection('${bodyId}')">` +
-      `<span><span id="${bodyId}-arrow">${init.arrow}</span> Notes</span>${regenBtn}</div>` +
+      `<span><span id="${bodyId}-arrow">${init.arrow}</span> ${uiText("Notes")}</span>${regenBtn}</div>` +
     `<div id="${bodyId}" ${init.attrs}>${bodyContent}</div>`;
   el.style.display = '';
   if (lang) el.dataset.lang = lang;
@@ -2408,7 +2415,7 @@ function renderEtymologySection(container, wordData, wordId) {
 
   const wid = wordId ?? _getActiveWordId();
   const regenBtn = wid
-    ? `<button class="field-regen-btn" onclick="event.stopPropagation();regenFields(${wid},['entry_etymology'],'${el.id}')" title="Regenerate etymology">↺</button>`
+    ? `<button class="field-regen-btn" onclick="event.stopPropagation();regenFields(${wid},['entry_etymology'],'${el.id}')" title="${uiText("Regenerate etymology")}">↺</button>`
     : '';
   const text = (wd?.etymology || '').trim();
   const bodyId = el.id + '-body';
@@ -2418,7 +2425,7 @@ function renderEtymologySection(container, wordData, wordId) {
   const init = _sectionInit('analysis');
   el.innerHTML =
     `<div class="section-label section-label-row section-toggle" onclick="toggleSection('${bodyId}')">` +
-      `<span><span id="${bodyId}-arrow">${init.arrow}</span> Etymology</span>${regenBtn}</div>` +
+      `<span><span id="${bodyId}-arrow">${init.arrow}</span> ${uiText("Etymology")}</span>${regenBtn}</div>` +
     `<div id="${bodyId}" ${init.attrs}>${bodyContent}</div>`;
   el.style.display = '';
   bindWordTranslation(el.querySelector('.notes-body'), () => _entryLang(wd));
@@ -2438,7 +2445,7 @@ function renderWordFreq() {
   if (!el) return;
   const show = !!wordDetails && wordDetails.id === card?.word_id && _hasFrequencyRanks(_entryLang(wordDetails));
   el.hidden = !show;
-  if (show) el.textContent = wordDetails.frequency_rank ? `Rank #${wordDetails.frequency_rank}` : 'Rank: unlisted';
+  if (show) el.textContent = wordDetails.frequency_rank ? `${uiText('Rank')} #${wordDetails.frequency_rank}` : uiText('Rank: unlisted');
 }
 
 // Verb conjugation section (issue #596) — French & future conjugating
@@ -2533,7 +2540,7 @@ function renderConjugationSection(container, wordData) {
   const init = _sectionInit('conjugation');
   el.innerHTML =
     `<div class="section-label section-toggle" onclick="toggleSection('${bodyId}')">` +
-      `<span id="${bodyId}-arrow">${init.arrow}</span> Conjugation</div>` +
+      `<span id="${bodyId}-arrow">${init.arrow}</span> ${uiText("Conjugation")}</div>` +
     `<div id="${bodyId}" ${init.attrs}><div class="conj-list">${cards}</div></div>`;
 }
 
@@ -2554,7 +2561,7 @@ function renderInflectionSection(container, wordData) {
 
   let genderRow = '';
   if (gender) {
-    genderRow = `<div class="conj-row"><span class="conj-person">Gender</span>` +
+    genderRow = `<div class="conj-row"><span class="conj-person">${uiText("Gender")}</span>` +
       `<span class="conj-form">${GENDER_LABELS[gender] || gender}</span></div>`;
   }
 
@@ -2578,7 +2585,7 @@ function renderInflectionSection(container, wordData) {
   const init = _sectionInit('inflection');
   el.innerHTML =
     `<div class="section-label section-toggle" onclick="toggleSection('${bodyId}')">` +
-      `<span id="${bodyId}-arrow">${init.arrow}</span> Inflection</div>` +
+      `<span id="${bodyId}-arrow">${init.arrow}</span> ${uiText("Inflection")}</div>` +
     `<div id="${bodyId}" ${init.attrs}><div class="conj-grid">${genderCard}${cards}</div></div>`;
 }
 
@@ -2716,7 +2723,7 @@ function renderWordAnalysis(container, wordData, wordId) {
       (mwHtml ? `<div class="wa-word-extra">${mwHtml}</div>` : '') +
       (hasChars ? `<div class="wa-chars-list">${charBody}</div>` : '') +
       ((!hasChars && chars.length === 0 && parentWid)
-        ? `<div class="wa-chars-missing"><button class="wa-gen-btn" onclick="event.stopPropagation();regenFields(${parentWid},['etymology','compounds','other_meanings'],'${el.id}')">Generate analysis</button></div>`
+        ? `<div class="wa-chars-missing"><button class="wa-gen-btn" onclick="event.stopPropagation();regenFields(${parentWid},['etymology','compounds','other_meanings'],'${el.id}')">${uiText("Generate analysis")}</button></div>`
         : '') +
       `</div>`;
   }).join('');
@@ -2757,7 +2764,7 @@ function openQuickAddMenu(event, wordZh, pinyin, meaning) {
       (pinyin ? ` <span class="qa-pin">${pinyin}</span>` : '') +
     `</div>` +
     (meaning ? `<div class="qa-meaning">${meaning}</div>` : '') +
-    `<button class="qa-add-btn qa-save-btn" onclick="doSaveWord('${wEsc}','${pEsc}','${mEsc}',this)">★ Save for later</button>` +
+    `<button class="qa-add-btn qa-save-btn" onclick="doSaveWord('${wEsc}','${pEsc}','${mEsc}',this)">${uiText("★ Save for later")}</button>` +
     `<div class="qa-deck-label">or add now to daily::${tomorrowStr}</div>` +
     `<button class="qa-add-btn" onclick="doQuickAdd('${wEsc}',this)">+ Add to Daily deck</button>`;
 
@@ -2799,8 +2806,8 @@ async function doSaveWord(wordZh, pinyin, meaning, btn) {
     showQuickAddBanner(msgs[result.status] || '★ Saved', result.status !== 'saved');
   } catch (e) {
     btn.disabled = false;
-    btn.textContent = '★ Save for later';
-    showError(e.message || 'Failed to save word');
+    btn.textContent = uiText('★ Save for later');
+    showError(e.message || uiText('Failed to save word'));
   }
 }
 
@@ -3044,7 +3051,7 @@ function _hsToggleMic() {
     btn.classList.remove('listening');
     if (input.value.trim()) onHeaderSearchInput();
   };
-  r.onerror = (ev) => { if (ev.error !== 'aborted' && ev.error !== 'no-speech') showError('Dictation failed: ' + ev.error); };
+  r.onerror = (ev) => { if (ev.error !== 'aborted' && ev.error !== 'no-speech') showError(uiText('Dictation failed:') + ' ' + ev.error); };
   _hsRecog = r;
   btn.classList.add('listening');
   try { r.start(); } catch (e) { _hsRecog = null; btn.classList.remove('listening'); }
@@ -3128,7 +3135,7 @@ function _renderHeaderSearchPanel(q, words) {
   if (!words.length) {
     const msg = document.createElement('div');
     msg.className = 'hs-msg';
-    msg.textContent = 'Not in your vocabulary';
+    msg.textContent = uiText('Not in your vocabulary');
     panel.appendChild(msg);
   }
   for (const w of words) {
@@ -3143,17 +3150,17 @@ function _renderHeaderSearchPanel(q, words) {
   // Offline both actions are an AI call away and can only fail (#612) — the
   // same reason the ＋ used to hide itself there. Searching still works.
   if (!_offlineMode) {
-    panel.appendChild(_hsRow('hs-action', [['hs-def', '📖 Look up "' + q + '"']],
+    panel.appendChild(_hsRow('hs-action', [['hs-def', uiLanguage() === 'de' ? `📖 „${q}“ nachschlagen` : '📖 Look up "' + q + '"']],
                              () => headerSearchLookup(q)));
     // Kept on purpose: the header ＋ was the only add-word entry point on a
     // phone (#829/#958, ⌘A helps nobody there), so replacing it with a search
     // box must not take adding away.
-    panel.appendChild(_hsRow('hs-action', [['hs-def', '＋ Add "' + q + '" to ★ List']],
+    panel.appendChild(_hsRow('hs-action', [['hs-def', uiLanguage() === 'de' ? `＋ „${q}“ zur ★-Liste hinzufügen` : '＋ Add "' + q + '" to ★ List']],
                              () => headerSearchAdd(q, 'list')));
     // #1686: same entry point, other destinations.
-    panel.appendChild(_hsRow('hs-action', [['hs-def', '＋ Add "' + q + '" to Today']],
+    panel.appendChild(_hsRow('hs-action', [['hs-def', uiLanguage() === 'de' ? `＋ „${q}“ für heute hinzufügen` : '＋ Add "' + q + '" to Today']],
                              () => headerSearchAdd(q, 'today')));
-    panel.appendChild(_hsRow('hs-action', [['hs-def', '＋ Add "' + q + '" to Tomorrow']],
+    panel.appendChild(_hsRow('hs-action', [['hs-def', uiLanguage() === 'de' ? `＋ „${q}“ für morgen hinzufügen` : '＋ Add "' + q + '" to Tomorrow']],
                              () => headerSearchAdd(q, 'tomorrow')));
   }
   panel.style.display = 'block';
@@ -3175,7 +3182,7 @@ function onHeaderSearchInput() {
       _renderHeaderSearchPanel(q, res.words || []);
     } catch (e) {
       if (seq !== _headerSearchSeq) return;
-      showError('Search failed: ' + e.message);
+      showError(uiText('Search failed:') + ' ' + e.message);
     }
   }, 250);
 }
@@ -3256,7 +3263,7 @@ async function headerSearchLookup(q) {
   body.replaceChildren();
   const msg = document.createElement('div');
   msg.className = 'hs-msg';
-  msg.textContent = 'Looking up…';
+  msg.textContent = uiText('Looking up…');
   body.appendChild(msg);
   document.getElementById('dict-result-overlay').style.display = 'block';
   document.getElementById('dict-result-modal').style.display = 'block';
@@ -3287,7 +3294,7 @@ async function headerSearchLookup(q) {
     err.className = 'hs-msg';
     // api() carries the server's `detail` through in e.message — showing it
     // beats a blank popup that looks like the lookup found nothing.
-    err.textContent = e.message || 'Lookup failed';
+    err.textContent = e.message || uiText('Lookup failed');
     body.appendChild(err);
   }
 }
@@ -3439,7 +3446,7 @@ function submitAddWord() {
   input.focus();
   document.getElementById('add-word-status').textContent = '';
 
-  const item = { key: ++_addWordSeq, wordZh, state: 'running', text: 'Generating…' };
+  const item = { key: ++_addWordSeq, wordZh, state: 'running', text: uiText('Generating…') };
   _addWordQueue.unshift(item);
   _renderAddWordQueue();
 
@@ -3623,10 +3630,10 @@ function _hintStageOptionsHtml(lang = activeLang()) {
   return previousWord + rows.map((s, i) =>
     `<div class="hint-stage-option"><label><input type="checkbox" ${s.enabled ? 'checked' : ''}
       ${enabled.length === 1 && enabled[0].id === s.id ? 'disabled' : ''}
-      onchange="changeHintStage(${s.id}, this.checked, '${lang}')"> ${_HINT_LABELS[s.id]}</label>
-      <button type="button" aria-label="Move ${_HINT_LABELS[s.id]} up" ${i === 0 ? 'disabled' : ''}
+      onchange="changeHintStage(${s.id}, this.checked, '${lang}')"> ${uiText(_HINT_LABELS[s.id])}</label>
+      <button type="button" aria-label="Move ${uiText(_HINT_LABELS[s.id])} up" ${i === 0 ? 'disabled' : ''}
       onclick="moveHintStage(${s.id}, -1, '${lang}')">↑</button>
-      <button type="button" aria-label="Move ${_HINT_LABELS[s.id]} down" ${i === rows.length - 1 ? 'disabled' : ''}
+      <button type="button" aria-label="Move ${uiText(_HINT_LABELS[s.id])} down" ${i === rows.length - 1 ? 'disabled' : ''}
       onclick="moveHintStage(${s.id}, 1, '${lang}')">↓</button></div>`).join('');
 }
 function renderHintStageSettings() {
@@ -3683,17 +3690,17 @@ async function _loadHintNewWords(text, lang) {
   } catch (e) {
     if (_hintWords.key !== key) return;
     _hintWords.words = [];
-    _hintWords.error = e.message || 'unavailable';
+    _hintWords.error = e.message || uiText('unavailable');
   }
   const slider = document.getElementById('listen-hint-slider');
   if (slider) onListenHintSlider(slider.value);
 }
 
 function _hintLabelFor(level) {
-  const label = _HINT_LABELS[level] ?? _HINT_LABELS[1];
-  if (level === 1 && _hintWords.error) return `${label} — unavailable`;
+  const label = uiText(_HINT_LABELS[level] ?? _HINT_LABELS[1]);
+  if (level === 1 && _hintWords.error) return `${label} — ${uiText('unavailable')}`;
   if (level >= 3 && _allWordsErrors.has(_allWordsKey(_hintSentenceText(), currentCardLang())))
-    return `${label} — unavailable`;
+    return `${label} — ${uiText('unavailable')}`;
   return label;
 }
 
@@ -4810,7 +4817,9 @@ function _attemptBackgroundRating() {
       const result = await _postReview(job.url, { keepalive: true });
       _bgRating = null;
       if (result.stale) {
-        showNotice(`The rating of "${job.word}" was not saved: the card was changed elsewhere. It will come back if it is still due.`);
+        showNotice(typeof uiLanguage === 'function' && uiLanguage() === 'de'
+          ? `Die Bewertung von „${job.word}“ wurde nicht gespeichert, weil die Karte an anderer Stelle geändert wurde. Wenn sie noch fällig ist, erscheint sie erneut.`
+          : `The rating of "${job.word}" was not saved: the card was changed elsewhere. It will come back if it is still due.`);
         return 'failed';
       }
       _rateRetryAttempt = 0;
@@ -4828,7 +4837,9 @@ function _attemptBackgroundRating() {
         return 'network';
       }
       _bgRating = null;
-      showError(`Rating of "${job.word}" was not saved: ${e.message}`);
+      showError(typeof uiLanguage === 'function' && uiLanguage() === 'de'
+        ? `Die Bewertung von „${job.word}“ wurde nicht gespeichert: ${e.message}`
+        : `Rating of "${job.word}" was not saved: ${e.message}`);
       return 'failed';
     }
   })();
@@ -4921,7 +4932,7 @@ async function rate(rating) {
       // The card was changed elsewhere (another tab or device): show its
       // current state instead of advancing blindly.
       _pendingOp = null;
-      showNotice('This card was changed elsewhere. Showing its current state.');
+      showNotice(uiText('This card was changed elsewhere. Showing its current state.'));
       if (result.card) {
         if (unfinishedMode || rootDeckId) category = result.card.category;
         loadCard(result.card, _lastCounts);
@@ -4955,7 +4966,7 @@ async function rate(rating) {
       _setOfflineNote(true);
       _scheduleRateRetry();
     } else {
-      showError('Submit failed: ' + e.message);
+      showError(uiText('Submit failed:') + ' ' + e.message);
     }
   } finally {
     _rateInFlight = null;
@@ -5127,7 +5138,7 @@ async function resumeReviewIfInterrupted() {
   } catch (e) {
     rootDeckId = null; unfinishedMode = false; quickMode = false; _multiLangSession = false;
     _clearReviewPointer();
-    showError('Could not resume your session: ' + e.message);
+    showError(uiText('Could not resume your session:') + ' ' + e.message);
     return false;
   }
 }
@@ -5153,7 +5164,7 @@ document.addEventListener('visibilitychange', async () => {
     if (!data || !data.card) { rootDeckId = null; unfinishedMode = false; showView('done'); return; }
     if (data.card.id !== shownId) {
       if (unfinishedMode || rootDeckId) category = data.card.category;
-      showNotice('This card was already answered. Showing the next one.');
+      showNotice(uiText('This card was already answered. Showing the next one.'));
       loadCard(data.card, data.counts);
     }
   } catch (e) {
@@ -5171,7 +5182,7 @@ async function requeueNewSentence() {
   if (btn) btn.disabled = true;
   const saved = await _settleBackgroundRating();   // #1940
   if (saved === 'network' || saved === 'failed') {   // 'failed' already said why
-    if (saved === 'network') showError('Connection problem: the last rating is not saved yet. Please try again.');
+    if (saved === 'network') showError(uiText('Connection problem: the last rating is not saved yet. Please try again.'));
     if (btn) btn.disabled = false;
     return;
   }
@@ -5193,7 +5204,7 @@ async function requeueNewSentence() {
     loadCard(result.next_card, result.counts);
     if (btn) btn.disabled = false;
   } catch (e) {
-    showError('Could not requeue: ' + e.message);
+    showError(uiText('Could not requeue:') + ' ' + e.message);
     if (btn) btn.disabled = false;
   }
 }
@@ -5203,7 +5214,7 @@ async function undoReview() {
   // #1940: Undo must revert the last rating, not the one before it.
   const saved = await _settleBackgroundRating();
   if (saved === 'network') {
-    showError('Connection problem: the last rating is not saved yet. Please try again.');
+    showError(uiText('Connection problem: the last rating is not saved yet. Please try again.'));
     return;
   }
   if (saved === 'failed') return;   // the error is already shown
@@ -5218,9 +5229,9 @@ async function undoReview() {
     document.getElementById('undo-btn').disabled = result.stack_size === 0;
   } catch (e) {
     if (e && e.message === 'card_changed') {
-      showError('Cannot undo: this card was reviewed again since.');
+      showError(uiText('Cannot undo: this card was reviewed again since.'));
     } else {
-      showError('Nothing to undo');
+      showError(uiText('Nothing to undo'));
     }
   }
 }
@@ -5241,7 +5252,7 @@ async function _loadPinyinRow(text) {
       pinyinCache[text] = data.syllables;
     } catch (e) {
       if (text === (sentence?.sentence_zh || card?.word_zh)) {
-        row.textContent = text === card?.word_zh && card.pinyin ? card.pinyin : 'Pinyin unavailable. Tap Pinyin again to retry.';
+        row.textContent = text === card?.word_zh && card.pinyin ? card.pinyin : uiText('Pinyin unavailable. Tap Pinyin again to retry.');
       }
       return;
     }
@@ -5392,7 +5403,7 @@ async function _renderBankPinyin() {
       pinyinCache[text] = result.syllables;
     }
   } catch (error) {
-    if (order === wordBankOrder && _bankPinyin) quotaToast('Pinyin unavailable');
+    if (order === wordBankOrder && _bankPinyin) quotaToast(uiText('Pinyin unavailable'));
     return;
   }
   if (!_bankPinyin || order !== wordBankOrder || text !== sentence?.sentence_zh) return;
@@ -5448,8 +5459,8 @@ function _syncStarBtn() {
     if (!btn) continue;
     btn.innerHTML = uiIcon(on ? 'star-fill' : 'star');
     btn.classList.toggle('active', on);
-    btn.title = on ? 'Starred — click to unstar (Shift+F)'
-                   : 'Star this sentence as a good example (Shift+F)';
+    btn.title = on ? uiText('Starred — click to unstar (Shift+F)')
+                   : uiText('Star this sentence as a good example (Shift+F)');
   }
 }
 
@@ -5466,7 +5477,7 @@ async function toggleSentenceStar() {
     sentence.starred_at = r.starred_at;
   } catch (e) {
     sentence.starred = next ? 0 : 1;
-    showError('Star failed: ' + e.message);
+    showError(uiText('Star failed:') + ' ' + e.message);
   }
   _syncStarBtn();
 }
@@ -5550,7 +5561,7 @@ async function toggleTenseNote() {
     _renderTenseNote(state.text);
   } catch (e) {
     if (_tenseNote !== state) return;
-    _renderTenseNote('Failed: ' + e.message, 'error');
+    _renderTenseNote(uiText('Failed:') + ' ' + e.message, 'error');
   } finally {
     state.loading = false;
   }
@@ -5569,8 +5580,8 @@ function _syncFlagBtn() {
     if (!btn) continue;
     btn.innerHTML = uiIcon(on ? 'flag-fill' : 'flag');
     btn.classList.toggle('active', on);
-    btn.title = on ? 'Flagged — click to unflag (Shift+G)'
-                   : 'Flag this sentence as a bad example (Shift+G)';
+    btn.title = on ? uiText('Flagged — click to unflag (Shift+G)')
+                   : uiText('Flag this sentence as a bad example (Shift+G)');
   }
 }
 
@@ -5587,7 +5598,7 @@ async function toggleSentenceFlag() {
     sentence.flagged_at = r.flagged_at;
   } catch (e) {
     sentence.flagged = next ? 0 : 1;
-    showError('Flag failed: ' + e.message);
+    showError(uiText('Flag failed:') + ' ' + e.message);
   }
   _syncFlagBtn();
 }

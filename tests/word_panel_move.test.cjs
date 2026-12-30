@@ -22,6 +22,7 @@ test('a word with word_id gets both day buttons; clicking moves it by id', () =>
   };
   const word = { word: '促销', word_id: 42 };
   const ctx = vm.createContext({
+    uiText: text => text,
     _wordTableLang: 'zh',
     _playReviewAudio: (url, count) => calls.push([url, count]),
     document, _glossWordIndex: new Map([['促销', word]]),
@@ -57,6 +58,7 @@ test('sentence taps show the gloss and save in the sentence language, independen
     },
   };
   const ctx = vm.createContext({
+    uiText: text => text,
     _wordTableLang: 'zh', _TAP_ADD_LABELS: { list: 'List' },
     document: { createElement: () => box, body: { appendChild() {} }, addEventListener() {} },
     closeWordActions() {}, _escHtml: s => s, _placeWordActions() {}, setTimeout() {},

@@ -17,7 +17,7 @@ function extractFn(src, name) {
 }
 
 function loadFn(file, name) {
-  const ctx = vm.createContext({});
+  const ctx = vm.createContext({_settingsText: text => text});
   vm.runInContext(extractFn(read(file), name), ctx);
   return ctx[name];
 }

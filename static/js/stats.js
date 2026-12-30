@@ -81,7 +81,7 @@ function initHomeCalendar() {
   _hcalLoading = true;
   // Real controls (inert) plus a body as tall as the chart, so nothing jumps.
   el.innerHTML = `<div inert>${_hcalControlsHtml()}</div>
-    <div class="hcal-body hcal-body-${_hcalMode} hcal-loading">Loading calendar…</div>`;
+    <div class="hcal-body hcal-body-${_hcalMode} hcal-loading">${uiText("Loading calendar…")}</div>`;
   _statsTabThumbs(el, 'cal');
   api('GET', `/api/calendar-stats?days=365${_statsLangParam()}`)
     .then(d => { _hcalData = d; _hcalLoading = false; _hcalRender(); })
@@ -100,7 +100,7 @@ function invalidateHomeCalendar() { _hcalData = null; }
 function _hcalControlsHtml() {
   const metricBtns = _HCAL_METRICS.map(m =>
     `<button class="hcal-seg-btn ${m.key === _hcalMetric ? 'active' : ''}"
-             onclick="hcalSetMetric('${m.key}')">${m.label}</button>`).join('');
+             onclick="hcalSetMetric('${m.key}')">${uiText(m.label)}</button>`).join('');
   const modeBtns = [['heatmap', 'Heatmap'], ['graph', 'Graph']].map(([k, lbl]) =>
     `<button class="hcal-seg-btn ${k === _hcalMode ? 'active' : ''}"
              onclick="hcalSetMode('${k}')">${lbl}</button>`).join('');
@@ -263,7 +263,7 @@ function _hcalLegend(max) {
       <span>90%+</span></div>`;
   }
   const unit = _hcalMetric === 'time' ? 'min' : _hcalMetric === 'future' ? 'due' : 'cards';
-  return `<div class="hcal-legend"><span>less</span>
+  return `<div class="hcal-legend"><span>${uiText("less")}</span>
     <span class="hcal-leg-sw" style="background:${_hcalColor(max * 0.1, true, max)}"></span>
     <span class="hcal-leg-sw" style="background:${_hcalColor(max * 0.4, true, max)}"></span>
     <span class="hcal-leg-sw" style="background:${_hcalColor(max * 0.7, true, max)}"></span>
@@ -356,7 +356,7 @@ function _hcalTipHtml(date) {
 
   if (_hcalMetric === 'future') {
     const f = _hcalData.future[date];
-    if (!f) return `<div class="hcal-tip-date">${nice}</div><div class="hcal-tip-empty">nothing scheduled</div>`;
+    if (!f) return `<div class="hcal-tip-date">${nice}</div><div class="hcal-tip-empty">${uiText("nothing scheduled")}</div>`;
     const cats = _hcalCats().map(c => `${c.zh} ${f.by_cat[c.key] || 0}`).join(' · ');
     return `<div class="hcal-tip-date">${nice}</div>
             <div class="hcal-tip-big">${f.total} scheduled</div>
@@ -364,7 +364,7 @@ function _hcalTipHtml(date) {
   }
 
   const d = _hcalData.by_date[date];
-  if (!d || d.total === 0) return `<div class="hcal-tip-date">${nice}</div><div class="hcal-tip-empty">no reviews</div>`;
+  if (!d || d.total === 0) return `<div class="hcal-tip-date">${nice}</div><div class="hcal-tip-empty">${uiText("no reviews")}</div>`;
 
   const head = `<div class="hcal-tip-big">${d.cards} cards · ${_hcalFmtRR(d.review.correct, d.review.total)} retention</div>`;
   const time = d.timed_count > 0
@@ -392,23 +392,23 @@ function _hcalRenderDetail() {
 
   if (_hcalMetric === 'future') {
     const f = _hcalData.future[date];
-    const body = !f ? '<div class="hcal-tip-empty">Nothing scheduled.</div>'
-      : `<table class="hcal-tbl"><tr><th></th><th>Scheduled</th></tr>${
-          _hcalCats().map(c => `<tr><td>${c.zh} ${c.en}</td><td>${f.by_cat[c.key] || 0}</td></tr>`).join('')
-        }<tr class="hcal-tbl-total"><td>Total</td><td>${f.total}</td></tr></table>`;
+    const body = !f ? `<div class="hcal-tip-empty">${uiText("Nothing scheduled.")}</div>`
+      : `<table class="hcal-tbl"><tr><th></th><th>${uiText("Scheduled")}</th></tr>${
+          _hcalCats().map(c => `<tr><td>${c.zh} ${uiText(c.en)}</td><td>${f.by_cat[c.key] || 0}</td></tr>`).join('')
+        }<tr class="hcal-tbl-total"><td>${uiText("Total")}</td><td>${f.total}</td></tr></table>`;
     return `<div class="hcal-detail-head">${nice}</div>${body}`;
   }
 
   const d = _hcalData.by_date[date];
-  if (!d || d.total === 0) return `<div class="hcal-detail-head">${nice}</div><div class="hcal-tip-empty">No reviews this day.</div>`;
+  if (!d || d.total === 0) return `<div class="hcal-detail-head">${nice}</div><div class="hcal-tip-empty">${uiText("No reviews this day.")}</div>`;
 
   const catRows = _hcalCats().map(c => {
     const cd = d.by_cat[c.key];
-    if (!cd) return `<tr><td>${c.zh} ${c.en}</td><td>0</td><td>—</td><td>—</td><td>—</td></tr>`;
+    if (!cd) return `<tr><td>${c.zh} ${uiText(c.en)}</td><td>0</td><td>—</td><td>—</td><td>—</td></tr>`;
     const avg = cd.timed_count > 0 ? _hcalFmtTime(cd.duration_ms / cd.timed_count) : '—';
     const tot = cd.timed_count > 0 ? _hcalFmtTime(cd.duration_ms) : '—';
     return `<tr>
-      <td>${c.zh} ${c.en}</td>
+      <td>${c.zh} ${uiText(c.en)}</td>
       <td>${cd.cards}</td>
       <td>${_hcalFmtRR(cd.review.correct, cd.review.total)}</td>
       <td>${_hcalFmtRR(cd.learning.correct, cd.learning.total)}</td>
@@ -421,10 +421,10 @@ function _hcalRenderDetail() {
   return `
     <div class="hcal-detail-head">${nice}</div>
     <table class="hcal-tbl">
-      <tr><th>Category</th><th>Cards</th><th>Retention</th><th>Learn</th><th>Avg / Total</th></tr>
+      <tr><th>${uiText("Category")}</th><th>${uiText("Cards")}</th><th>${uiText("Retention")}</th><th>${uiText("Learn")}</th><th>${uiText("Avg / Total")}</th></tr>
       ${catRows}
       <tr class="hcal-tbl-total">
-        <td>All</td><td>${d.cards}</td><td>${_hcalFmtRR(d.review.correct, d.review.total)}</td>
+        <td>${uiText("All")}</td><td>${d.cards}</td><td>${_hcalFmtRR(d.review.correct, d.review.total)}</td>
         <td>${_hcalFmtRR(d.learning.correct, d.learning.total)}</td>
         <td>${totAvg} <span class="hcal-tip-dim">/ ${totTot}</span></td>
       </tr>
@@ -470,7 +470,7 @@ function initHomeEvolution() {
   el.innerHTML = `<div class="hcal-controls" inert><div class="hcal-seg">${
       _evoViews().map(([k, lbl]) => `<button class="hcal-seg-btn ${k === _evoView ? 'active' : ''}">${lbl}</button>`).join('')
     }</div>${_statsLangSegHtml()}<div class="evo-legend">${_evoLegendHtml()}</div></div>
-    <div class="evo-chart-wrap hcal-loading">Loading card evolution…</div>`;
+    <div class="evo-chart-wrap hcal-loading">${uiText("Loading card evolution…")}</div>`;
   _statsTabThumbs(el, 'evo');
   api('GET', `/api/card-evolution?days=365${_statsLangParam()}`)
     .then(d => { _evoData = d; _evoLoading = false; _evoRender(); })
@@ -490,7 +490,7 @@ function evoSetView(v) {
 
 function _evoLegendHtml() {
   return _EVO_STATES.slice().reverse().map(s =>
-    `<span class="evo-leg"><span class="hcal-leg-sw" style="background:${s.color}"></span>${s.label}</span>`).join('');
+    `<span class="evo-leg"><span class="hcal-leg-sw" style="background:${s.color}"></span>${uiText(s.label)}</span>`).join('');
 }
 
 // Sum the requested categories into one {state: [counts]} object.
@@ -606,7 +606,7 @@ function evoMove(ev) {
     const v = series[s.key][i];
     total += v;
     return `<div class="hcal-tip-row"><span class="hcal-leg-sw" style="background:${
-      s.color};margin-right:5px"></span>${s.label}: <b>${v}</b></div>`;
+      s.color};margin-right:5px"></span>${uiText(s.label)}: <b>${v}</b></div>`;
   }).join('');
 
   const t = _hcalTip();

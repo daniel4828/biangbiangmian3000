@@ -102,7 +102,7 @@ function shellUpdateDueBadge(decks) {
   const roll = !badge.hidden && n > 0;   // only from a number already on screen
   badge.hidden = n <= 0;
   rollNumber(badge, n > 99 ? '99+' : String(n), roll);
-  btn.setAttribute('aria-label', n > 0 ? `Learn, ${n} cards due` : 'Learn');
+  btn.setAttribute('aria-label', n > 0 ? (uiLanguage() === 'de' ? `Lernen, ${n} ${n === 1 ? 'Karte' : 'Karten'} fällig` : `Learn, ${n} cards due`) : uiText('Learn'));
 }
 
 function _shellAnnounce(text) {
@@ -125,7 +125,7 @@ function shellOpenTab(tab) {
   else if (tab === 'progress') openStats();
   else if (tab === 'me') openSettings();
   else throw new Error(`Unknown tab: ${tab}`);
-  _shellAnnounce(_SHELL_TAB_LABEL[tab]);
+  _shellAnnounce(uiText(_SHELL_TAB_LABEL[tab]));
 }
 
 // ── More sheet ───────────────────────────────────────────────────────────────
@@ -138,8 +138,8 @@ function openMoreSheet(opener) {
   scrim.className = 'sheet-scrim';
   scrim.innerHTML =
     '<section class="sheet" role="dialog" aria-modal="true" aria-labelledby="more-sheet-title">' +
-    '<div class="sheet-head"><h2 id="more-sheet-title" tabindex="-1">More</h2>' +
-    '<button type="button" class="sheet-close">Close</button></div>' +
+    `<div class="sheet-head"><h2 id="more-sheet-title" tabindex="-1">${uiText("More")}</h2>` +
+    `<button type="button" class="sheet-close">${uiText("Close")}</button></div>` +
     '<div class="sheet-body"><div class="sheet-list">' + _sideMenuItems() + '</div></div></section>';
   scrim.addEventListener('click', e => {
     if (e.target === scrim || e.target.closest('.sheet-close') || e.target.closest('.nav-btn')) closeMoreSheet();

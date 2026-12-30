@@ -42,8 +42,8 @@ function _leChipHtml() {
   const on = _leActive() ? ' bc-on' : '';
   const count = _leCountText();
   return `<button class="browse-chip bc-suggested${on}${count === '0' ? ' bc-empty' : ''}"
-    title="Words you often miss, based on your mistakes" onclick="setBrowseStatusFilter('suggested')"
-    ><span class="bc-icon">${uiIcon('bulb', 13)}</span><span class="bc-label">Suggested</span><span class="bc-count">${count}</span></button>`;
+    title="${uiText("Words you often miss, based on your mistakes")}" onclick="setBrowseStatusFilter('suggested')"
+    ><span class="bc-icon">${uiIcon('bulb', 13)}</span><span class="bc-label">${uiText("Suggested")}</span><span class="bc-count">${count}</span></button>`;
 }
 
 // Only the count: a full chip render would show zeros while words still load.
@@ -250,36 +250,36 @@ function _leConnectHtml() {
   return `<div class="le-connect">
     <textarea id="le-command" class="le-command" readonly rows="4" spellcheck="false" onclick="this.select()">${_escHtml(_le.command)}</textarea>
     <button class="le-btn" onclick="_leCopy()">${_le.copied ? 'Copied' : 'Copy'}</button>
-    <div class="le-muted">Paste this into Terminal on your Mac, once.</div>
+    <div class="le-muted">${uiText("Paste this into Terminal on your Mac, once.")}</div>
   </div>`;
 }
 
 function _leReconnectHtml() {
   if (_le.confirmReconnect) {
     return `<div class="le-confirm">The old connection stops working.
-      <button class="le-btn" onclick="_leConnect()"${_le.connecting ? ' disabled' : ''}>Reconnect</button>
-      <button class="le-link" onclick="_leConfirmReconnect(false)">Cancel</button></div>`;
+      <button class="le-btn" onclick="_leConnect()"${_le.connecting ? ' disabled' : ''}>${uiText("Reconnect")}</button>
+      <button class="le-link" onclick="_leConfirmReconnect(false)">${uiText("Cancel")}</button></div>`;
   }
-  return `<button class="le-link" onclick="_leConfirmReconnect(true)">Reconnect Mac</button>`;
+  return `<button class="le-link" onclick="_leConfirmReconnect(true)">${uiText("Reconnect Mac")}</button>`;
 }
 
 function _leBoxHtml() {
-  const head = '<h3 class="le-title">Your most frequent mistakes</h3>';
+  const head = `<h3 class="le-title">${uiText("Your most frequent mistakes")}</h3>`;
   const d = _leData();
   const err = msg => msg ? `<div class="le-err" role="alert">${_escHtml(msg)}</div>` : '';
   if (!d) {
     const body = _le.error
-      ? err('Could not load your mistakes: ' + _le.error) + '<button class="le-btn" onclick="_leLoad()">Retry</button>'
-      : '<div class="le-muted">Loading…</div>';
+      ? err('Could not load your mistakes: ' + _le.error) + `<button class="le-btn" onclick="_leLoad()">${uiText("Retry")}</button>`
+      : `<div class="le-muted">${uiText("Loading…")}</div>`;
     return `<div class="le-card">${head}${body}</div>`;
   }
   const busy = d.running || _le.starting;
   const failed = !busy && d.last_error ? err('The last analysis failed: ' + d.last_error) : '';
   const errors = err(_le.error && 'Could not refresh: ' + _le.error) + failed + err(_le.actionError);
   if (!d.connected) {
-    return `<div class="le-card">${head}<div>Connect your Mac to collect your mistakes.</div>${errors}
+    return `<div class="le-card">${head}<div>${uiText("Connect your Mac to collect your mistakes.")}</div>${errors}
       ${_le.command ? _leConnectHtml()
-        : `<button class="le-btn le-primary" onclick="_leConnect()"${_le.connecting ? ' disabled' : ''}>Connect Mac</button>`}</div>`;
+        : `<button class="le-btn le-primary" onclick="_leConnect()"${_le.connecting ? ' disabled' : ''}>${uiText("Connect Mac")}</button>`}</div>`;
   }
   let body, footer = '';
   const r = d.report;
@@ -288,15 +288,15 @@ function _leBoxHtml() {
     const when = _leWhen(r.analyzed_at);
     const n = Number(r.errors_analyzed) || 0;
     footer = `<span class="le-muted">Updated${when ? ' ' + when : ''} · based on ${n} mistake${n === 1 ? '' : 's'}</span>
-      ${busy ? '<span class="le-muted" role="status">Analysing…</span>'
-             : '<button class="le-link" onclick="_leAnalyze()">Update now</button>'}`;
+      ${busy ? `<span class="le-muted" role="status">${uiText("Analysing…")}</span>`
+             : `<button class="le-link" onclick="_leAnalyze()">${uiText("Update now")}</button>`}`;
   } else if (!d.count) {
-    body = '<div>No mistakes collected in this language yet.</div>';
+    body = `<div>${uiText("No mistakes collected in this language yet.")}</div>`;
   } else {
     const n = Number(d.count) || 0;
     body = `<div>${n} mistake${n === 1 ? '' : 's'} collected. The first analysis runs automatically.</div>
-      ${busy ? '<div class="le-muted" role="status">Analysing…</div>'
-             : '<button class="le-btn le-primary" onclick="_leAnalyze()">Analyse now</button>'}`;
+      ${busy ? `<div class="le-muted" role="status">${uiText("Analysing…")}</div>`
+             : `<button class="le-btn le-primary" onclick="_leAnalyze()">${uiText("Analyse now")}</button>`}`;
   }
   return `<div class="le-card">${head}${body}${errors}
     <div class="le-foot">${footer}${_leReconnectHtml()}</div>${_leConnectHtml()}</div>`;
@@ -316,7 +316,7 @@ function _leRowHtml(w, i) {
       <div class="le-head">${word}<span class="le-pinyin">${_escHtml(w.pinyin || '')}</span></div>
       <div class="le-meaning">${_escHtml(w.meaning || '')}</div>
       <div class="le-muted">${_escHtml(w.reason || '')}</div>
-      ${w.word_id ? '<div class="le-muted le-owned">In your collection</div>' : ''}
+      ${w.word_id ? `<div class="le-muted le-owned">${uiText("In your collection")}</div>` : ''}
       ${row?.state === 'error' ? `<div class="le-err" role="alert">${_escHtml(row.text)}</div>` : ''}
     </div>
     <div class="le-actions">
@@ -330,7 +330,7 @@ function _leListHtml() {
   const d = _leData();
   if (!d?.report) return '';
   const words = _leWords();
-  if (!words.length) return '<div class="browse-empty">No suggestions right now.</div>';
+  if (!words.length) return `<div class="browse-empty">${uiText("No suggestions right now.")}</div>`;
   return `<div class="bw-list">${words.map(_leRowHtml).join('')}</div>`;
 }
 

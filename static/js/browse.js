@@ -216,7 +216,7 @@ function renderBrowseChips() {
   // piece of the old sidebar worth keeping (#1023). Chinese-only (#815).
   if (activeLang() === 'zh') {
     box.innerHTML += `<button class="browse-chip bc-hanzi bc-sep${inHanzi ? ' bc-on' : ''}"
-      title="Every character in the database, grouped by pinyin"
+      title="${uiText("Every character in the database, grouped by pinyin")}"
       onclick="setBrowseHanzi()"><span class="bc-label">Hanzi</span>` +
       `<span class="bc-count">${_hanziLoaded ? _allHanzi.length : '…'}</span></button>`;
   }
@@ -413,7 +413,7 @@ async function openBrowse({ status = 'saved' } = {}) {
     _browseDeckId = null;
     renderBrowseChips();   // counts show '…'; reserves the chip rows' height
     const sub = document.getElementById('wortschatz-sub');
-    if (sub) sub.textContent = 'Loading words…';
+    if (sub) sub.textContent = uiText('Loading words…');
     _browseListLoader('Loading words…');
   }
   let first = null;
@@ -554,7 +554,7 @@ function _browseLoadStatusError() {
   el.classList?.add('bls-error');
   el.querySelector('.vl-bar').style.display = 'none';
   el.querySelector('.bls-text').innerHTML =
-    'Loading stopped — the list may be incomplete. <button class="vl-retry" onclick="_browseRetry()">Retry</button>';
+    `Loading stopped — the list may be incomplete. <button class="vl-retry" onclick="_browseRetry()">${uiText("Retry")}</button>`;
 }
 
 // Skeleton with the same markup as the real rows, so nothing shifts on arrival.
@@ -579,7 +579,7 @@ function _browseListError(msg, retryJs) {
   _bwDisconnect();
   document.getElementById('browse-list').innerHTML =
     `<div class="browse-inline-loader"><div class="browse-empty">${_escHtml(msg)}</div>` +
-    `<button class="vl-retry" onclick="${retryJs}">Retry</button></div>`;
+    `<button class="vl-retry" onclick="${retryJs}">${uiText("Retry")}</button></div>`;
 }
 
 function _flattenDecks(tree) {
@@ -611,7 +611,7 @@ function _renderBrowseDeckSelect() {
   const sel = document.getElementById('browse-deck');
   if (!sel) return;
   const opts = _browseDeckOptions(_browseDeckTree, 0, []);
-  sel.innerHTML = '<option value="">All decks</option>' + opts.join('');
+  sel.innerHTML = `<option value="">${uiText("All decks")}</option>` + opts.join('');
 }
 
 function onBrowseSearch(val, { keepScroll = false } = {}) {
@@ -643,7 +643,7 @@ function _wordRow(w) {
   let statusHtml = '';
   if (_browseCardStatus === 'all') {
     const status = _wordStatus(w);
-    if (status === 'leech') statusHtml = '<span class="badge badge-leech">Leech</span>';
+    if (status === 'leech') statusHtml = `<span class="badge badge-leech">${uiText("Leech")}</span>`;
     else if (status !== 'active') {
       statusHtml = `<span class="bw-status">${BROWSE_STATUSES.find(s => s.key === status).label}</span>`;
     }
@@ -654,15 +654,15 @@ function _wordRow(w) {
     // "Generate" there would just burn an API call to re-produce it.
     rightHtml =
       (w.definition ? '' :
-        `<button class="bw-saved-btn" onclick="event.stopPropagation();savedGenerate(${w.id},this)" title="Generate content with AI">Generate</button>`) +
-      `<button class="bw-saved-btn bw-saved-promote" onclick="event.stopPropagation();savedPromote(${w.id},this)" title="Add to today's Daily deck">Add to Daily</button>`;
+        `<button class="bw-saved-btn" onclick="event.stopPropagation();savedGenerate(${w.id},this)" title="${uiText("Generate content with AI")}">${uiText("Generate")}</button>`) +
+      `<button class="bw-saved-btn bw-saved-promote" onclick="event.stopPropagation();savedPromote(${w.id},this)" title="${uiText("Add to today's Daily deck")}">${uiText("Add to Daily")}</button>`;
   } else if (_browseCardStatus === 'leech' && w.cards.some(c => c.is_leech)) {
     rightHtml =
       `<button class="bw-unleech-btn" onclick="event.stopPropagation();browseUnleechWord(${w.id},this)"` +
-      ` title="Clear the leech flag and unsuspend">Unleech</button>` +
-      `<button class="bw-saved-btn" onclick="event.stopPropagation();browseLeechNewWord(${w.id},this)" title="Restart this word's leech cards from scratch">Set as new</button>`;
+      ` title="${uiText("Clear the leech flag and unsuspend")}">${uiText("Unleech")}</button>` +
+      `<button class="bw-saved-btn" onclick="event.stopPropagation();browseLeechNewWord(${w.id},this)" title="${uiText("Restart this word's leech cards from scratch")}">${uiText("Set as new")}</button>`;
   } else if (w.cards.length === 0) {
-    rightHtml = `<button class="bw-add-btn" onclick="openAddToDeckModal(event,${w.id})" title="Add to deck">＋ Add</button>`;
+    rightHtml = `<button class="bw-add-btn" onclick="openAddToDeckModal(event,${w.id})" title="${uiText("Add to deck")}">${uiText("＋ Add")}</button>`;
   } else {
     const CAT_LETTER = { listening: 'L', reading: 'R', creating: 'C' };
     rightHtml = ['listening', 'reading', 'creating'].map(cat => {
@@ -677,7 +677,7 @@ function _wordRow(w) {
   }
   // Per-row delete (#815) — always present, whatever the status filter shows,
   // so getting rid of one bad entry doesn't require the select-then-bulk-bar detour.
-  const delBtn = `<button class="bw-del-btn" title="Delete this word and all its cards"
+  const delBtn = `<button class="bw-del-btn" title="${uiText("Delete this word and all its cards")}"
           onclick="browseDeleteWord(event,${w.id})">${uiIcon('trash', 16)}</button>`;
   return `
     <div class="bw-row${sel}" data-word-id="${w.id}" data-row tabindex="0" aria-label="${String(w.word_zh).replace(/"/g, '&quot;')}" onclick="onBrowseRowClick(event,${w.id})">
@@ -971,10 +971,10 @@ function renderBrowseWords(words, { keepScroll = false } = {}) {
     // T62: the account owns no word at all (not just an empty filter) -> empty state.
     // While pages are still arriving an empty list only means "not here yet" (#1775).
     list.innerHTML = _browseLoading
-      ? '<div class="browse-empty">Nothing here yet — still loading words…</div>'
+      ? `<div class="browse-empty">${uiText("Nothing here yet — still loading words…")}</div>`
       : browseWords.length === 0
         ? emptyStateHtml('wordsEmpty')
-        : '<div class="browse-empty">No words found</div>';
+        : `<div class="browse-empty">${uiText("No words found")}</div>`;
     return;
   }
   const sc = _browseScroller();
@@ -1087,7 +1087,7 @@ async function _renderSentenceView(kind) {
   const bar = w => `<span class="sk-line sk-w${w}"></span>`;
   const row = `<div class="bw-row ss-row sk-row"><div class="ss-main"><div class="ss-zh">${bar(80)}</div>` +
     `<div class="ss-trans">${bar(60)}</div><div class="ss-meta">${bar(40)}</div></div></div>`;
-  list.innerHTML = `<div class="bw-list" aria-busy="true"><span class="shell-sr" role="status">Loading…</span>${row.repeat(6)}</div>`;
+  list.innerHTML = `<div class="bw-list" aria-busy="true"><span class="shell-sr" role="status">${uiText("Loading…")}</span>${row.repeat(6)}</div>`;
   let sentences;
   try {
     const r = await api('GET', `${cfg.apiPath}${_langQP('?')}`);
@@ -1123,10 +1123,10 @@ function _sentenceRow(kind, s) {
   // The prompt link is the point of the whole feature (#697) — a starred or
   // flagged sentence is only actionable next to the prompt that produced it.
   const promptBtn = s.has_prompt
-    ? `<button class="ss-prompt-btn" title="Show the prompt that generated this sentence"
-               onclick="showStoryPrompt(${s.story_id})">Show prompt</button>`
+    ? `<button class="ss-prompt-btn" title="${uiText("Show the prompt that generated this sentence")}"
+               onclick="showStoryPrompt(${s.story_id})">${uiText("Show prompt")}</button>`
     : `<button class="ss-prompt-btn" disabled
-               title="No prompt stored for this story (legacy story, or an offline snapshot — it strips prompt_text)">Show prompt</button>`;
+               title="${uiText("No prompt stored for this story (legacy story, or an offline snapshot — it strips prompt_text)")}">${uiText("Show prompt")}</button>`;
 
   return `<div class="bw-row ss-row">
     <div class="ss-main">
@@ -1217,7 +1217,7 @@ function renderHanziList(hanzi, q = '') {
     );
   }
   if (!items.length) {
-    list.innerHTML = '<div class="browse-empty">No hanzi found</div>';
+    list.innerHTML = `<div class="browse-empty">${uiText("No hanzi found")}</div>`;
     return;
   }
   // Group alphabetically by pinyin first letter
@@ -1385,7 +1385,7 @@ function renderWordDetail(word) {
   const defRegenEl = document.getElementById('wd-def-regen');
   if (defRegenEl) {
     defRegenEl.innerHTML = word.id
-      ? `<button class="field-regen-btn" onclick="event.stopPropagation();regenFields(${word.id},['definition','definition_zh','definition_de','definition_fr','pos'],'wd-def-block')" title="Regenerate definitions & part of speech">↺</button>`
+      ? `<button class="field-regen-btn" onclick="event.stopPropagation();regenFields(${word.id},['definition','definition_zh','definition_de','definition_fr','pos'],'wd-def-block')" title="${uiText("Regenerate definitions & part of speech")}">↺</button>`
       : '';
   }
 
@@ -1412,7 +1412,7 @@ function renderWordDetail(word) {
     }
     relEl.innerHTML =
       `<div class="section-label section-toggle" onclick="toggleSection('wd-relations-body')">` +
-        `<span id="wd-relations-body-arrow">${SECTION_ARROWS.closed}</span> Relations</div>` +
+        `<span id="wd-relations-body-arrow">${SECTION_ARROWS.closed}</span> ${uiText("Relations")}</div>` +
       `<div id="wd-relations-body" style="display:none">${inner}</div>`;
   } else {
     relEl.innerHTML = '';
@@ -1449,33 +1449,33 @@ function renderWordDetailCards(cards, wordId) {
         <div class="wd-card-head">
           <span class="wd-cat-label">${CAT_FULL[c.category] || c.category}</span>
           <span class="badge badge-${c.state}">${STATE_LABEL[c.state] || c.state}</span>
-          ${c.is_leech ? '<span class="badge badge-leech" title="Suspended as a leech">Leech</span>' : ''}
-          ${isBuried ? '<span class="badge badge-buried">Buried</span>' : ''}
+          ${c.is_leech ? `<span class="badge badge-leech" title="${uiText("Suspended as a leech")}">${uiText("Leech")}</span>` : ''}
+          ${isBuried ? `<span class="badge badge-buried">${uiText("Buried")}</span>` : ''}
           <div class="wd-card-menu-wrap">
             <button class="wd-menu-btn" onclick="toggleCardMenu(${c.id}, event)">⋯</button>
             <div class="wd-card-menu" id="wd-menu-${c.id}" style="display:none">
-              <button class="wd-menu-item" onclick="cardAction(${c.id}, 'bury', ${wordId})">Bury until tomorrow</button>
+              <button class="wd-menu-item" onclick="cardAction(${c.id}, 'bury', ${wordId})">${uiText("Bury until tomorrow")}</button>
               <button class="wd-menu-item ${isSuspended ? 'wd-menu-item-active' : ''}"
                       onclick="cardAction(${c.id}, 'suspend', ${wordId})">
                 ${isSuspended ? 'Unsuspend' : 'Suspend'}
               </button>
-              <button class="wd-menu-item" onclick="openMoveCardPanel(${c.id}, event)">Move to deck…</button>
+              <button class="wd-menu-item" onclick="openMoveCardPanel(${c.id}, event)">${uiText("Move to deck…")}</button>
               <button class="wd-menu-item wd-menu-item-danger"
-                      onclick="cardAction(${c.id}, 'reset', ${wordId})">Reset to new</button>
+                      onclick="cardAction(${c.id}, 'reset', ${wordId})">${uiText("Reset to new")}</button>
             </div>
             <div class="wd-move-panel" id="wd-move-${c.id}" style="display:none" onclick="event.stopPropagation()">
               <input id="wd-move-inp-${c.id}" class="wd-deck-picker-input" autocomplete="off" placeholder="Deck…"
                 onfocus="wdPickerOpen(this)" oninput="wdPickerFilter(this)" onkeydown="wdPickerKey(event, this)">
-              <button onclick="applyMoveCard(${c.id}, ${wordId})">Apply</button>
+              <button onclick="applyMoveCard(${c.id}, ${wordId})">${uiText("Apply")}</button>
             </div>
           </div>
         </div>
         <div class="wd-card-stats">
           <span>Deck <b>${c.deck_path || c.deck_name || '—'}</b></span>
-          <span>Interval <b>${intv}</b></span>
-          <span>Due <b>${due}</b></span>
-          <span>Ease <b>${ease}</b></span>
-          <span>Lapses <b>${c.lapses}</b></span>
+          <span>${uiText("Interval")} <b>${intv}</b></span>
+          <span>${uiText("Due")} <b>${due}</b></span>
+          <span>${uiText("Ease")} <b>${ease}</b></span>
+          <span>${uiText("Lapses")} <b>${c.lapses}</b></span>
         </div>
       </div>`;
   }).join('');
@@ -1490,17 +1490,17 @@ function renderWordDetailCards(cards, wordId) {
     return `<button class="${cls}" title="${tip}" onclick="toggleBrowseDotSuspend(event,${c.id},${wordId})">${letter}</button>`;
   }).join('');
   el.innerHTML = `<div class="wd-section-head wd-cards-head">
-    <span>Cards <span class="wd-cat-circles">${circles}</span></span>
+    <span>${uiText("Cards")} <span class="wd-cat-circles">${circles}</span></span>
     <span class="wd-cards-head-actions">
-      <button class="wd-move-all-btn" onclick="wordCardsToDay(${wordId}, 'today')" title="Move cards to today (active cards are reset to new)">→ Today</button>
-      <button class="wd-move-all-btn" onclick="wordCardsToDay(${wordId}, 'tomorrow')" title="Move cards to tomorrow (active cards are reset to new)">→ Tomorrow</button>
-      <button class="wd-move-all-btn" onclick="openMoveAllCardsPanel(${wordId})">Move all…</button>
+      <button class="wd-move-all-btn" onclick="wordCardsToDay(${wordId}, 'today')" title="${uiText("Move cards to today (active cards are reset to new)")}">${uiText("→ Today")}</button>
+      <button class="wd-move-all-btn" onclick="wordCardsToDay(${wordId}, 'tomorrow')" title="${uiText("Move cards to tomorrow (active cards are reset to new)")}">${uiText("→ Tomorrow")}</button>
+      <button class="wd-move-all-btn" onclick="openMoveAllCardsPanel(${wordId})">${uiText("Move all…")}</button>
     </span>
   </div>
   <div class="wd-move-all-panel" id="wd-move-all-${wordId}" style="display:none" onclick="event.stopPropagation()">
     <input id="wd-move-all-inp-${wordId}" class="wd-deck-picker-input" autocomplete="off" placeholder="Deck…"
       onfocus="wdPickerOpen(this)" oninput="wdPickerFilter(this)" onkeydown="wdPickerKey(event, this)">
-    <button onclick="applyMoveAllCards(${wordId})">Apply</button>
+    <button onclick="applyMoveAllCards(${wordId})">${uiText("Apply")}</button>
     <button onclick="document.getElementById('wd-move-all-${wordId}').style.display='none';wdPickerClose()">✕</button>
   </div>
   <div class="wd-cards-list">${rows}</div>`;
@@ -1710,13 +1710,13 @@ function renderHanziDetail(h) {
   let bodyHtml = '';
 
   if (h.etymology) {
-    bodyHtml += `<div class="wd-section-head">Etymology</div>
+    bodyHtml += `<div class="wd-section-head">${uiText("Etymology")}</div>
       <div class="wd-section-body"><div class="wd-etym">${h.etymology}</div></div>`;
   }
 
   const compounds = Array.isArray(h.compounds) ? h.compounds : [];
   if (compounds.length) {
-    bodyHtml += `<div class="wd-section-head">Compounds</div>
+    bodyHtml += `<div class="wd-section-head">${uiText("Compounds")}</div>
       <div class="wd-section-body"><div class="hd-compounds">` +
       compounds.map(c => {
         const zh = c.compound_zh || c.simplified || String(c);
@@ -1736,7 +1736,7 @@ function renderHanziDetail(h) {
       `</div>`;
   }
 
-  document.getElementById('hd-body').innerHTML = bodyHtml || '<div class="browse-empty">No data</div>';
+  document.getElementById('hd-body').innerHTML = bodyHtml || `<div class="browse-empty">${uiText("No data")}</div>`;
 }
 
 // ── Hanzi edit modal ──────────────────────────────────────────────────────────
