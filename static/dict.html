@@ -73,7 +73,7 @@
 
   /* Result area — rendering + styling shared with the header search box
      (#1055) via shared.js's renderDictResult() and dict-result.css. */
-  #result { margin-top: 1.1rem; }
+
   #result:empty { display: none; }
   /* Language picker (#805) — same pattern as /add (#726): hidden until
      /api/langs says more than one language is in use. */
@@ -126,7 +126,7 @@
   body.popup #lookup-card { padding: 0; background: transparent; }
   body.popup textarea#query { min-height: 0; resize: none; }
   body.popup #status { margin-top: .3rem; }
-  body.popup #result { margin-top: 0; }
+
   /* The "already in your collection" question (shared.js) is the next step in
      the same window, not a dialog on a dialog. !important beats its inline
      styles and the scrim colour in motion.css. */
@@ -135,11 +135,41 @@
     width: 100%; height: 100%; max-width: none !important; max-height: none !important;
     border-radius: 0 !important; box-shadow: none !important;
   }
-  body:not(.popup) main { padding-bottom: 5rem }
-  .popup #list-open { display:none }
-  #list-open { position:fixed; bottom:calc(1rem + env(safe-area-inset-bottom)); left:50%;
-    transform:translateX(-50%); width:auto; padding:.75rem 1.25rem; border-radius:2rem;
-    box-shadow:0 3px 14px #0003; background:var(--fg); color:var(--card) }
+  body:not(.popup) {
+    position: fixed; inset: var(--view-top, 0) 0 auto; height: var(--view-height, 100dvh);
+    min-height: 0; padding-block: max(.75rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-bottom));
+  }
+  body:not(.popup) main { height: 100%; display: flex; flex-direction: column; }
+  main > header { align-items: center; gap: .75rem; margin: 0; }
+  main > header h1 { flex: 1; }
+  main > header button, #history button.close {
+    background: transparent; color: var(--fg); border: none; font: inherit; cursor: pointer;
+    display: grid; place-items: center; min-width: 40px; min-height: 44px; padding: 0;
+  }
+  #list-open { font-size: .9rem; color: var(--accent); }
+  @media (max-width: 370px) {
+    main > header { gap: .3rem; }
+    main > header h1 { font-size: 1.15rem; }
+    #list-open { font-size: .8rem; }
+  }
+  #thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: .5rem 0 1rem; }
+  #result { min-height: 100%; display: flex; flex-direction: column; gap: 1.25rem; }
+  #result > article { flex: none; overflow-wrap: anywhere; }
+  #result > article:first-child { margin-top: auto; }
+  #result .question { width: fit-content; max-width: 90%; margin: 0 0 .75rem auto;
+    white-space: pre-wrap; padding: .55rem 1rem; border-radius: 18px 18px 4px 18px;
+    background: var(--primary-soft); color: var(--fg); }
+  #result .dr-root {
+    --dr-bg:var(--bg); --dr-card:var(--card); --dr-fg:var(--fg); --dr-muted:var(--muted);
+    --dr-line:var(--line); --dr-accent:var(--accent); --dr-ok:var(--ok); --dr-err:var(--err);
+    --dr-ok-bg:var(--ok-bg); --dr-err-bg:var(--err-bg); --dr-star-bg:var(--star-bg); --dr-star-line:var(--star-line);
+  }
+  body.popup main { display: flex; flex-direction: column; }
+  body.popup #thread { order: 1; flex: none; margin: 0; }
+  #history { width: min(94vw, 460px); max-height: 72dvh; color: var(--fg); padding-top: .5rem; }
+  #history::backdrop { background: #10151d66; }
+  #history header { align-items: center; margin: 0 0 .5rem; }
+  #history h2 { margin: 0; }
   #list-dialog { width:min(94vw,540px); max-height:90dvh; padding:0; border:0;
     border-radius:18px; background:var(--card); color:var(--fg) }
   #list-dialog::backdrop { background:#10151d88 }
@@ -162,9 +192,16 @@
 <body>
 <main>
   <header>
-    <h1>Dictionary</h1>
     <a href="/">← App</a>
+    <h1>Dictionary</h1>
+    <button id="list-open" disabled>＋ Add words</button>
+    <button id="hist-open" aria-label="History" title="History" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l3.5 2"/>
+      </svg>
+    </button>
   </header>
+  <div id="thread"><div id="result" role="log" aria-label="Dictionary answers"></div></div>
 
   <div class="card" id="lookup-card">
     <textarea id="query" rows="2" aria-label="Dictionary query" placeholder="Word, phrase or sentence…"
@@ -180,19 +217,17 @@
     <div id="status" role="status"></div>
   </div>
 
-  <div id="result"></div>
-
-  <section id="history">
-    <h2>History</h2>
-    <div class="card">
+</main>
+<dialog id="history" class="card" aria-labelledby="history-title">
+    <header>
+      <h2 id="history-title">History</h2>
+      <button class="close" aria-label="Close">✕</button>
+    </header>
       <input type="text" id="hist-search" hidden aria-label="Search history" placeholder="Search history…" autocomplete="off"
              autocapitalize="none" autocorrect="off" spellcheck="false">
       <ul id="hist-list"></ul>
       <p id="hist-empty" style="display:none">No queries yet.</p>
-    </div>
-  </section>
-</main>
-<button class="go" id="list-open">＋ Add words</button>
+</dialog>
 <dialog id="list-dialog" aria-labelledby="list-title">
   <header><strong id="list-title">Add words &amp; sentences</strong>
     <button id="list-close" aria-label="Close">✕</button></header>
@@ -223,13 +258,14 @@
 <script>
   // Standalone dictionary page (#746). Daniel already uses DeepSeek as an
   // ad-hoc dictionary — this gives that a home with history and one-tap
-  // add-to-★-List, without pulling in the full app bundle. Single-shot
-  // lookups only: no follow-up/refinement round, so the UI never needs to
-  // remember conversational state between queries.
+  // add-to-★-List. The thread groups independent lookups for this visit.
   const queryEl = document.getElementById('query');
   const goBtn = document.getElementById('go');
   const statusEl = document.getElementById('status');
-  const resultEl = document.getElementById('result');
+  const thread = document.getElementById('thread');
+  const results = document.getElementById('result');
+  const historyDialog = document.getElementById('history');
+  const historyButton = document.getElementById('hist-open');
   const histSearch = document.getElementById('hist-search');
   const histList = document.getElementById('hist-list');
   const histEmpty = document.getElementById('hist-empty');
@@ -243,9 +279,9 @@
   }
   const MAX_QUERY_CHARS = 500;  // same limit as routes/dictionary.py
 
-  // Language of the lookup (#805) — same picker pattern as /add (#726).
-  // Chinese unless ?lang= or the picker says otherwise.
-  let lang = 'zh';
+  // Same active learning languages as the main search.
+  let learningLangs = [];
+  let lang = '';
   const LANG_LABELS = { zh: '中文', fr: 'Français', es: 'Español', en: 'English' };
   const PLACEHOLDERS = {
     zh: 'German / English / Chinese word, phrase or sentence…',
@@ -280,13 +316,12 @@
   }
 
   async function loadLangs() {
-    let langs;
-    try {
-      langs = await api('GET', '/api/langs?available=1');
-    } catch { return; }
-    if (!langs || !langs.length) return;
-    if (!langs.includes(lang)) setLang('zh');
-    if (langs.length <= 1) return;
+    const langs = await api('GET', '/api/langs');
+    if (!langs?.length) throw new Error('No learning languages available.');
+    learningLangs = langs;
+    setLang(langs.includes(lang) ? lang : langs[0]);
+    document.getElementById('list-open').disabled = false;
+    if (langs.length === 1) return;
     const el = document.getElementById('langs');
     el.replaceChildren(...langs.map(l => {
       const b = document.createElement('button');
@@ -300,7 +335,7 @@
       return b;
     }));
     el.style.display = 'flex';
-    setLang(langs.includes(lang) ? lang : 'zh');
+    setLang(lang);
   }
 
   function setStatus(text, isError) {
@@ -328,14 +363,22 @@
   // when the answer was poor — the query box is empty by then (cleared on
   // success) and a pasted German sentence is painful to retype, so the
   // callback closes over the stored record instead of the input box.
-  let shownRecord = null;  // the stored record currently rendered (null = none/partial)
-  let partialOnScreen = false;  // a half-streamed answer is painted
-  function renderResult(record) {
-    shownRecord = record;
-    partialOnScreen = false;
+  function newAnswer(q) {
+    const turn = document.createElement('article');
+    const answer = document.createElement('div');
+    if (popup) results.replaceChildren();
+    else turn.append(textEl('div', 'question', q));
+    turn.append(answer);
+    results.append(turn);
+    thread.scrollTop = thread.scrollHeight;
+    return answer;
+  }
+
+  function renderResult(record, resultEl) {
+    const canRepeat = learningLangs.includes(record.lang || lang);
     renderDictResult(resultEl, record, {
-      onRepeat: rec => lookup(rec.query, rec.id, rec.lang),
-      addLang: lang,
+      onRepeat: canRepeat ? () => lookup(record.query, record, resultEl) : undefined,
+      addLang: canRepeat ? record.lang || lang : lang,
     });
   }
 
@@ -347,71 +390,49 @@
   }
 
   // ---- Lookup ----
-  // replaceId (#777, optional): overwrite that stored lookup instead of adding
-  // a new history row — a repeat means "that answer was bad", not "keep both".
-  // queryLang (#805, optional): Repeat re-asks in the language the stored
-  // record was originally answered in, not whatever the picker currently
-  // shows — switching tabs must not silently change a repeat's language.
-  // Switching the language in the popup can start a lookup while the previous one
-  // is still streaming; only the newest may touch the page (#1955).
+  // Repeat updates the original turn. Android can supersede an in-flight lookup.
   let lookupSeq = 0;
-  async function lookup(q, replaceId, queryLang) {
-    if (!q) return;
+  async function lookup(q, previous, answer) {
+    if (!q || !learningLangs.length || (!popup && goBtn.disabled)) return;
+    const replaceId = previous?.id;
+    const queryLang = previous?.lang || lang;
     // Counted in code points, like the server does.
     if ([...q].length > MAX_QUERY_CHARS) {
       setStatus(`Too long (max ${MAX_QUERY_CHARS} characters)`, true);
       return;
     }
     const seq = ++lookupSeq;
-    if (partialOnScreen) {  // left behind by a superseded lookup
-      resultEl.replaceChildren();
-      shownRecord = null;
-      partialOnScreen = false;
-    }
+    const resultEl = answer || newAnswer(q);
+    historyButton.disabled = true;
     goBtn.disabled = true;
     queryEl.disabled = true;
-    const repeatBtns = resultEl.querySelectorAll('button.dr-repeat');
-    repeatBtns.forEach(b => { b.disabled = true; });
     setStatus(replaceId ? 'Asking again…' : 'Looking up…');
-    // Remember the stored answer on screen: a failed repeat must put it back
-    // after the streamed partial has painted over it (#1381).
-    const previous = shownRecord;
-    let partialShown = false;
+    const follow = () => !popup && thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
     try {
-      const body = { query: q, lang: queryLang || lang };
+      const body = { query: q, lang: queryLang };
       if (replaceId) body.replace_id = replaceId;
       const record = await dictLookupStream(body, partial => {
         if (seq !== lookupSeq) return;
-        partialShown = true;
-        partialOnScreen = true;
+        const atEnd = follow();
         setStatus('');
-        renderDictResult(resultEl, { query: q, lang: queryLang || lang, result: partial },
-                         { pending: true, addLang: lang });
+        renderDictResult(resultEl, { query: q, lang: queryLang, result: partial },
+                         { pending: true, addLang: queryLang });
+        if (atEnd) thread.scrollTop = thread.scrollHeight;
       });
       if (seq !== lookupSeq) return;
+      const atEnd = follow();
       setStatus('');
-      // Cleared only on success: a failed lookup (AI hiccup, bad JSON) is worth
-      // retrying verbatim, and retyping a pasted German sentence is painful.
-      // The popup keeps the looked-up word on screen.
-      if (!popup && queryEl.value.trim() === q) queryEl.value = '';
-      renderResult(record);
-      loadHistory(histSearch.value.trim());
+      if (!popup && !previous && queryEl.value.trim() === q) queryEl.value = '';
+      renderResult(record, resultEl);
+      if (atEnd) thread.scrollTop = thread.scrollHeight;
     } catch (e) {
       if (seq !== lookupSeq) return;
-      if (partialShown) {
-        partialOnScreen = false;
-        // The streamed partial was never stored. A repeat's old answer still
-        // is (the server writes nothing on failure), so restore it; a fresh
-        // lookup has nothing valid to show.
-        if (replaceId && previous && previous.id === replaceId) renderResult(previous);
-        else resultEl.replaceChildren();
-      }
+      if (previous) renderResult(previous, resultEl);
+      else resultEl.parentElement.remove();
       setStatus(e.message || 'Lookup failed', true);
-      // The old result is still on screen and still stored — a failed repeat
-      // must leave its Repeat button usable rather than stranding the answer.
-      repeatBtns.forEach(b => { b.disabled = false; });
     } finally {
       if (seq === lookupSeq) {
+        historyButton.disabled = false;
         goBtn.disabled = false;
         queryEl.disabled = false;
         // In the popup and on touch screens this would bring up the keyboard over the answer.
@@ -443,7 +464,11 @@
     let data;
     try {
       data = await api('GET', `/api/dict/history?q=${encodeURIComponent(q || '')}&limit=50`);
-    } catch {
+    } catch (error) {
+      if (seq !== histSeq) return;
+      histList.replaceChildren();
+      histEmpty.textContent = error.message || 'Could not load history.';
+      histEmpty.style.display = '';
       return;
     }
     if (seq !== histSeq) return; // a newer search superseded this one
@@ -497,12 +522,13 @@
       };
 
       li.onclick = async () => {
+        historyDialog.close();
         setStatus('Loading…');
         try {
           const record = await api('GET', `/api/dict/history/${it.id}`);
           setStatus('');
-          renderResult(record);
-          queryEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          renderResult(record, newAnswer(record.query));
+          thread.scrollTop = thread.scrollHeight;
         } catch (e) {
           setStatus(e.message || 'Failed to load', true);
         }
@@ -517,7 +543,24 @@
     histDebounce = setTimeout(() => loadHistory(histSearch.value.trim()), 250);
   });
 
-  loadHistory('');
+  historyButton.onclick = () => {
+    historyDialog.showModal();
+    loadHistory(histSearch.value.trim());
+  };
+  historyDialog.querySelector('.close').onclick = () => historyDialog.close();
+
+  if (!popup && window.visualViewport) {
+    const viewport = window.visualViewport;
+    const resize = () => {
+      const atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
+      document.body.style.setProperty('--view-height', viewport.height + 'px');
+      document.body.style.setProperty('--view-top', viewport.offsetTop + 'px');
+      if (atEnd) thread.scrollTop = thread.scrollHeight;
+    };
+    viewport.addEventListener('resize', resize);
+    viewport.addEventListener('scroll', resize);
+    resize();
+  }
 
   // URL parameters — /dict?q=anordnen — so an iOS Shortcut or a link can open
   // straight into a lookup. Accepts ?query= as an alias. Must strip the param
@@ -532,19 +575,23 @@
   const langParam = (params.get('lang') || '').trim();
   if (langParam) setLang(langParam);
   else if (popup) setLang(popupLang(preset));
-  loadLangs();
+  goBtn.disabled = historyButton.disabled = true;
   // No keyboard over the answer when the popup opens with a word.
   if (!popup || !preset) queryEl.focus();
   if (preset) {
     history.replaceState(null, '', location.pathname + (popup ? '?popup=1&view=dict' : ''));
     queryEl.value = preset;
-    lookup(preset);
   }
+  loadLangs().then(() => {
+    goBtn.disabled = historyButton.disabled = false;
+    if (preset) lookup(preset);
+  }).catch(error => setStatus(error.message || 'Could not load languages.', true));
+
 
   // Auto reload after a deploy (auto-update.js, #1984).
   window.autoUpdatePage = {
     ready: longAway => !popup && !queryEl.value && !queryEl.disabled && !histSearch.value
-                       && (!resultEl.firstChild || longAway),
+                       && !historyDialog.open && (!results.firstChild || longAway),
   };
 </script>
 <script src="/static/js/word-list.js"></script>
