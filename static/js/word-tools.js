@@ -43,7 +43,7 @@ function _addWordFromDict(w, btns, day) {
   //
   // lang (#804): file the word under the language it was actually read in,
   // not always Chinese — same reasoning as #726's addWordViaAi lang param.
-  const wordLang = _wordTableLang;
+  const wordLang = w.lookupLang || _wordTableLang;
   addWordViaAi(wordZh, day, (state, text, _deckPath, wordId) => {
     // 'idle' (#888): the "already in your collection" confirmation was
     // cancelled — nothing happened, so put the row's button back as if it
@@ -52,7 +52,10 @@ function _addWordFromDict(w, btns, day) {
       _setWordBtns(btns, _TAP_ADD_LABELS[day], { disabled: false, error: false, done: false });
       return;
     }
-    if (state === 'done' && wordId) _hintWordSaved(wordZh, wordLang, wordId);
+    if (state === 'done' && wordId) {
+      w.word_id = wordId;
+      _hintWordSaved(wordZh, wordLang, wordId);
+    }
     // Only a failure is worth retrying; a finished add is not repeatable.
     _setWordBtns(btns, text, { disabled: state !== 'error', error: state === 'error',
                                done: state === 'done' });
@@ -125,7 +128,7 @@ function _generateEntryFromDict(w, btn) {
   const wordZh = w.word || w.word_zh || '';
   if (!wordZh) return;
   _setWordBtns([btn], '…', { disabled: true });
-  const wordLang = _wordTableLang;
+  const wordLang = w.lookupLang || _wordTableLang;
   addWordViaAi(wordZh, 'list', (state, text, _deckPath, wordId) => {
     if (state === 'idle') {
       _setWordBtns([btn], '✨ Generate entry', { disabled: false, error: false, done: false });
@@ -259,7 +262,7 @@ function _makeWordsTappable(root, glossText) {
   if (!root.dataset.tapBound) {
     root.dataset.tapBound = '1';
     root.addEventListener('click', (e) => {
-      const span = e.target.closest?.('.tap-word, .gloss-word');
+      const span = e.target.closest?.('.tap-word, .gloss-word, .hint-blank-word');
       if (!span) return;
       e.preventDefault();
       // #1049: the read-along player binds its own click-to-seek listener on
@@ -274,10 +277,11 @@ function _makeWordsTappable(root, glossText) {
 
   // #1018: everything else in the text gets glossed too, not just the new
   // words above — fetched live (once per unique text+lang, cached both here
-  // and per-word on the server) and layered in as a second, non-interactive
+  // and per-word on the server) and layered in as a second, interactive
   // pass once it lands. Never blocks the first pass above.
   if (originalText && originalText.trim()) {
-    _fetchAllWords(originalText, _wordTableLang).then(words => {
+    const lang = _wordTableLang;
+    _fetchAllWords(originalText, lang).then(words => {
       if (!root.isConnected) return;   // page moved on while this was in flight
       if (root.textContent !== originalText && !glossText) return;
       // Pinyin may have arrived first. Match whole words before splitting
@@ -287,7 +291,7 @@ function _makeWordsTappable(root, glossText) {
         root.querySelectorAll('[data-py]').forEach(el => el.replaceWith(el.textContent));
         root.normalize();
       }
-      _wrapAllWordGlosses(root, words);
+      _wrapAllWordGlosses(root, words, lang);
       if (annotated) _annotatePinyin(root, pinyinCache[originalText]);
     });
   }
@@ -356,28 +360,41 @@ function _fetchSegWords(text, lang) {
   return promise;
 }
 
-// Second pass: wraps whatever text in `root` is NOT already inside a
-// .tap-word span (the new-word pass above already claimed those — re-matching
-// them would double the translation into the hidden gloss text it left
-// behind).
-//
-// Two kinds of span come out of it (#1042):
-//   .gloss-word   — display-only, as #1018 left it. Daniel knows the word and
-//                   there is nothing saved about it to open.
-//   .known-word   — the word has an entry (word_id from the server), so it is
-//                   tappable and its panel leads to the full entry. These are
-//                   exactly the words he studied, i.e. the ones he is most
-//                   likely to want to look up again while reading.
-// Neither gets the ★ List / ✓ Known panel: that is for new words only (#967).
-let _glossWordIndex = new Map();   // match key -> the word dict from the server
+// Masked listening hints are rendered as HTML and carry a lookup key.
+let _glossWordIndex = new Map();
 
-function _wrapAllWordGlosses(root, words) {
+// Secondary views can coexist with a review card in another language.
+function enableSentenceLookup(root, lang) {
+  const load = async () => {
+    const text = root.textContent;
+    if (!text.trim()) return;
+    const words = await _fetchAllWords(text, lang);
+    if (!root.isConnected || root.textContent !== text) return;
+    _wrapAllWordGlosses(root, words, lang);
+    root.addEventListener('click', e => {
+      const span = e.target.closest('.gloss-word');
+      if (!span) return;
+      e.preventDefault();
+      e.stopPropagation();
+      _openKnownWordActions(span.dataset.glossKey, span);
+    });
+  };
+  // Saved lists may contain hundreds of sentences, examples may be collapsed.
+  if (!window.IntersectionObserver) return load();
+  const observer = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    observer.disconnect();
+    load();
+  });
+  observer.observe(root);
+}
+
+function _wrapAllWordGlosses(root, words, lang = _wordTableLang) {
   if (!root || !words || !words.length) return;
-  const isZh = _wordTableLang === 'zh';
+  const isZh = lang === 'zh';
   const index = new Map();
   words.forEach(w => {
     const key = (w.word || '').trim();
-    const gloss = (w.definition_de || '').trim();
     // A word with an entry stays tappable even without a gloss — the entry
     // itself is the answer, and it is a better one than a machine translation.
     // #1042 used to drop a word with no gloss and no entry. It is still worth
@@ -386,8 +403,7 @@ function _wrapAllWordGlosses(root, words) {
     if (!key) return;
     const k = isZh ? key : key.toLowerCase();
     if (index.has(k)) return;
-    index.set(k, gloss);
-    _glossWordIndex.set(k, w);
+    index.set(k, w);
   });
   if (!index.size) return;
   const alternation = [...index.keys()]
@@ -417,7 +433,9 @@ function _wrapAllWordGlosses(root, words) {
       frag.appendChild(document.createTextNode(text.slice(cursor, match.index)));
       const key = isZh ? match[0] : match[0].toLowerCase();
       const span = document.createElement('span');
-      const entry = _glossWordIndex.get(key);
+      const entry = index.get(key);
+      entry.lookupLang = lang;
+      span.lookupEntry = entry;
       span.className = entry && entry.word_id ? 'gloss-word known-word' : 'gloss-word';
       // Every word carries the key, entry or not (#1110): tapping any word
       // must show its pinyin + gloss. Only the class differs, and with it
@@ -483,7 +501,7 @@ function _openWordActions(idx, anchor) {
     </div>`;
   document.body.appendChild(box);
 
-  _bindPronunciation(box.querySelector('.pronounce'), anchor.textContent.trim() || w.word || w.word_zh, _wordTableLang);
+  _bindPronunciation(box.querySelector('.pronounce'), anchor.textContent.trim() || w.word || w.word_zh, w.lookupLang || _wordTableLang);
   box.querySelector('.word-actions-close').onclick = closeWordActions;
   const addBtn = box.querySelector('#word-actions-add');
   const knownBtn = box.querySelector('#word-actions-known');
@@ -516,7 +534,7 @@ function _openWordActions(idx, anchor) {
 // word that answers nothing at all reads as one the app failed to recognise.
 function _openKnownWordActions(key, anchor) {
   closeWordActions();
-  const w = key && _glossWordIndex.get(key);
+  const w = anchor?.lookupEntry || (key && _glossWordIndex.get(key));
   if (!w) return;
   const gloss = w.definition_de || w.definition || '';
   // Same as _openWordActions above (#1140): an empty gloss is a failed
@@ -546,7 +564,8 @@ function _openKnownWordActions(key, anchor) {
     </div>`;
   document.body.appendChild(box);
 
-  _bindPronunciation(box.querySelector('.pronounce'), anchor.textContent.trim() || w.word || w.word_zh, _wordTableLang);
+  const spoken = anchor.dataset?.glossKey || anchor.textContent.trim() || w.word || w.word_zh;
+  _bindPronunciation(box.querySelector('.pronounce'), spoken, w.lookupLang || _wordTableLang);
   box.querySelector('.word-actions-close').onclick = closeWordActions;
   if (!w.word_id) {
     const addBtn = box.querySelector('#word-actions-add');

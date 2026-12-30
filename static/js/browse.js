@@ -1073,7 +1073,10 @@ function _paintSentenceView(kind, sentences) {
                      `or tap ${cfg.emptyIcon} while reviewing to mark one.</div>`;
     return;
   }
-  list.innerHTML = `<div class="bw-list">${_sortSentenceView(kind, sentences).map(s => _sentenceRow(kind, s)).join('')}</div>`;
+  const rows = _sortSentenceView(kind, sentences);
+  list.innerHTML = `<div class="bw-list">${rows.map(s => _sentenceRow(kind, s)).join('')}</div>`;
+  list.querySelectorAll('.ss-zh').forEach((node, i) =>
+    enableSentenceLookup(node, rows[i].lang || rows[i].story_lang || 'zh'));
 }
 
 async function _renderSentenceView(kind) {
@@ -1421,7 +1424,7 @@ function renderWordDetail(word) {
   renderNotesSection(document.getElementById('wd-notes-section'), word.notes, word.id);
   renderWordAnalysis(document.getElementById('wd-word-analysis-section'), word, word.id);
   renderEtymologySection(document.getElementById('wd-etymology-section'), word, word.id);
-  renderVocabDetail(document.getElementById('wd-examples-section'), word.examples, word.id);
+  renderVocabDetail(document.getElementById('wd-examples-section'), word.examples, word.id, word.lang || activeLang());
 
   // Cards section
   renderWordDetailCards(word.cards || [], word.id);

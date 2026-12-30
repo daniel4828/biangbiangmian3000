@@ -2345,7 +2345,7 @@ async function _rerunRegen() {
   }
 }
 
-function renderVocabDetail(container, examples, wordId) {
+function renderVocabDetail(container, examples, wordId, lang) {
   const el = container ?? document.getElementById('examples-section');
   const items = examples ?? wordDetails?.examples ?? [];
   const wid = wordId ?? _getActiveWordId();
@@ -2366,6 +2366,9 @@ function renderVocabDetail(container, examples, wordId) {
     `<div class="section-label section-label-row section-toggle" onclick="toggleSection('${bodyId}')">` +
       `<span><span id="${bodyId}-arrow">${init.arrow}</span> Examples</span>${regenBtn}</div>` +
     `<div id="${bodyId}" ${init.attrs}>${html}</div>`;
+  if (lang) el.dataset.lang = lang;
+  el.querySelectorAll('.example-zh').forEach(node =>
+    enableSentenceLookup(node, el.dataset.lang || currentCardLang()));
 }
 
 function renderNotesSection(container, notes, wordId) {
@@ -3883,14 +3886,14 @@ function _renderListenHint(level) {
     for (const i of _hintPreviousWordPositions(zh, lang, targetPositions, isMaskable)) keep.add(i);
   }
 
-  // #1077: a masked word Daniel already has an entry for (word_id from the
+  // #1077: any masked non-target word (from the
   // server's all-words pass) is still tap-able — the blanks stay blanks, the
   // point is that the answer is *findable*, not given away. Only relevant
   // when something is actually hidden; "Show all" (keep === null) has nothing
   // to wrap, and the target word's own blank is handled separately above.
   const wordAt = new Map();   // start index -> { len, key }
   if (keep !== null) {
-    const candidates = (_allWordsSync(zh, lang) || []).filter(w => w.word_id);
+    const candidates = (_allWordsSync(zh, lang) || []).slice();
     // Longest first, mirroring _makeWordsTappable's rule above — a
     // multi-character word must claim its positions before one of its own
     // substrings can.
@@ -3922,8 +3925,7 @@ function _renderListenHint(level) {
         for (let k = 0; k < needle.length; k++) used.add(idx + k);
         const key = isZh ? raw : raw.toLowerCase();
         wordAt.set(idx, { len: needle.length, key });
-        // So the panel this opens (_openKnownWordActions) can find the word —
-        // same map _wrapAllWordGlosses fills for the reading views (#1042).
+        // The masked span has no visible text to match in the second pass.
         _glossWordIndex.set(key, w);
       }
     }
