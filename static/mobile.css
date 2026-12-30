@@ -443,6 +443,9 @@ body.review-open.hs-review-open #hs-edge-tab { display: none !important; }
     position: fixed; z-index: var(--z-bar);
     bottom: calc(var(--review-dock-h) + var(--kb-offset, 0px) + 10px);
     width: 52px; height: 52px; min-width: 52px; min-height: 52px; padding: 0;
+  }
+  body.review-open #undo-btn,
+  body.review-open #view-review .dock-play-btn {
     border-radius: 14px; background: var(--card);
     box-shadow: 0 4px 14px rgba(0, 0, 0, .3);
   }
@@ -451,14 +454,13 @@ body.review-open.hs-review-open #hs-edge-tab { display: none !important; }
   body.review-open #dock-rate:not([hidden]) {
     display: flex; align-items: center;
     right: calc(136px + var(--safe-right));
-    width: min(250px, 100vw - 148px - var(--safe-left) - var(--safe-right));
-    box-sizing: border-box; padding-left: 10px;
-    border: 1.5px solid var(--border); color: var(--text);
+    left: var(--safe-left); width: auto;
+    color: var(--text);
     font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
   }
-  #dock-rate-value { width: 3.4em; }
+  #dock-rate-value { width: 3.4em; text-align: right; }
   #dock-rate-slider {
-    flex: 1; min-width: 0; height: 44px; margin: 0;
+    order: -1; flex: 1; min-width: 0; height: 44px; margin: 0;
     accent-color: var(--primary); touch-action: pan-y;
   }
   #dock-rate-pin {
