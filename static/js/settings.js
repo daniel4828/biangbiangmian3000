@@ -969,7 +969,7 @@ function _langPageHtml(lang) {
       ${lang === 'zh' ? `<label class="keymap-row keymap-row-toggle">
         <span class="keymap-label">Show Pinyin on answers ${_scopeTag('device')}</span>
         <span class="switch-wrap"><input type="checkbox" class="settings-switch"
-          ${localStorage.getItem('alwaysPinyin') === '1' ? 'checked' : ''}
+          ${typeof _alwaysPinyin !== 'undefined' && _alwaysPinyin ? 'checked' : ''}
           onchange="setPinyinPreference(this.checked)"></span>
       </label>` : ''}
       <label class="keymap-row keymap-row-toggle">
