@@ -655,6 +655,10 @@ function renderDictResult(container, record, opts) {
     }
     container.append(g);
   }
+  if (!opts.pending) {
+    container.querySelectorAll?.('.dr-ex-zh,.dr-sent-zh,.dr-zh,.dr-answer,.dr-notes,.dr-usage').forEach(
+      node => bindWordTranslation(node, () => wordLang));
+  }
 }
 
 // Tolerant parser for a JSON object that is still being streamed (#1381).
@@ -796,4 +800,69 @@ async function _dictSseStream(path, body, onPartial, pickFinal) {
   }
   if (!record) throw new Error('Lookup interrupted — no answer received');
   return record;
+}
+
+// Resolve only the tapped word. Keep editable text, Markdown and selections intact.
+function bindWordTranslation(root, language, translate = (text, source, target) =>
+  api('POST', '/api/translate', { text, source, target })) {
+  if (!root || !Intl.Segmenter) return;
+  root.addEventListener('click', event => {
+    if (event.defaultPrevented || event.target.closest('button,a,.gloss-word,.tap-word') ||
+        !window.getSelection()?.isCollapsed) return;
+    const { clientX: x, clientY: y } = event;
+    const pos = document.caretPositionFromPoint?.(x, y);
+    const caret = pos || document.caretRangeFromPoint?.(x, y);
+    const node = caret?.offsetNode || caret?.startContainer;
+    if (node?.nodeType !== Node.TEXT_NODE || !root.contains(node)) return;
+    const source = language() || 'auto';
+    const segments = new Intl.Segmenter(source === 'auto' ? undefined : source,
+      { granularity: 'word' }).segment(node.data);
+    // The caret on the right half of the last letter is after the word.
+    const offset = caret.offset ?? caret.startOffset;
+    const range = document.createRange();
+    for (const index of [offset, offset - 1]) {
+      const part = segments.containing(index);
+      if (!part?.isWordLike) continue;
+      range.setStart(node, part.index);
+      range.setEnd(node, part.index + part.segment.length);
+      const rect = [...range.getClientRects()].find(r =>
+        x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+      if (!rect) continue;
+      event.stopPropagation();
+      const target = 'de';
+      showWordTranslation(part.segment, rect, () => translate(part.segment, source, target));
+      return;
+    }
+  });
+}
+
+let dismissWordTranslation;
+async function showWordTranslation(word, rect, lookup) {
+  dismissWordTranslation?.();
+  const tip = document.createElement('div');
+  tip.setAttribute('role', 'status');
+  tip.style.cssText = 'position:fixed;z-index:2147483647;max-width:min(22rem,90vw);overflow-wrap:anywhere;padding:10px 14px;border-radius:10px;background:var(--card,#fff);color:var(--fg,var(--text,#222));box-shadow:0 2px 18px #0004;cursor:pointer';
+  document.body.append(tip);
+  const events = new AbortController();
+  const close = () => {
+    events.abort();
+    tip.remove();
+    dismissWordTranslation = null;
+  };
+  dismissWordTranslation = close;
+  for (const type of ['pointerdown', 'scroll', 'keydown', 'input', 'resize'])
+    window.addEventListener(type, close, { capture: true, signal: events.signal });
+  function render(value) {
+    tip.textContent = word + ' · ' + value;
+    tip.style.left = Math.max(6, Math.min(rect.left, innerWidth - tip.offsetWidth - 6)) + 'px';
+    const above = rect.top - tip.offsetHeight - 8;
+    tip.style.top = (above >= 6 ? above : rect.bottom + 8) + 'px';
+  }
+  render('…');
+  try {
+    const result = await lookup();
+    if (tip.isConnected) render(result.text || 'Keine Übersetzung');
+  } catch (error) {
+    if (tip.isConnected) render('Übersetzung fehlgeschlagen');
+  }
 }

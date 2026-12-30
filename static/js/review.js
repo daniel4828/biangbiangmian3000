@@ -2374,7 +2374,7 @@ function renderVocabDetail(container, examples, wordId, lang) {
     enableSentenceLookup(node, el.dataset.lang || currentCardLang()));
 }
 
-function renderNotesSection(container, notes, wordId) {
+function renderNotesSection(container, notes, wordId, lang) {
   const el = container ?? document.getElementById('notes-section');
   const text = notes ?? card?.notes;
   const wid = wordId ?? _getActiveWordId();
@@ -2389,6 +2389,8 @@ function renderNotesSection(container, notes, wordId) {
       `<span><span id="${bodyId}-arrow">${init.arrow}</span> Notes</span>${regenBtn}</div>` +
     `<div id="${bodyId}" ${init.attrs}>${bodyContent}</div>`;
   el.style.display = '';
+  if (lang) el.dataset.lang = lang;
+  bindWordTranslation(el.querySelector('.notes-body'), () => el.dataset.lang || currentCardLang());
 }
 
 // Word-origin section (issue #906) — Romance languages only.
@@ -2419,6 +2421,7 @@ function renderEtymologySection(container, wordData, wordId) {
       `<span><span id="${bodyId}-arrow">${init.arrow}</span> Etymology</span>${regenBtn}</div>` +
     `<div id="${bodyId}" ${init.attrs}>${bodyContent}</div>`;
   el.style.display = '';
+  bindWordTranslation(el.querySelector('.notes-body'), () => _entryLang(wd));
 }
 
 // Which language an entry belongs to. Word detail passes the entry row (which
