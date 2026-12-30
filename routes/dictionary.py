@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 import ai
 import ai_access
 import database
+import languages
 import translator
 from routes.utils import ai_disabled
 
@@ -134,8 +135,8 @@ def _validate_chat(body: DictChatRequest) -> list[dict]:
         raise HTTPException(400, "last message must be a non-empty user message")
     if ai_disabled():
         raise HTTPException(400, "AI is disabled")
-    if body.lang not in ("zh", "fr", "es"):
-        raise HTTPException(400, f"language {body.lang!r} is not supported yet (zh/fr/es only)")
+    if not languages.is_valid_lang(body.lang):
+        raise HTTPException(400, f"language {body.lang!r} is not supported yet (zh/fr/es/en only)")
     return msgs
 
 
@@ -214,8 +215,8 @@ def _validate_request(body: DictLookupRequest) -> str:
         raise HTTPException(400, "query required")
     if ai_disabled():
         raise HTTPException(400, "AI is disabled")
-    if body.lang not in ("zh", "fr", "es"):
-        raise HTTPException(400, f"language {body.lang!r} is not supported yet (zh/fr/es only)")
+    if not languages.is_valid_lang(body.lang):
+        raise HTTPException(400, f"language {body.lang!r} is not supported yet (zh/fr/es/en only)")
     if body.replace_id is not None and database.get_dict_query(body.replace_id) is None:
         raise HTTPException(404, "not found")
     return query
@@ -307,8 +308,8 @@ def quick_chat_save(body: QuickChatSave):
     """Whole-conversation upsert for the /quick history (#1584)."""
     if not body.turns:
         raise HTTPException(400, "turns must be a non-empty list")
-    if body.lang not in ("zh", "fr", "es"):
-        raise HTTPException(400, f"language {body.lang!r} is not supported (zh/fr/es only)")
+    if not languages.is_valid_lang(body.lang):
+        raise HTTPException(400, f"language {body.lang!r} is not supported (zh/fr/es/en only)")
     turns = body.turns[-200:]
     title = (body.title or "").strip()
     if not title:

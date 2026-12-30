@@ -322,7 +322,7 @@ const VERB_LANGS = {
   fr: { name: 'French', icon: '🇫🇷', list: 'Français', blur: 'Imparfait', signals: 'hier, toujours, cette semaine …' },
 };
 // Every language with its own settings page (Settings → Languages, #1761).
-const SETTINGS_LANGS = { zh: { name: 'Chinese', icon: '🇨🇳' }, es: { name: 'Spanish', icon: '🇪🇸' }, fr: { name: 'French', icon: '🇫🇷' } };
+const SETTINGS_LANGS = { zh: { name: 'Chinese', icon: '🇨🇳' }, es: { name: 'Spanish', icon: '🇪🇸' }, fr: { name: 'French', icon: '🇫🇷' }, en: { name: 'English', icon: '🇬🇧' } };
 const _perVerbLang = value => Object.fromEntries(Object.keys(VERB_LANGS).map(l => [l, value]));
 
 // ── Conjugation pattern cards (Musterkarten, #1395) ─────────────────────────
@@ -491,7 +491,7 @@ async function _renderSetupVoice() {
   }
   const lang = setupLang();
   const langs = lang === 'multi' ? _availableLangs : [lang];
-  const names = { zh: 'Chinesisch', es: 'Spanisch', fr: 'Französisch' };
+  const names = { zh: 'Chinesisch', es: 'Spanisch', fr: 'Französisch', en: 'Englisch' };
   box.innerHTML = langs.filter(l => _ttsVoices.langs[l]).map(l => {
     const cfg = _ttsVoices.langs[l];
     const opts = cfg.options.map(o =>
@@ -628,7 +628,7 @@ function _sentencePromptHtml() {
   const text = _sentencePromptDraft ?? _sentencePrompt.template;
   const busy = _sentencePromptBusy ? 'disabled' : '';
   const t = _sentenceTest;
-  const langOpts = [['zh', 'Chinese (zh)'], ['es', 'Spanish (es)'], ['fr', 'French (fr)']]
+  const langOpts = [['zh', 'Chinese (zh)'], ['es', 'Spanish (es)'], ['fr', 'French (fr)'], ['en', 'English (en)']]
     .map(([v, l]) => `<option value="${v}" ${t.lang === v ? 'selected' : ''}>${l}</option>`).join('');
   return `
     <p class="keymap-hint">First message of the Ask AI chat. Variables: ${
@@ -724,10 +724,10 @@ async function runSentencePromptTest() {
 }
 
 // ── Daily card target (issue #1281) ─────────────────────────────────────────
-const _DAILY_TARGET_LANGS = { zh: 'Chinese', es: 'Spanish', fr: 'French' };
-let _dailyTargets = { zh: null, es: null, fr: null };
-let _dailyTargetFailed = { zh: false, es: false, fr: false };
-let _dailyTargetSaving = { zh: false, es: false, fr: false };
+const _DAILY_TARGET_LANGS = { zh: 'Chinese', es: 'Spanish', fr: 'French', en: 'English' };
+let _dailyTargets = { zh: null, es: null, fr: null, en: null };
+let _dailyTargetFailed = { zh: false, es: false, fr: false, en: false };
+let _dailyTargetSaving = { zh: false, es: false, fr: false, en: false };
 
 async function _loadDailyTarget() {
   await Promise.all(Object.keys(_DAILY_TARGET_LANGS).map(async lang => {
@@ -993,7 +993,7 @@ function _langPageHtml(lang) {
       <p class="keymap-hint">Stops of the Hint slider on listening cards.</p>
       <div id="hint-stage-options" data-lang="${lang}">${_hintStageOptionsHtml(lang)}</div>
     </div>`;
-  if (lang === 'zh') return panels;  // Kontextsummary removed (#1781): its story mode is retired
+  if (!VERB_LANGS[lang]) return panels;  // Kontextsummary removed (#1781): its story mode is retired
   if (lang === 'es') {
     return panels + `
     <div class="keymap-panel">
@@ -1166,8 +1166,9 @@ function renderSettings() {
     zh: 'Voice, daily target, HSK hint stages',
     es: 'Voice, daily target, tense of the day, verbs',
     fr: 'Voice, daily target, verbs',
+    en: 'Voice, daily target, CEFR hint stages',
   };
-  pages.languages = { title: 'Languages', icon: '', desc: 'Chinese, Spanish, French: voices, daily target, verbs', html: `
+  pages.languages = { title: 'Languages', icon: '', desc: 'Chinese, Spanish, French, English: voices, daily target, verbs', html: `
     <p class="keymap-hint">Cards of a language that is off are not reviewed. Words and progress are kept.</p>
     <div class="settings-index">${Object.entries(SETTINGS_LANGS).map(([lang, l]) => `
       <button class="settings-index-row" onclick="openSettingsPage('lang-${lang}')">

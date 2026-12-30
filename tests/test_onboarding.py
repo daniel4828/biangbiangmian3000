@@ -67,7 +67,7 @@ def test_fresh_member_needs_onboarding(world, alice, ben):
     body = r.json()
     assert body["needed"] is True
     assert body["has_cards"] is False and body["has_reviews"] is False
-    assert set(body["langs"]) == {"zh", "es"}          # French is off by default
+    assert set(body["langs"]) == {"zh", "es", "en"}          # French is off by default
     assert body["new_per_day"]["zh"] == 10             # beginner preset (R8)
 
 
@@ -153,7 +153,7 @@ def test_post_switches_languages_sets_presets_and_creates_deck_trees(world, alic
     assert r.status_code == 200, r.text
     assert r.json()["ok"] is True
     with in_account("ben"):
-        assert database.get_disabled_langs() == ["fr"]
+        assert database.get_disabled_langs() == ["en", "fr"]
         presets = preset_new_per_day()
         assert presets[database.get_default_preset()["name"]] == 20
         assert presets["Español"] == 20
@@ -168,7 +168,7 @@ def test_post_switches_languages_sets_presets_and_creates_deck_trees(world, alic
 def test_post_disables_the_languages_not_chosen(world, alice, ben):
     assert post(ben, langs=["zh"], new_per_day=5).status_code == 200
     with in_account("ben"):
-        assert database.get_disabled_langs() == ["es", "fr"]
+        assert database.get_disabled_langs() == ["en", "es", "fr"]
         assert database.get_default_preset()["new_per_day"] == 5
 
 

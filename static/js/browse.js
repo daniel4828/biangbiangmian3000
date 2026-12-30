@@ -344,7 +344,7 @@ async function openBrowseForDeck(deckId) {
 // Language flags on the Words page (#1807): one language at a time, only
 // shown when more than one is enabled. Clicking calls setActiveLang(), which
 // already reloads Browse in the new language (#819).
-const _BROWSE_LANG_FLAGS = { zh: '🇨🇳', fr: '🇫🇷', es: '🇪🇸' };
+const _BROWSE_LANG_FLAGS = { zh: '🇨🇳', fr: '🇫🇷', es: '🇪🇸', en: '🇬🇧' };
 function _renderBrowseLangFlags() {
   const box = document.getElementById('browse-lang-flags');
   if (!box) return;

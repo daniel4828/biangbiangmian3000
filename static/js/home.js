@@ -133,7 +133,7 @@ async function loadDecks({ keepView = false } = {}) {
 // They live in the header (#816) rather than in the page body, because the
 // language is application-wide state — dictionary, add-word and story modes all
 // follow it — so it belongs next to the app title, above everything it scopes.
-const _LANG_TAB_LABELS = { zh: '中文', fr: 'Français', es: 'Español' };
+const _LANG_TAB_LABELS = { zh: '中文', fr: 'Français', es: 'Español', en: 'English' };
 
 // Each language gets its own accent colour (#824), carried by body[data-lang] so
 // the header's bottom rule is tinted in *every* view — the tab bar itself only
@@ -752,7 +752,7 @@ function renderDecks(decks) {
 
 
 // ── Home: All + one deck per language (#1390) ────────────────────────────────
-const _HOME_LANG_LABELS = { zh: '🇨🇳 中文', es: '🇪🇸 Español', fr: '🇫🇷 Français' };
+const _HOME_LANG_LABELS = { zh: '🇨🇳 中文', es: '🇪🇸 Español', fr: '🇫🇷 Français', en: '🇬🇧 English' };
 
 function _sumCounts(decks) {
   const out = { new: 0, learning: 0, review: 0, learning_future: 0, learning_soon: 0,
@@ -957,6 +957,7 @@ function renderDeckRows(decks, depth, sortMode) {
         <span class="tree-name-wrap">
           <span class="tree-name">${deck.name}</span>
           ${deck.lang === 'fr' ? `<span class="deck-lang-chip" title="French deck">FR</span>` : ''}
+          ${deck.lang === 'en' ? `<span class="deck-lang-chip" title="English deck">EN</span>` : ''}
           ${!deck.no_story && !wordsOnlyEnabled(deck.lang) && !_offlineMode ? `<button class="deck-regen-btn" onclick="event.stopPropagation();regenerateStoryFromList(${deck.id})" title="Regenerate story" aria-label="Regenerate story">${uiIcon('rotate-ccw', 16)}</button>` : ''}
         </span>
         ${deckCounts}
@@ -1109,11 +1110,11 @@ async function renameDeck(id, currentName) {
 async function createDeck() {
   const path = await showPrompt('New deck (use :: to nest)', '', 'Continue');
   if (!path || !path.trim()) return;
-  let lang = await showPrompt('Language: zh (Chinese), es (Spanish) or fr (French)', activeLang(), 'Create deck');
+  let lang = await showPrompt('Language: zh (Chinese), es (Spanish), fr (French) or en (English)', activeLang(), 'Create deck');
   if (lang === null) return; // user cancelled
   lang = lang.trim().toLowerCase() || 'zh';
-  if (!['zh', 'es', 'fr'].includes(lang)) {
-    showError(`Unknown language "${lang}" — expected zh, es or fr`);
+  if (!['zh', 'es', 'fr', 'en'].includes(lang)) {
+    showError(`Unknown language "${lang}" — expected zh, es, fr or en`);
     return;
   }
   try {
