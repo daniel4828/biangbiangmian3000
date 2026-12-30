@@ -206,6 +206,7 @@ POLICY: dict[str, str] = {
     "/api/import/directory": OWNER,   # imports_dir is a host path chosen by the client
     "/api/add-word-ai": MEMBER,
     "/api/native-language": MEMBER,
+    "/api/ui-language": MEMBER,
     "/api/word-list/preview": MEMBER,
     "/api/word-list/save": MEMBER,
     "/api/{lang}/irregular-form-cards": MEMBER,

@@ -1050,46 +1050,28 @@ function _triggerClapAnimation() {
 // many Again cards are still pending when the queue runs dry (#844).
 let _lastCounts = null;
 
-// The "all done" screen speaks the language just reviewed (#1846): the card
-// that was last on screen, else the language tab in use. Unknown → Chinese.
-function _doneLang() {
-  const lang = (typeof card !== 'undefined' && card?.word_lang) || activeLang();
-  return _DONE_TEXT[lang] ? lang : 'zh';
-}
+// The completion screen is UI, including in sessions with mixed card languages.
 const _DONE_TEXT = {
-  zh: {
-    title: '全部完成！',
-    sub: '暂时没有需要复习的卡片了。',
-    // m <= 0 → "不到 1 分钟"，否则 "约 N 分钟"（#1182）。
-    mins: m => m <= 0 ? '不到 1 分钟' : `约 ${m} 分钟`,
-    soon: n => `还有 ${n} 张卡在学习步骤里，稍后会回来。`,
-    one: (n, f) => `还有 ${n} 张卡在学习步骤里，${f}后回来。`,
-    range: (n, f, l) => `还有 ${n} 张卡在学习步骤里，第一张${f}后回来，最后一张${l}后。`,
+  de: {
+    title: 'Geschafft!',
+    sub: 'Im Moment sind keine Karten zur Wiederholung fällig.',
+    mins: m => m <= 0 ? 'weniger als einer Minute' : m === 1 ? 'etwa einer Minute' : `etwa ${m} Minuten`,
+    soon: n => n === 1 ? 'Eine Karte kommt gleich wieder.' : `${n} Karten kommen gleich wieder.`,
+    one: (n, f) => n === 1 ? `Eine Karte kommt in ${f} wieder.` : `${n} Karten kommen in ${f} wieder.`,
+    range: (n, f, l) => `${n} Karten kommen wieder. Die erste ist in ${f} fällig, die letzte in ${l}.`,
   },
-  es: {
-    title: '¡Todo hecho!',
-    sub: 'Por ahora no quedan tarjetas por repasar.',
-    mins: m => m <= 0 ? 'menos de 1 minuto' : m === 1 ? 'aprox. 1 minuto' : `aprox. ${m} minutos`,
-    soon: n => n === 1 ? 'Queda 1 tarjeta en los pasos de aprendizaje; vuelve pronto.'
-                       : `Quedan ${n} tarjetas en los pasos de aprendizaje; vuelven pronto.`,
-    one: (n, f) => n === 1 ? `Queda 1 tarjeta en los pasos de aprendizaje; vuelve en ${f}.`
-                           : `Quedan ${n} tarjetas en los pasos de aprendizaje; vuelven en ${f}.`,
-    range: (n, f, l) => `Quedan ${n} tarjetas en los pasos de aprendizaje; la primera vuelve en ${f} y la última en ${l}.`,
-  },
-  fr: {
-    title: 'Tout est fait !',
-    sub: 'Plus aucune carte à réviser pour le moment.',
-    mins: m => m <= 0 ? 'moins d’1 minute' : m === 1 ? 'environ 1 minute' : `environ ${m} minutes`,
-    soon: n => n === 1 ? 'Encore 1 carte en apprentissage ; elle revient bientôt.'
-                       : `Encore ${n} cartes en apprentissage ; elles reviennent bientôt.`,
-    one: (n, f) => n === 1 ? `Encore 1 carte en apprentissage ; elle revient dans ${f}.`
-                           : `Encore ${n} cartes en apprentissage ; elles reviennent dans ${f}.`,
-    range: (n, f, l) => `Encore ${n} cartes en apprentissage ; la première revient dans ${f}, la dernière dans ${l}.`,
+  en: {
+    title: 'All done!',
+    sub: 'No cards are due for review right now.',
+    mins: m => m <= 0 ? 'less than a minute' : m === 1 ? 'about a minute' : `about ${m} minutes`,
+    soon: n => n === 1 ? 'One card will return soon.' : `${n} cards will return soon.`,
+    one: (n, f) => n === 1 ? `One card will return in ${f}.` : `${n} cards will return in ${f}.`,
+    range: (n, f, l) => `${n} cards will return. The first is due in ${f}, the last in ${l}.`,
   },
 };
 
 function _renderDoneHint() {
-  const t = _DONE_TEXT[_doneLang()];
+  const t = typeof uiLanguage === 'function' && uiLanguage() === 'en' ? _DONE_TEXT.en : _DONE_TEXT.de;
   const title = document.getElementById('done-title');
   if (title) title.textContent = t.title;
   const sub = document.getElementById('done-sub');

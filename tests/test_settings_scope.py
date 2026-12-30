@@ -46,3 +46,16 @@ def test_scenario_h_preset_and_day_boundary_are_per_account(world, alice, ben):
     assert ben.get(f"/api/decks/{b1}/preset").json() == ben_preset_before
     assert ben.get("/api/presets").json() == ben_presets_before
     assert ben.get("/api/day-cutoff-hour").json()["hour"] == ben_hour_before
+
+
+def test_ui_language_is_per_account_and_independent_of_translation_language(world, alice, ben):
+    path = "/api/ui-language"
+    native = alice.get("/api/native-language").json()
+    assert alice.get(path).json() == {"language": "de"}
+    assert alice.put(path, json={"language": "en"}, headers=ORIGIN).status_code == 200
+    assert alice.put(path, json={"language": "es"}, headers=ORIGIN).status_code == 422
+    assert alice.get(path).json() == {"language": "en"}
+    assert alice.get("/api/native-language").json() == native
+    assert ben.get(path).json() == {"language": "de"}
+    assert alice.put(path, json={"language": "de"}, headers=ORIGIN).status_code == 200
+    assert alice.get(path).json() == {"language": "de"}

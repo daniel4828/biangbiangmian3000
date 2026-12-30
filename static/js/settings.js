@@ -23,7 +23,7 @@ let _settingsPages = {};  // last pages object built by renderSettings(), search
 //               Irregular verb cards, Verb slot weights = language
 //   Stories     Morning pre-generation, Ask AI prompt = account
 //   AI access   GPT models, Codex subscription, API keys = account (owner only)
-//   Appearance  Theme = device; Home page = device
+//   Appearance  Interface language = account; Theme = device; Home page = device
 //   Shortcuts   Keyboard shortcuts = device
 //   Account     all sections = account
 //   Advanced    Server logs: server-wide, no tag
@@ -76,10 +76,40 @@ function setReviewSpeedControl(on) {
   _setReviewRateVisible(_reviewAudioAvailable);
 }
 
+// The interface follows the account, even when the learner changes decks.
+let _uiLanguage = 'de';
+function uiLanguage() { return _uiLanguage; }
+
+async function initUiLanguage() {
+  try {
+    const { language } = await api('GET', '/api/ui-language');
+    _uiLanguage = language === 'en' ? 'en' : 'de';
+  } catch (e) {
+    console.warn('Could not load interface language', e);
+  }
+  document.documentElement.lang = uiLanguage();
+}
+
+async function changeUiLanguage(select) {
+  if (select.value === uiLanguage()) return;
+  select.disabled = true;
+  try {
+    await api('PUT', '/api/ui-language', { language: select.value });
+  } catch (e) {
+    select.value = uiLanguage();
+    select.disabled = false;
+    showError((uiLanguage() === 'de' ? 'Sprache konnte nicht gespeichert werden. ' :
+      'Could not save interface language. ') + e.message);
+    return;
+  }
+  window.location.reload();
+}
+
 // Extra search words per panel (by its <h2> text): German, English, Spanish,
 // Chinese and paraphrases, so a panel is found without knowing its English name.
 const SETTINGS_SEARCH_KEYWORDS = {
   'Home page': 'startseite start home hauptseite inicio portada pagina principal 首页 主页 unfinished unvollstandig unfertig offen ubrig liegengeblieben tarjetas pendientes sin terminar 未完成 剩下 all auswahl merken remember choice recordar eleccion 记住 选择 新故事 现有句子',
+  'Interface language': 'sprache app-sprache appsprache oberflache benutzeroberflache menüsprache deutsch englisch german',
   'Theme': 'design thema farbe farben dunkel hell nachtmodus darkmode aussehen dark light night tema modo oscuro claro color apariencia 主题 深色 浅色 夜间 暗色 外观 颜色',
   'Language': 'sprachen sprache idiomas idioma lenguas 语言 中文 chinesisch spanisch franzosisch chinese spanish french espanol frances chino ausblenden deaktivieren abschalten ausschalten desactivar ocultar 关闭 隐藏',
   'Daily card target': 'tagesziel tagliches ziel karten pro tag neue karten anzahl menge auffullen nachfullen limit objetivo diario meta tarjetas por dia nuevas cantidad 每日 目标 每天 卡片 数量 新卡 补充 leech sternliste star list lista creating prozent porcentaje 比例',
@@ -1199,7 +1229,14 @@ function renderSettings() {
       <h2 class="keymap-heading">Ask AI prompt ${_scopeTag('account')}</h2>
       ${_sentencePromptHtml()}
     </div>` };
-  pages.appearance = { title: 'Appearance', icon: '', desc: 'Theme, style, home page', html: `
+  pages.appearance = { title: 'Appearance', icon: '', desc: 'Language, theme, style, home page', html: `
+    <div class="keymap-panel">
+      <h2 class="keymap-heading"><label for="ui-language-select">Interface language</label> ${_scopeTag('account')}</h2>
+      <select class="opt-input" id="ui-language-select" onchange="changeUiLanguage(this)" translate="no">
+        <option value="de" lang="de" ${uiLanguage() === 'de' ? 'selected' : ''}>Deutsch</option>
+        <option value="en" lang="en" ${uiLanguage() === 'en' ? 'selected' : ''}>English</option>
+      </select>
+    </div>
     <div class="keymap-panel">
       <h2 class="keymap-heading">Theme ${_scopeTag('device')}</h2>
       <label class="keymap-row">

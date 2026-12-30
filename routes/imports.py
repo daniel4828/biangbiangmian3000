@@ -1159,6 +1159,22 @@ class ReviewedList(NativeLanguage):
     cards: list[Draft] = Field(min_length=1, max_length=30)
 
 
+# Separate from both the translation language and the languages being studied.
+class UiLanguage(BaseModel):
+    language: Literal["de", "en"]
+
+
+@router.get("/api/ui-language")
+def ui_language():
+    return {"language": database.get_app_setting("ui_language", "de")}
+
+
+@router.put("/api/ui-language")
+def set_ui_language(body: UiLanguage):
+    database.set_app_setting("ui_language", body.language)
+    return body
+
+
 @router.get("/api/native-language")
 def native_language():
     return {"native": database.get_app_setting("native_language", "de")}

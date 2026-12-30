@@ -95,3 +95,30 @@ test('account page escapes the display name', () => {
   assert.ok(!r.html.includes('<img src=x'));
   assert.ok(r.html.includes('&lt;img src=x onerror=1&gt;'));
 });
+
+test('interface language loads before rendering and reloads only on successful save', async () => {
+  const ctx = load(null);
+  assert.equal(ctx.uiLanguage(), 'de');
+  ctx.document.documentElement = {};
+  ctx.api = async () => ({ language: 'en' });
+  await ctx.initUiLanguage();
+  assert.equal(ctx.document.documentElement.lang, 'en');
+  vm.runInContext('renderSettings()', ctx);
+  assert.match(vm.runInContext('_settingsPages.appearance.html', ctx), /lang="en" selected>English/);
+  let reloads = 0;
+  ctx.window.location = { reload() { reloads++; } };
+  const select = { value: 'de' };
+  ctx.api = async () => { throw new Error('offline'); };
+  await ctx.changeUiLanguage(select);
+  assert.equal(select.value, 'en');
+  assert.equal(select.disabled, false);
+  assert.equal(reloads, 0);
+  ctx.api = async (method, path, body) => {
+    assert.equal(method, 'PUT');
+    assert.equal(path, '/api/ui-language');
+    assert.equal(body.language, 'de');
+  };
+  select.value = 'de';
+  await ctx.changeUiLanguage(select);
+  assert.equal(reloads, 1);
+});
