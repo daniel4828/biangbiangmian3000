@@ -1703,6 +1703,7 @@ body.ra-fullscreen-open #error-banner {
 
 .pinyin-row { display: none; }
 .pinyin-row.pinyin-revealed:not(:empty) { display:block; text-align:center; }
+#word-bank-wrap.show-pinyin [data-bank-py],
 #side-back .show-pinyin [data-py] {
   display: inline-block;
   text-align: center;
@@ -1710,6 +1711,7 @@ body.ra-fullscreen-open #error-banner {
   padding-inline: 2px;
   vertical-align: baseline;
 }
+#word-bank-wrap.show-pinyin [data-bank-py]::before,
 #side-back .show-pinyin [data-py]::before {
   content: attr(data-py);
   display: block;
@@ -1717,6 +1719,7 @@ body.ra-fullscreen-open #error-banner {
   letter-spacing: normal;
   white-space: nowrap;
 }
+#word-bank-wrap.show-pinyin [data-bank-py]::before { content: attr(data-bank-py); }
 .spoken-word { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pronounce {
   background: transparent;

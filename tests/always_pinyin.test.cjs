@@ -74,3 +74,29 @@ test('settings reveal pinyin and fall back when answer markup changes', async ()
   await ctx.setPinyinPreference(false);
   assert.equal(row.classList.contains('pinyin-revealed'), false);
 });
+
+test('front button annotates visible tiles in sentence order and skips the target', async () => {
+  const {ctx} = setup();
+  const tile = textContent => ({textContent, querySelector: () => null});
+  const slots = [tile('我'), tile('mögen'), tile('＿')];
+  const tiles = [tile('中文')];
+  const bank = {classList: {toggle(k, on) { bank.visible = on; }}};
+  ctx.document.getElementById = id => id === 'word-bank-wrap' ? bank : {children: slots};
+  ctx.document.querySelectorAll = () => tiles;
+  Object.assign(ctx, {
+    category: 'creating', quickMode: false, sentence: {sentence_zh: '我喜欢中文'},
+    wordBankOrder: [{type: 'pre', char: '我'}, {type: 'target', word: '喜欢'},
+                    {type: 'char', char: '中文', num: 1}],
+    api: async () => ({syllables: ['wǒ', 'xǐ', 'huān', 'zhōng', 'wén']}),
+    _syncCardToggleBarFront() {},
+  });
+  vm.runInContext(source.slice(source.indexOf('// Front hints are independent'),
+    source.indexOf('function _syncCardToggleBarFront()')), ctx);
+  await ctx.toggleBankPinyin();
+  assert.equal(bank.visible, true);
+  assert.equal(slots[0].chars[0].dataset.bankPy, 'wǒ');
+  assert.equal(slots[1].chars, undefined);
+  assert.deepEqual(tiles[0].chars.map(ch => ch.dataset.bankPy), ['zhōng', 'wén']);
+  await ctx.toggleBankPinyin();
+  assert.equal(bank.visible, false);
+});

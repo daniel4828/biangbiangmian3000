@@ -1628,7 +1628,9 @@ document.addEventListener('keydown', async e => {
     if (e.key === _key('replay')) {
       e.preventDefault(); playSentence();
     } else if (e.key === _key('pinyin')) {
-      e.preventDefault(); togglePinyin();
+      e.preventDefault();
+      if (!backVisible && _bankPinyinAvailable()) toggleBankPinyin();
+      else togglePinyin();
     } else if (e.key === _key('translation')) {
       e.preventDefault();
       // Front side of a creating-mode card: toggle the front translation hint
