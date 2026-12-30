@@ -274,6 +274,11 @@
   toEl.value = actual;
 
   const bridge = () => window.webkit?.messageHandlers?.translate || null;
+  const sourceLanguage = () => fromEl.value === 'auto' ? detected : fromEl.value;
+  bindWordTranslation(sourceEl, sourceLanguage, (word, lang) =>
+    translateOnce(word, lang, pickTarget(lang, wanted, second)));
+  bindWordTranslation(targetEl, () => actual, (word, lang) =>
+    translateOnce(word, lang, sourceLanguage() || pickTarget(lang, 'de', second)));
   const sourceText = () => sourceEl.innerText.replace(/\r\n?/g, '\n');
 
   // The phone asks Google itself for the same reason as the Mac below. No

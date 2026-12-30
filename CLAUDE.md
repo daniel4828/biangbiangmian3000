@@ -250,3 +250,6 @@ decks → stories → story_sentences → entries（外键）
 独立 /dict 底部的 Add words（static/js/word-list.js）支持每行一个词或句子，最多 30 行、4000 字符。Settings → Languages 的 native_language 按账户保存（de 默认，另支持 en）。/api/word-list/preview 通过 ai.dictionary_drafts 补齐双语文本，仅返回草稿。/api/word-list/save 在同一事务内按用户确认的文本建词和卡片，跳过同语言已有词条，不重置进度。★ 全部暂停，今天和明天使用每日分类牌组。与单词生成不同，列表不额外生成完整词典资料。测试见 tests/test_word_list.py。
 中文卡片背面可用 Pinyin 按钮或 P 键切换，也可在 Settings → Languages → Chinese 设置。设备保留最后选择；无法对齐时显示独立拼音行。
 中文组句正面在翻译旁提供独立的 Pinyin 开关（bankPinyin），只标注给出的汉字与打乱的词块，保留目标空格。
+
+### 点词翻译
+shared.js 的 bindWordTranslation 用 Intl.Segmenter 和点击位置定位单词，保留选区和 Markdown。/translate 按当前翻译方向或反向查询，词典例句、说明、笔记和词源按词条语言译成德语。句子释义未加载或失败时也能点词，失败的请求不再永久缓存。
