@@ -966,6 +966,12 @@ function _langPageHtml(lang) {
     <div class="keymap-panel">
       <h2 class="keymap-heading">Language ${_scopeTag('account')}</h2>
       ${_langEnabledRowHtml(lang)}
+      ${lang === 'zh' ? `<label class="keymap-row keymap-row-toggle">
+        <span class="keymap-label">Show Pinyin on answers ${_scopeTag('device')}</span>
+        <span class="switch-wrap"><input type="checkbox" class="settings-switch"
+          ${localStorage.getItem('alwaysPinyin') === '1' ? 'checked' : ''}
+          onchange="setPinyinPreference(this.checked)"></span>
+      </label>` : ''}
       <label class="keymap-row keymap-row-toggle">
         <span class="keymap-label">Always review words only ${_scopeTag('device')}</span>
         <span class="switch-wrap"><input type="checkbox" class="settings-switch"

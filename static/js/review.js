@@ -1231,6 +1231,8 @@ function loadCard(c, counts) {
 
   // Reset pinyin (clear content + hide revealed state)
   const _pr = document.getElementById('pinyin-row');
+  _pr.answer?.classList.remove('show-pinyin');
+  _pr.answer = null;
   _pr.innerHTML = '';
   _pr.dataset.loadedFor = '';
   _pr.classList.remove('pinyin-revealed');
@@ -1629,6 +1631,7 @@ function revealAnswer() {
 
   const answer = document.getElementById(isCreating ? 'correct-answer-text' : 'sentence-back');
   document.getElementById('pinyin-row').answer = answer;
+  answer.classList.toggle('show-pinyin', _pinyinOn && _alwaysPinyin);
   if (_pinyinOn) _loadPinyinRow(_pinyinText);
 
   // Sentence notes have no story — hide story button; show German/French translation
@@ -5232,13 +5235,21 @@ async function _loadPinyinRow(text) {
       const data = await api('GET', `/api/pinyin?text=${encodeURIComponent(text)}`);
       pinyinCache[text] = data.syllables;
     } catch (e) {
+      if (text === (sentence?.sentence_zh || card?.word_zh)) {
+        row.textContent = text === card?.word_zh && card.pinyin ? card.pinyin : 'Pinyin unavailable. Tap Pinyin again to retry.';
+      }
       return;
     }
   }
   // A late answer must not overwrite the row of the next card.
   if (text !== (sentence?.sentence_zh || card?.word_zh)) return;
   const root = row.answer;
-  if (!root || root.textContent !== text || row.dataset.loadedFor === text) return;
+  if (!root || row.dataset.loadedFor === text) return;
+  row.textContent = '';
+  if (root.textContent !== text) {
+    row.textContent = pinyinCache[text].join(' ');
+    return;
+  }
   _annotatePinyin(root, pinyinCache[text]);
   row.dataset.loadedFor = text;
 }
@@ -5272,11 +5283,19 @@ async function togglePinyin() {
   const text = sentence?.sentence_zh || card?.word_zh;
   // Back side only: on the front the row is invisible and must not be switched.
   if (!text || document.getElementById('side-back').style.display !== 'flex') return;
-  _alwaysPinyin = !row.classList.contains('pinyin-revealed');
+  await setPinyinPreference(!row.classList.contains('pinyin-revealed'));
+}
+
+async function setPinyinPreference(enabled) {
+  _alwaysPinyin = enabled;
   localStorage.setItem('alwaysPinyin', _alwaysPinyin ? '1' : '0');
+  const row = document.getElementById('pinyin-row');
+  if (!row?.answer || currentCardLang() !== 'zh') return;
+  const text = sentence?.sentence_zh || card?.word_zh;
   row.classList.toggle('pinyin-revealed', _alwaysPinyin);
+  row.answer.classList?.toggle('show-pinyin', _alwaysPinyin);
   _syncCardToggleBar();
-  await _loadPinyinRow(text);
+  if (enabled) await _loadPinyinRow(text);
 }
 
 // ── Back-side tap toggle bar (#535) ───────────────────────────────────────────
@@ -5295,6 +5314,8 @@ function _syncCardToggleBar() {
   pinBtn.style.display = pinAvail ? '' : 'none';
   pinBtn.classList.toggle('active',
     !!document.getElementById('pinyin-row')?.classList.contains('pinyin-revealed'));
+
+  pinBtn.setAttribute('aria-pressed', String(pinBtn.classList.contains('active')));
 
   // Translation: only when this card carries fr/de text.
   const fr = document.getElementById('sentence-fr');

@@ -1192,6 +1192,8 @@ def preview_list(body: ListRequest):
 @router.post("/api/word-list/save")
 def save_list(body: ReviewedList):
     for card in body.cards:
+        if any("<" in field for field in (card.target, card.translation, card.pinyin)):
+            raise HTTPException(400, "Use plain text without markup.")
         _validate_word_for_lang(card.target, body.lang)
     due = (database.anki_today() + timedelta(days=int(body.day == "tomorrow"))).isoformat()
     saved = body.day == "list"

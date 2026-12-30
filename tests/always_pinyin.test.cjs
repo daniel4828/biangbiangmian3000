@@ -64,3 +64,13 @@ test('a late answer does not fill the row of the next card', async () => {
   await loading;
   assert.equal(row.answer.chars.length, 0);
 });
+
+test('settings reveal pinyin and fall back when answer markup changes', async () => {
+  const {ctx, row, storage} = setup();
+  row.answer.textContent = '你好!';
+  await ctx.setPinyinPreference(true);
+  assert.equal(row.textContent, 'nǐ hǎo');
+  assert.equal(storage.alwaysPinyin, '1');
+  await ctx.setPinyinPreference(false);
+  assert.equal(row.classList.contains('pinyin-revealed'), false);
+});

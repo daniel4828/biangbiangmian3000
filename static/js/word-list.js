@@ -46,6 +46,12 @@
         };
         row.append(area);
       }
+      if (target.value === 'zh' && card.pinyin) {
+        const hint = document.createElement('small');
+        hint.textContent = card.pinyin;
+        row.append(hint);
+        row.querySelector('textarea').addEventListener('input', () => hint.remove());
+      }
       return row;
     }));
   }

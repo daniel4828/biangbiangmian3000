@@ -367,7 +367,7 @@
                  button appears only when the card has that content and highlights
                  while it's showing; both mirror the keys and stay in sync. -->
             <div class="card-toggle-bar" id="card-toggle-bar" style="display:none">
-              <button class="card-toggle-btn" id="toggle-pinyin-btn" onclick="togglePinyin()" style="display:none">拼音</button>
+              <button class="card-toggle-btn" id="toggle-pinyin-btn" onclick="togglePinyin()" title="拼音 (P)" aria-pressed="false" style="display:none">Pinyin</button>
               <button class="card-toggle-btn" id="toggle-trans-btn" onclick="toggleTranslation()" style="display:none" title="Toggle translation (t)" aria-label="Toggle translation"><svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h8"/><path d="M8 3v2"/><path d="M5 8.5c1.2 3 3.6 5 6.5 6"/><path d="M11 5c-.6 4.4-3 7.8-7 9.5"/><path d="M12.5 21l4.25-10 4.25 10"/><path d="M14 17.5h5.5"/></svg></button>
               <!-- Star a well-written sentence as a positive example for prompt tuning (#692) -->
               <button class="card-toggle-btn card-star-btn" id="toggle-star-btn" onclick="toggleSentenceStar()"
