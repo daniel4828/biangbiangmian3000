@@ -1147,17 +1147,10 @@
       <div id="setup-paste-blocks"></div>
       <button class="edit-cancel-btn" style="padding:4px 10px;font-size:12px;margin-top:6px" onclick="addPasteBlock()">+ Add text</button>
     </div>
-    <div id="setup-voice-section"></div>
     <label class="edit-label" id="setup-topic-label">Topic <span style="font-weight:400;text-transform:none">(optional)</span>
       <input class="edit-input" id="setup-topic" type="text" placeholder="e.g. a day at a coffee shop" onkeydown="if(event.key==='Enter')confirmStorySetup()">
     </label>
-    <label class="edit-label" id="setup-grammar-label">Grammar focus <span style="font-weight:400;text-transform:none">(optional)</span>
-      <div style="display:flex;gap:8px;align-items:center">
-        <input class="edit-input" id="setup-grammar" type="text" placeholder="e.g. 把字句, 是...的结构" style="flex:1" onkeydown="if(event.key==='Enter')confirmStorySetup()">
-        <input class="edit-input" id="setup-grammar-pct" type="number" inputmode="numeric" min="0" max="100" value="75" style="width:64px;text-align:center" title="% of sentences">
-        <span style="font-size:13px;color:var(--muted,#888);white-space:nowrap">%</span>
-      </div>
-    </label>
+    <div id="setup-voice-section"></div>
     <label class="edit-label" id="setup-model-label">
       <span style="display:flex;align-items:center;gap:6px">
         Model
@@ -1233,6 +1226,13 @@
         <input type="range" id="setup-hsk-slider" min="1" max="6" value="3" oninput="updateHskLabel()">
         <span class="setup-slider-max">6</span>
         <span class="setup-hsk-badge" id="setup-hsk-badge">HSK 3</span>
+      </div>
+    </label>
+    <label class="edit-label" id="setup-grammar-label">Grammar focus <span style="font-weight:400;text-transform:none">(optional)</span>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input class="edit-input" id="setup-grammar" type="text" placeholder="e.g. 把字句, 是...的结构" style="flex:1" onkeydown="if(event.key==='Enter')confirmStorySetup()">
+        <input class="edit-input" id="setup-grammar-pct" type="number" inputmode="numeric" min="0" max="100" value="75" style="width:64px;text-align:center" aria-label="Target percentage of sentences" title="% of sentences">
+        <span style="font-size:13px;color:var(--muted,#888);white-space:nowrap">%</span>
       </div>
     </label>
   </div>
@@ -1675,7 +1675,7 @@
   <div class="edit-card-actions">
     <button class="edit-cancel-btn" onclick="storyErrorSkip()">Skip story</button>
     <button id="story-error-history-btn" class="edit-cancel-btn" onclick="storyErrorUseHistory()">Use saved sentences</button>
-    <button class="edit-save-btn" onclick="storyErrorRetry()">Retry with model</button>
+    <button class="edit-save-btn" onclick="storyErrorRetry()">Retry</button>
   </div>
 </div>
 

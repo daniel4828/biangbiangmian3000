@@ -237,3 +237,6 @@ decks → stories → story_sentences → entries（外键）
 
 ### 只背单词（#2012）
 故事设置的 Words only 按钮只影响本次复习。各语言设置的 Always review words only 保存在当前浏览器的 `wordsOnly:<lang>`，开启后跳过故事和已有句子。All 共用一篇故事，只要包含开启此选项的语言，整轮就用快速模式。
+
+### Story Setup（多用户）
+成员可选故事或纯单词，故事支持主题、难度及中文语法，两个模式都能选语音。高级模式、模型和批量大小仅管理员可选。混合复习与重新生成均用 /count 的生成词表估算句数，已考虑兄弟卡埋藏及词条去重。

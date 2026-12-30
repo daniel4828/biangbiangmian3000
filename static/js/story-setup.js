@@ -1,3 +1,47 @@
+function _advancedStorySetup() {
+  return !window.BBM_ACCOUNT || !!window.BBM_ACCOUNT.is_admin;
+}
+
+function _setupHelp(control, name, explanation) {
+  const label = control.closest('label');
+  if (label.querySelector('.setup-info')) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'setup-info';
+  button.textContent = 'ⓘ';
+  button.setAttribute('aria-label', 'About ' + name);
+  button.setAttribute('aria-expanded', 'false');
+  const help = document.createElement('span');
+  help.className = 'setup-help';
+  help.hidden = true;
+  help.textContent = explanation;
+  button.onclick = event => {
+    event.preventDefault();
+    help.hidden = !help.hidden;
+    button.setAttribute('aria-expanded', String(!help.hidden));
+  };
+  label.classList.add('setup-explained');
+  const heading = label.querySelector('#setup-hsk-label-text') || label.firstChild;
+  heading.after(button, help);
+}
+
+function _setupCount(sentenceCount) {
+  const label = document.getElementById('setup-count-label');
+  label.textContent = sentenceCount == null ? 'Sentence estimate unavailable.'
+    : `Estimated length: ${sentenceCount} sentence${sentenceCount !== 1 ? 's' : ''}.`;
+  label.dataset.storyText = label.textContent;
+}
+
+async function _regenCount(id, cat) {
+  try {
+    const data = await api('GET', `/api/story/${id}/${cat}/count${_langQP('?')}`);
+    return data?.count ?? null;
+  } catch (error) {
+    console.warn('Story count unavailable', error);
+    return null;
+  }
+}
+
 
 // ── Story error modal ─────────────────────────────────────────────────────────
 let _storyErrorResolve = null;
@@ -18,6 +62,7 @@ function _openStoryErrorModal(errorData) {
     histNote.style.display = 'none';
   }
   const sel = document.getElementById('story-error-model');
+  sel.closest('label').style.display = _advancedStorySetup() ? '' : 'none';
   for (const opt of sel.options) {
     if (opt.value !== errorData.model) { opt.selected = true; break; }
   }
@@ -37,7 +82,7 @@ function storyErrorSkip() {
 }
 
 function storyErrorRetry() {
-  const model = document.getElementById('story-error-model').value;
+  const model = _advancedStorySetup() ? document.getElementById('story-error-model').value : null;
   _closeStoryErrorModal();
   if (_storyErrorResolve) { _storyErrorResolve({ action: 'retry', model }); _storyErrorResolve = null; }
 }
@@ -87,11 +132,7 @@ function openStorySetup(sentenceCount, { isMixed = false, isUnfinished = false, 
   _setupIsMixed = isMixed;
   _setupIsUnfinished = isUnfinished;
   _setupIsDeckListRegen = false;
-  const _countLabel = document.getElementById('setup-count-label');
-  _countLabel.textContent =
-    `This story will have ${sentenceCount} sentence${sentenceCount !== 1 ? 's' : ''}.`;
-  // Remember this text so switching away from Words-only mode restores it (#547).
-  _countLabel.dataset.storyText = _countLabel.textContent;
+  _setupCount(sentenceCount);
   const warn = document.getElementById('setup-learning-warning');
   if (learningCount > 0) {
     warn.textContent = `${learningCount} card${learningCount !== 1 ? 's' : ''} still in the Again queue. Generating now may cause a mismatch between story order and review order.`;
@@ -136,7 +177,7 @@ function openStorySetup(sentenceCount, { isMixed = false, isUnfinished = false, 
   document.getElementById('price-table-popup').style.display = 'none';
   document.getElementById('setup-modal-overlay').style.display = 'block';
   document.getElementById('setup-modal').style.display        = 'flex';
-  autoFocus(document.getElementById('setup-topic'));
+  if (_advancedStorySetup()) autoFocus(document.getElementById('setup-topic'));
   return new Promise(resolve => { _setupResolve = resolve; });
 }
 
@@ -172,9 +213,20 @@ function _applySetupLangRestrictions() {
   }
   const grammarLabel = document.getElementById('setup-grammar-label');
   if (grammarLabel) grammarLabel.style.display = lang === 'zh' ? '' : 'none';
+  if (!_advancedStorySetup()) {
+    for (const opt of [...modeSelect.options]) {
+      if (!['story', 'vocab'].includes(opt.value)) opt.remove();
+      else opt.textContent = opt.value === 'story' ? 'Story' : 'Words only';
+    }
+    if (!modeSelect.value) modeSelect.value = 'story';
+  }
+  _setupHelp(modeSelect, 'content mode', 'Story puts your words in context. Words only starts review without generating sentences.');
+  _setupHelp(document.getElementById('setup-topic'), 'topic', 'Choose what the story is about, or leave this blank for a surprise.');
+  _setupHelp(document.getElementById('setup-hsk-slider'), 'difficulty', 'Sets the level of the surrounding vocabulary. Your review words stay the same.');
+  _setupHelp(document.getElementById('setup-grammar'), 'grammar', 'Enter a pattern to practise. The percentage is the share of sentences that should use it. Leave the pattern blank for no preference.');
   // Difficulty slider label follows the deck's level system (#596)
   const hskLabelText = document.getElementById('setup-hsk-label-text');
-  if (hskLabelText) hskLabelText.textContent = lang === 'zh'
+  if (hskLabelText) hskLabelText.textContent = !_advancedStorySetup() ? 'Difficulty' : lang === 'zh'
     ? 'Max HSK level for background vocabulary'
     : lang === 'multi'
       ? 'Max level for background vocabulary (HSK · CEFR)'
@@ -202,7 +254,8 @@ function updateSetupMode() {
   const kahnemanSection = document.getElementById('setup-kahneman-section');
   const pasteSection = document.getElementById('setup-paste-section');
   pasteSection.style.display = 'none';
-  _autoSwitchModelForMode(mode);
+  const advanced = _advancedStorySetup();
+  if (advanced) _autoSwitchModelForMode(mode);
 
   // Words-only mode (issue #547): no story is generated, so the story-only
   // controls (model, HSK-background level, grammar focus) don't apply — hide them.
@@ -210,23 +263,23 @@ function updateSetupMode() {
   // language (Chinese-only, same rule as _applySetupLangRestrictions).
   const isVocab = mode === 'vocab';
   const wordsButton = document.getElementById('setup-words-btn');
-  if (wordsButton) wordsButton.style.display = isVocab ? 'none' : '';
+  if (wordsButton) wordsButton.style.display = isVocab || !advanced ? 'none' : '';
   const modelLabel = document.getElementById('setup-model-label');
   const hskLabel = document.getElementById('setup-hsk-label');
   const grammarLabel = document.getElementById('setup-grammar-label');
-  if (modelLabel) modelLabel.style.display = isVocab ? 'none' : '';
+  if (modelLabel) modelLabel.style.display = isVocab || !advanced ? 'none' : '';
   if (hskLabel) hskLabel.style.display = isVocab ? 'none' : '';
   // Words per AI call (issue #574): per-mode persisted value, hidden in
   // words-only mode (nothing is generated there).
   const batchLabel = document.getElementById('setup-batch-label');
   const batchInp = document.getElementById('setup-batch-size');
-  if (batchLabel) batchLabel.style.display = isVocab ? 'none' : '';
+  if (batchLabel) batchLabel.style.display = isVocab || !advanced ? 'none' : '';
   if (batchInp) batchInp.value = _savedBatchSize(mode) || '';
   // Prompt template editor (issue #581): only modes with an editable template,
   // zh decks only (fr uses the built-in language-neutral prompt path).
   const editPromptBtn = document.getElementById('setup-edit-prompt-btn');
   if (editPromptBtn) {
-    const editable = ['story', 'qa', 'expository'].includes(mode)
+    const editable = advanced && ['story', 'qa', 'expository'].includes(mode)
       && setupLang() === 'zh';
     editPromptBtn.style.display = editable ? '' : 'none';
   }
@@ -805,6 +858,7 @@ function randomKahnemanChapters() {
 // Words per AI call (issue #574): persisted per mode like setupModel. null =
 // the mode's default chunking. Read by _storyParams for every generation URL.
 function _savedBatchSize(mode) {
+  if (!_advancedStorySetup()) return null;
   return parseInt(localStorage.getItem('setupBatch:' + mode), 10) || null;
 }
 
@@ -843,7 +897,7 @@ function startSetupWordsOnly() {
 function confirmStorySetup() {
   const topic       = document.getElementById('setup-topic').value.trim() || null;
   const maxHsk      = parseInt(document.getElementById('setup-hsk-slider').value, 10);
-  const model       = document.getElementById('setup-model').value;
+  const model       = _advancedStorySetup() ? document.getElementById('setup-model').value : null;
   const grammarFocus = document.getElementById('setup-grammar').value.trim() || null;
   const grammarPct  = parseInt(document.getElementById('setup-grammar-pct').value, 10) || 75;
   const mode        = document.getElementById('setup-mode').value;
@@ -877,7 +931,7 @@ function confirmStorySetup() {
   }
   // Words per AI call (issue #563 podcast-only, #574 all modes): empty input
   // = the mode's default chunking; persisted per mode like setupModel.
-  {
+  if (_advancedStorySetup()) {
     const batchInp = document.getElementById('setup-batch-size');
     const v = parseInt((batchInp && batchInp.value) || '', 10);
     if (v > 0) localStorage.setItem('setupBatch:' + mode, v);
@@ -1769,7 +1823,7 @@ function _playReviewAudio(url, countSentence) {
 
 // ── Regenerate story ─────────────────────────────────────────────────────────
 async function regenerateStory() {
-  const count = story?.sentences?.length ?? 0;
+  const count = await _regenCount(rootDeckId || deckId, rootDeckId ? 'unified' : category);
   let learning = 0;
   try {
     if (deckId && category) {
@@ -1905,16 +1959,8 @@ async function regenerateStoryFromList(deckId, category = 'unified') {
   _setupIsRegen = false;
   _setupIsMixed = false;
   _setupIsUnfinished = false;
-  let sentenceCount = 0;
-  try {
-    const data = await api('GET', `/api/story/${deckId}/${category}/count${_langQP('?')}`);
-    sentenceCount = data?.count ?? 0;
-  } catch (_) {}
-  const _countLabel = document.getElementById('setup-count-label');
-  _countLabel.textContent =
-    `This story will have ${sentenceCount} sentence${sentenceCount !== 1 ? 's' : ''}.`;
-  // Remember this text so switching away from Words-only mode restores it (#547).
-  _countLabel.dataset.storyText = _countLabel.textContent;
+  _setupCount(await _regenCount(deckId, category));
+  _applySetupLangRestrictions();
   const warn = document.getElementById('setup-learning-warning');
   warn.style.display = 'none';
   document.getElementById('setup-topic').value = '';
@@ -1929,7 +1975,7 @@ async function regenerateStoryFromList(deckId, category = 'unified') {
   document.getElementById('price-table-popup').style.display = 'none';
   document.getElementById('setup-modal-overlay').style.display = 'block';
   document.getElementById('setup-modal').style.display = 'flex';
-  autoFocus(document.getElementById('setup-topic'));
+  if (_advancedStorySetup()) autoFocus(document.getElementById('setup-topic'));
 }
 
 // Regenerate a deck's story in the BACKGROUND: instead of a blocking full-screen

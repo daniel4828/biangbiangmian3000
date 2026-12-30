@@ -80,6 +80,8 @@ def test_mixed_session_shows_only_winner(tmp_db):
     ids = [c["id"] for c in database.get_due_cards_any_cat(root)]
     assert cards["creating"] in ids
     assert cards["listening"] not in ids
+    from routes.story import story_count
+    assert story_count(root, "unified", lang="zh")["count"] == 1
 
 
 def test_api_roundtrip(tmp_db):

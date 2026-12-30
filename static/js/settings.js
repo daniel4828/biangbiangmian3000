@@ -500,6 +500,9 @@ async function _renderSetupVoice() {
     return `<label class="edit-label">Voice${langs.length > 1 ? ' ' + names[l] : ''}
       <select class="edit-input" onchange="setTtsVoice('${l}', this.value)">${opts}</select></label>`;
   }).join('');
+  for (const select of box.querySelectorAll('select')) {
+    _setupHelp(select, 'voice', 'Choose the voice you hear during review. This choice is saved for this language.');
+  }
 }
 
 async function setTtsVoice(lang, voice) {

@@ -26,7 +26,7 @@ test('existing button resolves "existing" and hides the modal', async () => {
   const {c, els, listeners} = setup();
   const p = c._askStoryChoice('Deck', 2, 5);
   assert.equal(els['story-choice-modal'].style.display, 'flex');
-  assert.match(els['story-choice-info'].textContent, /2 of 5 cards/);
+  assert.match(els['story-choice-info'].textContent, /2 of 5 words/);
   assert.equal(listeners.length, 1);
   els['story-choice-existing'].onclick();
   assert.equal(await p, 'existing');

@@ -610,7 +610,8 @@ async function startReviewMixed(id, name, noStory = false, quick = false, existi
       return;
     }
     const c = todayData.counts;
-    const total = (c.new || 0) + (c.learning || 0) + (c.review || 0);
+    // The generation list already accounts for sibling burial and duplicate words.
+    const total = storyInfo.count;
     const learning = c.learning_future || 0;
     const firstCat = todayData.card.category;
     const { has_story, generating, estimated_tokens } = storyInfo;
@@ -699,8 +700,8 @@ function _askStoryChoice(title, todaySentences, total) {
     _storyChoiceResolve = resolve;
     document.getElementById('story-choice-title').textContent = title;
     document.getElementById('story-choice-info').textContent =
-      `${todaySentences} of ${total} cards already have a sentence from today.`;
-    document.getElementById('story-choice-new-sub').textContent = `One story for all ${total} cards.`;
+      `${todaySentences} of ${total} words already have a sentence from today.`;
+    document.getElementById('story-choice-new-sub').textContent = `One story for all ${total} words.`;
     document.getElementById('story-choice-existing').onclick = () => _storyChoiceFinish('existing');
     document.getElementById('story-choice-new').onclick = () => _storyChoiceFinish('new');
     document.getElementById('story-choice-modal-overlay').style.display = 'block';

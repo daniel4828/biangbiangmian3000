@@ -8522,3 +8522,26 @@ label.opt-row, label.keymap-row, .keymap-row-toggle, .trash-row-toggle { cursor:
   .le-actions { width: 100%; }
   .le-actions .le-btn { flex: 1 1 auto; }
 }
+
+#setup-modal .setup-explained { position: relative; }
+#setup-modal .setup-info {
+  position: absolute;
+  right: 0;
+  top: -9px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-size: 17px;
+  min-width: 32px;
+  min-height: 32px;
+  cursor: pointer;
+}
+#setup-modal .setup-help:not([hidden]) {
+  display: block;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: normal;
+  text-transform: none;
+  letter-spacing: normal;
+  margin-bottom: 6px;
+}

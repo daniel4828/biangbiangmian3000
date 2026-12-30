@@ -59,6 +59,13 @@ _AGAIN_ACTION_LABELS = {
 _RETIRED_MODES = frozenset({"news", "briefing", "podcast", "knowledge", "contextsummary", "book"})
 
 
+def _check_setup_access(mode: str, model: str | None, batch_size: int | None) -> None:
+    # Words only starts review locally and never requests story generation.
+    if account_context.multi_user_enabled() and not account_context.require().is_admin:
+        if mode != "story" or model or batch_size is not None:
+            raise HTTPException(status_code=403, detail="Advanced story settings require an admin.")
+
+
 def _reject_retired_mode(mode: str) -> None:
     """HTTP 400 for a story mode that no longer exists (e.g. a stale value
     kept in the browser) — never a 500 from deep inside the generation."""
@@ -688,6 +695,7 @@ def get_story(deck_id: int, category: str,
     a language on an aggregate deck (e.g. "All") that spans several languages.
     """
     _reject_retired_mode(mode)
+    _check_setup_access(mode, model, batch_size)
     today = database.anki_today().isoformat()
     lang = lang or database.get_deck_lang(deck_id)
     # progress_key includes lang: without it, a zh generation and a fr generation
@@ -784,6 +792,7 @@ def regenerate_story(deck_id: int, category: str,
     HTTP 400 for *new* generation, but stories already stored with any of those
     identifiers still display and still support per-word Again regeneration."""
     _reject_retired_mode(mode)
+    _check_setup_access(mode, model, batch_size)
     if ai_disabled():
         return None
     chosen_model = _requested_model(model, mode)
