@@ -58,7 +58,7 @@
 
   el('open').onclick = () => {
     if (!target.options.length) {
-      for (const [code, name] of Object.entries(LANG_LABELS)) target.add(new Option(name, code));
+      for (const code of learningLangs) target.add(new Option(LANG_LABELS[code] || code, code));
       target.value = lang;
       input.value = queryEl.value;
     }
