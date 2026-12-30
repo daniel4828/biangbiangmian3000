@@ -892,7 +892,13 @@ function _homeLanguageRows(allDeck, regularDecks) {
         <button class="gear-btn" onclick="event.stopPropagation();openLangQueueMix('${g.lang}')" title="Categories & queue mix" aria-label="Categories & queue mix">${uiIcon('gear', 18)}</button>
         <div class="cat-pills-row">${_langPillsHtml(allDeck, g, label)}</div>
       </div>`;
-    if (open) groupHtml += renderDeckRows(g.decks, 1, deckSortMode);
+    if (open) {
+      // The language row already represents a same-named root (#2031).
+      // Keep the original tree for counts, review and category actions.
+      const rows = g.decks.flatMap(deck =>
+        deck.name && deck.name === _LANG_TAB_LABELS[g.lang] ? (deck.children || []) : [deck]);
+      groupHtml += renderDeckRows(rows, 1, deckSortMode);
+    }
     html += `<div class="home-group">${groupHtml}</div>`;
   }
   return html;

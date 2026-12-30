@@ -3,16 +3,16 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
-function render(langs) {
+function render(langs, decks) {
   const c = {
     _availableLangs: langs,
     wordsOnlyEnabled: () => false, wordsOnlySession: () => false,
     _retentionData: {all: {total: 10, correct: 9}},
     _HOME_LANG_LABELS: {zh: '中文', es: 'Español'},
-    _LANG_TAB_LABELS: {zh: '中文', es: 'Español'},
+    _LANG_TAB_LABELS: {zh: '中文', es: 'Español', en: 'English', fr: 'Français'},
     _offlineMode: false,
     localStorage: {getItem: () => null},
-    _homeLangExpanded: () => new Set(),
+    _homeLangExpanded: () => new Set(decks ? langs : []),
     _sumCounts: () => ({new: 1, learning: 0, review: 2}),
     flatten: decks => decks,
     lrnHtml: () => '',
@@ -20,12 +20,12 @@ function render(langs) {
     _formatRR: v => `${Math.round(v * 100)}%`,
     _langPillsHtml: () => '',
     _allMultiCatPills: () => '',
-    renderDeckRows: () => '',
+    renderDeckRows: (rows, depth) => rows.map(d => `[${depth}:${d.name}]`).join(''),
   };
   vm.createContext(c);
   const src = require('./frontend_source.cjs').appSource();
   vm.runInContext(src.slice(src.indexOf('function _homeLanguageRows'), src.indexOf('function toggleDeckSort')), c);
-  return c._homeLanguageRows({id: 1}, langs.map((lang, i) => ({id: i + 2, lang})));
+  return c._homeLanguageRows({id: 1}, decks || langs.map((lang, i) => ({id: i + 2, lang})));
 }
 
 const count = (html, needle) => html.split(needle).length - 1;
@@ -46,4 +46,17 @@ test('one language hides All but keeps the retention badge', () => {
 
 test('two languages show the retention badge once', () => {
   assert.equal(count(render(['zh', 'es']), 'class="deck-rr-badge"'), 1);
+});
+
+test('expanded languages skip only matching roots and keep siblings and Daily', () => {
+  for (const [lang, name] of Object.entries({es: 'Español', fr: 'Français', en: 'English', zh: '中文'})) {
+    const decks = [
+      {lang, name, children: [{name: '2026-12-30'}, {name: 'Saved'}]},
+      {lang, name: 'Daily'},
+    ];
+    const html = render([lang], decks);
+    assert.ok(html.includes('[1:2026-12-30][1:Saved][1:Daily]'));
+    assert.ok(!html.includes(`[1:${name}]`));
+    assert.equal(decks[0].children.length, 2);
+  }
 });

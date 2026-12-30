@@ -233,6 +233,9 @@ decks → stories → story_sentences → entries（外键）
 - **不要在 8000 端口跑测试服务器**——Daniel 的浏览器连着它
 - API 价格表在 `database/stats.py` 的 `_MODEL_PRICING`（含 `_PRICING_AS_OF` 生效日期）；各提供商都没有价格查询 API，价格变动或新模型上线时需手动更新该表，并同步 `static/index.html` 里的静态价格表（设置弹窗 `price-table-popup`）
 
+### 首页语言行（#2031）
+展开时，同名根牌组的子牌组直接显示在语言行下。只改变显示层级，保留原始树用于统计和复习。
+
 ### 只背单词（#2012）
 故事设置的 Words only 按钮只影响本次复习。各语言设置的 Always review words only 保存在当前浏览器的 `wordsOnly:<lang>`，开启后跳过故事和已有句子。All 共用一篇故事，只要包含开启此选项的语言，整轮就用快速模式。
 
