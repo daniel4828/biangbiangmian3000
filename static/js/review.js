@@ -4541,6 +4541,7 @@ async function renderWordBankUI() {
     + `</button>`
   ).join('');
 
+  if (_bankPinyinAvailable()) _renderBankPinyin();
   const inp = document.getElementById('word-bank-input');
   inp.value = '';
   userInput = '';
@@ -5256,7 +5257,7 @@ async function _loadPinyinRow(text) {
 }
 
 // Keep the original text selectable and leave word-level tap handlers intact.
-function _annotatePinyin(root, syllables) {
+function _annotatePinyin(root, syllables, key = 'py') {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
@@ -5270,7 +5271,7 @@ function _annotatePinyin(root, syllables) {
         continue;
       }
       const span = document.createElement('span');
-      span.dataset.py = py;
+      span.dataset[key] = py;
       span.textContent = ch;
       fragment.append(span);
     }
@@ -5359,8 +5360,52 @@ function _syncCardToggleBar() {
   bar.style.display = (pinAvail || transAvail || starAvail || flagAvail || questionAvail) ? '' : 'none';
 }
 
-// Front-side toolbar for creating cards: same buttons as the back bar minus
-// pinyin (it would spoil the answer). Hides itself outside creating mode.
+// Front hints are independent of answer-side preferences. Never annotate
+// hidden target slots or show a full-sentence fallback on the exercise.
+let _bankPinyin = localStorage.getItem('bankPinyin') === '1';
+
+function _bankPinyinAvailable() {
+  return category === 'creating' && currentCardLang() === 'zh' && !quickMode
+    && card?.note_type !== 'sentence' && !!sentence?.sentence_zh;
+}
+
+function toggleBankPinyin() {
+  if (!_bankPinyinAvailable()) return;
+  _bankPinyin = !_bankPinyin;
+  localStorage.setItem('bankPinyin', _bankPinyin ? '1' : '0');
+  _syncCardToggleBarFront();
+  return _renderBankPinyin();
+}
+
+async function _renderBankPinyin() {
+  const bank = document.getElementById('word-bank-wrap');
+  bank.classList.toggle('show-pinyin', _bankPinyin);
+  if (!_bankPinyin) return;
+  const text = sentence.sentence_zh;
+  const order = wordBankOrder;
+  try {
+    if (!pinyinCache[text]) {
+      const result = await api('GET', '/api/pinyin?text=' + encodeURIComponent(text));
+      pinyinCache[text] = result.syllables;
+    }
+  } catch (error) {
+    if (order === wordBankOrder && _bankPinyin) quotaToast('Pinyin unavailable');
+    return;
+  }
+  if (!_bankPinyin || order !== wordBankOrder || text !== sentence?.sentence_zh) return;
+  const slots = document.getElementById('word-bank-skeleton').children;
+  const tiles = document.querySelectorAll('#word-bank-tokens .wb-char');
+  let offset = 0;
+  order.forEach((token, i) => {
+    const length = [...(token.char ?? token.word)].length;
+    const node = token.type === 'pre' ? slots[i] : token.type === 'char' ? tiles[token.num - 1] : null;
+    if (node && node.textContent === token.char && !node.querySelector('[data-bank-py]')) {
+      _annotatePinyin(node, pinyinCache[text].slice(offset, offset + length), 'bankPy');
+    }
+    offset += length;
+  });
+}
+
 function _syncCardToggleBarFront() {
   const bar = document.getElementById('card-toggle-bar-front');
   if (!bar) return;
@@ -5374,13 +5419,18 @@ function _syncCardToggleBarFront() {
     const el = document.getElementById(id);
     if (el) el.style.display = avail ? '' : 'none';
   };
+  const pinAvail = _bankPinyinAvailable();
+  show('toggle-pinyin-btn-front', pinAvail);
+  const pin = document.getElementById('toggle-pinyin-btn-front');
+  pin.classList.toggle('active', pinAvail && _bankPinyin);
+  pin.setAttribute('aria-pressed', String(pinAvail && _bankPinyin));
   show('toggle-trans-btn-front', transAvail);
   show('toggle-star-btn-front', starAvail);
   show('toggle-flag-btn-front', flagAvail);
   _syncStarBtn();
   _syncFlagBtn();
 
-  bar.style.display = (transAvail || starAvail || flagAvail) ? '' : 'none';
+  bar.style.display = (pinAvail || transAvail || starAvail || flagAvail) ? '' : 'none';
 }
 
 // ── Starred sentences (#692) ─────────────────────────────────────────────────
@@ -5588,6 +5638,7 @@ function _syncFrontTransToggle() {
   const visible = !!(front && front.textContent && front.style.display !== 'none');
   btn.style.display = (front && front.textContent) ? '' : 'none';
   btn.classList.toggle('active', visible);
+  btn.setAttribute('aria-pressed', String(visible));
   _syncCardToggleBarFront();
 }
 
