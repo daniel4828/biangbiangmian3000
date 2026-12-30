@@ -1538,6 +1538,18 @@ function _updateReviewRateStar() {
 
 // 把药丸按钮、（打开着的）速度选择器和 ☆ 同步到 _reviewTtsRate。
 function _syncReviewRateUI() {
+  const slider = document.getElementById('dock-rate-slider');
+  if (slider) {
+    slider.value = _reviewTtsRate;
+    document.getElementById('dock-rate-value').textContent = `${_reviewTtsRate}×`;
+    const pin = document.getElementById('dock-rate-pin');
+    const saved = _reviewTtsRate === _reviewTtsRateDefault();
+    const label = saved ? 'Default' : 'Save as default';
+    pin.title = `${label} (${_reviewRateLang().toUpperCase()})`;
+    pin.setAttribute('aria-label', pin.title);
+    pin.classList.toggle('saved', saved);
+    pin.innerHTML = uiIcon(saved ? 'pin-fill' : 'pin', 18);
+  }
   const pct = document.getElementById('review-rate-pct');
   if (pct) pct.textContent = `${_reviewTtsRate}×`;
   const btn = document.getElementById('review-rate-btn');
@@ -1708,10 +1720,14 @@ function _updateListenCounters() {
 }
 
 // ⋯ 菜单里的语速项：能听才有必要选速度；用户可在设置里关掉（#1776/#1783）。
+let _reviewAudioAvailable = false;
 function _setReviewRateVisible(visible) {
+  _reviewAudioAvailable = visible;
   const show = visible && _reviewSpeedControlEnabled();
   const item = document.getElementById('review-rate-btn');
   if (item) item.style.display = show ? '' : 'none';
+  const dock = document.getElementById('dock-rate');
+  if (dock) dock.hidden = !show;
   if (!show) closeReviewRatePicker();
   if (show) _syncReviewRateUI();
 }

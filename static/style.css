@@ -1031,6 +1031,7 @@ body.ra-fullscreen-open #error-banner {
 }
 .float-btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
 .float-btn:active:not(:disabled) { transform: scale(.96); }
+#dock-rate { display: none; }
 #undo-btn:disabled { opacity: 0.35; cursor: default; }
 
 /* Rating buttons */

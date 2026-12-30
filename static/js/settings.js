@@ -73,8 +73,7 @@ function _reviewSpeedControlEnabled() {
 function setReviewSpeedControl(on) {
   try { localStorage.setItem('reviewSpeedControl', on ? '1' : '0'); }
   catch (e) { showError('Could not save setting: ' + e.message); }
-  const btn = document.getElementById('meta-play-btn');
-  _setReviewRateVisible(!!btn && btn.style.display !== 'none' && typeof card !== 'undefined' && !!card);
+  _setReviewRateVisible(_reviewAudioAvailable);
 }
 
 // Extra search words per panel (by its <h2> text): German, English, Spanish,

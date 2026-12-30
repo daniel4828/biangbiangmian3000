@@ -30,3 +30,21 @@ test('legacy shared key is the fallback', () => {
   assert.equal(c._reviewTtsRateDefault('zh'), 1.2);
   assert.equal(c._reviewTtsRateDefault('es'), 1.5);
 });
+test('floating speed follows playback and restores the pinned value on the next card', () => {
+  const c = setup();
+  const elements = {
+    'dock-rate-slider': {}, 'dock-rate-value': {},
+    'dock-rate-pin': {classList: {toggle() {}}, setAttribute() {}},
+  };
+  c.document.getElementById = id => elements[id];
+  c.uiIcon = name => name;
+  c._sharedAudio = {};
+  c.onReviewRateSlider('0.5');
+  assert.equal(c._sharedAudio.playbackRate, 0.5);
+  c.saveReviewTtsRateDefault();
+  c.onReviewRateSlider('2');
+  assert.equal(elements['dock-rate-value'].textContent, '2×');
+  c.__reset();
+  assert.equal(elements['dock-rate-slider'].value, 0.5);
+  assert.equal(elements['dock-rate-pin'].innerHTML, 'pin-fill');
+});
