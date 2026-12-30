@@ -118,6 +118,27 @@
     width: 100%; height: 100%; max-width: none !important; max-height: none !important;
     border-radius: 0 !important; box-shadow: none !important;
   }
+  body:not(.popup) main { padding-bottom: 5rem }
+  .popup #list-open { display:none }
+  #list-open { position:fixed; bottom:calc(1rem + env(safe-area-inset-bottom)); left:50%;
+    transform:translateX(-50%); width:auto; padding:.75rem 1.25rem; border-radius:2rem;
+    box-shadow:0 3px 14px #0003; background:var(--fg); color:var(--card) }
+  #list-dialog { width:min(94vw,540px); max-height:90dvh; padding:0; border:0;
+    border-radius:18px; background:var(--card); color:var(--fg) }
+  #list-dialog::backdrop { background:#10151d88 }
+  #list-dialog header, #list-dialog footer { position:sticky; background:var(--card);
+    padding:1rem; margin:0; display:flex; align-items:center; gap:.6rem; z-index:1 }
+  #list-dialog header { top:0; border-bottom:1px solid var(--line) }
+  #list-dialog footer { bottom:0; border-top:1px solid var(--line); flex-wrap:wrap }
+  #list-dialog fieldset { border:none; margin:0; padding:1rem; min-width:0 }
+  #list-dialog :is(textarea,select,button:not(.go)) { font:inherit; border:1px solid var(--line);
+    background:var(--bg); color:inherit; padding:.55rem; border-radius:10px }
+  #list-dialog textarea { width:100%; display:block; margin-top:.4rem; resize:vertical }
+  #list-dialog .go { flex:1; margin:0; background:var(--fg); color:var(--card) }
+  #list-dialog article { padding:.85rem 0; border-top:1px solid var(--line); margin-top:.7rem }
+  #list-dialog input { width:20px; height:20px; vertical-align:middle; accent-color:var(--accent) }
+  #list-dialog small { display:block; margin-top:.6rem; color:var(--muted) }
+  #list-status:not(:empty) { width:100%; font-size:.9rem }
 </style>
 <link rel="stylesheet" href="/static/motion.css">
 </head>
@@ -148,6 +169,31 @@
     </div>
   </section>
 </main>
+<button class="go" id="list-open">＋ Add words</button>
+<dialog id="list-dialog" aria-labelledby="list-title">
+  <header><strong id="list-title">Add words &amp; sentences</strong>
+    <button id="list-close" aria-label="Close">✕</button></header>
+  <fieldset id="list-entry">
+    <label>Target language <select id="list-lang"></select></label>
+    <small>Paste one word or sentence per line. Mix your native and target languages freely. Up to 30 lines.</small>
+    <textarea id="list-text" rows="8" maxlength="4000" aria-label="Words and sentences"
+      placeholder="Bonjour&#10;Ich gehe nach Hause.&#10;Où est la gare ?"></textarea>
+  </fieldset>
+  <fieldset id="list-review" hidden>
+    <label><input id="list-all" type="checkbox" checked> Select all</label>
+    <small id="list-hint"></small>
+    <div id="list-cards"></div>
+  </fieldset>
+  <footer>
+    <div role="status" id="list-status"></div>
+    <button id="list-back" hidden>Back</button>
+    <select id="list-day" aria-label="Destination" hidden>
+      <option value="list">★ Star List</option><option value="today">Today</option>
+      <option value="tomorrow">Tomorrow</option>
+    </select>
+    <button class="go" id="list-next">Analyze with AI</button>
+  </footer>
+</dialog>
 
 <script src="/static/shared.js"></script>
 <script src="/static/js/motion.js"></script>
@@ -471,6 +517,7 @@
                        && (!resultEl.firstChild || longAway),
   };
 </script>
+<script src="/static/js/word-list.js"></script>
 <script src="/static/auto-update.js"></script>
 </body>
 </html>

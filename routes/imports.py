@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 from datetime import timedelta
+from typing import Annotated, Literal
 
 import account_context
 import account_state
@@ -16,6 +17,7 @@ import irregular_cards
 import verb_grammar
 import web_auth
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from languages import DEFAULT_LANG, get_lang_config, is_valid_lang
 
 from .utils import ai_disabled, queue_mgr
@@ -1125,3 +1127,96 @@ def promote_saved(word_id: int, day: str = "today"):
     queue_mgr.invalidate()
 
     return {"status": "promoted", "count": count, "deck_path": deck_path, "deck_id": daily_deck_id}
+
+
+# Reviewed lists share the standard card scheduler. Never regenerate edited text.
+
+Native = Literal["de", "en"]
+Target = Literal["zh", "fr", "es"]
+CardText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class NativeLanguage(BaseModel):
+    native: Native
+
+
+class ListRequest(BaseModel):
+    lang: Target
+    text: str = Field(max_length=4000)
+
+
+class Draft(BaseModel):
+    model_config = ConfigDict(strict=True)
+    target: CardText
+    translation: CardText
+    sentence: bool = False
+    pinyin: str = Field(default="", max_length=2000)
+
+
+class ReviewedList(NativeLanguage):
+    lang: Target
+    day: Literal["list", "today", "tomorrow"]
+    cards: list[Draft] = Field(min_length=1, max_length=30)
+
+
+@router.get("/api/native-language")
+def native_language():
+    return {"native": database.get_app_setting("native_language", "de")}
+
+
+@router.put("/api/native-language")
+def set_native_language(body: NativeLanguage):
+    database.set_app_setting("native_language", body.native)
+    return body
+
+
+@router.post("/api/word-list/preview")
+def preview_list(body: ListRequest):
+    lines = list(dict.fromkeys(s.strip() for s in body.text.splitlines() if s.strip()))
+    if not 1 <= len(lines) <= 30 or any(len(s) > 500 for s in lines):
+        raise HTTPException(400, "Enter 1–30 lines with up to 500 characters each.")
+    if ai_disabled():
+        raise HTTPException(400, "AI is disabled")
+    native = native_language()["native"]
+    try:
+        rows = ai.dictionary_drafts(lines, body.lang, native)
+        cards = [Draft.model_validate(row) for row in rows]
+    except ValueError as exc:
+        raise HTTPException(502, "Incomplete AI response. Please retry.") from exc
+    unique = {}
+    for card in cards:
+        unique.setdefault(card.target, card)
+    return {"native": native, "cards": list(unique.values())}
+
+
+@router.post("/api/word-list/save")
+def save_list(body: ReviewedList):
+    for card in body.cards:
+        _validate_word_for_lang(card.target, body.lang)
+    due = (database.anki_today() + timedelta(days=int(body.day == "tomorrow"))).isoformat()
+    saved = body.day == "list"
+    added = 0
+    with database.transaction():
+        if saved:
+            deck = database.get_or_create_saved_deck(body.lang)
+            decks = dict.fromkeys(("reading", "listening", "creating"), deck)
+        else:
+            deck, _ = database.get_or_create_daily_deck(due, body.lang)
+            decks = database.get_or_create_category_decks(deck, due)
+        for card in body.cards:
+            if database.get_word_by_zh(card.target, body.lang):
+                continue
+            word_id = database.insert_word({
+                "word_zh": card.target, "lang": body.lang, "source": "dictionary",
+                "note_type": "sentence" if card.sentence else "vocabulary",
+                "source_sentence": card.translation if card.sentence else None,
+                "definition": card.translation if card.sentence or body.native == "en" else None,
+                "definition_de": card.translation if body.native == "de" else None,
+                "pinyin": card.pinyin if body.lang == "zh" else None,
+            })
+            importer._create_cards(word_id, decks, {k: True for k in decks} if saved else None,
+                                   card.target, int(body.day == "tomorrow"))
+            added += 1
+    if added and not saved:
+        queue_mgr.invalidate()
+    return {"added": added, "skipped": len(body.cards) - added}

@@ -1168,6 +1168,9 @@ function renderSettings() {
     fr: 'Voice, daily target, verbs',
   };
   pages.languages = { title: 'Languages', icon: '', desc: 'Chinese, Spanish, French: voices, daily target, verbs', html: `
+    <label>Native language for Dictionary imports
+      <select id="native-language" disabled><option value="de">Deutsch</option><option value="en">English</option></select>
+    </label><span id="native-status" role="status"></span>
     <p class="keymap-hint">Cards of a language that is off are not reviewed. Words and progress are kept.</p>
     <div class="settings-index">${Object.entries(SETTINGS_LANGS).map(([lang, l]) => `
       <button class="settings-index-row" onclick="openSettingsPage('lang-${lang}')">
@@ -1261,6 +1264,7 @@ function renderSettings() {
       <h2 class="settings-page-title">${page.title}</h2>
     </div>
     ${page.html}`;
+  if (_settingsPage === 'languages') loadNativeLanguage();
   if (_settingsPage === 'stories') _loadPregenSettings();
   if (_settingsPage === 'aiaccess') {
     if (_canSeeGptModels()) _loadAiBackend();
@@ -2086,4 +2090,23 @@ async function savePregenConfig() {
   } catch (e) {
     if (msg) msg.textContent = 'Error: ' + e.message;
   }
+}
+
+async function loadNativeLanguage() {
+  const select = document.getElementById('native-language');
+  const status = document.getElementById('native-status');
+  let current;
+  async function sync(method, body) {
+    select.disabled = true;
+    status.textContent = '';
+    try {
+      current = (await api(method, '/api/native-language', body)).native;
+    } catch (error) {
+      status.textContent = error.message;
+    }
+    select.value = current || '';
+    select.disabled = !current;
+  }
+  select.onchange = () => sync('PUT', {native: select.value});
+  await sync('GET');
 }
