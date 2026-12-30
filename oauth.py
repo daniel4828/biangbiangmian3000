@@ -41,6 +41,7 @@ _ALLOWED_URIS = frozenset({
     "https://claude.ai/api/mcp/auth_callback",
     "https://claude.com/api/mcp/auth_callback",
     "https://chatgpt.com/connector_platform_oauth_redirect",
+    "https://heinzel.danielschreiber.eu/api/apps/callback",
 })
 _CHATGPT_RE = re.compile(r"https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]+")
 _LOOPBACK_NETLOC_RE = re.compile(r"(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?")

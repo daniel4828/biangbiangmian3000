@@ -128,6 +128,8 @@ def _host_label(redirect_uri: str) -> str:
         return "Claude"
     if host == "chatgpt.com":
         return "ChatGPT"
+    if host == "heinzel.danielschreiber.eu":
+        return "Heinzel"
     return "an app on this device"
 
 

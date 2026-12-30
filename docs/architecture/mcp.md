@@ -20,7 +20,7 @@
 ### OAuth（`oauth.py`、`routes/oauth.py`，表 `oauth_*` 在 `accounts.db`）
 
 - 动态客户端注册（DCR）、PKCE S256、只接受公开客户端
-- 注册是开放的，所以重定向地址有严格白名单：`claude.ai`、`claude.com`、`chatgpt.com`、本机回环
+- 注册是开放的，所以重定向地址有严格白名单：`claude.ai`、`claude.com`、`chatgpt.com`、`heinzel.danielschreiber.eu`、本机回环
 - access token 1 小时；refresh token 180 天滑动有效并轮换，旧的有 60 秒宽限，之后再用旧的 = 撤销整个连接
 - 令牌**只能用于 `/mcp`**；Cookie 和 Basic 在 `/mcp` 上一律无效
 - 改密码、找回密码、停用账号都会撤销全部连接

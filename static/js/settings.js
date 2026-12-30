@@ -1333,6 +1333,7 @@ function _acctConnectionName(c) {
   if (host === 'token') return c.client_name || 'Unknown app';
   if (host === 'claude.ai' || host === 'claude.com') return 'Claude';
   if (host === 'chatgpt.com') return 'ChatGPT';
+  if (host === 'heinzel.danielschreiber.eu') return 'Heinzel';
   // Registration is open, so the client name is only a claim: show the host too.
   return `${c.client_name || 'Unknown app'} (${host})`;
 }
