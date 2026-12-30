@@ -24,7 +24,7 @@ const OB_TEXT = {
     note: "Each word becomes a card for today.",
   },
 };
-const OB_LANGS = [["zh", "Chinese"], ["es", "Spanish"], ["fr", "French"]];
+const OB_LANGS = [["zh", "Chinese"], ["es", "Spanish"], ["fr", "French"], ["en", "English"]];
 const OB_PER_DAY = [
   [5, "5 new words"],
   [10, "10 new words"],

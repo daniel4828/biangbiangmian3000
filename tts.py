@@ -72,6 +72,12 @@ VOICE_OPTIONS: dict[str, list[tuple[str, str]]] = {
         ("zh-TW-HsiaoYuNeural", "HsiaoYu – Taiwan, Frau"),
         ("zh-TW-YunJheNeural", "YunJhe – Taiwan, Mann"),
     ],
+    "en": [
+        ("en-GB-SoniaNeural", "Sonia – Großbritannien, Frau"),
+        ("en-GB-RyanNeural", "Ryan – Großbritannien, Mann"),
+        ("en-US-JennyNeural", "Jenny – USA, Frau"),
+        ("en-US-GuyNeural", "Guy – USA, Mann"),
+    ],
     "es": [
         ("es-DO-RamonaNeural", "Ramona – Dominikanische Republik, Frau"),
         ("es-DO-EmilioNeural", "Emilio – Dominikanische Republik, Mann"),

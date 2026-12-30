@@ -133,6 +133,23 @@ LANGUAGES = {
         },
         "features": {**_ROMANCE_BASE["features"]},
     },
+    "en": {
+        "code": "en",
+        "name_en": "English",
+        "name_native": "English",
+        "family": "germanic",
+        "annotator": "romance",  # Shared Latin-script tokenizer and glosses
+        "tokenizer": "whitespace",
+        "tts_voice": "en-GB-SoniaNeural",
+        "translator_source": "en",
+        "deck_root": "English",
+        "level_system": "CEFR",
+        "learner_level": "CEFR A2",
+        "background_vocab": "CEFR A1",
+        "sentence_limit": "12 words",
+        "fallback_sentence": "I learned the word {word}.",
+        "features": dict.fromkeys(_ROMANCE_BASE["features"], False),
+    },
     "es": {
         **_ROMANCE_BASE,
         "code": "es",

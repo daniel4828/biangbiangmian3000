@@ -1132,7 +1132,7 @@ def promote_saved(word_id: int, day: str = "today"):
 # Reviewed lists share the standard card scheduler. Never regenerate edited text.
 
 Native = Literal["de", "en"]
-Target = Literal["zh", "fr", "es"]
+Target = Literal["zh", "fr", "es", "en"]
 CardText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
@@ -1178,6 +1178,8 @@ def preview_list(body: ListRequest):
     if ai_disabled():
         raise HTTPException(400, "AI is disabled")
     native = native_language()["native"]
+    if native == body.lang:
+        raise HTTPException(400, "Choose a target different from your native language in Settings → Languages.")
     try:
         rows = ai.dictionary_drafts(lines, body.lang, native)
         cards = [Draft.model_validate(row) for row in rows]

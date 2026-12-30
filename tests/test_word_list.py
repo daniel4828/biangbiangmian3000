@@ -72,3 +72,10 @@ def test_english_vocabulary():
     entry = database.get_word_by_zh("hola", "es")
     assert entry["definition"] == "hello"
     assert not entry["definition_de"]
+
+
+def test_english_target():
+    body = {"lang": "en", "native": "de", "day": "today",
+            "cards": [{"target": "hello", "translation": "Hallo"}]}
+    assert client.post("/api/word-list/save", json=body).json()["added"] == 1
+    assert database.get_word_by_zh("hello", "en")["definition_de"] == "Hallo"

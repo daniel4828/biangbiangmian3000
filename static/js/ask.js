@@ -6,7 +6,7 @@
 // the chat history lives here and is sent with every turn. All text (user and
 // AI) enters the DOM through textContent only. Loaded after shell.js.
 
-const _ASK_LANG_LABELS = { zh: '中文', es: 'Español', fr: 'Français' };
+const _ASK_LANG_LABELS = { zh: '中文', es: 'Español', fr: 'Français', en: 'English' };
 const _ASK_DAY_LABELS = { list: '★', today: 'Today', tomorrow: 'Tomorrow' };
 
 // One conversation. A reply in flight keeps a reference to ITS chat object, so
