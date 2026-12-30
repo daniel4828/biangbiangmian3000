@@ -1702,14 +1702,15 @@ body.ra-fullscreen-open #error-banner {
 .story-play-btn:hover { border-color: var(--primary); color: var(--primary); }
 
 .pinyin-row { display: none; }
-#side-back:has(.pinyin-revealed) [data-py] {
+.pinyin-row.pinyin-revealed:not(:empty) { display:block; text-align:center; }
+#side-back .show-pinyin [data-py] {
   display: inline-block;
   text-align: center;
   line-height: 1.3;
   padding-inline: 2px;
   vertical-align: baseline;
 }
-#side-back:has(.pinyin-revealed) [data-py]::before {
+#side-back .show-pinyin [data-py]::before {
   content: attr(data-py);
   display: block;
   font: 500 13px/1.35 system-ui, sans-serif;

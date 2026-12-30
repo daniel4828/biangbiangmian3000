@@ -245,3 +245,7 @@ decks → stories → story_sentences → entries（外键）
 
 ### 句中点词
 例句、故事全文、归档和收藏/标记句子进入视口后使用 mode=all 查询，按句子语言显示释义并加入列表。法语和西语包括单字母词和专名，法语省音前缀按完整词形查询。生词筛选仍单独处理。
+
+### Dictionary 列表导入
+独立 /dict 底部的 Add words（static/js/word-list.js）支持每行一个词或句子，最多 30 行、4000 字符。Settings → Languages 的 native_language 按账户保存（de 默认，另支持 en）。/api/word-list/preview 通过 ai.dictionary_drafts 补齐双语文本，仅返回草稿。/api/word-list/save 在同一事务内按用户确认的文本建词和卡片，跳过同语言已有词条，不重置进度。★ 全部暂停，今天和明天使用每日分类牌组。与单词生成不同，列表不额外生成完整词典资料。测试见 tests/test_word_list.py。
+中文卡片背面可用 Pinyin 按钮或 P 键切换，也可在 Settings → Languages → Chinese 设置。设备保留最后选择；无法对齐时显示独立拼音行。
