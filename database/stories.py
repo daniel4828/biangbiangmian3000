@@ -315,7 +315,7 @@ def _get_sentences_by_flag(column: str, ts_column: str, lang: str | None, limit:
         # has_prompt, not the prompt itself (#697): a knowledge prompt embeds up to
         # 15000 chars of transcript, so inlining it would make this list response
         # tens of MB. The full text is fetched per sentence via get_story_prompt().
-        f"""SELECT ss.*, s.date AS story_date, s.category AS story_category,
+        f"""SELECT ss.*, s.lang AS story_lang, s.date AS story_date, s.category AS story_category,
                    s.gen_params, s.topic, d.name AS deck_name,
                    s.id AS story_id,
                    (s.prompt_text IS NOT NULL AND s.prompt_text != '') AS has_prompt

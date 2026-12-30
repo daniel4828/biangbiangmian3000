@@ -80,7 +80,13 @@ function _renderArchive() {
     _archiveState.error = null;
     return;
   }
-  if (_archiveState.storyId != null) { box.innerHTML = _archiveStoryHtml(); return; }
+  if (_archiveState.storyId != null) {
+    box.innerHTML = _archiveStoryHtml();
+    const story = _archiveState.story;
+    box.querySelectorAll('.arch-sent-zh').forEach((node, i) =>
+      enableSentenceLookup(node, story.sentences[i].lang || story.lang || 'zh'));
+    return;
+  }
   const data = _archiveState.tab === 'stories' ? _archiveState.stories : _archiveState.sessions;
   if (!data) { paint(_archiveSkeleton(_archiveState.tab)); return; }
   paint(_archiveState.tab === 'stories' ? _archiveStoriesHtml(data) : _archiveSessionsHtml(data));

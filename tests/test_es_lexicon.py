@@ -585,3 +585,20 @@ def test_entry_ids_fall_back_to_the_lemma(monkeypatch):
     assert out[0]["word_id"] == 7
     assert "word_id" not in out[1] and "word_id" not in out[2]
     assert calls[1] == ["hablar"]      # second batch: only words whose lemma differs
+
+
+def test_all_words_includes_simple_words_and_names(annotator):
+    annotator["baseline"] = {"voy", "a", "y"}
+    words = {w["word"]: w for w in romance.all_words("<b>Voy</b> a Madrid y a Roma.", "es")}
+    assert list(words) == ["voy", "a", "madrid", "y", "roma"]
+    assert words["y"]["definition_de"] == "DE:y"
+    assert words["a"]["function_word"]
+
+
+def test_all_words_french_elisions_and_single_letters(annotator):
+    lexicon.inject("fr", None)
+    words = {w["word"]: w for w in romance.all_words("J’ai été à l'école aujourd'hui.", "fr")}
+    assert list(words) == ["j", "ai", "été", "à", "l", "école", "aujourd'hui"]
+    assert words["j"]["lemma"] == "je"
+    assert words["j"]["definition_de"] == "DE:je"
+    assert words["à"]["definition_de"] == "DE:à"

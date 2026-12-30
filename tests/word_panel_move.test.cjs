@@ -46,3 +46,35 @@ test('a word with word_id gets both day buttons; clicking moves it by id', () =>
   buttons.get('#word-actions-tomorrow').onclick();
   assert.deepEqual(calls, [[42, 'today'], [42, 'tomorrow']]);
 });
+
+test('sentence taps show the gloss and save in the sentence language, independent of the card', () => {
+  const calls = [];
+  const buttons = new Map();
+  const box = {
+    querySelector(selector) {
+      if (!buttons.has(selector)) buttons.set(selector, { classList: { toggle() {} } });
+      return buttons.get(selector);
+    },
+  };
+  const ctx = vm.createContext({
+    _wordTableLang: 'zh', _TAP_ADD_LABELS: { list: 'List' },
+    document: { createElement: () => box, body: { appendChild() {} }, addEventListener() {} },
+    closeWordActions() {}, _escHtml: s => s, _placeWordActions() {}, setTimeout() {},
+    _bindPronunciation() {}, _wordActionsEscape() {},
+    addWordViaAi: (word, day, callback, lang) => calls.push([word, day, lang]),
+  });
+  for (const name of ['_wordGrammarHtml', '_tapDayButtonsHtml', '_bindTapDayButtons',
+    '_setWordBtns', '_addWordFromDict', '_openKnownWordActions']) {
+    const start = source.indexOf(`function ${name}(`);
+    vm.runInContext(source.slice(start, source.indexOf('\n}', start) + 2), ctx);
+  }
+  for (const [word, lemma, gloss, lookupLang] of [
+    ['y', 'y', 'und', 'es'], ['j', 'je', 'ich', 'fr'], ['我', '我', 'ich', 'zh'],
+  ]) {
+    const lookupEntry = { word, lemma, definition_de: gloss, lookupLang };
+    ctx._openKnownWordActions(word, { textContent: word, lookupEntry });
+    assert.ok(box.innerHTML.includes('>' + gloss + '<'));
+    buttons.get('#word-actions-add').onclick();
+    assert.deepEqual(calls.pop(), [lemma, 'list', lookupLang]);
+  }
+});

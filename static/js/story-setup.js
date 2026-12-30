@@ -1031,10 +1031,12 @@ function openStoryModal() {
     </div>`);
   }
   document.getElementById('story-modal-body').innerHTML = parts.join('');
+  document.querySelectorAll('#story-modal-body .story-zh').forEach((node, i) =>
+    enableSentenceLookup(node, story.sentences[i].lang || story.lang || currentCardLang()));
   // Attach click-to-open handlers for elements carrying a source URL (avoids
   // inline-onclick URL-injection issues).
   document.querySelectorAll('#story-modal-body [data-url]').forEach(el => {
-    el.onclick = (ev) => { ev.stopPropagation(); window.open(el.dataset.url, '_blank', 'noopener'); };
+    el.onclick = (ev) => { if (ev.target.closest('.gloss-word')) return; ev.stopPropagation(); window.open(el.dataset.url, '_blank', 'noopener'); };
   });
   document.getElementById('story-modal-title').textContent = story.topic || 'Full story';
   if (_storyPlaying && _currentPlayIdx >= 0) updateStoryHighlight(_currentPlayIdx);

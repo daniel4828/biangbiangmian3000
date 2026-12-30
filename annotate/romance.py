@@ -177,9 +177,7 @@ def _annotate_all(text: str, lang: str) -> list[dict]:
     every word" gesture (#996) extended past the new-word table (#1018).
     Function words are included (#1311; e.g. Spanish `era` is the imperfect
     of ser — exactly what a learner taps), flagged `function_word` so the
-    listening hint keeps them visible as before. Still skips proper nouns
-    and one-letter tokens, so the result matches the reader's tap-word
-    mechanism 1:1."""
+    listening hint keeps them visible as before. Include names, single letters and both sides of French elisions."""
     stop = stopwords(lang)
     tag_spans = [(m.start(), m.end()) for m in _TAG_RE.finditer(text)]
 
@@ -192,20 +190,33 @@ def _annotate_all(text: str, lang: str) -> list[dict]:
 
     order: list[str] = []
     seen: set[str] = set()
+    prefixes = set()
     for m in matches:
         raw = m.group(0)
-        core = _strip_elision(raw)
-        low = core.lower()
-        is_proper = core[:1].isupper() and not _is_sentence_start(text, m.start())
-        if len(low) >= 2 and not is_proper and low not in seen:
-            seen.add(low)
-            order.append(low)
+        core = _strip_elision(raw) if lang == "fr" else raw
+        parts = (core,)
+        if core != raw:
+            prefix = raw[:len(raw) - len(core) - 1].lower()
+            prefixes.add(prefix)
+            parts = (prefix, core)
+        for part in parts:
+            low = part.lower()
+            if low not in seen:
+                seen.add(low)
+                order.append(low)
     if not order:
         return []
 
-    dicts = _word_dicts(order, lang, _lemma_map(order, lang))
+    lemmas = _lemma_map(order, lang)
+    if prefixes:
+        # Look up and save the full form, while matching the printed prefix.
+        expansions = {"j": "je", "d": "de", "qu": "que", "n": "ne", "s": "se",
+                      "c": "ce", "m": "me", "t": "te", "l": "le"}
+        for token in prefixes:
+            lemmas[token] = [expansions[token]]
+    dicts = _word_dicts(order, lang, lemmas)
     for d in dicts:
-        if d["word"] in stop:
+        if d["word"] in stop or d["word"] in prefixes or len(d["word"]) == 1:
             d["function_word"] = True
     return dicts
 
