@@ -19,45 +19,57 @@
      job is "open instantly, type a word, get an answer" (#746). -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Dictionary">
-<meta name="theme-color" content="#c7871f">
+<meta name="theme-color" content="#f6f1e7">
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/style-variants.css">
 <!-- Result rendering + its CSS are shared with the header search box
      (#1055) via shared.js's renderDictResult() — see dict-result.css. -->
 <link rel="stylesheet" href="/static/dict-result.css">
 <style>
-  :root { color-scheme: light dark; --bg:#f4f5f7; --card:#fff; --fg:#1c1e21; --muted:#6b7075;
-          --line:#d7d9dd; --accent:#c7871f; --ok:#1f7a44; --err:#a3232b;
-          --ok-bg:#e6f4ec; --err-bg:#fdecee; --star-bg:#fff7e6; --star-line:#f0d38a; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#16181c; --card:#232629; --fg:#e6e6e6; --muted:#9aa0a6;
-            --line:#3a3d42; --ok:#6ed49b; --err:#ff9ba1;
-            --ok-bg:#1d3328; --err-bg:#3a2326; --star-bg:#332c18; --star-line:#5c4c22; }
+  /* Classic defaults for this standalone page. Other styles use style-variants.css. */
+  :root {
+    --bg:#f5f6fa; --card:#fff; --text:#1e293b; --muted:#64748b; --border:#e5e7eb;
+    --primary:#4f46e5; --primary-soft:#eef2ff; --primary-ring:rgba(79,70,229,.28); --on-primary:white;
+    --font-ui:ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+    --fg:var(--text); --line:var(--border); --accent:var(--primary);
+    --ok:#1f7a44; --err:#a3232b; --ok-bg:#e6f4ec; --err-bg:#fdecee; --star-bg:#fff7e6; --star-line:#f0d38a;
+  }
+  :root[data-theme="dark"] {
+    --bg:#141b24; --card:#1d2733; --text:#e3eaf3; --muted:#a2b1c4; --border:#354456;
+    --primary:#8ab4ff; --primary-soft:#263b59; --primary-ring:rgba(138,180,255,.3); --on-primary:#141b24;
+    --ok:#6ed49b; --err:#ff9ba1; --ok-bg:#1d3328; --err-bg:#3a2326; --star-bg:#332c18; --star-line:#5c4c22;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; min-height: 100vh; padding: 1.5rem 1rem calc(1.5rem + env(safe-area-inset-bottom));
-    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font: 16px/1.5 var(--font-ui);
     background: var(--bg); color: var(--fg);
   }
   main { max-width: 560px; margin: 0 auto; }
   header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 1.25rem; }
-  h1 { margin: 0; font-size: 1.15rem; }
+  h1 { margin: 0; font-size: 1.5rem; }
   header a { color: var(--muted); font-size: .85rem; text-decoration: none; }
   h2 { margin: 1.4rem 0 .5rem; font-size: .8rem; font-weight: 600; color: var(--muted);
        text-transform: uppercase; letter-spacing: .03em; }
-  .card { padding: 1rem; border-radius: 14px; background: var(--card); }
-
+  .card { padding: 1rem; border-radius: var(--r-lg, 18px); background: var(--card); border: 1px solid var(--line); }
+  #lookup-card { padding: 12px; border-radius: 26px; box-shadow: 0 2px 12px #0f172a0d; }
+  #lookup-card:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--primary-ring); }
   textarea#query {
-    display: block; width: 100%; min-height: 4.5rem; padding: .75rem;
-    font: inherit; font-size: 1.1rem; color: inherit; resize: vertical;
-    border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+    display: block; width: 100%; padding: 4px 6px; font: inherit; font-size: 1.1rem;
+    color: inherit; resize: none; background: transparent; border: 0; outline: none;
   }
-  textarea#query:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  ::placeholder { color: var(--muted); opacity: 1; }
+  .tools { display: flex; align-items: center; gap: .5rem; margin-top: .5rem; }
   button.go {
-    width: 100%; padding: .8rem; margin-top: .6rem;
-    font-size: 1.05rem; font-weight: 600;
-    color: #fff; background: var(--accent); border: 0; border-radius: 10px; cursor: pointer;
+    padding: .8rem; font: inherit; font-weight: 600; cursor: pointer;
+    color: var(--on-primary); background: var(--accent); border: 0; border-radius: 10px;
   }
+  #go { display: grid; place-items: center; margin-left: auto; flex: none;
+        width: 44px; height: 44px; padding: 0; border-radius: 50%; }
+  #go:hover { filter: brightness(1.1); }
   button.go:disabled { opacity: .5; }
+  body.popup #lookup-card { border: 0; box-shadow: none; }
+  body.popup .tools { margin-top: 0; }
 
   /* Result area — rendering + styling shared with the header search box
      (#1055) via shared.js's renderDictResult() and dict-result.css. */
@@ -65,16 +77,18 @@
   #result:empty { display: none; }
   /* Language picker (#805) — same pattern as /add (#726): hidden until
      /api/langs says more than one language is in use. */
-  .langs { display: none; gap: .4rem; margin-bottom: .9rem; }
+  .langs { display: none; flex-wrap: wrap; gap: 5px; }
   .langs button {
-    padding: .35rem .9rem; font: inherit; font-size: .85rem; font-weight: 600;
-    color: var(--muted); background: var(--bg);
-    border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+    padding: 0 10px; min-height: 34px; font: inherit; font-size: .875rem;
+    color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 999px; cursor: pointer;
   }
-  .langs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-
-  /* One line is always reserved so the results below do not jump. */
-  #status { margin-top: .8rem; min-height: 1.5em; font-size: .9rem; color: var(--muted); }
+  @media (max-width: 430px) {
+    .langs button { font-size: 0; min-width: 44px; padding: 0 6px; }
+    .langs button::before { content: attr(data-short); font-size: .875rem; }
+  }
+  .langs button.active, .langs button:hover { background: var(--primary-soft); color: var(--accent); border-color: var(--accent); }
+  #status { font-size: .9rem; color: var(--muted); }
+  #status:not(:empty) { margin: .6rem .4rem 0; }
   #status.error { color: var(--err); }
 
   /* History */
@@ -101,7 +115,10 @@
   }
   ul#hist-list button.hist-del:hover { color: var(--err); }
   ul#hist-list button.hist-del.armed { color: var(--err); font-size: .85rem; font-weight: 600; }
-  #hist-empty { color: var(--muted); font-size: .88rem; margin-top: .5rem; }
+  #hist-empty { color: var(--muted); font-size: .88rem; margin: 0; text-align: center; }
+  #hist-list:empty { display: none; }
+  #hist-search:not([hidden]) ~ #hist-empty { margin-top: .8rem; }
+  .hist-q { overflow-wrap: anywhere; }
 
   /* Compact mode ?popup=1: the Android lookup sheet (#1955). */
   body.popup { padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)); background: var(--card); }
@@ -146,15 +163,21 @@
 <main>
   <header>
     <h1>Dictionary</h1>
-    <a href="/">← app</a>
+    <a href="/">← App</a>
   </header>
 
   <div class="card" id="lookup-card">
-    <div class="langs" id="langs"></div>
-    <textarea id="query" placeholder="German / English / Chinese word, phrase or sentence…"
+    <textarea id="query" rows="2" aria-label="Dictionary query" placeholder="Word, phrase or sentence…"
               autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"></textarea>
-    <button class="go" id="go">Look up</button>
-    <div id="status"></div>
+    <div class="tools">
+      <div class="langs" id="langs" role="group" aria-label="Language"></div>
+      <button class="go" id="go" aria-label="Look up" title="Look up">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/>
+        </svg>
+      </button>
+    </div>
+    <div id="status" role="status"></div>
   </div>
 
   <div id="result"></div>
@@ -162,7 +185,7 @@
   <section id="history">
     <h2>History</h2>
     <div class="card">
-      <input type="text" id="hist-search" placeholder="Search history…" autocomplete="off"
+      <input type="text" id="hist-search" hidden aria-label="Search history" placeholder="Search history…" autocomplete="off"
              autocapitalize="none" autocorrect="off" spellcheck="false">
       <ul id="hist-list"></ul>
       <p id="hist-empty" style="display:none">No queries yet.</p>
@@ -233,9 +256,10 @@
 
   function setLang(l) {
     lang = l;
-    queryEl.placeholder = PLACEHOLDERS[l] || l;
+    queryEl.title = PLACEHOLDERS[l] || l;
     for (const b of document.getElementById('langs').children) {
       b.classList.toggle('active', b.dataset.lang === l);
+      b.setAttribute('aria-pressed', String(b.dataset.lang === l));
     }
   }
 
@@ -269,6 +293,9 @@
       b.type = 'button';
       b.dataset.lang = l;
       b.textContent = LANG_LABELS[l] || l;
+      b.title = b.textContent;
+      b.setAttribute('aria-label', b.textContent);
+      b.dataset.short = l === 'zh' ? '中文' : l.toUpperCase();
       b.onclick = () => pickLang(l);
       return b;
     }));
@@ -402,7 +429,7 @@
 
   goBtn.onclick = submit;
   queryEl.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       submit();
     }
@@ -421,6 +448,8 @@
     }
     if (seq !== histSeq) return; // a newer search superseded this one
     const items = (data && data.items) || [];
+    histSearch.hidden = !items.length && !histSearch.value;
+    histEmpty.textContent = q ? 'No matching queries.' : 'No queries yet.';
     histEmpty.style.display = items.length ? 'none' : '';
     histList.replaceChildren(...items.map(it => {
       const li = document.createElement('li');
