@@ -30,11 +30,11 @@ test('settings failure is visible and leaves target switch disabled', async () =
 });
 test('failed save restores prior target value', async () => {
   let calls=0;
-  // One GET per language (zh, es, fr) loads first; only the PUT save fails.
+  // One GET per language (zh, es, fr, en) loads first; only the PUT save fails.
   const c=settings(async(method)=> { calls++; if (method==='GET') return {enabled:true,target:50}; throw Error('offline'); });
   await c._loadDailyTarget();
   await c.setDailyTargetEnabled('zh',false);
-  assert.equal(calls,4);
+  assert.equal(calls,5);
   const html=c._dailyTargetRowHtml("zh");
   assert.match(html,/checked/);
   assert.doesNotMatch(html,/<input[^>]*disabled/);

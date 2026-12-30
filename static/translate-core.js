@@ -76,7 +76,7 @@ function candidateLangs(text, learnLangs) {
 
 // The learning language the letters alone prove; null when they fit several languages.
 function certainLang(text, learnLangs) {
-  const found = candidateLangs(text, ['zh', 'es', 'fr']);
+  const found = candidateLangs(text, ['zh', 'es', 'fr', 'en']);
   return found.length === 1 && learnLangs.includes(found[0]) ? found[0] : null;
 }
 

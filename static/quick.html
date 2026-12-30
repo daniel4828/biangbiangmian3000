@@ -164,7 +164,7 @@
   const mainEl = document.getElementById('main');
   const suggestEl = document.getElementById('suggest');
   const langsEl = document.getElementById('langs');
-  const LANG_LABELS = { zh: '中文', es: 'Español', fr: 'Français' };
+  const LANG_LABELS = { zh: '中文', es: 'Español', fr: 'Français', en: 'English' };
 
   let lang = 'zh';
   try { lang = localStorage.getItem('quickLang') || 'zh'; } catch (e) { /* storage unavailable */ }
@@ -307,7 +307,7 @@
     const i = codes.indexOf(lang);
     setLang(codes[(i + step + codes.length) % codes.length]);
   }
-  renderLangOptions(['zh', 'es', 'fr']);
+  renderLangOptions(['zh', 'es', 'fr', 'en']);
   api('GET', '/api/langs?available=1').then(l => {
     if (Array.isArray(l) && l.length) renderLangOptions(l);
   }).catch(() => { /* keep the defaults */ });

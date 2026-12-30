@@ -69,7 +69,7 @@ const KNOWLEDGE_CHAT_MODELS = [
 // fast responses; the overlay also swallows repeated clicks meanwhile.
 // Label above the creating-card input, named after the card's own language.
 function _creatingInputLabel(isSentence, lang) {
-  const name = { zh: 'Chinese', es: 'Spanish', fr: 'French' }[lang] || 'the target language';
+  const name = { zh: 'Chinese', es: 'Spanish', fr: 'French', en: 'English' }[lang] || 'the target language';
   return isSentence ? `Your translation in ${name}` : `Write the word in ${name}`;
 }
 let _deckOpenBusyCount = 0;
@@ -2865,6 +2865,7 @@ let _addWordLang = 'zh';
 const _ADD_WORD_PROMPTS = {
   zh: { placeholder: '新词…' },
   fr: { placeholder: 'Nouveau mot…' },
+  en: { placeholder: 'New word…' },
   es: { placeholder: 'Nueva palabra…' },
 };
 
@@ -2945,7 +2946,7 @@ function _headerSearchLang() {
   return _currentView === 'review' ? currentCardLang() : activeLang();
 }
 
-const _HS_FLAGS = { zh: '🇨🇳', fr: '🇫🇷', es: '🇪🇸' };
+const _HS_FLAGS = { zh: '🇨🇳', fr: '🇫🇷', es: '🇪🇸', en: '🇬🇧' };
 
 // Flag picker (#1384): only shown with more than one language.
 function _renderHeaderSearchLang() {
@@ -3518,7 +3519,7 @@ function _hintStageConfig(lang) {
 }
 function _hintStageAvailable(id, lang) {
   if (id >= 3 && id <= 8) return lang === 'zh';
-  if (id >= 10 && id <= 13) return lang === 'es' || lang === 'fr';
+  if (id >= 10 && id <= 13) return lang === 'es' || lang === 'fr' || lang === 'en';
   return true;
 }
 function _hintEnabledStages() {

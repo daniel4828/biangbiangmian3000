@@ -25,6 +25,7 @@ import logging
 import re
 
 import zh_annotate
+from annotate.romance import stopwords
 
 logger = logging.getLogger(__name__)
 
@@ -57,20 +58,7 @@ _GERMAN = {
 }
 
 # 英语功能词（播客/文章素材的第二大来源）。
-_ENGLISH = {
-    "the", "and", "but", "or", "if", "because", "that", "which", "who", "what",
-    "when", "where", "while", "is", "are", "was", "were", "be", "been", "being",
-    "has", "have", "had", "does", "did", "doing", "can", "could", "should",
-    "would", "will", "shall", "may", "might", "must", "of", "to", "in", "into",
-    "for", "with", "without", "from", "by", "at", "about", "after", "before",
-    "between", "through", "during", "against", "under", "over", "than", "then",
-    "there", "their", "they", "them", "these", "those", "this", "his", "her",
-    "hers", "its", "our", "ours", "your", "yours", "she", "we", "you", "not",
-    "only", "also", "just", "very", "more", "most", "much", "many", "such",
-    "each", "every", "any", "some", "how", "why", "himself", "herself",
-    "itself", "themselves",
-}
-
+_ENGLISH = stopwords("en")
 _FOREIGN = _GERMAN | _ENGLISH
 
 
@@ -93,7 +81,6 @@ def looks_like_language(text: str, lang: str) -> bool:
         if zh_annotate.cjk_ratio(text) >= _MAX_CJK_IN_LATIN:
             return False
 
-        from annotate.romance import stopwords
         target = stopwords(lang)
         if not target:
             return True          # 词表读不到 = 没有证据，别乱杀

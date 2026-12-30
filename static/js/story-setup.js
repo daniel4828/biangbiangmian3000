@@ -1247,7 +1247,7 @@ function _openEditModal(wordObj) {
   wordInput.value = parts ? parts.word : (wordObj.word_zh || '');
   wordInput.lang = editLang;
   document.getElementById('edit-word-zh-title').textContent =
-    editLang === 'zh' ? 'Hanzi' : ({ es: 'Spanish', fr: 'French' }[editLang] || 'Word');
+    editLang === 'zh' ? 'Hanzi' : ({ es: 'Spanish', fr: 'French', en: 'English' }[editLang] || 'Word');
   document.querySelectorAll('#edit-modal [data-zh-only]')
     .forEach(el => { el.style.display = editLang === 'zh' ? '' : 'none'; });
   document.getElementById('edit-definition-fr-label').style.display = editLang === 'fr' ? 'none' : '';

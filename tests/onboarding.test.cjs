@@ -24,11 +24,11 @@ const state = (patch = {}) => ({ step: 1, langs: [], newPerDay: 10, busy: false,
 test('step 1: texts verbatim, Next disabled until a language is chosen', () => {
   const { ctx } = load();
   const html = ctx.onboardingStepHtml(state());
-  for (const t of ['What do you want to learn?', 'Chinese', 'Spanish', 'French', 'Next', '1 of 3']) {
+  for (const t of ['What do you want to learn?', 'Chinese', 'Spanish', 'French', 'English', 'Next', '1 of 3']) {
     assert.ok(html.includes(t), t);
   }
   assert.match(html, /<button type="button" class="ob-primary" data-ob-next disabled>/);
-  assert.equal((html.match(/aria-pressed="false"/g) || []).length, 3);
+  assert.equal((html.match(/aria-pressed="false"/g) || []).length, 4);
   assert.ok(!html.includes('data-ob-back'), 'no Back on the first step');
 
   const chosen = ctx.onboardingStepHtml(state({ langs: ['es'] }));

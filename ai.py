@@ -2533,7 +2533,38 @@ gender+forms, an adjective with forms):
 # lang -> (prompt template, example block). Every Romance language shares the
 # same contract (docs/multilang.md); adding a new one is one more entry here
 # plus its own prompt/example pair, no other code path changes (issue #805).
+_ENTRY_YAML_EXAMPLE_EN = """- type: word
+  date: "07/21"
+  word: borrow
+  pos: verb
+  english: take something temporarily
+  german: sich etwas ausleihen
+  level: "A2"
+  register: neutral
+  note: |
+    Mit „borrow something from someone“ leiht man sich etwas aus.
+    Wer etwas verleiht, verwendet „lend“.
+  examples:
+    - en: Can I borrow your pen?
+      german: Kann ich mir deinen Stift ausleihen?
+    - en: I borrowed a book from Sam.
+      german: Ich habe mir ein Buch von Sam ausgeliehen.
+"""
+
+_ENTRY_YAML_PROMPT_EN = """Create one English vocabulary card for a German speaker.
+Input: {word}
+Return only one YAML list item following the example, dated "{today}".
+Use the English lemma (bare infinitive for verbs), preserving phrasal verbs
+and idioms. Give the CEFR level A1-C2, a short English definition, an idiomatic
+German translation and two natural English examples with German translations.
+In the German note explain usage, irregular forms and relevant UK/US differences.
+Quote YAML scalars containing special characters. No markdown or lang header.
+
+{example}
+"""
+
 _ENTRY_YAML_TEMPLATES = {
+    "en": (_ENTRY_YAML_PROMPT_EN, _ENTRY_YAML_EXAMPLE_EN),
     "zh": (_ENTRY_YAML_PROMPT, _ENTRY_YAML_EXAMPLE),
     "fr": (_ENTRY_YAML_PROMPT_FR, _ENTRY_YAML_EXAMPLE_FR),
     "es": (_ENTRY_YAML_PROMPT_ES, _ENTRY_YAML_EXAMPLE_ES),
@@ -3277,15 +3308,26 @@ def dictionary_model(model: str | None) -> str:
     return model or DEFAULT_MODEL
 
 
+def _latin_dictionary_template(lang: str, template: str) -> str:
+    if lang != "en":
+        return template
+    return (template.replace("{lang_name}, German, or English", "English or German")
+            .replace("German or English input", "German input")
+            .replace("German/English input", "German input")
+            .replace("adjectives in the masculine singular", "adjectives in the base form")
+            .replace("Behavior rules:", "Behavior rules:\n- English is the target language. "
+                     "Use bare infinitives, retain phrasal verbs and omit grammatical gender."))
+
+
 def _dictionary_prompt(query: str, lang: str) -> str:
     if lang == "zh":
         return DICTIONARY_PROMPT.format(query=query)
-    if lang in ("fr", "es"):
+    if lang in ("fr", "es", "en"):
         cfg = languages.get_lang_config(lang)
-        return DICTIONARY_PROMPT_ROMANCE.format(
+        return _latin_dictionary_template(lang, DICTIONARY_PROMPT_ROMANCE).format(
             query=query, lang_name=cfg["name_en"], level=cfg["learner_level"],
         )
-    raise ValueError(f"dictionary_lookup: language {lang!r} is not supported yet (zh/fr/es only)")
+    raise ValueError(f"dictionary_lookup: language {lang!r} is not supported yet (zh/fr/es/en only)")
 
 
 def dictionary_lookup_stream(query: str, lang: str = "zh", model: str | None = None):
@@ -3542,12 +3584,12 @@ _CHAT_MAX_MESSAGES = 20
 def _dictionary_rules(lang: str) -> str:
     if lang == "zh":
         return DICTIONARY_RULES.format()
-    if lang in ("fr", "es"):
+    if lang in ("fr", "es", "en"):
         cfg = languages.get_lang_config(lang)
-        return DICTIONARY_RULES_ROMANCE.format(
+        return _latin_dictionary_template(lang, DICTIONARY_RULES_ROMANCE).format(
             lang_name=cfg["name_en"], level=cfg["learner_level"],
         )
-    raise ValueError(f"dictionary_chat: language {lang!r} is not supported yet (zh/fr/es only)")
+    raise ValueError(f"dictionary_chat: language {lang!r} is not supported yet (zh/fr/es/en only)")
 
 
 def _dictionary_chat_prompt(messages: list[dict], lang: str) -> str:
@@ -3624,7 +3666,7 @@ DEFAULT_SENTENCE_QUESTION_TEMPLATE = (
     "Bitte hilf mir, {language} zu lernen. "
     "Ich habe eine Frage zu diesem Satz: „{sentence}“"
 )
-_LANG_NAMES_DE = {"zh": "Chinesisch", "es": "Spanisch", "fr": "Französisch"}
+_LANG_NAMES_DE = {"zh": "Chinesisch", "es": "Spanisch", "fr": "Französisch", "en": "Englisch"}
 SENTENCE_QUESTION_SETTING = "sentence_question_prompt"
 
 

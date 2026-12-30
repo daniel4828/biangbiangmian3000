@@ -523,7 +523,7 @@
 
   // --- selection bubble: add the selected word to today's / tomorrow's list ---
   // Languages the user is learning now (switched-off ones are left out).
-  let learnLangs = ['zh', 'es', 'fr'];
+  let learnLangs = ['zh', 'es', 'fr', 'en'];
   try { learnLangs = JSON.parse(localStorage.getItem('translateLearnLangs')) || learnLangs; } catch (e) { /* storage unavailable */ }
   api('GET', '/api/langs').then(l => {
     if (Array.isArray(l) && l.length) {
@@ -661,7 +661,7 @@
     const options = lang ? [] : candidateLangs(word, learnLangs);
     if (options.length) {
       // German and English compete, or every German word would pass as Spanish.
-      const guess = await native?.postMessage({ type: 'detect', text: word, langs: [...options, 'de', 'en'] })
+      const guess = await native?.postMessage({ type: 'detect', text: word, langs: [...new Set([...options, 'de', 'en'])] })
         .catch(e => { console.warn('detect failed', e); return null; });
       if (options.includes(guess)) lang = guess;
     }
