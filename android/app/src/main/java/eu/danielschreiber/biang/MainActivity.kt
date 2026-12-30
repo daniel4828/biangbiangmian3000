@@ -92,6 +92,7 @@ class MainActivity : Activity() {
         }
         buildViews()
         setContentView(root)
+        window.isNavigationBarContrastEnforced = false
         val background = getColor(R.color.app_background)
         applyBarColors(background, background)
         live = WeakReference(this)

@@ -41,8 +41,8 @@ const val PAGE_SCRIPT = """
     }
     return false;
   };
-  var colorAt = function (y) {
-    var hit = document.elementsFromPoint(innerWidth / 2, y);
+  var colorAt = function (y, fraction = 0.5) {
+    var hit = document.elementsFromPoint(innerWidth * fraction, y);
     pen.clearRect(0, 0, 1, 1);
     for (var i = hit.length - 1; i >= 0; i--) {
       if (!counts(hit[i])) continue;
@@ -59,7 +59,10 @@ const val PAGE_SCRIPT = """
     timer = 0;
     if (document.hidden) return;
     var top = colorAt(1);
-    var bottom = colorAt(innerHeight - 2);
+    // Ignore a single button at the centre of the bottom edge.
+    var bottom = colorAt(innerHeight - 1);
+    var left = colorAt(innerHeight - 1, 0.25);
+    if (left && left !== bottom && left === colorAt(innerHeight - 1, 0.75)) bottom = left;
     if (!top || !bottom || top + bottom === last) return;
     last = top + bottom;
     app.setBars(top, bottom);
@@ -69,7 +72,7 @@ const val PAGE_SCRIPT = """
     subtree: true, childList: true, attributes: true,
     attributeFilter: ['class', 'style', 'hidden', 'data-theme', 'data-style', 'data-view'],
   });
-  ['resize', 'visibilitychange', 'transitionend'].forEach(function (name) { addEventListener(name, soon, true); });
+  ['resize', 'visibilitychange', 'transitionend', 'animationend'].forEach(function (name) { addEventListener(name, soon, true); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', soon);
   report();
 
