@@ -16,6 +16,14 @@ class ReminderTest {
     }
 
     @Test
+    fun alarmForTheLastCardComingBack() {
+        val pending = DueStatus(0, 7, 0, false, day, lastDueInS = 480)
+        assertEquals(480, alarmDelay(true, pending))
+        assertEquals(null, alarmDelay(false, pending))
+        assertEquals(null, alarmDelay(true, leftovers))
+    }
+
+    @Test
     fun leftoverWithinItsHours() {
         assertEquals(Decision.NOTHING, decide(leftovers, 7, none))
         assertEquals(Decision.LEFTOVER, decide(leftovers, 8, none))

@@ -1096,6 +1096,15 @@ function _renderDoneHint() {
     : t.range(n, t.mins(first), t.mins(last));
 }
 
+// Android app only: a local alarm for the moment the last card is due again.
+function dueReminderOn() {
+  return localStorage.getItem('dueReminder') !== '0';
+}
+
+function syncDueReminder(view) {
+  if (typeof window !== 'undefined') window.BiangNative?.dueReminder?.(dueReminderOn(), view);
+}
+
 function showView(name) {
   // #1077: the word-detail popup floats the real #view-word-detail element, so
   // any navigation out of it (a hanzi chip, a related word) would hide the
@@ -1113,6 +1122,7 @@ function showView(name) {
   // survives every view switch on its own. Clear it on any navigation.
   hcalHideTip();
   if (name === 'done') _renderDoneHint();
+  syncDueReminder(name);
   if (name === 'done' && _sessionReviewedCount > 0) _triggerClapAnimation();
   // #929: the source buttons belong to one story generation. Leaving the
   // loading screen ends that run, so they must not survive into the next

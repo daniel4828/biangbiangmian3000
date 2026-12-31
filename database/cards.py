@@ -3487,7 +3487,7 @@ def due_notification_status() -> dict:
     lock_clause, lock_params = _locked_exclusion()
     conn = get_db()
     row = conn.execute(
-        "SELECT COUNT(*) AS cnt FROM cards WHERE "
+        "SELECT COUNT(*) AS cnt, MAX(due) AS last_due FROM cards WHERE "
         # _learning_due_soon_sql(), not a bare `due > ? AND due < ?`: the plain
         # string comparison also matched the 1d/3d steps, whose due is a bare
         # date ('2026-08-17' < '2026-08-17T04:00:00' is true). Those belong to
@@ -3502,10 +3502,15 @@ def due_notification_status() -> dict:
     ).fetchone()
     conn.close()
     later_today = row["cnt"] or 0
+    last_due_in_s = None
+    if row["last_due"]:
+        left = datetime.fromisoformat(row["last_due"]) - datetime.fromisoformat(now)
+        last_due_in_s = max(0, math.ceil(left.total_seconds()))
 
     return {
         "due_now": due_now,
         "later_today": later_today,
+        "last_due_in_s": last_due_in_s,
         "other_due": other_due,
         "ready": due_now > 0 and later_today == 0 and other_due == 0,
     }

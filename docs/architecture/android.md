@@ -12,6 +12,7 @@
 | `PlaybackService.kt` | 后台播放的前台服务 |
 | `ReminderJob.kt` | 定时轮询服务器 |
 | `Reminder.kt` | 提醒判定（纯 Kotlin，有单元测试） |
+| `DueAlarm.kt` / `DueApi.kt` | 最后一张卡到期的闹钟；查询 `due-status` |
 | `Notifications.kt` | 通知渠道与发送 |
 | `Links.kt` | 链接分类（纯 Kotlin，有单元测试） |
 | `LookupActivity.kt` | 选词查词的底部小窗口（加载 `/translate?popup=1`） |
@@ -28,7 +29,8 @@
   1. 收尾卡全部到期（`ready`）：8–22 点（含 22 点整个小时）提醒。
   2. 否则还有未做的 new/review 卡（`other_due > 0`）：17–22 点提醒。
   没有任何到期卡时撤掉已显示的提醒。
-- **通知渠道就是开关**：应用内没有设置项；在系统设置里关掉 “Last cards of the day” 或 “Daily review reminder” 即可。
+- **最后一张卡到期时通知（精确闹钟，`DueAlarm.kt`）**：学习步骤只有几分钟，15 分钟轮询太粗。网页在结束页调用 `BiangNative.dueReminder(开关, 视图)`，应用离开前台时也会同步：取 `due-status` 的 `last_due_in_s` 定一个本地闹钟；闹钟响时再查一次（卡可能已在电脑上做完），正在复习时不通知。不依赖服务器推送。开关在网页设置 → Review → Notification（仅本设备，默认开）。通知渠道沿用 “Last cards of the day”。
+- **通知渠道也是开关**：在系统设置里关掉 “Last cards of the day” 或 “Daily review reminder” 即可。
 - **点通知打开应用**；打开应用时提醒自动消失。
 - 通知权限（Android 13+）只在登录后的第一个页面问一次。
 - 禁止备份（`allowBackup=false`）：登录 Cookie 不能进云备份。
@@ -47,7 +49,7 @@
 
 ## 服务端接口
 
-`GET /api/review/due-status` → `{due_now, later_today, other_due, ready, day}`，任何登录成员可用，只读、不发邮件。应用带 WebView 的登录 Cookie 调用；401 表示已登出，跳过本次。邮件提醒（`/api/review/due-notify-check`）与它无关，照常工作。
+`GET /api/review/due-status` → `{due_now, later_today, last_due_in_s, other_due, ready, day}`，任何登录成员可用，只读、不发邮件。应用带 WebView 的登录 Cookie 调用；401 表示已登出，跳过本次。邮件提醒（`/api/review/due-notify-check`）与它无关，照常工作。
 
 ## 构建
 

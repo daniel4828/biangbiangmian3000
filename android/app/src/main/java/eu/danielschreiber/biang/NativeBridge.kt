@@ -18,4 +18,15 @@ class NativeBridge(private val activity: MainActivity) {
     fun setPlaying(playing: Boolean) {
         activity.runOnUiThread { PlaybackService.reportPlaying(playing) }
     }
+
+    /** Called on every view change of the page; `enabled` is the switch in its settings. */
+    @JavascriptInterface
+    fun dueReminder(enabled: Boolean, view: String) {
+        activity.runOnUiThread {
+            MainActivity.reviewing = view == "review"
+            DueAlarm.setEnabled(activity, enabled)
+            // The done screen can stay open while the phone is locked or put away.
+            if (view == "done" || view == "settings") DueAlarm.sync(activity)
+        }
+    }
 }

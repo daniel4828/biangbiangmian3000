@@ -25,6 +25,8 @@
         <item quantity="one">%1$d card is due again. You can finish it now.</item>
         <item quantity="other">%1$d cards are due again. You can finish them all now.</item>
     </plurals>
+    <string name="all_due_title">All cards are ready</string>
+    <string name="all_due_text_offline">Your cards are due again.</string>
     <string name="daily_title">Reviews waiting</string>
     <plurals name="daily_text">
         <item quantity="one">%1$d card is due today.</item>
