@@ -68,7 +68,7 @@ const SETTINGS_DE = {
   "Verb slot weights": "Gewichtung der Verbformen",
   "Higher = more often, 0 = never. Also the order in which new patterns start.": "Je höher der Wert, desto häufiger übst du die Form. 0 bedeutet nie. Die Gewichtung bestimmt auch die Reihenfolge neuer Muster.",
   "(no decks yet)": "(noch keine Stapel)",
-  "Chinese cannot be switched off.": "Chinesisch lässt sich nicht ausschalten.",
+  "Keep at least one language enabled.": "Mindestens eine Sprache muss aktiv bleiben.",
   "If fewer cards are due, words from Leeches and the ★ List are added, most common first. Cards already added stay when you switch this off.": "Wenn weniger Karten fällig sind, kommen zuerst die häufigsten Wörter aus den Problemkarten und der ★-Liste hinzu. Bereits hinzugefügte Karten bleiben beim Ausschalten erhalten.",
   "Language": "Sprache",
   "Show Pinyin on answers": "Pinyin in Antworten anzeigen",

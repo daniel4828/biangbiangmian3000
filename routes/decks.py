@@ -246,31 +246,17 @@ def get_mode():
 
 @router.get("/api/langs")
 def get_langs(available: bool = False):
-    """Distinct languages currently in use across decks. Frontend shows the
-    tab bar only when more than one language is returned.
-
-    available=1 returns every language registered in languages.py instead
-    (#805). The home tab bar wants "in use" — showing a tab for a language
-    with no cards would be noise. The /add and /dict pages want "registered":
-    they are where a language *starts*, and a brand-new language has no decks
-    yet, so filtering by usage there would make it impossible to add its very
-    first word.
-
-    Without available=1, languages switched off in Settings are left out
-    (#1252; French is off by default). Never returns an empty list.
-    """
+    """Account selection, or the full registry for available=1."""
     if available:
-        return list(languages.LANGUAGES.keys())
-    disabled = set(database.get_disabled_langs())
-    result = [l for l in database.get_available_langs() if l not in disabled]
-    return result or ["zh"]
+        return list(languages.LANGUAGES)
+    return sorted(database.get_enabled_langs())
 
 
 def _lang_settings_payload() -> dict:
-    disabled = set(database.get_disabled_langs())
+    enabled = set(database.get_enabled_langs())
     in_use = database.get_available_langs()
     return {
-        "langs": [{"code": code, "enabled": code not in disabled,
+        "langs": [{"code": code, "enabled": code in enabled,
                    "in_use": code in in_use}
                   for code in languages.LANGUAGES],
         "in_use": in_use,

@@ -1,15 +1,10 @@
-"""First-use state and the onboarding write of one account database (#1748, T62).
-
-Only the invited members' first screens use this (routes/onboarding.py decides
-who). Reading is cheap (three LIMIT 1 queries); the one write, apply_onboarding(),
-runs completely inside one database.transaction().
-"""
+"""Account language selection and first-use state (#1748, T62)."""
+import json
 import languages
 from .core import get_db, transaction
-from .decks import get_or_create_deck_path
+from .decks import get_available_langs, get_or_create_deck_path
 from .presets import get_default_preset, get_lang_preset, update_preset
-from .stories import (get_app_setting, get_disabled_langs, set_app_setting,
-                      set_lang_enabled)
+from .stories import get_app_setting, get_disabled_langs, set_app_setting
 
 ONBOARDING_DONE_KEY = "onboarding_done"
 NEW_PER_DAY_CHOICES = (5, 10, 20)
@@ -37,7 +32,36 @@ def get_first_use_state() -> dict:
 def get_enabled_langs() -> list[str]:
     """Registered languages that are not switched off in Settings (#1252)."""
     disabled = set(get_disabled_langs())
-    return [lang for lang in languages.LANGUAGES if lang not in disabled]
+    enabled = [lang for lang in languages.LANGUAGES if lang not in disabled]
+    # Legacy switches included unused languages and forced Chinese on.
+    if get_app_setting("language_selection_explicit") != "1":
+        used = set(get_available_langs())
+        enabled = [lang for lang in enabled if lang in used]
+    return enabled or [languages.DEFAULT_LANG]
+
+
+def set_lang_enabled(lang: str, enabled: bool) -> list[str]:
+    """Enable/disable one language (#1252); returns the new disabled list."""
+    if not languages.is_valid_lang(lang):
+        raise ValueError(f"Unknown language: {lang!r}")
+    with transaction():
+        selected = set(get_enabled_langs())
+        if enabled:
+            selected.add(lang)
+            if lang not in get_available_langs():
+                get_or_create_deck_path(languages.deck_root(lang), lang=lang)
+        else:
+            selected.discard(lang)
+        return _save_language_selection(selected)
+
+
+def _save_language_selection(selected: set[str]) -> list[str]:
+    if not selected:
+        raise ValueError("Choose at least one language.")
+    disabled = sorted(set(languages.LANGUAGES) - selected)
+    set_app_setting("disabled_langs", json.dumps(disabled))
+    set_app_setting("language_selection_explicit", "1")
+    return disabled
 
 
 def get_new_per_day_by_lang(langs: list[str]) -> dict:
@@ -55,8 +79,7 @@ def apply_onboarding(langs: list[str], new_per_day: int) -> None:
     """Languages, new cards per day and the language deck trees of a new account.
 
     ValueError for an empty/unknown language list or a new_per_day outside
-    NEW_PER_DAY_CHOICES (nothing is written). zh can never be switched off
-    (set_lang_enabled's rule), so choosing only es leaves zh enabled too.
+    NEW_PER_DAY_CHOICES (nothing is written).
     Idempotent: a second call re-applies the same values."""
     chosen = list(dict.fromkeys(langs or []))
     if not chosen:
@@ -69,10 +92,7 @@ def apply_onboarding(langs: list[str], new_per_day: int) -> None:
                          + ", ".join(str(n) for n in NEW_PER_DAY_CHOICES))
 
     with transaction():
-        for lang in languages.LANGUAGES:
-            if lang == languages.DEFAULT_LANG and lang not in chosen:
-                continue  # zh cannot be disabled
-            set_lang_enabled(lang, lang in chosen)
+        _save_language_selection(set(chosen))
         # The default preset first: language presets are cloned from it.
         default = get_default_preset()
         if default is None:

@@ -783,7 +783,7 @@ DEFAULT_DISABLED_LANGS = ["fr"]
 
 def get_disabled_langs() -> list[str]:
     """Languages switched off in Settings (#1252). Missing key -> defaults
-    (French is off until enabled). zh can never be disabled."""
+    (French is off until enabled)."""
     raw = get_app_setting("disabled_langs")
     if raw is None:
         langs = list(DEFAULT_DISABLED_LANGS)
@@ -797,21 +797,7 @@ def get_disabled_langs() -> list[str]:
                 "app_settings.disabled_langs is not a JSON list (%r); "
                 "using defaults", raw)
             langs = list(DEFAULT_DISABLED_LANGS)
-    return [l for l in langs if l != "zh"]
-
-
-def set_lang_enabled(lang: str, enabled: bool) -> list[str]:
-    """Enable/disable one language (#1252); returns the new disabled list."""
-    if lang == "zh" and not enabled:
-        raise ValueError("zh cannot be disabled")
-    disabled = set(get_disabled_langs())
-    if enabled:
-        disabled.discard(lang)
-    else:
-        disabled.add(lang)
-    result = sorted(disabled)
-    set_app_setting("disabled_langs", json.dumps(result))
-    return result
+    return langs
 
 
 def set_pregen_config(deck_id: int, entries: list[dict]) -> None:

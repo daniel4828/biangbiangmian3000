@@ -129,12 +129,12 @@
   async function loadLangs() {
     let langs;
     try {
-      langs = await api('GET', '/api/langs?available=1');
+      langs = await api('GET', '/api/langs');
     } catch { return; }
     if (!langs || !langs.length) return;
-    // A ?lang= naming a language this install doesn't use falls back to zh
+    // A ?lang= naming a language this install doesn't use falls back to the first option
     // rather than sending the server something it will reject.
-    if (!langs.includes(lang)) setLang('zh');
+    if (!langs.includes(lang)) setLang(langs[0]);
     if (langs.length <= 1) return;
     const el = document.getElementById('langs');
     el.replaceChildren(...langs.map(l => {
@@ -146,7 +146,7 @@
       return b;
     }));
     el.style.display = 'flex';
-    setLang(langs.includes(lang) ? lang : 'zh');
+    setLang(langs.includes(lang) ? lang : langs[0]);
   }
 
   function render() {

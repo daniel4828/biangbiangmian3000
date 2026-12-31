@@ -965,15 +965,15 @@ function _langEnabledRowHtml(lang) {
   if (!_langSettings) return _langSettingsFailed ? `<div class="keymap-hint">${_settingsText("Could not load")}</div>` : _settingsSkeleton(1);
   const l = _langSettings.langs.find(x => x.code === lang);
   if (!l) return '';
-  const isZh = lang === 'zh';
+  const last = l.enabled && _langSettings.langs.filter(x => x.enabled).length === 1;
   const note = l.in_use ? '' : ` <span class="keymap-hint">${_settingsText("(no decks yet)")}</span>`;
   return `<label class="keymap-row keymap-row-toggle">
       <span class="keymap-label">${_settingsText("Use {language}").replace("{language}", _settingsText(SETTINGS_LANGS[lang].name))}${note}</span>
       <span class="switch-wrap">
-        <input type="checkbox" class="settings-switch" ${l.enabled ? 'checked' : ''} ${isZh ? 'disabled' : ''}
+        <input type="checkbox" class="settings-switch" ${l.enabled ? 'checked' : ''} ${last ? 'disabled' : ''}
                onchange="setLangEnabled('${lang}', this.checked)">
       </span>
-    </label>${isZh ? `<p class="keymap-hint settings-row-hint">${_settingsText("Chinese cannot be switched off.")}</p>` : ''}`;
+    </label>${last ? `<p class="keymap-hint settings-row-hint">${_settingsText("Keep at least one language enabled.")}</p>` : ''}`;
 }
 
 function wordsOnlyEnabled(lang) {
@@ -1060,8 +1060,12 @@ async function setLangEnabled(code, enabled) {
     renderSettings();
     return;
   }
+  // A tab opened immediately after saving must see the new selection.
+  _availableLangs = _langSettings.langs.filter(l => l.enabled).map(l => l.code).sort();
+  _langsInUse = _langSettings.in_use.length ? _langSettings.in_use : _availableLangs.slice();
+  _renderHeaderSearchLang();
   renderSettings();
-  loadDecks({ keepView: true });
+  await loadDecks({ keepView: true });
 }
 
 // ── Again → new sentence switch (issue #714) ────────────────────────────────

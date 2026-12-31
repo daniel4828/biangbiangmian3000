@@ -61,3 +61,10 @@ test('expanded languages skip only matching roots and keep siblings and Daily', 
     assert.equal(decks[0].children.length, 2);
   }
 });
+
+test('Spanish and empty English appear without Chinese', () => {
+  const html = render(['es', 'en'], [{lang: 'es', name: 'Español'}]);
+  assert.match(html, /data-lang="es"/);
+  assert.match(html, /data-lang="en"/);
+  assert.doesNotMatch(html, /data-lang="zh"/);
+});

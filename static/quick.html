@@ -298,7 +298,7 @@
   // Native app restores the last used language after load (see QuickPanel.swift).
   window.quickSetLang = l => {
     if ([...langsEl.options].some(option => option.value === l)) setLang(l);
-    else lang = l;  // renderLangOptions applies it when the available languages arrive
+    else if (!langsEl.options.length) lang = l;  // renderLangOptions applies it when the available languages arrive
   };
   // Tab: next language.
   function cycleLang(step) {
@@ -307,10 +307,10 @@
     const i = codes.indexOf(lang);
     setLang(codes[(i + step + codes.length) % codes.length]);
   }
-  renderLangOptions(['zh', 'es', 'fr', 'en']);
-  api('GET', '/api/langs?available=1').then(l => {
+
+  api('GET', '/api/langs').then(l => {
     if (Array.isArray(l) && l.length) renderLangOptions(l);
-  }).catch(() => { /* keep the defaults */ });
+  }).catch(e => { console.warn('Language selection unavailable', e); renderLangOptions([lang]); });
 
   function autosize() {
     inputEl.style.height = 'auto';

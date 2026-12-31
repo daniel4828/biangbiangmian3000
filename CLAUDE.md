@@ -235,6 +235,9 @@ decks → stories → story_sentences → entries（外键）
 - **不要在 8000 端口跑测试服务器**——Daniel 的浏览器连着它
 - API 价格表在 `database/stats.py` 的 `_MODEL_PRICING`（含 `_PRICING_AS_OF` 生效日期）；各提供商都没有价格查询 API，价格变动或新模型上线时需手动更新该表，并同步 `static/index.html` 里的静态价格表（设置弹窗 `price-table-popup`）
 
+### 学习语言
+首次设置和语言开关共用账户选择，至少保留一种语言。旧账户按未停用的已有牌组识别，首次保存后由 language_selection_explicit 和 disabled_langs 决定。启用时补建缺失的语言根牌组，停用保留数据。首页和词典使用 /api/langs，空牌组也显示。
+
 ### 首页语言行（#2031）
 展开时，同名根牌组的子牌组直接显示在语言行下。只改变显示层级，保留原始树用于统计和复习。
 

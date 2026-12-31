@@ -46,7 +46,7 @@ def test_enable_and_disable_roundtrip(tmp_db):
     assert "fr" not in client.get("/api/langs").json()
 
 
-def test_zh_cannot_be_disabled_and_unknown_rejected(tmp_db):
+def test_last_language_and_unknown_rejected(tmp_db):
     assert client.put("/api/lang-settings",
                       json={"lang": "zh", "enabled": False}).status_code == 400
     assert client.put("/api/lang-settings",
@@ -55,3 +55,26 @@ def test_zh_cannot_be_disabled_and_unknown_rejected(tmp_db):
 
 def test_available_unaffected(tmp_db):
     assert "fr" in client.get("/api/langs?available=1").json()
+
+
+def test_legacy_spanish_account_adds_empty_english(tmp_db):
+    database.get_or_create_deck_path("Español", lang="es")
+    database.set_app_setting("disabled_langs", '["fr"]')
+    def enabled():
+        return {row["code"] for row in client.get("/api/lang-settings").json()["langs"]
+                if row["enabled"]}
+
+    assert enabled() == {"es"}
+    for state in (True, False, True):
+        response = client.put("/api/lang-settings", json={"lang": "en", "enabled": state})
+        assert response.status_code == 200
+        assert enabled() == set(client.get("/api/langs").json()) == ({"es", "en"} if state else {"es"})
+        assert [d["name"] for d in database.get_all_decks() if d["lang"] == "en"] == ["English"]
+    assert not database.get_first_use_state()["has_cards"]
+
+
+def test_chinese_can_be_disabled(tmp_db):
+    database.apply_onboarding(["zh", "es"], 5)
+    assert client.put("/api/lang-settings", json={"lang": "zh", "enabled": False}).is_success
+    assert client.get("/api/langs").json() == ["es"]
+    assert "zh" in database.get_available_langs()

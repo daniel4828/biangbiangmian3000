@@ -3385,7 +3385,7 @@ function openAddWordModal(preferredLang) {
   let stored = null;
   try { stored = localStorage.getItem('addWordTarget'); } catch (_) { /* private mode */ }
   setAddWordTarget(_defaultAddWordTarget(window.BBM_ACCOUNT, stored), false);
-  setAddWordLang(_availableLangs.includes(wanted) ? wanted : 'zh');
+  setAddWordLang(_availableLangs.includes(wanted) ? wanted : activeLang());
   // Jobs that finished while the modal was closed already reported via banner.
   _addWordQueue = _addWordQueue.filter(item => item.state === 'running');
   _renderAddWordQueue();

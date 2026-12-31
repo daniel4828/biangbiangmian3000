@@ -79,7 +79,7 @@ async function loadDecks({ keepView = false } = {}) {
   }
   try {
     const [langs, mode, ls] = await Promise.all([
-      api('GET', '/api/langs').catch(() => ['zh']),
+      api('GET', '/api/langs').catch(() => _availableLangs),
       api('GET', '/api/mode').catch(() => ({ offline: false })),
       api('GET', '/api/lang-settings').catch(() => null),
       // T62: first-use facts (no cards / no reviews) for the empty states.
@@ -730,13 +730,13 @@ function renderDecks(decks) {
     regularSection = `${sortToolbar}<div class="tree-card">${regularHtml}</div>`;
   }
 
-  // T62: first-use states. An account with no cards gets the empty state instead of
+  // T62: first-use states. An account with no cards gets the empty state above
   // the deck list. The calendar heatmap and the evolution chart no longer live
   // here: they moved to the Progress page (#1764, see openStats), so the home
   // page is purely the learning page.
   const firstUse = window.BBM_FIRST_USE || null;
   if (firstUse && firstUse.has_cards === false) {
-    document.getElementById('view-decks').innerHTML = emptyStateHtml('learnNoWords');
+    document.getElementById('view-decks').innerHTML = emptyStateHtml('learnNoWords') + filteredSection;
     _renderHeaderLangTabs();
     return;
   }
@@ -831,8 +831,7 @@ function _allMultiCatPills(allDeck, groups) {
 function _homeLanguageRows(allDeck, regularDecks) {
   // Only enabled languages (#1252): a switched-off language leaves no deck.
   const langs = ['zh', ..._availableLangs.filter(l => l !== 'zh')].filter(l => _availableLangs.includes(l));
-  const groups = langs.map(lang => ({ lang, decks: regularDecks.filter(d => (d.lang || 'zh') === lang) }))
-    .filter(g => g.decks.length);
+  const groups = langs.map(lang => ({ lang, decks: regularDecks.filter(d => (d.lang || 'zh') === lang) }));
   const deckSortMode = localStorage.getItem('deckSortMode') || 'name';
   const expanded = _homeLangExpanded();
 

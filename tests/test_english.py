@@ -11,7 +11,7 @@ def test_english_card(tmp_path, monkeypatch):
     monkeypatch.setattr(database.core, "DB_PATH", str(tmp_path / "english.db"))
     database.init_db()
     database.apply_onboarding(["en"], 5)
-    assert database.get_enabled_langs() == ["zh", "en"]
+    assert database.get_enabled_langs() == ["en"]
     with patch("ai._call_api", return_value=ai._ENTRY_YAML_EXAMPLE_EN):
         content = ai.generate_word_entry_yaml("borrow", lang="en")
     deck = database.get_or_create_deck_path("English::Test", lang="en")

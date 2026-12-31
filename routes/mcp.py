@@ -224,10 +224,10 @@ def _fill_daily_targets(lang: str) -> None:
        read_only=True, idempotent=True)
 def _get_overview() -> dict:
     all_id = _all_deck_id()
-    disabled = database.get_disabled_langs()
+    enabled = database.get_enabled_langs()
     out = []
     for lang, config in languages.LANGUAGES.items():
-        if lang in disabled:
+        if lang not in enabled:
             continue
         _fill_daily_targets(lang)
         counts = database.count_due_any_cat(all_id, lang=lang)
