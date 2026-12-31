@@ -55,6 +55,16 @@ object Notifications {
                 title = context.getString(R.string.daily_title)
                 text = resources.getQuantityString(R.plurals.daily_text, count, count)
             }
+            Kind.ALL_DUE -> {
+                channel = CHANNEL_LEFTOVER
+                title = context.getString(R.string.all_due_title)
+                // 0 = the server was not reachable when the alarm fired.
+                text = if (status.dueNow == 0) {
+                    context.getString(R.string.all_due_text_offline)
+                } else {
+                    resources.getQuantityString(R.plurals.leftover_text, status.dueNow, status.dueNow)
+                }
+            }
         }
         val open = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

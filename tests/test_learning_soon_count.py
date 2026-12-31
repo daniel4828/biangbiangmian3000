@@ -168,3 +168,17 @@ def test_cross_day_step_does_not_block_the_reminder(frozen_noon):
     assert status["due_now"] == 1
     assert status["later_today"] == 0
     assert status["ready"] is True
+
+
+def test_due_notification_tells_when_the_last_card_returns(deck_with_three_shapes):
+    """Android 用 last_due_in_s 定本地闹钟（最后一张卡到期时通知）。"""
+    deck_id = database.get_or_create_deck("RoundUpDeck")
+    _card(deck_id, "八分钟后", "2026-08-16T23:00:00", state="relearn")
+    status = database.due_notification_status()
+    assert status["last_due_in_s"] == 11 * 3600
+
+
+def test_due_notification_has_no_last_due_when_nothing_returns(frozen_noon):
+    deck_id = database.get_or_create_deck("ReminderDeck")
+    _card(deck_id, "已到期", "2026-08-16T11:50:00")
+    assert database.due_notification_status()["last_due_in_s"] is None

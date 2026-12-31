@@ -118,6 +118,7 @@ const SETTINGS_SEARCH_KEYWORDS = {
   'Language': 'sprachen sprache idiomas idioma lenguas 语言 中文 chinesisch spanisch franzosisch chinese spanish french espanol frances chino ausblenden deaktivieren abschalten ausschalten desactivar ocultar 关闭 隐藏',
   'Daily card target': 'tagesziel tagliches ziel karten pro tag neue karten anzahl menge auffullen nachfullen limit objetivo diario meta tarjetas por dia nuevas cantidad 每日 目标 每天 卡片 数量 新卡 补充 leech sternliste star list lista creating prozent porcentaje 比例',
   'Day boundary': 'tagesgrenze tageswechsel uhrzeit mitternacht neuer tag beginnt nachts limite del dia hora medianoche nuevo dia 日界 换日 几点 时间 凌晨 cutoff',
+  'Notification': 'benachrichtigung erinnerung mitteilung karten fallig notificacion aviso 通知 提醒 reminder',
   'Playback speed': 'geschwindigkeit tempo langsam schnell audio vorlesen anhoren velocidad lento rapido 语速 速度 播放 speed rate on cards',
   'Voice': 'stimme stimmen sprachausgabe vorlesen voz voces 语音 声音 朗读 tts',
   'Tense of the day': 'zeit des tages zeitform tiempo del dia tiempo verbal 时态 今日',
@@ -1189,7 +1190,19 @@ function renderSettings() {
       <h2 class="keymap-heading">${_settingsText("Playback speed")} ${_scopeTag('device')}</h2>
       <label class="keymap-row keymap-row-toggle"><span class="keymap-label">${_settingsText("Show playback speed in the card menu")}</span>
         <span class="switch-wrap"><input type="checkbox" class="settings-switch" ${_reviewSpeedControlEnabled() ? 'checked' : ''} onchange="setReviewSpeedControl(this.checked)"></span></label>
-    </div>` };
+    </div>
+    ${window.BiangNative?.dueReminder ? `
+    <div class="keymap-panel">
+      <h2 class="keymap-heading">${_settingsText("Notification")} ${_scopeTag('device')}</h2>
+      <label class="keymap-row keymap-row-toggle">
+        <span class="keymap-label">${_settingsText("When all cards are due again")}</span>
+        <span class="switch-wrap">
+          <input type="checkbox" class="settings-switch" ${dueReminderOn() ? 'checked' : ''}
+                 onchange="localStorage.setItem('dueReminder', this.checked ? '1' : '0'); syncDueReminder('settings')">
+        </span>
+      </label>
+    </div>` : ''}
+  ` };
   pages.cards = { title: 'Cards', icon: '', desc: 'Open sections', html: `
     <div class="keymap-panel">
       <h2 class="keymap-heading">${_settingsText("Sections when a card opens")} ${_scopeTag('device')}</h2>

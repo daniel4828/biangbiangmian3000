@@ -6,6 +6,8 @@ const SETTINGS_DE = {
   "This device": "Dieses Gerät",
   "Loading": "Wird geladen",
   "No setting found.": "Keine Einstellung gefunden.",
+  "Notification": "Benachrichtigung",
+  "When all cards are due again": "Wenn alle Karten wieder fällig sind",
   "Today:": "Heute:",
   "Off": "Aus",
   "Tense of the day on": "Zeitform des Tages aktivieren",

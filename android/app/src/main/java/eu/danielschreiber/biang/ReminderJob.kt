@@ -7,12 +7,9 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.util.Log
-import android.webkit.CookieManager
 import org.json.JSONException
-import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Calendar
 import kotlin.concurrent.thread
 
@@ -49,9 +46,10 @@ class ReminderJob : JobService() {
     }
 
     private fun poll(context: Context) {
-        val cookie = CookieManager.getInstance().getCookie(AppConfig.HOME)
-        if (cookie.isNullOrBlank()) return
-        val status = fetch(cookie) ?: return
+        val status = DueApi.fetch { connection = it } ?: return
+        connection = null
+        // Restores the alarm after a reboot and after reviews on another device.
+        DueAlarm.apply(context, status)
 
         val prefs = context.getSharedPreferences("reminder", Context.MODE_PRIVATE)
         val notified = Notified(prefs.getString("leftover_day", null), prefs.getString("daily_day", null))
@@ -68,39 +66,9 @@ class ReminderJob : JobService() {
         }
     }
 
-    private fun fetch(cookie: String): DueStatus? {
-        val open = URL(AppConfig.HOME + "api/review/due-status").openConnection() as HttpURLConnection
-        connection = open
-        try {
-            open.setRequestProperty("Cookie", cookie)
-            open.setRequestProperty("Accept", "application/json")
-            open.connectTimeout = TIMEOUT_MS
-            open.readTimeout = TIMEOUT_MS
-            open.instanceFollowRedirects = false
-            val code = open.responseCode
-            if (code != HttpURLConnection.HTTP_OK) {
-                // 401 = logged out
-                Log.w(TAG, "due-status answered $code")
-                return null
-            }
-            val json = JSONObject(open.inputStream.bufferedReader().use { it.readText() })
-            return DueStatus(
-                dueNow = json.getInt("due_now"),
-                laterToday = json.getInt("later_today"),
-                otherDue = json.getInt("other_due"),
-                ready = json.getBoolean("ready"),
-                day = json.getString("day"),
-            )
-        } finally {
-            open.disconnect()
-            connection = null
-        }
-    }
-
     companion object {
         private const val TAG = "Biang"
         private const val JOB_ID = 1
-        private const val TIMEOUT_MS = 15_000
         private const val PERIOD_MS = 15 * 60 * 1000L
 
         fun schedule(context: Context) {

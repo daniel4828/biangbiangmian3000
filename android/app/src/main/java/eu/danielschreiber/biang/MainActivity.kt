@@ -459,6 +459,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         visible = false
+        DueAlarm.sync(this)
         networkCallback?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         networkCallback = null
         super.onStop()
@@ -492,6 +493,13 @@ class MainActivity : Activity() {
         /** True between onStart and onStop; read by the reminder job. */
         @Volatile
         var visible = false
+
+        /** The page shows a review card; set by the page. */
+        @Volatile
+        var reviewing = false
+
+        /** No "cards are ready" message while the user is reviewing anyway. */
+        val reviewingNow get() = visible && reviewing
 
         private var live: WeakReference<MainActivity>? = null
 
