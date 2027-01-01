@@ -2752,11 +2752,22 @@ function openQuickAddMenu(event, wordZh, pinyin, meaning) {
   const menu = document.createElement('div');
   menu.id = 'quick-add-menu';
   menu.className = 'quick-add-menu';
-  menu.innerHTML =
-    `<div class="qa-word">${esc(wordZh)}` +
-      (pinyin ? ` <span class="qa-pin">${esc(pinyin)}</span>` : '') +
-    `</div>` +
-    (meaning ? `<div class="qa-meaning">${esc(meaning)}</div>` : '');
+  const word = document.createElement('div');
+  word.className = 'qa-word';
+  word.textContent = wordZh;
+  if (pinyin) {
+    const pin = document.createElement('span');
+    pin.className = 'qa-pin';
+    pin.textContent = pinyin;
+    word.append(' ', pin);
+  }
+  menu.appendChild(word);
+  if (meaning) {
+    const definition = document.createElement('div');
+    definition.className = 'qa-meaning';
+    definition.textContent = meaning;
+    menu.appendChild(definition);
+  }
 
   const actions = document.createElement('div');
   actions.style.cssText = 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;min-width:168px';
