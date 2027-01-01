@@ -2742,31 +2742,36 @@ function _callRenderWordAnalysis() {
   renderEtymologySection();
 }
 
-// ── Quick-add compound word to tomorrow's Daily deck ────────────────────────
+// ── Quick-add compound word to ★ / T / T+1 ────────────────────────
 
 let _quickAddMenu = null;
 
 function openQuickAddMenu(event, wordZh, pinyin, meaning) {
   closeQuickAddMenu();
 
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = String(tomorrow.getMonth() + 1).padStart(2, '0') + '-' + String(tomorrow.getDate()).padStart(2, '0');
-
   const menu = document.createElement('div');
   menu.id = 'quick-add-menu';
   menu.className = 'quick-add-menu';
-  const wEsc = wordZh.replace(/'/g, "\\'");
-  const pEsc = pinyin.replace(/'/g, "\\'");
-  const mEsc = meaning.replace(/'/g, "\\'");
   menu.innerHTML =
-    `<div class="qa-word">${wordZh}` +
-      (pinyin ? ` <span class="qa-pin">${pinyin}</span>` : '') +
+    `<div class="qa-word">${esc(wordZh)}` +
+      (pinyin ? ` <span class="qa-pin">${esc(pinyin)}</span>` : '') +
     `</div>` +
-    (meaning ? `<div class="qa-meaning">${meaning}</div>` : '') +
-    `<button class="qa-add-btn qa-save-btn" onclick="doSaveWord('${wEsc}','${pEsc}','${mEsc}',this)">${uiText("★ Save for later")}</button>` +
-    `<div class="qa-deck-label">or add now to daily::${tomorrowStr}</div>` +
-    `<button class="qa-add-btn" onclick="doQuickAdd('${wEsc}',this)">+ Add to Daily deck</button>`;
+    (meaning ? `<div class="qa-meaning">${esc(meaning)}</div>` : '');
+
+  const actions = document.createElement('div');
+  actions.style.cssText = 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;min-width:168px';
+  for (const day of ['list', 'today', 'tomorrow']) {
+    const target = _DICT_ADD_TARGETS[day];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = day === 'list' ? 'qa-add-btn qa-save-btn' : 'qa-add-btn';
+    btn.textContent = target.icon;
+    btn.title = uiText({ list: '★ Save for later', today: "Add to today's deck", tomorrow: "Add to tomorrow's deck" }[day]);
+    btn.setAttribute('aria-label', btn.title);
+    btn.onclick = () => doQuickAdd(wordZh, day, btn);
+    actions.appendChild(btn);
+  }
+  menu.appendChild(actions);
 
   document.body.appendChild(menu);
   _quickAddMenu = menu;
@@ -2789,30 +2794,7 @@ function closeQuickAddMenu() {
   }
 }
 
-async function doSaveWord(wordZh, pinyin, meaning, btn) {
-  btn.disabled = true;
-  btn.textContent = '…';
-  try {
-    // Same reasoning as doQuickAdd: the word came out of a card, so it is
-    // staged in that card's language's Saved deck (#726).
-    const result = await api('POST', '/api/save-word',
-                             { word_zh: wordZh, pinyin, meaning, lang: currentCardLang() });
-    closeQuickAddMenu();
-    const msgs = {
-      saved:            `★ "${wordZh}" saved for later`,
-      already_saved:    `"${wordZh}" is already saved`,
-      exists_elsewhere: `"${wordZh}" is already in a deck`,
-    };
-    showQuickAddBanner(msgs[result.status] || '★ Saved', result.status !== 'saved');
-  } catch (e) {
-    btn.disabled = false;
-    btn.textContent = uiText('★ Save for later');
-    showError(e.message || uiText('Failed to save word'));
-  }
-}
-
-// pinyin/meaning are no longer passed: DeepSeek writes every field itself (#643).
-function doQuickAdd(wordZh, btn) {
+function doQuickAdd(wordZh, day, btn) {
   btn.disabled = true;
   btn.textContent = '…';
   // The menu closes immediately — generation takes ~30s in the background and
@@ -2821,7 +2803,7 @@ function doQuickAdd(wordZh, btn) {
   showQuickAddBanner(`⏳ Generating entry for "${wordZh}"…`, true);
   // The word was long-pressed inside a card, so it belongs to that card's
   // language — never to whatever tab the home page happens to be on (#726).
-  addWordViaAi(wordZh, 'tomorrow', (state, text, deckPath) => {
+  addWordViaAi(wordZh, day, (state, text, deckPath) => {
     if (state === 'running') return;
     // 'idle' (#888): the "already in your collection" confirmation was
     // cancelled — nothing happened, so just clear the "Generating…" banner
